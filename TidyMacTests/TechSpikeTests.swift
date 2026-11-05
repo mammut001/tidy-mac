@@ -9,6 +9,26 @@ import Testing
 @Suite("M0 文件语义验证")
 struct TechSpikeTests {
 
+    @Test("目录访问显式结束再析构时只释放一次权限")
+    func grantAccessReleaseIsBalanced() {
+        let counter = ScopeReleaseCounter()
+        var access: GrantAccess? = GrantAccess(rootURL: URL(fileURLWithPath: "/tmp")) {
+            counter.increment()
+        }
+        access?.end()
+        access?.end()
+        #expect(counter.count == 1)
+        access = nil
+        #expect(counter.count == 1)
+
+        var implicit: GrantAccess? = GrantAccess(rootURL: URL(fileURLWithPath: "/tmp")) {
+            counter.increment()
+        }
+        #expect(implicit != nil)
+        implicit = nil
+        #expect(counter.count == 2)
+    }
+
     @Test("renameatx_np(RENAME_EXCL) 在目标存在时失败，不覆盖")
     func renameExclusiveDoesNotOverwrite() throws {
         let directory = try TestDirectory()
@@ -129,4 +149,11 @@ struct TechSpikeTests {
             _ = try PathSafety.resolve(relative: "a//b", under: directory.root)
         }
     }
+}
+
+private final class ScopeReleaseCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var count: Int { lock.withLock { value } }
+    func increment() { lock.withLock { value += 1 } }
 }

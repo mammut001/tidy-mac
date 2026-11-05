@@ -140,7 +140,7 @@ actor OperationExecutor {
                 running.items[index] = item
                 onItemUpdate?(item)
                 // 跳过也要记账；记账失败则停止后续。
-                if !(await persist(item: item, plan: &running)) {
+                if !(await persist(item: item, plan: &running, root: root)) {
                     abortedByLoggingFailure = true
                     break
                 }
@@ -189,7 +189,7 @@ actor OperationExecutor {
             onItemUpdate?(item)
 
             // 步骤 5：立即记账。失败则停止后续文件操作。
-            if !(await persist(item: item, plan: &running)) {
+            if !(await persist(item: item, plan: &running, root: root)) {
                 abortedByLoggingFailure = true
                 if item.status == .succeeded {
                     // 已执行但记账失败：保留待核对，等重启核对补记。
@@ -223,7 +223,15 @@ actor OperationExecutor {
     // MARK: 记账
 
     /// 写一条操作记录并更新计划。返回 false 表示记账失败。
-    private func persist(item: OperationItem, plan: inout OperationPlan) async -> Bool {
+    private func persist(item: OperationItem, plan: inout OperationPlan, root: URL) async -> Bool {
+        let versionAfter: FileVersion?
+        if item.status == .succeeded {
+            let resultingURL = item.actualRelativePath.map { root.appendingPathComponent($0) }
+                ?? item.actualTrashPath.map { URL(fileURLWithPath: $0) }
+            versionAfter = resultingURL.flatMap { try? FileInspection.version(at: $0) }
+        } else {
+            versionAfter = nil
+        }
         let record = OperationRecord(
             planID: plan.id,
             itemID: item.id,
@@ -236,7 +244,7 @@ actor OperationExecutor {
             resultingTrashPath: item.actualTrashPath,
             trashBookmark: item.trashBookmark,
             versionBefore: item.expectedVersion,
-            versionAfter: item.expectedVersion,
+            versionAfter: versionAfter,
             categoryID: plan.targetCategoryID,
             status: item.status,
             issue: item.issue,

@@ -31,7 +31,7 @@ final class GrantAccess: @unchecked Sendable {
     }
 
     deinit {
-        release()
+        end()
     }
 }
 

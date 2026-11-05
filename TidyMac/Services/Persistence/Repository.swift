@@ -23,6 +23,32 @@ struct RepositorySnapshot: Codable, Sendable, Equatable {
         grants.isEmpty && files.isEmpty && suggestions.isEmpty && decisions.isEmpty
             && plans.isEmpty && records.isEmpty && preferenceRules.isEmpty
     }
+
+    /// 操作日志与文件索引在同一持久化提交中更新，避免归档后仍显示旧建议。
+    mutating func appendOperationRecord(_ record: OperationRecord) {
+        records.append(record)
+        guard record.status == .succeeded,
+              let index = files.firstIndex(where: {
+                  $0.id == record.fileID && $0.grantID == record.grantID
+                      && $0.version.identity == record.versionBefore.identity
+              }) else { return }
+
+        switch record.action {
+        case .archive:
+            files[index].isPresentAtSource = false
+            files[index].archivedRelativePath = record.resultingRelativePath
+        case .trash:
+            files[index].isPresentAtSource = false
+            files[index].archivedRelativePath = nil
+        case .restore, .restoreFromTrash:
+            files[index].isPresentAtSource = true
+            files[index].archivedRelativePath = nil
+            if let version = record.versionAfter {
+                files[index].version = version
+                files[index].byteCount = version.size
+            }
+        }
+    }
 }
 
 // MARK: - 仓储接口
@@ -341,7 +367,7 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
 
     func appendRecord(_ record: OperationRecord) async throws {
         try mutate { snapshot in
-            snapshot.records.append(record)
+            snapshot.appendOperationRecord(record)
         }
     }
 
@@ -535,7 +561,7 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
     }
 
     func appendRecord(_ record: OperationRecord) async throws {
-        try mutate { $0.records.append(record) }
+        try mutate { $0.appendOperationRecord(record) }
     }
 
     func updateRecord(_ record: OperationRecord) async throws {

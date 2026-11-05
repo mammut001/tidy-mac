@@ -10,6 +10,82 @@ import Testing
 @Suite("应用流程（AppModel 级别）")
 struct AppModelFlowTests {
 
+    @Test("窗口 ID 勾选能创建归档计划并真实移动，未勾选文件不变")
+    func windowSelectionArchivesOnlySelectedIDs() async throws {
+        let directory = try TestDirectory(name: "window-selection-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("selected.png", contents: "selected-image")
+        try directory.writeFile("untouched.png", contents: "untouched-image")
+        let model = makeModel(in: directory)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        let item = try #require(model.reviewItems.first { $0.file.displayName == "selected.png" })
+        // 与窗口完全相同：只有 ID 集合发生变化，ReviewItem 初始字段仍为 false。
+        #expect(!item.isSelected)
+        let plan = try model.makePlan(action: .archive, selectedIDs: [item.id])
+        #expect(plan.items.count == 1)
+        #expect(plan.items.first?.fileID == item.file.id)
+        let outcome = await model.execute(plan)
+        #expect(outcome?.plan.succeededCount == 1)
+        #expect(directory.contents(of: "已归档/图片/selected.png") == "selected-image")
+        #expect(!directory.exists("selected.png"))
+        #expect(directory.contents(of: "untouched.png") == "untouched-image")
+        #expect(model.reviewItems.map(\.file.displayName) == ["untouched.png"])
+        #expect(model.overview.reviewable == 1)
+    }
+
+    @Test("窗口批量类别能用于人工判断文件，废纸篓计划使用同一组 ID")
+    func windowSelectionRespectsCategoryOverridesAndTrash() async throws {
+        let directory = try TestDirectory(name: "window-category-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("first.pdf")
+        try directory.writeFile("second.pdf")
+        let model = makeModel(in: directory)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        let ids = Set(model.reviewItems.map(\.id))
+        #expect(ids.count == 2)
+        let overrides = Dictionary(uniqueKeysWithValues: ids.map { ($0, ArchiveCategories.work.id) })
+        let archive = try model.makePlan(action: .archive, selectedIDs: ids, categoryOverrides: overrides)
+        #expect(archive.items.count == 2)
+        #expect(archive.items.allSatisfy { $0.targetRelativePath?.hasPrefix("已归档/工作文档/") == true })
+        let trash = try model.makePlan(action: .trash, selectedIDs: ids)
+        #expect(trash.items.count == 2)
+        #expect(Set(trash.items.map(\.fileID)) == ids)
+        // 预览计划不执行，文件仍在原位。
+        #expect(directory.exists("first.pdf"))
+        #expect(directory.exists("second.pdf"))
+        #expect(!directory.exists("已归档"))
+    }
+
+    @Test("窗口空选、过期 ID、被保留文件均不能生成执行计划")
+    func windowSelectionRejectsUnavailableItems() async throws {
+        let directory = try TestDirectory(name: "window-invalid-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("photo.png")
+        let model = makeModel(in: directory)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        let item = try #require(model.reviewItems.first)
+        #expect(throws: AppModel.PlanError.self) {
+            _ = try model.makePlan(action: .archive, selectedIDs: [])
+        }
+        #expect(throws: AppModel.PlanError.self) {
+            _ = try model.makePlan(action: .trash, selectedIDs: [UUID()])
+        }
+        await model.applyDecision(.keep, to: item)
+        #expect(throws: AppModel.PlanError.self) {
+            _ = try model.makePlan(action: .archive, selectedIDs: [item.id])
+        }
+        #expect(directory.exists("photo.png"))
+    }
+
     private func makeModel(
         in directory: TestDirectory
     ) -> AppModel {
@@ -247,5 +323,11 @@ struct AppModelFlowTests {
         #expect(directory.exists(name))
         #expect(directory.contents(of: name) == "image-bytes")
         #expect(!directory.exists("已归档/图片/\(name)"))
+        try await waitForScan(model)
+        let restored = try #require(model.reviewItems.first { $0.file.displayName == name })
+        #expect(restored.file.version == (try FileInspection.version(at: directory.url(name))))
+        let secondPlan = try model.makePlan(action: .archive, selectedIDs: [restored.id])
+        let secondOutcome = await model.execute(secondPlan)
+        #expect(secondOutcome?.plan.succeededCount == 1)
     }
 }

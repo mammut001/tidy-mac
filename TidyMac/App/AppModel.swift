@@ -237,19 +237,33 @@ final class AppModel {
         let snapshot = await repository.snapshot()
         let existing = snapshot.files.filter { $0.grantID == grant.id }
 
-        let output = try scanner.scan(
-            root: grantAccess.rootURL,
-            grantID: grant.id,
-            existing: existing,
-            options: ScanOptions.defaultOptions(thresholds),
-            progress: { [weak self] count in
-                Task { @MainActor in
-                    guard let self, self.scanGeneration == generation else { return }
-                    self.scanProgress = count
-                }
-            },
-            isCancelled: { Task.isCancelled }
-        )
+        // 扫描器含同步文件 IO 与稳定性等待，不能继承 AppModel 的 MainActor。
+        let scanner = self.scanner
+        let root = grantAccess.rootURL
+        let options = ScanOptions.defaultOptions(thresholds)
+        let work = Task.detached {
+            try scanner.scan(
+                root: root,
+                grantID: grant.id,
+                existing: existing,
+                options: options,
+                progress: { [weak self] count in
+                    Task { @MainActor in
+                        guard let self, self.scanGeneration == generation else { return }
+                        self.scanProgress = count
+                    }
+                },
+                isCancelled: { Task.isCancelled }
+            )
+        }
+        let output = try await withTaskCancellationHandler {
+            try await work.value
+        } onCancel: {
+            work.cancel()
+        }
+
+        try Task.checkCancellation()
+        guard generation == scanGeneration else { throw CancellationError() }
 
         guard !output.wasCancelled else {
             return ScanResult(listed: 0, added: 0, updated: 0, skipped: output.skipped, cancelled: true)
@@ -398,6 +412,29 @@ final class AppModel {
         case mixedActions
         case missingCategory
         case notConfirmed
+        case unavailableSelection
+    }
+
+    /// 窗口以 ID 集合保存勾选状态，不能依赖 ReviewItem 初始为 false 的 isSelected。
+    /// 同一入口同时用于归档和废纸篓，避免 UI 和执行计划维护两份不同的选择状态。
+    func makePlan(
+        action: OperationAction,
+        selectedIDs: Set<UUID>,
+        categoryOverrides: [UUID: String] = [:]
+    ) throws -> OperationPlan {
+        guard !selectedIDs.isEmpty else { throw PlanError.nothingSelected }
+        let selected = reviewItems.filter { selectedIDs.contains($0.id) }
+        guard selected.count == selectedIDs.count,
+              selected.allSatisfy({ $0.suppression == nil }) else {
+            throw PlanError.unavailableSelection
+        }
+        let items = selected.map { item in
+            var copy = item
+            copy.isSelected = true
+            copy.overriddenCategoryID = categoryOverrides[item.id]
+            return copy
+        }
+        return try makePlan(action: action, selected: items, categoryID: nil)
     }
 
     /// 由当前选中项构造计划。归档与废纸篓必须分开调用。
@@ -489,6 +526,11 @@ final class AppModel {
                 }
             }
             await refreshFromRepository()
+
+            if plan.action.isRestore, outcome.plan.succeededCount > 0 {
+                // 恢复会产生新文件版本，重扫后才能给该版本生成可执行的新建议。
+                startScan()
+            }
 
             let succeeded = outcome.plan.succeededCount
             let skipped = outcome.plan.skippedCount + outcome.plan.failedCount

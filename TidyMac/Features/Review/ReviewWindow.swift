@@ -57,7 +57,10 @@ struct ReviewWindow: View {
                 Button("取消", role: .cancel) { pendingPlan = nil }
             }
         } message: {
-            Text("文件会移动到该目录内的「已归档」子目录。重名文件会被跳过，不会覆盖。")
+            if let plan = pendingPlan {
+                Text(plan.items.compactMap(\.targetRelativePath).joined(separator: "\n")
+                     + "\n重名文件会被跳过，不会覆盖。")
+            }
         }
         .confirmationDialog(
             "确认移到废纸篓？",
@@ -138,6 +141,12 @@ struct ReviewWindow: View {
             if model.reviewItems.isEmpty {
                 emptyState
             } else {
+                Text("勾选文件 → 选择归档类别 → 确认归档；不确定的文件可以保留。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
                 HSplitView {
                     itemList
                         .frame(minWidth: 380)
@@ -192,7 +201,10 @@ struct ReviewWindow: View {
         panel.prompt = "授权"
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        Task { await model.authorize(url: url) }
+        Task {
+            await model.authorize(url: url)
+            model.startScan()
+        }
     }
 
     private var itemList: some View {
@@ -385,43 +397,50 @@ struct ReviewWindow: View {
     // MARK: 操作栏
 
     private var actionBar: some View {
-        HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             if model.isExecuting {
-                ProgressView()
-                    .controlSize(.small)
-                Text("正在处理 \(model.executionProgress.done)/\(model.executionProgress.total)")
-                    .font(.caption)
-                Button("停止后续项") {
-                    model.stopExecution()
+                HStack {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("正在处理 \(model.executionProgress.done)/\(model.executionProgress.total)")
+                        .font(.caption)
+                    Button("停止后续项") { model.stopExecution() }
+                        .controlSize(.small)
+                }
+            } else {
+                HStack {
+                    Text(selection.isEmpty ? "未选择文件" : "已选择 \(selection.count) 项")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Menu("归档类别") {
+                        ForEach(ArchiveCategories.all) { category in
+                            Button(category.displayName) {
+                                for item in selectedItems where item.suppression == nil {
+                                    categoryOverrides[item.id] = category.id
+                                }
+                            }
+                        }
+                    }
+                    .disabled(selection.isEmpty)
+                    .help("为勾选的文件统一选择归档类别")
+                }
+                HStack(spacing: 8) {
+                    Button("这次保留") { apply(.keep) }
+                        .disabled(selection.isEmpty)
+                    Button("稍后提醒") { apply(.snooze) }
+                        .disabled(selection.isEmpty)
+                        .help("默认 7 天后重新检查，不执行当前建议")
+                    Button("始终忽略") { apply(.ignore) }
+                        .disabled(selection.isEmpty)
+                    Spacer(minLength: 8)
+                    Button("移到废纸篓…") { prepareTrashPlan() }
+                        .disabled(selection.isEmpty)
+                    Button("归档所选 \(selection.count) 项") { prepareArchivePlan() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!canArchiveNow)
                 }
                 .controlSize(.small)
-            } else {
-                Text(selection.isEmpty ? "未选择文件" : "已选择 \(selection.count) 项")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Spacer()
-
-                Button("这次保留") { apply(.keep) }
-                    .disabled(selection.isEmpty)
-                Button("稍后提醒") { apply(.snooze) }
-                    .disabled(selection.isEmpty)
-                    .help("默认 7 天后重新检查，不执行当前建议")
-                Button("始终忽略") { apply(.ignore) }
-                    .disabled(selection.isEmpty)
-
-                Divider().frame(height: 18)
-
-                Button("移到废纸篓…") {
-                    prepareTrashPlan()
-                }
-                .disabled(selection.isEmpty)
-
-                Button("归档所选 \(selection.count) 项") {
-                    prepareArchivePlan()
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!canArchiveNow)
             }
         }
         .padding(.horizontal, 16)
@@ -551,35 +570,24 @@ struct ReviewWindow: View {
     }
 
     private func prepareArchivePlan() {
-        var items = selectedItems
-        // 把用户改过的类别写回副本，避免影响全局状态。
-        items = items.map { item in
-            var copy = item
-            copy.overriddenCategoryID = categoryOverrides[item.id]
-            return copy
-        }
         do {
-            // 归档批次必须以单一类别提交；混合类别时要求用户先统一。
-            let categories = Set(items.compactMap { $0.effectiveCategoryID })
-            guard categories.count <= 1 else {
-                model.banner = AppModel.Banner(
-                    level: .warning,
-                    text: "这一批包含了多个归档类别。请先按同一类别分开归档。"
-                )
-                return
-            }
             let plan = try model.makePlan(
                 action: .archive,
-                selected: items,
-                categoryID: categories.first
+                selectedIDs: selection,
+                categoryOverrides: categoryOverrides
             )
             pendingPlan = plan
             showingArchiveConfirmation = true
         } catch AppModel.PlanError.mixedActions {
             model.banner = AppModel.Banner(
                 level: .warning,
-                text: "有文件还没选定归档类别。为它选择类别后再归档。"
+                text: "这一批有多个归档类别。请用底部「归档类别」统一选择，或分批归档。"
             )
+        } catch AppModel.PlanError.missingCategory {
+            model.banner = AppModel.Banner(level: .warning, text: "请先用底部「归档类别」为所选文件选择去向。")
+        } catch AppModel.PlanError.unavailableSelection {
+            selection.removeAll()
+            model.banner = AppModel.Banner(level: .warning, text: "文件状态已变化，请重新选择。")
         } catch {
             model.banner = AppModel.Banner(level: .warning, text: "没有可归档的选中项。")
         }
@@ -589,8 +597,7 @@ struct ReviewWindow: View {
         do {
             let plan = try model.makePlan(
                 action: .trash,
-                selected: selectedItems,
-                categoryID: nil
+                selectedIDs: selection
             )
             pendingPlan = plan
             showingTrashConfirmation = true
@@ -669,6 +676,7 @@ private struct ReviewRow: View {
                     .font(.title3)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(isSelected ? "取消选择 \(item.file.displayName)" : "选择 \(item.file.displayName)")
             .disabled(item.suppression != nil)
             .help(isSelected ? "取消选择" : "选择这个文件")
 

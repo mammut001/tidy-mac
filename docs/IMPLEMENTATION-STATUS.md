@@ -30,7 +30,7 @@ xcodebuild -project TidyMac.xcodeproj -scheme TidyMac \
 
 ```text
 ** BUILD SUCCEEDED **
-✔ Test run with 51 tests in 6 suites passed after 4.996 seconds.
+✔ Test run with 55 tests in 6 suites passed after 7.175 seconds.
 M1 性能：1,000 个文件元数据扫描耗时 0.087 秒
 ```
 
@@ -67,6 +67,37 @@ APP=~/Library/Developer/Xcode/DerivedData/TidyMac-*/Build/Products/Debug/TidyMac
 ```
 
 ## 演示路径
+
+### 2026-11-05 实际窗口验证与修复
+
+通过 computer use 实际复现并修复了测试驱动遗漏的 UI 接线：
+
+- 窗口用 `Set<UUID>` 保存勾选状态，原来传给 `makePlan` 的条目却一直是 `isSelected == false`，导致归档与废纸篓计划报“没有选中项”。新增 ID 集合入口，两个按钮共用，并验证被保留或过期的选择不能执行。
+- 授权完成后立即扫描；首次打开与再次打开应用会呈现整理窗口。
+- 扫描器的同步 IO／稳定性等待移出 MainActor，保留取消与代次检查。
+- 增加批量“归档类别”和步骤说明，操作栏拆成两行，确认时显示实际目标路径。
+- 修复 `GrantAccess.end()` 后析构又释放一次权限的问题。
+- 成功操作与文件索引在同一次日志持久化中更新，归档／清理后不继续显示旧条目；恢复保存实际新版本并重新生成建议。
+
+新增 4 个回归测试，总计 55 个通过；已有流程测试增加了归档后列表更新、恢复后可再次归档的断言。
+
+实际 UI 验证采用独立 bundle ID `com.example.TidyMac.cua`，通过系统目录选择器授权项目下的 `build/CUA-Review-Sample`。真实点击完成：扫描两份文件 → 只勾选“归档演示.txt” → 批量类别选“工作文档” → 显示具体去向 → 归档成功 → 历史记录 → 恢复成功。随后用文件读取确认原始内容一致、未勾选的“保持原位.txt”未改变、归档副本已移回。真实 Downloads 没有执行移动或清理。
+
+为避免不签名的测试覆盖可运行应用的签名，后续使用分离的 DerivedData：
+
+```sh
+# 自动测试产物，不用于验证沙盒权限
+xcodebuild -project TidyMac.xcodeproj -scheme TidyMac -configuration Debug \
+  -destination 'platform=macOS' -derivedDataPath build/TestDerivedData CODE_SIGNING_ALLOWED=NO test
+
+# 用户运行的 ad-hoc 签名应用
+xcodebuild -project TidyMac.xcodeproj -scheme TidyMac -configuration Debug \
+  -destination 'platform=macOS' -derivedDataPath build/RunDerivedData build
+```
+
+本地应用路径：`build/RunDerivedData/Build/Products/Debug/TidyMac.app`。M4 仍未实现，目前 PDF 和文本需要手动指定类别；这与执行按钮失效是两个不同问题。
+
+### 手动演示步骤
 
 1. 构建并运行 `TidyMac.app`，菜单栏出现托盘图标。
 2. 菜单栏面板 →「选择下载目录」，选中一个**专用测试目录**（不要选真实 Downloads 做写入测试）。
@@ -138,6 +169,6 @@ ROADMAP 建议 SwiftData，实际实现使用**单文件 JSON + 原子替换**�
 
 ## 下一步
 
-1. M4：接入 Foundation Models，先做可用性探测与结构化输出校验，再做 ≥30 个样本的规则/模型对比。
+1. M4：按 [Foundation Models 接入方案](./M4-FOUNDATION-MODELS.md) 实现，先做可用性探测与结构化输出校验，再做 ≥30 个样本的规则/模型对比。接入方案已完成，模型代码仍未实现。
 2. M5：FSEvents 增量核对、提醒到期检查、可选通知摘要、开机启动。
 3. M6：新用户体验打磨、VoiceOver 检查、干净账户重装验证、构建与内测说明。

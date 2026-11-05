@@ -5,6 +5,7 @@ import AppKit
 struct TidyMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model: AppModel
+    @State private var didPresentInitialWindow = false
     @Environment(\.openWindow) private var openWindow
 
     init() {
@@ -24,6 +25,13 @@ struct TidyMacApp: App {
                 .environment(model)
         } label: {
             Image(systemName: "tray")
+                .onAppear {
+                    guard !didPresentInitialWindow,
+                          !CommandLine.arguments.contains("--tech-spike"),
+                          !CommandLine.arguments.contains("--dev-flow") else { return }
+                    didPresentInitialWindow = true
+                    openWindowFromNotification()
+                }
                 // 菜单栏标签始终存在；MenuBarExtra 的内容视图是懒加载的，
                 // 因此把跨场景的窗口打开请求挂在这里。
                 .onReceive(NotificationCenter.default.publisher(for: .tidymacOpenReviewWindow)) { _ in
@@ -91,5 +99,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {    func applicationDi
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        NotificationCenter.default.post(name: .tidymacOpenReviewWindow, object: nil)
+        return true
     }
 }

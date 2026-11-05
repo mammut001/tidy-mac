@@ -254,7 +254,10 @@ struct MenuBarPanel: View {
         panel.directoryURL = downloads
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        Task { await model.authorize(url: url) }
+        Task {
+            await model.authorize(url: url)
+            model.startScan()
+        }
     }
 
     private func openReviewWindow() {
