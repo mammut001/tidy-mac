@@ -1,0 +1,14 @@
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+
+# XcodeGen 生成物
+# TidyMac.xcodeproj/project.pbxproj 由 project.yml 生成，可重新生成；
+# 但保留工程文件便于直接用 Xcode 打开，故不忽略整个 .xcodeproj。
+
+# 系统
+.DS_Store

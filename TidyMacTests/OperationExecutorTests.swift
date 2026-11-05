@@ -1,0 +1,473 @@
+import Foundation
+import Testing
+@testable import TidyMac
+
+@Suite("执行与恢复验收矩阵")
+struct OperationExecutorTests {
+
+    // MARK: 辅助
+
+    private func makePlan(
+        directory: TestDirectory,
+        items: [OperationItem],
+        action: OperationAction = .archive,
+        categoryID: String? = ArchiveCategories.receipts.id,
+        confirmed: Bool = true
+    ) -> OperationPlan {
+        OperationPlan(
+            grantID: directory.grantID,
+            action: action,
+            targetCategoryID: categoryID,
+            items: items,
+            status: confirmed ? .confirmed : .draft,
+            createdAt: Date(),
+            confirmedAt: confirmed ? Date() : nil
+        )
+    }
+
+    private func makeItem(
+        for relative: String,
+        in directory: TestDirectory,
+        target: String? = "已归档/票据/\(UUID().uuidString)"
+    ) throws -> OperationItem {
+        let version = try FileInspection.version(at: directory.url(relative))
+        return OperationItem(
+            fileID: UUID(),
+            sourceRelativePath: relative,
+            targetRelativePath: target,
+            expectedVersion: version
+        )
+    }
+
+    // MARK: A01
+
+    @Test("A01 未确认的计划不改变任何文件")
+    func draftPlanDoesNotTouchFiles() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("invoice.pdf")
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(
+            repository: repository,
+            access: TemporaryDirectoryAccess()
+        )
+        let plan = makePlan(directory: directory, items: [try makeItem(for: name, in: directory)], confirmed: false)
+
+        _ = try await executor.execute(plan: plan, grant: makeGrant(for: directory))
+
+        #expect(directory.exists(name))
+        #expect(!directory.exists("已归档"))
+        #expect(await repository.snapshot().records.isEmpty)
+    }
+
+    // MARK: A02
+
+    @Test("A02 目标已有同名文件时不覆盖，当前项跳过")
+    func existingTargetIsNotOverwritten() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("assets.zip", contents: "new-content")
+
+        // 预先在目标位置放一份同名但内容不同的文件。
+        let targetDir = directory.url("已归档/票据")
+        try FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
+        try "existing-content".data(using: .utf8)?.write(to: targetDir.appendingPathComponent(name))
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(
+            repository: repository,
+            access: TemporaryDirectoryAccess()
+        )
+        let item = OperationItem(
+            fileID: UUID(),
+            sourceRelativePath: name,
+            targetRelativePath: "已归档/票据/\(name)",
+            expectedVersion: try FileInspection.version(at: directory.url(name))
+        )
+        let plan = makePlan(directory: directory, items: [item])
+
+        let outcome = try await executor.execute(plan: plan, grant: makeGrant(for: directory))
+
+        // 两份内容都还在：源未被移走，目标保持原内容。
+        #expect(directory.exists(name))
+        #expect(directory.contents(of: "已归档/票据/\(name)") == "existing-content")
+        #expect(directory.contents(of: name) == "new-content")
+        #expect(outcome.plan.items[0].status == .skipped)
+        #expect(outcome.plan.items[0].issue == .targetExists)
+    }
+
+    // MARK: A03
+
+    @Test("A03 预览后文件被修改，旧计划失效并跳过")
+    func changedFileIsSkipped() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("notes.pdf", contents: "original")
+        let item = try makeItem(for: name, in: directory, target: nil)
+
+        // 在确认与执行之间修改文件。
+        try "changed-and-longer".data(using: .utf8)?.write(to: directory.url(name))
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(
+            repository: repository,
+            access: TemporaryDirectoryAccess()
+        )
+        let plan = makePlan(directory: directory, items: [item])
+
+        let outcome = try await executor.execute(plan: plan, grant: makeGrant(for: directory))
+
+        #expect(directory.exists(name))
+        #expect(outcome.plan.items[0].status == .skipped)
+        #expect(outcome.plan.items[0].issue == .sourceChanged)
+    }
+
+    @Test("A03 同名新文件不继承旧身份，计划失效")
+    func replacedFileKeepsOwnIdentity() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("report.pdf", contents: "first")
+        let item = try makeItem(for: name, in: directory)
+
+        // 删除后重建，inode 变化，即便内容长度相同也不能沿用旧决策。
+        try FileManager.default.removeItem(at: directory.url(name))
+        try directory.writeFile(name, contents: "other")
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let outcome = try await executor.execute(
+            plan: makePlan(directory: directory, items: [item]),
+            grant: makeGrant(for: directory)
+        )
+
+        #expect(outcome.plan.items[0].status == .skipped)
+    }
+
+    // MARK: A04
+
+    @Test("A04 路径穿越输入被拒绝，授权根外无变更")
+    func pathTraversalIsRejected() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+
+        let outside = try TestDirectory(name: "outside-\(UUID().uuidString)")
+        defer { outside.cleanup() }
+        try outside.writeFile("secret.txt")
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+
+        let item = OperationItem(
+            fileID: UUID(),
+            sourceRelativePath: "../\(outside.root.lastPathComponent)/secret.txt",
+            targetRelativePath: "已归档/票据/secret.txt",
+            expectedVersion: try FileInspection.version(at: outside.url("secret.txt"))
+        )
+
+        let outcome = try await executor.execute(
+            plan: makePlan(directory: directory, items: [item]),
+            grant: makeGrant(for: directory)
+        )
+
+        #expect(outside.exists("secret.txt"))
+        #expect(!directory.exists("已归档"))
+        #expect(outcome.plan.items[0].status == .skipped)
+    }
+
+    @Test("A04 符号链接不被跟随")
+    func symbolicLinkIsNotFollowed() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let outside = try TestDirectory(name: "target-\(UUID().uuidString)")
+        defer { outside.cleanup() }
+        try outside.writeFile("linked.txt")
+
+        let linkURL = directory.url("link.txt")
+        try FileManager.default.createSymbolicLink(at: linkURL, withDestinationURL: outside.url("linked.txt"))
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+
+        // 用链接本身的身份构造计划，执行时应因不是普通文件而跳过。
+        let item = OperationItem(
+            fileID: UUID(),
+            sourceRelativePath: "link.txt",
+            targetRelativePath: "已归档/票据/link.txt",
+            expectedVersion: try FileInspection.version(at: linkURL)
+        )
+
+        let outcome = try await executor.execute(
+            plan: makePlan(directory: directory, items: [item]),
+            grant: makeGrant(for: directory)
+        )
+
+        #expect(outside.exists("linked.txt"))
+        #expect(directory.exists("link.txt"))
+        #expect(outcome.plan.items[0].status == .skipped)
+    }
+
+    @Test("A04 归档目录被替换成符号链接时拒绝写入")
+    func symlinkedTargetDirectoryIsRejected() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("paper.pdf")
+
+        let outside = try TestDirectory(name: "escape-\(UUID().uuidString)")
+        defer { outside.cleanup() }
+
+        try FileManager.default.createDirectory(
+            at: directory.url("已归档"),
+            withIntermediateDirectories: true
+        )
+        try FileManager.default.createSymbolicLink(
+            at: directory.url("已归档/票据"),
+            withDestinationURL: outside.root
+        )
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let item = try makeItem(for: name, in: directory, target: "已归档/票据/\(name)")
+        let outcome = try await executor.execute(
+            plan: makePlan(directory: directory, items: [item]),
+            grant: makeGrant(for: directory)
+        )
+
+        #expect(outcome.plan.items[0].status == .skipped)
+        #expect(!outside.exists(name))
+        #expect(directory.exists(name))
+    }
+
+    // MARK: A06
+
+    @Test("A06 授权不可用时全部跳过，不触碰文件")
+    func unavailableGrantSkipsEverything() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("doc.pdf")
+        let item = try makeItem(for: name, in: directory)
+
+        struct FailingAccess: DirectoryAccessing {
+            func beginAccess(grant: DirectoryGrant) throws -> GrantAccess {
+                throw DirectoryAccessError.bookmarkStale
+            }
+        }
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(repository: repository, access: FailingAccess())
+        let outcome = try await executor.execute(
+            plan: makePlan(directory: directory, items: [item]),
+            grant: makeGrant(for: directory)
+        )
+
+        #expect(directory.exists(name))
+        #expect(outcome.plan.items[0].status == .skipped)
+        #expect(outcome.plan.items[0].issue == .grantUnavailable)
+    }
+
+    // MARK: A07
+
+    @Test("A07 一批中一项失败，其他项结果仍准确")
+    func partialFailureReportsPerItem() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let firstName = try directory.writeFile("a.pdf")
+        let secondName = try directory.writeFile("b.pdf")
+        let thirdName = try directory.writeFile("c.pdf")
+
+        let mutator = FlakyMutator()
+        mutator.failAtCall = 2
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(
+            repository: repository,
+            mutator: mutator,
+            access: TemporaryDirectoryAccess()
+        )
+
+        let items = [
+            try makeItem(for: firstName, in: directory, target: "已归档/票据/\(firstName)"),
+            try makeItem(for: secondName, in: directory, target: "已归档/票据/\(secondName)"),
+            try makeItem(for: thirdName, in: directory, target: "已归档/票据/\(thirdName)"),
+        ]
+
+        let outcome = try await executor.execute(
+            plan: makePlan(directory: directory, items: items),
+            grant: makeGrant(for: directory)
+        )
+
+        #expect(outcome.plan.items[0].status == .succeeded)
+        #expect(outcome.plan.items[1].status == .failed)
+        #expect(outcome.plan.items[2].status == .succeeded)
+        #expect(outcome.plan.failedCount == 1)
+        #expect(outcome.plan.succeededCount == 2)
+        #expect(outcome.plan.status == .completedWithIssues)
+
+        // 已成功项必须真的落地，失败项留在原位。
+        #expect(directory.exists("已归档/票据/\(firstName)"))
+        #expect(directory.exists(secondName))
+        #expect(directory.exists("已归档/票据/\(thirdName)"))
+    }
+
+    // MARK: 停止
+
+    @Test("A07 执行中停止只阻止后续项，已成功项保留")
+    func stopOnlyBlocksRemainingItems() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let firstName = try directory.writeFile("1.pdf")
+        let secondName = try directory.writeFile("2.pdf")
+
+        let mutator = FlakyMutator()
+        mutator.delayPerMove = 0.15
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(
+            repository: repository,
+            mutator: mutator,
+            access: TemporaryDirectoryAccess()
+        )
+
+        let items = [
+            try makeItem(for: firstName, in: directory, target: "已归档/票据/\(firstName)"),
+            try makeItem(for: secondName, in: directory, target: "已归档/票据/\(secondName)"),
+        ]
+
+        let task = Task {
+            try await executor.execute(
+                plan: makePlan(directory: directory, items: items),
+                grant: makeGrant(for: directory)
+            )
+        }
+
+        // 在第一项执行期间请求停止：第一项应完成，第二项不执行。
+        try await Task.sleep(for: .milliseconds(60))
+        executor.stopFlag.set()
+
+        let outcome = try await task.value
+
+        #expect(outcome.stoppedByUser)
+        #expect(outcome.plan.items[0].status == .succeeded)
+        #expect(outcome.plan.items[1].status == .skipped)
+        #expect(outcome.plan.items[1].issue == .userStopped)
+        #expect(directory.exists("已归档/票据/\(firstName)"))
+        #expect(directory.exists(secondName))
+    }
+
+    // MARK: A08
+
+    @Test("A08 记账失败后停止后续项，不执行剩余文件")
+    func loggingFailureStopsFurtherItems() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let firstName = try directory.writeFile("x.pdf")
+        let secondName = try directory.writeFile("y.pdf")
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+
+        // 计划落盘成功后立刻让仓储失败，模拟"执行中记账失败"。
+        let items = [
+            try makeItem(for: firstName, in: directory, target: "已归档/票据/\(firstName)"),
+            try makeItem(for: secondName, in: directory, target: "已归档/票据/\(secondName)"),
+        ]
+        let plan = makePlan(directory: directory, items: items)
+
+        // 先放行 updatePlan(running)，之后所有写入失败。
+        repository.failWrites = false
+        let task = Task {
+            try await executor.execute(plan: plan, grant: makeGrant(for: directory))
+        }
+        // 给执行器一点时间进入第一项后关闭写入。
+        try await Task.sleep(for: .milliseconds(120))
+        repository.failWrites = true
+
+        let outcome = try await task.value
+
+        // 无论失败发生在第几项，都必须满足：不出现"两项都移动成功但只记一件"。
+        let snapshot = await repository.snapshot()
+        let movedFirst = directory.exists("已归档/票据/\(firstName)")
+        let movedSecond = directory.exists("已归档/票据/\(secondName)")
+        if outcome.abortedByLoggingFailure {
+            #expect(!(movedFirst && movedSecond))
+        }
+        #expect(snapshot.plans.contains { $0.id == plan.id })
+    }
+
+    // MARK: 重复点击
+
+    @Test("M3 同一计划重复提交不会重复处理")
+    func samePlanExecutesOnce() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("once.pdf")
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let plan = makePlan(
+            directory: directory,
+            items: [try makeItem(for: name, in: directory, target: "已归档/票据/\(name)")]
+        )
+
+        _ = try await executor.execute(plan: plan, grant: makeGrant(for: directory))
+        let second = try await executor.execute(plan: plan, grant: makeGrant(for: directory))
+
+        #expect(second.plan.succeededCount == 0)
+        let records = await repository.snapshot().records
+        #expect(records.count == 1)
+        #expect(directory.exists("已归档/票据/\(name)"))
+    }
+
+    // MARK: 废纸篓
+
+    @Test("M3 移到废纸篓记录返回位置，且源文件离开原位")
+    func trashRecordsResultingPath() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("junk.tmp")
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let item = OperationItem(
+            fileID: UUID(),
+            sourceRelativePath: name,
+            targetRelativePath: nil,
+            expectedVersion: try FileInspection.version(at: directory.url(name))
+        )
+
+        let outcome = try await executor.execute(
+            plan: makePlan(directory: directory, items: [item], action: .trash, categoryID: nil),
+            grant: makeGrant(for: directory)
+        )
+
+        #expect(!directory.exists(name))
+        #expect(outcome.plan.items[0].status == .succeeded)
+        let record = await repository.snapshot().records.first
+        #expect(record?.resultingTrashPath != nil)
+        // 清理：把移到废纸篓的测试文件删掉，避免堆在真实废纸篓。
+        if let path = record?.resultingTrashPath {
+            try? FileManager.default.removeItem(atPath: path)
+        }
+    }
+
+    // MARK: 归档目录创建
+
+    @Test("M3 归档目录只在确认后创建，且类别目录正确")
+    func archiveCreatesCategoryDirectory() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("invoice.pdf")
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let item = try makeItem(for: name, in: directory, target: "已归档/票据/\(name)")
+
+        _ = try await executor.execute(
+            plan: makePlan(directory: directory, items: [item], categoryID: ArchiveCategories.receipts.id),
+            grant: makeGrant(for: directory)
+        )
+
+        #expect(directory.exists("已归档/票据/\(name)"))
+        #expect(!directory.exists(name))
+    }
+}

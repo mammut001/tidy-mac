@@ -1,0 +1,280 @@
+import Foundation
+
+// MARK: - 动作类型
+
+/// 第一版只支持两种文件变更。二者必须分开提交，不存在含义模糊的"清理"。
+enum OperationAction: String, Sendable, Codable {
+    /// 移动到授权目录内的 `已归档/<类别>`。
+    case archive
+    /// 移到系统废纸篓。
+    case trash
+    /// 恢复：把已归档文件移回原位置。
+    case restore
+    /// 从废纸篓恢复到原位置。源路径在授权目录之外，需单独校验。
+    case restoreFromTrash
+
+    var localizedName: String {
+        switch self {
+        case .archive: "归档"
+        case .trash: "移到废纸篓"
+        case .restore: "恢复"
+        case .restoreFromTrash: "从废纸篓恢复"
+        }
+    }
+
+    var isRestore: Bool {
+        self == .restore || self == .restoreFromTrash
+    }
+
+    /// 同一批次只允许一种动作。
+    var isDestructiveToLocation: Bool { !isRestore }
+}
+
+// MARK: - 计划状态
+
+enum PlanStatus: String, Sendable, Codable {
+    case draft
+    case confirmed
+    case running
+    case completed
+    case completedWithIssues
+    /// 用户取消或执行器拒绝继续。
+    case cancelled
+}
+
+enum ItemStatus: String, Sendable, Codable {
+    case prepared
+    case executing
+    case succeeded
+    case skipped
+    case failed
+    /// 崩溃或记账失败后状态不明，必须由用户或启动核对处理。
+    case needsReconciliation
+}
+
+// MARK: - 失败原因
+
+/// 逐项失败／跳过原因。文案在界面层本地化，日志保留稳定代码。
+enum OperationIssue: String, Sendable, Codable, CaseIterable {
+    case sourceMissing
+    case sourceChanged
+    case identityUnavailable
+    case notRegularFile
+    case targetExists
+    case targetDirectoryUnavailable
+    case pathEscapesGrant
+    case symbolicLinkChain
+    case grantUnavailable
+    case permissionDenied
+    case userStopped
+    case unknown
+
+    var localizedDescription: String {
+        switch self {
+        case .sourceMissing: "源文件已不在原位"
+        case .sourceChanged: "文件在确认后发生变化"
+        case .identityUnavailable: "无法确认文件身份"
+        case .notRegularFile: "不是普通文件"
+        case .targetExists: "目标位置已有同名文件，已跳过"
+        case .targetDirectoryUnavailable: "无法创建或访问目标目录"
+        case .pathEscapesGrant: "路径超出授权范围"
+        case .symbolicLinkChain: "路径中包含符号链接"
+        case .grantUnavailable: "目录授权不可用，请重新授权"
+        case .permissionDenied: "没有写入权限"
+        case .userStopped: "已按你的要求停止"
+        case .unknown: "未知错误"
+        }
+    }
+}
+
+// MARK: - 计划条目
+
+struct OperationItem: Identifiable, Hashable, Sendable, Codable {
+    let id: UUID
+    let fileID: UUID
+    let sourceRelativePath: String
+    /// 预期目标相对路径；trash 动作为 nil（位置由系统决定）。
+    let targetRelativePath: String?
+    let expectedVersion: FileVersion
+    var status: ItemStatus
+    var issue: OperationIssue?
+    /// 实际完成后的相对路径（归档）或系统返回的废纸篓路径（可能不可再访问）。
+    var actualRelativePath: String?
+    var actualTrashPath: String?
+    /// 废纸篓位置的访问书签（若系统允许创建）。
+    var trashBookmark: Data?
+    var startedAt: Date?
+    var finishedAt: Date?
+
+    init(
+        id: UUID = UUID(),
+        fileID: UUID,
+        sourceRelativePath: String,
+        targetRelativePath: String?,
+        expectedVersion: FileVersion,
+        status: ItemStatus = .prepared,
+        issue: OperationIssue? = nil,
+        actualRelativePath: String? = nil,
+        actualTrashPath: String? = nil,
+        trashBookmark: Data? = nil,
+        startedAt: Date? = nil,
+        finishedAt: Date? = nil
+    ) {
+        self.id = id
+        self.fileID = fileID
+        self.sourceRelativePath = sourceRelativePath
+        self.targetRelativePath = targetRelativePath
+        self.expectedVersion = expectedVersion
+        self.status = status
+        self.issue = issue
+        self.actualRelativePath = actualRelativePath
+        self.actualTrashPath = actualTrashPath
+        self.trashBookmark = trashBookmark
+        self.startedAt = startedAt
+        self.finishedAt = finishedAt
+    }
+
+    var isResolved: Bool {
+        switch status {
+        case .succeeded, .skipped, .failed: true
+        case .prepared, .executing, .needsReconciliation: false
+        }
+    }
+}
+
+// MARK: - 计划
+
+/// 操作计划。`confirmed` 表示用户在应用内确认了明确列表，
+/// 不是代码里设一个布尔值来代替授权。
+struct OperationPlan: Identifiable, Hashable, Sendable, Codable {
+    let id: UUID
+    let grantID: UUID
+    let action: OperationAction
+    /// 归档目标类别；其他动作为 nil。
+    let targetCategoryID: String?
+    /// 恢复操作指回被恢复的原始记录 ID，用于阻止重复恢复。
+    let restoresRecordID: UUID?
+    var items: [OperationItem]
+    var status: PlanStatus
+    let createdAt: Date
+    var confirmedAt: Date?
+    var finishedAt: Date?
+
+    init(
+        id: UUID = UUID(),
+        grantID: UUID,
+        action: OperationAction,
+        targetCategoryID: String?,
+        restoresRecordID: UUID? = nil,
+        items: [OperationItem],
+        status: PlanStatus = .draft,
+        createdAt: Date,
+        confirmedAt: Date? = nil,
+        finishedAt: Date? = nil
+    ) {
+        self.id = id
+        self.grantID = grantID
+        self.action = action
+        self.targetCategoryID = targetCategoryID
+        self.restoresRecordID = restoresRecordID
+        self.items = items
+        self.status = status
+        self.createdAt = createdAt
+        self.confirmedAt = confirmedAt
+        self.finishedAt = finishedAt
+    }
+
+    var succeededCount: Int { items.filter { $0.status == .succeeded }.count }
+    var skippedCount: Int { items.filter { $0.status == .skipped }.count }
+    var failedCount: Int { items.filter { $0.status == .failed }.count }
+    var pendingReconciliationCount: Int {
+        items.filter { $0.status == .needsReconciliation }.count
+    }
+
+    /// 执行结束后批次不可追加，状态由逐项结果决定。
+    func finalStatus() -> PlanStatus {
+        if pendingReconciliationCount > 0 { return .completedWithIssues }
+        if failedCount > 0 || skippedCount > 0 { return .completedWithIssues }
+        return .completed
+    }
+}
+
+// MARK: - 操作记录
+
+/// 操作记录既是历史查询来源，也是恢复入口。
+/// 日志先落盘再动文件；恢复基于这里的实际路径与版本。
+struct OperationRecord: Identifiable, Hashable, Sendable, Codable {
+    let id: UUID
+    let planID: UUID
+    let itemID: UUID
+    let fileID: UUID
+    let grantID: UUID
+    let action: OperationAction
+    let originalRelativePath: String
+    let originalDisplayName: String
+    let resultingRelativePath: String?
+    let resultingTrashPath: String?
+    /// 废纸篓位置的 security-scoped bookmark。
+    ///
+    /// M0 实测：沙盒应用重启后可通过该书记读取废纸篓文件
+    /// （见 docs/TECH-SPIKE.md）。即使如此，恢复仍按记录逐项校验，
+    /// 不承诺永久可撤销 —— 废纸篓被清空后书签也会失效。
+    let trashBookmark: Data?
+    let versionBefore: FileVersion
+    let versionAfter: FileVersion?
+    let categoryID: String?
+    let status: ItemStatus
+    let issue: OperationIssue?
+    let recordedAt: Date
+    /// 恢复记录指回原始操作。
+    let restoresRecordID: UUID?
+
+    init(
+        id: UUID = UUID(),
+        planID: UUID,
+        itemID: UUID,
+        fileID: UUID,
+        grantID: UUID,
+        action: OperationAction,
+        originalRelativePath: String,
+        originalDisplayName: String,
+        resultingRelativePath: String?,
+        resultingTrashPath: String?,
+        trashBookmark: Data? = nil,
+        versionBefore: FileVersion,
+        versionAfter: FileVersion?,
+        categoryID: String?,
+        status: ItemStatus,
+        issue: OperationIssue?,
+        recordedAt: Date,
+        restoresRecordID: UUID? = nil
+    ) {
+        self.id = id
+        self.planID = planID
+        self.itemID = itemID
+        self.fileID = fileID
+        self.grantID = grantID
+        self.action = action
+        self.originalRelativePath = originalRelativePath
+        self.originalDisplayName = originalDisplayName
+        self.resultingRelativePath = resultingRelativePath
+        self.resultingTrashPath = resultingTrashPath
+        self.trashBookmark = trashBookmark
+        self.versionBefore = versionBefore
+        self.versionAfter = versionAfter
+        self.categoryID = categoryID
+        self.status = status
+        self.issue = issue
+        self.recordedAt = recordedAt
+        self.restoresRecordID = restoresRecordID
+    }
+
+    var isRestorable: Bool {
+        guard status == .succeeded else { return false }
+        return action == .archive && resultingRelativePath != nil
+    }
+
+    var currentRelativePath: String? {
+        resultingRelativePath ?? originalRelativePath
+    }
+}

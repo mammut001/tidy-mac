@@ -1,0 +1,255 @@
+import Foundation
+import UniformTypeIdentifiers
+
+/// 访问授权目录的能力抽象。
+///
+/// 真实实现负责 security-scoped bookmark 的解析与 start/stopAccessing；
+/// 测试可以直接传入临时目录。
+protocol DirectoryAccessing: Sendable {
+    /// 解析授权并开始访问。返回可用于枚举的根 URL。
+    func beginAccess(grant: DirectoryGrant) throws -> GrantAccess
+}
+
+/// 一次访问会话。必须 `end()` 释放 security scope。
+final class GrantAccess: @unchecked Sendable {
+    let rootURL: URL
+    private let release: @Sendable () -> Void
+    private let lock = NSLock()
+    private var isEnded = false
+
+    init(rootURL: URL, release: @escaping @Sendable () -> Void) {
+        self.rootURL = rootURL
+        self.release = release
+    }
+
+    func end() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !isEnded else { return }
+        isEnded = true
+        release()
+    }
+
+    deinit {
+        release()
+    }
+}
+
+enum DirectoryAccessError: Error, Equatable {
+    case bookmarkResolutionFailed
+    case bookmarkStale
+    case rootMissing
+    case rootNotDirectory
+    case denied
+}
+
+// MARK: - 扫描器
+
+struct ScanOptions: Sendable {
+    /// 稳定性观察间隔。两次元数据观察之间等待该时长。
+    var stabilityInterval: Duration
+    /// 判定为"下载中"的文件，保留在跳过列表。
+    var detectTemporaryDownloads: Bool
+
+    static func defaultOptions(_ thresholds: AppThresholds = .default) -> ScanOptions {
+        ScanOptions(
+            stabilityInterval: thresholds.stabilityObservationInterval,
+            detectTemporaryDownloads: true
+        )
+    }
+}
+
+/// 顶层扫描器。
+///
+/// 职责边界：
+/// - 只做元数据枚举，不读取正文，不展开压缩包，不触发云端下载。
+/// - 只列出顶层普通文件；文件夹、包、符号链接明确跳过并给出原因。
+/// - 对每个候选文件做两次元数据观察，两次之间发生变化则跳过，留待下次检查。
+final class DirectoryScanner: Sendable {
+    private let thresholds: AppThresholds
+    private let clock: any DateProviding
+
+    init(thresholds: AppThresholds = .default, clock: any DateProviding = SystemDateProvider()) {
+        self.thresholds = thresholds
+        self.clock = clock
+    }
+
+    struct ScanOutput: Sendable {
+        var records: [FileRecord]
+        var skipped: [SkippedItem]
+        var listedFiles: Int
+        var wasCancelled: Bool
+    }
+
+    /// 扫描授权根目录的顶层。
+    ///
+    /// - Parameters:
+    ///   - root: 已开始访问的根 URL。
+    ///   - grantID: 记录归属。
+    ///   - existing: 已有记录，用于保留 `firstSeenAt` 与稳定 ID。
+    ///   - isCancelled: 取消检查闭包；取消后不再写入任何结果。
+    func scan(
+        root: URL,
+        grantID: UUID,
+        existing: [FileRecord],
+        options: ScanOptions,
+        progress: (@Sendable (Int) -> Void)? = nil,
+        isCancelled: @Sendable () -> Bool
+    ) throws -> ScanOutput {
+        let standardizedRoot = root.standardizedFileURL
+
+        let contents: [URL]
+        do {
+            contents = try FileManager.default.contentsOfDirectory(
+                at: standardizedRoot,
+                includingPropertiesForKeys: [
+                    .isDirectoryKey,
+                    .isSymbolicLinkKey,
+                    .isPackageKey,
+                    .contentTypeKey,
+                    .fileSizeKey,
+                    .isUbiquitousItemKey,
+                    .ubiquitousItemDownloadingStatusKey,
+                ],
+                options: [.skipsSubdirectoryDescendants]
+            )
+        } catch {
+            throw DirectoryAccessError.denied
+        }
+
+        var existingByPath = Dictionary(
+            uniqueKeysWithValues: existing.filter { $0.grantID == grantID }.map { ($0.relativePath, $0) }
+        )
+
+        var records: [FileRecord] = []
+        var skipped: [SkippedItem] = []
+        var listed = 0
+
+        for url in contents.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            if isCancelled() {
+                return ScanOutput(records: [], skipped: skipped, listedFiles: listed, wasCancelled: true)
+            }
+
+            let name = url.lastPathComponent
+
+            if FileInspection.isHidden(at: url) {
+                skipped.append(SkippedItem(relativePath: name, reason: .hidden))
+                continue
+            }
+            if name == ArchiveCategories.archiveRootName {
+                skipped.append(SkippedItem(relativePath: name, reason: .archiveFolder))
+                continue
+            }
+            if options.detectTemporaryDownloads, FileInspection.isTemporaryDownload(at: url) {
+                skipped.append(SkippedItem(relativePath: name, reason: .temporaryDownload))
+                continue
+            }
+
+            let fileType: FileType
+            do {
+                fileType = try FileInspection.fileType(at: url)
+            } catch {
+                skipped.append(SkippedItem(relativePath: name, reason: .unreadable))
+                continue
+            }
+
+            switch fileType {
+            case .symlink:
+                skipped.append(SkippedItem(relativePath: name, reason: .symbolicLink))
+                continue
+            case .directory:
+                let reason: SkipReason = FileInspection.isPackage(at: url) ? .package : .directory
+                skipped.append(SkippedItem(relativePath: name, reason: reason))
+                continue
+            case .other:
+                skipped.append(SkippedItem(relativePath: name, reason: .other))
+                continue
+            case .regular:
+                break
+            }
+
+            if FileInspection.isCloudPlaceholder(at: url) {
+                skipped.append(SkippedItem(relativePath: name, reason: .cloudPlaceholder))
+                continue
+            }
+
+            guard FileInspection.isReadable(at: url) else {
+                skipped.append(SkippedItem(relativePath: name, reason: .unreadable))
+                continue
+            }
+
+            // 第一次元数据观察
+            let firstVersion: FileVersion
+            do {
+                firstVersion = try FileInspection.version(at: url)
+            } catch {
+                skipped.append(SkippedItem(relativePath: name, reason: .unreadable))
+                continue
+            }
+
+            // 稳定性检查：间隔后再观察一次，大小与修改时间必须一致。
+            Thread.sleep(forTimeInterval: max(0, options.stabilityInterval.seconds))
+            if isCancelled() {
+                return ScanOutput(records: [], skipped: skipped, listedFiles: listed, wasCancelled: true)
+            }
+
+            let secondVersion: FileVersion
+            do {
+                secondVersion = try FileInspection.version(at: url)
+            } catch {
+                skipped.append(SkippedItem(relativePath: name, reason: .unreadable))
+                continue
+            }
+
+            let isStable = firstVersion.size == secondVersion.size
+                && firstVersion.modifiedAt == secondVersion.modifiedAt
+                && firstVersion.identity == secondVersion.identity
+
+            guard isStable else {
+                // 仍在写入或正在被替换，本次不建档，下次再检查。
+                skipped.append(SkippedItem(relativePath: name, reason: .unstable))
+                continue
+            }
+
+            if options.detectTemporaryDownloads, FileInspection.isTemporaryDownload(at: url) {
+                skipped.append(SkippedItem(relativePath: name, reason: .temporaryDownload))
+                continue
+            }
+
+            listed += 1
+            progress?(listed)
+
+            let existingRecord = existingByPath[name]
+            let record = FileRecord(
+                id: existingRecord?.id ?? UUID(),
+                grantID: grantID,
+                relativePath: name,
+                displayName: name,
+                version: secondVersion,
+                contentTypeIdentifier: FileInspection.contentType(at: url)?.identifier,
+                byteCount: secondVersion.size,
+                // firstSeenAt 必须保留原值，刷新不能改成当前时间。
+                firstSeenAt: existingRecord?.firstSeenAt ?? clock.now,
+                lastSeenAt: clock.now,
+                archivedRelativePath: existingRecord?.archivedRelativePath,
+                isPresentAtSource: true
+            )
+            records.append(record)
+            existingByPath[name] = record
+        }
+
+        return ScanOutput(
+            records: records,
+            skipped: skipped,
+            listedFiles: listed,
+            wasCancelled: false
+        )
+    }
+}
+
+extension Duration {
+    var seconds: Double {
+        let components = self.components
+        return Double(components.seconds) + Double(components.attoseconds) / 1e18
+    }
+}

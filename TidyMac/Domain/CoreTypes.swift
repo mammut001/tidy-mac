@@ -1,0 +1,192 @@
+import Foundation
+
+// MARK: - 时钟
+
+/// 可注入的时钟。时间边界（7 天保留、提醒到期）必须能用固定时钟测试。
+protocol DateProviding: Sendable {
+    var now: Date { get }
+}
+
+struct SystemDateProvider: DateProviding, Sendable {
+    var now: Date { Date() }
+}
+
+/// 测试用时钟。
+final class MutableDateProvider: DateProviding, @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: Date
+
+    init(_ start: Date = Date(timeIntervalSince1970: 1_800_000_000)) {
+        current = start
+    }
+
+    var now: Date {
+        lock.lock()
+        defer { lock.unlock() }
+        return current
+    }
+
+    func advance(by interval: TimeInterval) {
+        lock.lock()
+        defer { lock.unlock() }
+        current = current.addingTimeInterval(interval)
+    }
+
+    func set(_ date: Date) {
+        lock.lock()
+        defer { lock.unlock() }
+        current = date
+    }
+}
+
+// MARK: - 文件身份与版本
+
+/// 文件系统身份。用设备号 + inode 表示，比文件名可靠。
+/// 身份相同说明仍是"同一个文件"；文件名被复用不代表身份不变。
+struct FileIdentity: Hashable, Sendable, Codable {
+    let deviceID: UInt64
+    let fileID: UInt64
+}
+
+/// 文件版本快照。
+///
+/// 注意：这是元数据快照，不能证明文件内容完全相同，也不等价于内容哈希。
+/// 它只用于判断"建议是否已经失效"，执行前仍必须重新读取实际状态。
+struct FileVersion: Hashable, Sendable, Codable {
+    var identity: FileIdentity
+    var size: Int64
+    var modifiedAt: Date
+    var statusChangedAt: Date
+
+    var identityMatches: (FileVersion) -> Bool {
+        { other in self.identity == other.identity }
+    }
+}
+
+// MARK: - 授权目录
+
+enum GrantStatus: String, Sendable, Codable {
+    /// 书签可解析，目录可读写。
+    case active
+    /// 书签存在但解析失败，需要用户重新授权。
+    case stale
+    /// 用户或系统拒绝访问。
+    case denied
+}
+
+struct DirectoryGrant: Identifiable, Hashable, Sendable, Codable {
+    let id: UUID
+    var bookmark: Data
+    var displayPath: String
+    var rootIdentity: FileIdentity?
+    var createdAt: Date
+    var lastVerifiedAt: Date?
+    var status: GrantStatus
+
+    init(
+        id: UUID = UUID(),
+        bookmark: Data,
+        displayPath: String,
+        rootIdentity: FileIdentity? = nil,
+        createdAt: Date,
+        lastVerifiedAt: Date? = nil,
+        status: GrantStatus = .active
+    ) {
+        self.id = id
+        self.bookmark = bookmark
+        self.displayPath = displayPath
+        self.rootIdentity = rootIdentity
+        self.createdAt = createdAt
+        self.lastVerifiedAt = lastVerifiedAt
+        self.status = status
+    }
+}
+
+// MARK: - 文件记录
+
+/// 索引中的文件记录。`firstSeenAt` 一旦写入不再改动，
+/// 刷新或"保留"都不能把它改成当前时间。
+struct FileRecord: Identifiable, Hashable, Sendable, Codable {
+    let id: UUID
+    var grantID: UUID
+    /// 相对于授权根目录的路径。只处理顶层普通文件，因此通常等于文件名。
+    var relativePath: String
+    var displayName: String
+    var version: FileVersion
+    var contentTypeIdentifier: String?
+    var byteCount: Int64
+    let firstSeenAt: Date
+    var lastSeenAt: Date
+    /// 归档后的相对路径（相对授权根）。仍存在的原始文件此值为 nil。
+    var archivedRelativePath: String?
+    /// 文件是否仍在原始位置。
+    var isPresentAtSource: Bool
+
+    var isArchived: Bool { archivedRelativePath != nil }
+}
+
+// MARK: - 顶层检查结果
+
+enum SkipReason: String, Sendable, Codable, CaseIterable {
+    case hidden
+    case directory
+    case package
+    case symbolicLink
+    case temporaryDownload
+    case cloudPlaceholder
+    case unreadable
+    case unstable
+    case archiveFolder
+    case other
+
+    var localizedDescription: String {
+        switch self {
+        case .hidden: "隐藏项目"
+        case .directory: "文件夹"
+        case .package: "应用包或文稿包"
+        case .symbolicLink: "符号链接"
+        case .temporaryDownload: "下载中的临时文件"
+        case .cloudPlaceholder: "云端占位项（不会自动下载）"
+        case .unreadable: "无法读取"
+        case .unstable: "状态仍在变化，下次再检查"
+        case .archiveFolder: "Tidy Mac 归档目录"
+        case .other: "其他不支持的项目"
+        }
+    }
+}
+
+struct SkippedItem: Identifiable, Hashable, Sendable, Codable {
+    let relativePath: String
+    let reason: SkipReason
+
+    var id: String { relativePath }
+}
+
+/// 一次扫描的结果摘要。
+struct ScanSummary: Sendable, Hashable {
+    var startedAt: Date
+    var finishedAt: Date
+    var listedFiles: Int
+    var addedRecords: Int
+    var updatedRecords: Int
+    var skipped: [SkippedItem]
+    var wasCancelled: Bool
+
+    static func empty(at date: Date) -> ScanSummary {
+        ScanSummary(
+            startedAt: date,
+            finishedAt: date,
+            listedFiles: 0,
+            addedRecords: 0,
+            updatedRecords: 0,
+            skipped: [],
+            wasCancelled: false
+        )
+    }
+
+    var duration: TimeInterval { finishedAt.timeIntervalSince(startedAt) }
+
+    func skippedCount(for reason: SkipReason) -> Int {
+        skipped.filter { $0.reason == reason }.count
+    }
+}

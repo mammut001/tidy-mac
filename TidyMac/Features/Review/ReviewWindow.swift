@@ -1,0 +1,866 @@
+import SwiftUI
+import QuickLookUI
+import AppKit
+import UniformTypeIdentifiers
+
+/// 整理窗口：建议分类、文件列表与预览详情。
+struct ReviewWindow: View {
+    @Environment(AppModel.self) private var model
+
+    @State private var selection: Set<UUID> = []
+    @State private var focusedItemID: UUID?
+    @State private var categoryOverrides: [UUID: String] = [:]
+    @State private var filter: Filter = .all
+    @State private var searchText = ""
+    @State private var showingArchiveConfirmation = false
+    @State private var showingTrashConfirmation = false
+    @State private var pendingPlan: OperationPlan?
+    @State private var showingResult = false
+    @State private var lastOutcome: ExecutionOutcome?
+    @State private var previewURL: URL?
+
+    enum Filter: String, CaseIterable, Identifiable {
+        case all, temporary, archivable, needsDecision, suppressed
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .all: "全部"
+            case .temporary: "安装包与压缩包"
+            case .archivable: "可归档"
+            case .needsDecision: "需要判断"
+            case .suppressed: "已忽略或稍后"
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationSplitView {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
+        } detail: {
+            detailPane
+        }
+        .frame(minWidth: 860, minHeight: 560)
+        .navigationTitle("整理建议")
+        .toolbar { toolbarContent }
+        .searchable(text: $searchText, placement: .sidebar, prompt: "搜索文件名")
+        .confirmationDialog(
+            "确认归档所选文件？",
+            isPresented: $showingArchiveConfirmation,
+            titleVisibility: .visible
+        ) {
+            if let plan = pendingPlan {
+                Button("归档 \(plan.items.count) 项") {
+                    runPlan(plan)
+                }
+                Button("取消", role: .cancel) { pendingPlan = nil }
+            }
+        } message: {
+            Text("文件会移动到该目录内的「已归档」子目录。重名文件会被跳过，不会覆盖。")
+        }
+        .confirmationDialog(
+            "确认移到废纸篓？",
+            isPresented: $showingTrashConfirmation,
+            titleVisibility: .visible
+        ) {
+            if let plan = pendingPlan {
+                Button("移到废纸篓 \(plan.items.count) 项", role: .destructive) {
+                    runPlan(plan)
+                }
+                Button("取消", role: .cancel) { pendingPlan = nil }
+            }
+        } message: {
+            Text("文件会进入系统废纸篓。之后能否在应用内恢复取决于系统返回的访问权限。")
+        }
+        .sheet(isPresented: $showingResult) {
+            if let outcome = lastOutcome {
+                ResultSheet(outcome: outcome) {
+                    showingResult = false
+                    selection.removeAll()
+                    refreshPreview()
+                }
+            }
+        }
+        .onChange(of: model.reviewItems.map(\.file.version)) { _, _ in
+            // 扫描或执行后，清掉不再存在的选中项与覆盖。
+            let validIDs = Set(model.reviewItems.map(\.id))
+            selection = selection.intersection(validIDs)
+            categoryOverrides = categoryOverrides.filter { validIDs.contains($0.key) }
+            refreshPreview()
+        }
+    }
+
+    // MARK: 侧边栏
+
+    private var sidebar: some View {
+        List(selection: $filter) {
+            Section("分类") {
+                ForEach(Filter.allCases) { value in
+                    Label {
+                        HStack {
+                            Text(value.title)
+                            Spacer()
+                            Text("\(count(for: value))")
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                    } icon: {
+                        Image(systemName: icon(for: value))
+                    }
+                    .tag(value)
+                }
+            }
+        }
+        .listStyle(.sidebar)
+    }
+
+    private func icon(for filter: Filter) -> String {
+        switch filter {
+        case .all: "tray.full"
+        case .temporary: "shippingbox"
+        case .archivable: "archivebox"
+        case .needsDecision: "questionmark.circle"
+        case .suppressed: "moon.zzz"
+        }
+    }
+
+    // MARK: 详情
+
+    private var detailPane: some View {
+        VStack(spacing: 0) {
+            if let banner = model.banner {
+                BannerView(banner: banner) {
+                    model.banner = nil
+                }
+            }
+
+            if model.reviewItems.isEmpty {
+                emptyState
+            } else {
+                HSplitView {
+                    itemList
+                        .frame(minWidth: 380)
+                    previewPane
+                        .frame(minWidth: 300)
+                }
+            }
+
+            Divider()
+            actionBar
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 12) {
+            Spacer()
+            Image(systemName: model.grant == nil ? "folder.badge.questionmark" : "checkmark.circle")
+                .font(.system(size: 40))
+                .foregroundStyle(.tertiary)
+            Text(model.grant == nil ? "还没有授权目录" : "暂时没有需要处理的项目")
+                .font(.title3)
+            if model.grant == nil {
+                Text("选择一个下载目录。Tidy Mac 只在这个目录内工作，执行前先让你确认。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 340)
+                Button {
+                    chooseDirectory()
+                } label: {
+                    Label("选择目录", systemImage: "folder.badge.plus")
+                }
+                .controlSize(.large)
+                .padding(.top, 4)
+            } else {
+                Text("下载新文件后，可以从菜单栏重新扫描。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func chooseDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = false
+        panel.message = "选择要整理的下载目录"
+        panel.prompt = "授权"
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await model.authorize(url: url) }
+    }
+
+    private var itemList: some View {
+        List(selection: $focusedItemID) {
+            ForEach(groupedItems, id: \.title) { group in
+                Section {
+                    ForEach(group.items) { item in
+                        ReviewRow(
+                            item: item,
+                            categoryOverride: categoryOverrides[item.id],
+                            isSelected: selection.contains(item.id),
+                            isFocused: focusedItemID == item.id,
+                            onToggleSelection: { toggleSelection(item) },
+                            onFocus: {
+                                focusedItemID = item.id
+                                refreshPreview()
+                            }
+                        )
+                        .tag(item.id)
+                    }
+                } header: {
+                    Text("\(group.title) · \(group.items.count) 项")
+                }
+            }
+        }
+        .listStyle(.inset)
+        .onChange(of: focusedItemID) { _, _ in refreshPreview() }
+    }
+
+    // MARK: 预览
+
+    private var previewPane: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let item = focusedItem {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(item.file.displayName)
+                            .font(.headline)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        metadataGrid(for: item)
+
+                        Divider()
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("依据")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(item.suggestion.rationale)
+                                .font(.callout)
+                                .fixedSize(horizontal: false, vertical: true)
+                            provenanceBadge(for: item.suggestion)
+                        }
+
+                        Divider()
+
+                        categoryPicker(for: item)
+
+                        if item.suppression != nil {
+                            suppressionNotice(for: item)
+                        }
+
+                        quickLookSection(for: item)
+                    }
+                    .padding(16)
+                }
+                .background(.background)
+            } else {
+                ContentUnavailableView(
+                    "选择一个文件",
+                    systemImage: "doc.text.magnifyingglass",
+                    description: Text("查看建议、大小和去向。")
+                )
+            }
+        }
+    }
+
+    private func metadataGrid(for item: ReviewItem) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            // 只有存在可靠来源时才写"下载于"；第一版一律使用首次发现时间。
+            detailRow("首次发现", AppModel.relativeDateText(item.file.firstSeenAt))
+            detailRow("大小", FileInspection.formatBytes(item.file.byteCount))
+            if let type = item.file.contentTypeIdentifier,
+               let utType = UTType(type) {
+                detailRow("类型", utType.localizedDescription ?? type)
+            }
+            if !model.isBeyondBuffer(item) {
+                detailRow("状态", "刚发现，仍在缓冲期内")
+            }
+        }
+    }
+
+    private func detailRow(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 60, alignment: .leading)
+            Text(value)
+                .font(.caption)
+                .textSelection(.enabled)
+        }
+    }
+
+    private func provenanceBadge(for suggestion: Suggestion) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: suggestion.source == .model ? "sparkles" : "text.badge.checkmark")
+                .font(.caption2)
+            Text(suggestion.source == .model ? "由本地模型推测" : "来自规则判断")
+                .font(.caption2)
+        }
+        .foregroundStyle(.secondary)
+    }
+
+    private func categoryPicker(for item: ReviewItem) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("归档到")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if item.suggestion.kind == .needsReview && categoryOverrides[item.id] == nil && !item.canArchive {
+                Text("这个文件的用途不明确。选择一个类别后才会参与归档。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Picker("归档类别", selection: Binding(
+                get: { categoryOverrides[item.id] ?? item.suggestion.kind.categoryID ?? "" },
+                set: { categoryOverrides[item.id] = $0.isEmpty ? nil : $0 }
+            )) {
+                Text("不归档").tag("")
+                ForEach(ArchiveCategories.all) { category in
+                    Text(category.displayName).tag(category.id)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .disabled(item.suppression != nil)
+        }
+    }
+
+    private func suppressionNotice(for item: ReviewItem) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "moon.zzz")
+            switch item.suppression {
+            case .keep: Text("这次保留，7 天内不再提示")
+            case .snooze: Text("已稍后提醒，到期后会重新出现")
+            case .ignore: Text("始终忽略这个文件")
+            case .none: EmptyView()
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+
+    private func quickLookSection(for item: ReviewItem) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("预览")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    openInFinder(item)
+                } label: {
+                    Label("在 Finder 中显示", systemImage: "folder")
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+            }
+
+            if let previewURL {
+                QuickLookPreview(url: previewURL)
+                    .frame(height: 260)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8)
+                            .strokeBorder(.quaternary)
+                    }
+            } else {
+                Text("无法预览这个文件。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: 操作栏
+
+    private var actionBar: some View {
+        HStack(spacing: 10) {
+            if model.isExecuting {
+                ProgressView()
+                    .controlSize(.small)
+                Text("正在处理 \(model.executionProgress.done)/\(model.executionProgress.total)")
+                    .font(.caption)
+                Button("停止后续项") {
+                    model.stopExecution()
+                }
+                .controlSize(.small)
+            } else {
+                Text(selection.isEmpty ? "未选择文件" : "已选择 \(selection.count) 项")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Button("这次保留") { apply(.keep) }
+                    .disabled(selection.isEmpty)
+                Button("稍后提醒") { apply(.snooze) }
+                    .disabled(selection.isEmpty)
+                    .help("默认 7 天后重新检查，不执行当前建议")
+                Button("始终忽略") { apply(.ignore) }
+                    .disabled(selection.isEmpty)
+
+                Divider().frame(height: 18)
+
+                Button("移到废纸篓…") {
+                    prepareTrashPlan()
+                }
+                .disabled(selection.isEmpty)
+
+                Button("归档所选 \(selection.count) 项") {
+                    prepareArchivePlan()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!canArchiveNow)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    // MARK: 工具栏
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button {
+                model.startScan()
+            } label: {
+                Label("扫描", systemImage: "arrow.clockwise")
+            }
+            .disabled(model.isScanning || model.settings.isPaused || model.grant == nil)
+        }
+
+        ToolbarItem(placement: .primaryAction) {
+            Menu {
+                Button("全选可见项") { selectAllVisible() }
+                Button("清除选择") { selection.removeAll() }
+            } label: {
+                Label("选择", systemImage: "checklist")
+            }
+            .disabled(visibleItems.isEmpty)
+        }
+    }
+
+    // MARK: 数据
+
+    private var visibleItems: [ReviewItem] {
+        model.reviewItems.filter { item in
+            let matchesFilter: Bool
+            switch filter {
+            case .all: matchesFilter = item.suppression == nil
+            case .temporary: matchesFilter = item.suppression == nil && item.suggestion.kind == .reviewTemporary
+            case .archivable: matchesFilter = item.suppression == nil && item.suggestion.kind.categoryID != nil
+            case .needsDecision: matchesFilter = item.suppression == nil && item.suggestion.kind == .needsReview
+            case .suppressed: matchesFilter = item.suppression != nil
+            }
+            guard matchesFilter else { return false }
+            guard !searchText.isEmpty else { return true }
+            return item.file.displayName.localizedCaseInsensitiveContains(searchText)
+        }
+    }
+
+    private struct Group {
+        var title: String
+        var items: [ReviewItem]
+    }
+
+    private var groupedItems: [Group] {
+        let order: [SuggestionKind.SortKey] = [.needsReview, .reviewTemporary, .archive]
+        var result: [Group] = []
+        for key in order {
+            let items = visibleItems.filter { SuggestionKind.sortKey(for: $0.suggestion.kind) == key }
+            if !items.isEmpty {
+                result.append(Group(title: key.title, items: items))
+            }
+        }
+        return result
+    }
+
+    private func count(for filter: Filter) -> Int {
+        model.reviewItems.filter { item in
+            switch filter {
+            case .all: item.suppression == nil
+            case .temporary: item.suppression == nil && item.suggestion.kind == .reviewTemporary
+            case .archivable: item.suppression == nil && item.suggestion.kind.categoryID != nil
+            case .needsDecision: item.suppression == nil && item.suggestion.kind == .needsReview
+            case .suppressed: item.suppression != nil
+            }
+        }.count
+    }
+
+    private var focusedItem: ReviewItem? {
+        guard let focusedItemID else { return visibleItems.first }
+        return model.reviewItems.first { $0.id == focusedItemID } ?? visibleItems.first
+    }
+
+    private var canArchiveNow: Bool {
+        model.grant != nil
+            && !model.isExecuting
+            && !selection.isEmpty
+            && canArchiveSelection
+    }
+
+    private var canArchiveSelection: Bool {
+        selectedItems.allSatisfy { item in
+            categoryOverrides[item.id] != nil || item.suggestion.kind.categoryID != nil
+        }
+    }
+
+    private var selectedItems: [ReviewItem] {
+        model.reviewItems.filter { selection.contains($0.id) }
+    }
+
+    // MARK: 动作
+
+    private func toggleSelection(_ item: ReviewItem) {
+        if selection.contains(item.id) {
+            selection.remove(item.id)
+        } else {
+            selection.insert(item.id)
+        }
+        focusedItemID = item.id
+        refreshPreview()
+    }
+
+    private func selectAllVisible() {
+        for item in visibleItems where item.suppression == nil {
+            selection.insert(item.id)
+        }
+    }
+
+    private func apply(_ kind: DecisionKind) {
+        let targets = selectedItems.filter { $0.suppression == nil }
+        guard !targets.isEmpty else { return }
+        Task {
+            for item in targets {
+                await model.applyDecision(kind, to: item)
+            }
+            selection.removeAll()
+        }
+    }
+
+    private func prepareArchivePlan() {
+        var items = selectedItems
+        // 把用户改过的类别写回副本，避免影响全局状态。
+        items = items.map { item in
+            var copy = item
+            copy.overriddenCategoryID = categoryOverrides[item.id]
+            return copy
+        }
+        do {
+            // 归档批次必须以单一类别提交；混合类别时要求用户先统一。
+            let categories = Set(items.compactMap { $0.effectiveCategoryID })
+            guard categories.count <= 1 else {
+                model.banner = AppModel.Banner(
+                    level: .warning,
+                    text: "这一批包含了多个归档类别。请先按同一类别分开归档。"
+                )
+                return
+            }
+            let plan = try model.makePlan(
+                action: .archive,
+                selected: items,
+                categoryID: categories.first
+            )
+            pendingPlan = plan
+            showingArchiveConfirmation = true
+        } catch AppModel.PlanError.mixedActions {
+            model.banner = AppModel.Banner(
+                level: .warning,
+                text: "有文件还没选定归档类别。为它选择类别后再归档。"
+            )
+        } catch {
+            model.banner = AppModel.Banner(level: .warning, text: "没有可归档的选中项。")
+        }
+    }
+
+    private func prepareTrashPlan() {
+        do {
+            let plan = try model.makePlan(
+                action: .trash,
+                selected: selectedItems,
+                categoryID: nil
+            )
+            pendingPlan = plan
+            showingTrashConfirmation = true
+        } catch {
+            model.banner = AppModel.Banner(level: .warning, text: "没有可清理的选中项。")
+        }
+    }
+
+    private func runPlan(_ plan: OperationPlan) {
+        pendingPlan = nil
+        Task {
+            if let outcome = await model.execute(plan) {
+                lastOutcome = outcome
+                showingResult = true
+            }
+        }
+    }
+
+    private func refreshPreview() {
+        guard let root = model.accessibleRootURL, let item = focusedItem else {
+            previewURL = nil
+            return
+        }
+        let url = root.appendingPathComponent(item.file.relativePath)
+        previewURL = FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    private func openInFinder(_ item: ReviewItem) {
+        guard let root = model.accessibleRootURL else { return }
+        let url = root.appendingPathComponent(item.file.relativePath)
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+}
+
+// MARK: - 分组键
+
+extension SuggestionKind {
+    enum SortKey: Int, CaseIterable {
+        case needsReview, reviewTemporary, archive
+
+        var title: String {
+            switch self {
+            case .needsReview: "需要你判断"
+            case .reviewTemporary: "安装包与压缩包"
+            case .archive: "建议归档的资料"
+            }
+        }
+    }
+
+    static func sortKey(for kind: SuggestionKind) -> SortKey {
+        switch kind {
+        case .needsReview: .needsReview
+        case .reviewTemporary: .reviewTemporary
+        case .archive: .archive
+        }
+    }
+}
+
+// MARK: - 行视图
+
+private struct ReviewRow: View {
+    let item: ReviewItem
+    let categoryOverride: String?
+    let isSelected: Bool
+    let isFocused: Bool
+    let onToggleSelection: () -> Void
+    let onFocus: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Button {
+                onToggleSelection()
+            } label: {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                    .font(.title3)
+            }
+            .buttonStyle(.plain)
+            .disabled(item.suppression != nil)
+            .help(isSelected ? "取消选择" : "选择这个文件")
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.file.displayName)
+                    .font(.callout)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                Text(actionText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                if item.suppression != nil {
+                    Text(suppressionText)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            Text(FileInspection.formatBytes(item.file.byteCount))
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .monospacedDigit()
+        }
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            onFocus()
+        }
+    }
+
+    private var actionText: String {
+        if let override = categoryOverride,
+           let category = ArchiveCategories.category(id: override) {
+            return "归档到「\(category.displayName)」（已修改）"
+        }
+        switch item.suggestion.kind {
+        case let .archive(categoryID):
+            let name = ArchiveCategories.category(id: categoryID)?.displayName ?? categoryID
+            return "归档到「\(name)」"
+        case .reviewTemporary:
+            return "检查是否保留安装包或压缩包"
+        case .needsReview:
+            return "需要你判断用途"
+        }
+    }
+
+    private var suppressionText: String {
+        switch item.suppression {
+        case .keep: "7 天内不再提示"
+        case .snooze: "稍后提醒"
+        case .ignore: "已忽略"
+        case .none: ""
+        }
+    }
+}
+
+// MARK: - 结果
+
+struct ResultSheet: View {
+    let outcome: ExecutionOutcome
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(summary)
+                .font(.headline)
+
+            if outcome.abortedByLoggingFailure {
+                Label("记录写入失败，已停止后续操作。", systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+            }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(outcome.plan.items) { item in
+                        HStack(spacing: 8) {
+                            Image(systemName: icon(for: item.status))
+                                .foregroundStyle(color(for: item.status))
+                                .font(.caption)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text((item.sourceRelativePath as NSString).lastPathComponent)
+                                    .font(.callout)
+                                if let issue = item.issue {
+                                    Text(issue.localizedDescription)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                } else if let actual = item.actualRelativePath {
+                                    Text(actual)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+            .frame(maxHeight: 320)
+
+            HStack {
+                Spacer()
+                Button("好") { onClose() }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+    }
+
+    private var summary: String {
+        var parts: [String] = []
+        if outcome.plan.succeededCount > 0 {
+            parts.append("已\(outcome.plan.action.localizedName) \(outcome.plan.succeededCount) 项")
+        }
+        let issueCount = outcome.plan.skippedCount + outcome.plan.failedCount
+        if issueCount > 0 {
+            parts.append("\(issueCount) 项被跳过或失败")
+        }
+        if outcome.plan.pendingReconciliationCount > 0 {
+            parts.append("\(outcome.plan.pendingReconciliationCount) 项待核对")
+        }
+        return parts.isEmpty ? "没有执行任何操作" : parts.joined(separator: "，") + "。"
+    }
+
+    private func icon(for status: ItemStatus) -> String {
+        switch status {
+        case .succeeded: "checkmark.circle.fill"
+        case .skipped: "minus.circle"
+        case .failed: "xmark.circle"
+        case .needsReconciliation: "questionmark.circle"
+        case .prepared, .executing: "circle.dotted"
+        }
+    }
+
+    private func color(for status: ItemStatus) -> Color {
+        switch status {
+        case .succeeded: .green
+        case .skipped: .secondary
+        case .failed: .red
+        case .needsReconciliation: .orange
+        case .prepared, .executing: .secondary
+        }
+    }
+}
+
+// MARK: - Banner
+
+struct BannerView: View {
+    let banner: AppModel.Banner
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .foregroundStyle(tint)
+            Text(banner.text)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button {
+                onDismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(tint.opacity(0.08))
+    }
+
+    private var icon: String {
+        switch banner.level {
+        case .info: "info.circle"
+        case .warning: "exclamationmark.triangle"
+        case .error: "xmark.octagon"
+        }
+    }
+
+    private var tint: Color {
+        switch banner.level {
+        case .info: .accentColor
+        case .warning: .orange
+        case .error: .red
+        }
+    }
+}

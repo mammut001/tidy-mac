@@ -1,0 +1,177 @@
+import Foundation
+
+// MARK: - 归档类别
+
+/// 归档类别由程序管理，模型只能返回类别 ID。
+struct ArchiveCategory: Identifiable, Hashable, Sendable, Codable {
+    /// 稳定的机器 ID，模型输出必须落在这里列出的 ID 上。
+    let id: String
+    let displayName: String
+
+    /// 归档子目录名。第一版固定为类别显示名。
+    var directoryName: String { displayName }
+}
+
+enum ArchiveCategories {
+    /// 授权目录内唯一的归档根目录名。
+    static let archiveRootName = "已归档"
+
+    static let receipts = ArchiveCategory(id: "receipts", displayName: "票据")
+    static let research = ArchiveCategory(id: "research", displayName: "研究资料")
+    static let work = ArchiveCategory(id: "work", displayName: "工作文档")
+    static let images = ArchiveCategory(id: "images", displayName: "图片")
+    static let other = ArchiveCategory(id: "other", displayName: "其他")
+
+    static let all: [ArchiveCategory] = [receipts, research, work, images, other]
+
+    static func category(id: String) -> ArchiveCategory? {
+        all.first { $0.id == id }
+    }
+
+    static var validIDs: Set<String> { Set(all.map(\.id)) }
+}
+
+// MARK: - 建议
+
+enum SuggestionKind: Hashable, Sendable, Codable {
+    case archive(categoryID: String)
+    /// 安装包／压缩包：进入待检查清单，不判断"可删除"。
+    case reviewTemporary
+    /// 无法判断，交给用户。模型输出无效时也退回到这里。
+    case needsReview
+
+    var categoryID: String? {
+        if case let .archive(categoryID) = self { return categoryID }
+        return nil
+    }
+}
+
+enum SuggestionSource: String, Sendable, Codable {
+    case rule
+    case model
+}
+
+enum SuggestionStatus: String, Sendable, Codable {
+    case active
+    case superseded
+    case dismissed
+}
+
+struct Suggestion: Identifiable, Hashable, Sendable, Codable {
+    let id: UUID
+    /// 建议必须绑定文件版本；版本变化后旧建议失效。
+    let fileID: UUID
+    let fileVersion: FileVersion
+    let kind: SuggestionKind
+    let source: SuggestionSource
+    /// 一句依据。程序生成的确定事实与模型推测在界面上分开显示。
+    let rationale: String
+    let createdAt: Date
+    var status: SuggestionStatus
+
+    init(
+        id: UUID = UUID(),
+        fileID: UUID,
+        fileVersion: FileVersion,
+        kind: SuggestionKind,
+        source: SuggestionSource,
+        rationale: String,
+        createdAt: Date,
+        status: SuggestionStatus = .active
+    ) {
+        self.id = id
+        self.fileID = fileID
+        self.fileVersion = fileVersion
+        self.kind = kind
+        self.source = source
+        self.rationale = rationale
+        self.createdAt = createdAt
+        self.status = status
+    }
+}
+
+// MARK: - 用户决策
+
+enum DecisionKind: String, Sendable, Codable {
+    /// 这次保留：抑制当前版本的建议 7 天。
+    case keep
+    /// 稍后提醒：到期后重新评估，不直接执行旧动作。
+    case snooze
+    /// 始终忽略：作用于文件身份，直到用户撤销或文件身份失效。
+    case ignore
+}
+
+struct UserDecision: Identifiable, Hashable, Sendable, Codable {
+    let id: UUID
+    let fileID: UUID
+    /// keep／snooze 作用于此版本；ignore 只使用其中的 identity。
+    let fileVersion: FileVersion
+    let kind: DecisionKind
+    /// ignore 为 nil（不自动到期）；keep／snooze 为到期时间。
+    let expiresAt: Date?
+    let createdAt: Date
+
+    init(
+        id: UUID = UUID(),
+        fileID: UUID,
+        fileVersion: FileVersion,
+        kind: DecisionKind,
+        expiresAt: Date?,
+        createdAt: Date
+    ) {
+        self.id = id
+        self.fileID = fileID
+        self.fileVersion = fileVersion
+        self.kind = kind
+        self.expiresAt = expiresAt
+        self.createdAt = createdAt
+    }
+
+    /// 在给定时刻，这条决策是否仍然生效。
+    func isActive(at date: Date) -> Bool {
+        guard let expiresAt else { return true }
+        return date < expiresAt
+    }
+
+    var isExpired: Bool {
+        guard let expiresAt else { return false }
+        return false
+    }
+}
+
+// MARK: - 偏好规则
+
+enum PreferenceCondition: Hashable, Sendable, Codable {
+    case fileExtension(String)
+    case uniformType(String)
+
+    var localizedDescription: String {
+        switch self {
+        case let .fileExtension(ext): "扩展名为 .\(ext)"
+        case let .uniformType(identifier): "文件类型为 \(identifier)"
+        }
+    }
+}
+
+/// 明确偏好只用来生成待确认建议，不打开自动执行。
+struct PreferenceRule: Identifiable, Hashable, Sendable, Codable {
+    let id: UUID
+    let condition: PreferenceCondition
+    let targetCategoryID: String
+    var isEnabled: Bool
+    let createdAt: Date
+
+    init(
+        id: UUID = UUID(),
+        condition: PreferenceCondition,
+        targetCategoryID: String,
+        isEnabled: Bool = true,
+        createdAt: Date
+    ) {
+        self.id = id
+        self.condition = condition
+        self.targetCategoryID = targetCategoryID
+        self.isEnabled = isEnabled
+        self.createdAt = createdAt
+    }
+}

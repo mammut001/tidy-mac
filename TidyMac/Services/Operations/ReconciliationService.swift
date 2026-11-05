@@ -1,0 +1,266 @@
+import Foundation
+
+/// 启动时核对未完成的操作。
+///
+/// 规则（ROADMAP 第 6 节第 5 条）：
+/// - 源存在且目标不存在：可标记为未执行，但绝不自动重新执行。
+/// - 源缺失且目标身份可确认：补记结果。
+/// - 两边都有、都没有或身份不明：标记 `needsReconciliation`，交给用户。
+actor ReconciliationService {
+    private let repository: any Repository
+    private let access: any DirectoryAccessing
+    private let clock: any DateProviding
+
+    init(
+        repository: any Repository,
+        access: any DirectoryAccessing,
+        clock: any DateProviding = SystemDateProvider()
+    ) {
+        self.repository = repository
+        self.access = access
+        self.clock = clock
+    }
+
+    struct Report: Sendable {
+        var inspectedItems: Int
+        var completedRecords: Int
+        var markedUnperformed: Int
+        var needsAttention: Int
+        var grantsUnavailable: [UUID]
+    }
+
+    /// 核对所有处于 running／confirmed 的计划。
+    func reconcilePendingWork() async -> Report {
+        let snapshot = await repository.snapshot()
+        var report = Report(
+            inspectedItems: 0,
+            completedRecords: 0,
+            markedUnperformed: 0,
+            needsAttention: 0,
+            grantsUnavailable: []
+        )
+
+        let pendingPlans = snapshot.plans.filter {
+            $0.status == .running || $0.status == .confirmed || $0.status == .draft
+        }
+
+        for plan in pendingPlans {
+            guard plan.status != .draft else { continue }
+            var updatedPlan = plan
+            guard let grant = snapshot.grants.first(where: { $0.id == plan.grantID }) else {
+                updatedPlan.status = .completedWithIssues
+                updatedPlan.finishedAt = clock.now
+                for index in updatedPlan.items.indices where !updatedPlan.items[index].isResolved {
+                    updatedPlan.items[index].status = .needsReconciliation
+                    updatedPlan.items[index].issue = .grantUnavailable
+                }
+                try? await repository.updatePlan(updatedPlan)
+                report.needsAttention += updatedPlan.items.filter {
+                    $0.status == .needsReconciliation
+                }.count
+                continue
+            }
+
+            let grantAccess: GrantAccess
+            do {
+                grantAccess = try access.beginAccess(grant: grant)
+            } catch {
+                report.grantsUnavailable.append(grant.id)
+                // 授权不可用时不做任何猜测，只保留状态待用户重新授权。
+                continue
+            }
+            defer { grantAccess.end() }
+
+            for index in updatedPlan.items.indices {
+                let item = updatedPlan.items[index]
+                guard !item.isResolved else { continue }
+                report.inspectedItems += 1
+
+                let outcome = inspect(
+                    item: item,
+                    plan: plan,
+                    root: grantAccess.rootURL,
+                    existingRecords: snapshot.records
+                )
+                switch outcome {
+                case let .recorded(record):
+                    updatedPlan.items[index].status = .succeeded
+                    updatedPlan.items[index].finishedAt = clock.now
+                    updatedPlan.items[index].actualRelativePath = record.resultingRelativePath
+                    updatedPlan.items[index].actualTrashPath = record.resultingTrashPath
+                    // 补记：已执行但未记账的操作必须写入历史，否则用户失去找回入口。
+                    // 已有同一条目记录时更新，否则新增。
+                    do {
+                        if snapshot.records.contains(where: { $0.id == record.id }) {
+                            try await repository.updateRecord(record)
+                        } else {
+                            try await repository.appendRecord(record)
+                        }
+                    } catch {
+                        // 补记失败：保持待核对，不谎报成功。
+                        updatedPlan.items[index].status = .needsReconciliation
+                        report.needsAttention += 1
+                        continue
+                    }
+                    report.completedRecords += 1
+                case .unperformed:
+                    updatedPlan.items[index].status = .skipped
+                    updatedPlan.items[index].issue = .sourceMissing
+                    updatedPlan.items[index].finishedAt = clock.now
+                    report.markedUnperformed += 1
+                case .ambiguous:
+                    updatedPlan.items[index].status = .needsReconciliation
+                    updatedPlan.items[index].issue = .unknown
+                    report.needsAttention += 1
+                }
+            }
+
+            // 只有全部条目都已确定时才收尾，否则保持 running 让用户看到待核对。
+            if updatedPlan.items.allSatisfy(\.isResolved) {
+                updatedPlan.status = updatedPlan.finalStatus()
+                updatedPlan.finishedAt = clock.now
+            }
+            try? await repository.updatePlan(updatedPlan)
+        }
+
+        return report
+    }
+
+    private enum InspectionOutcome {
+        case recorded(OperationRecord)
+        case unperformed
+        case ambiguous
+    }
+
+    private func inspect(
+        item: OperationItem,
+        plan: OperationPlan,
+        root: URL,
+        existingRecords: [OperationRecord]
+    ) -> InspectionOutcome {
+        let action = plan.action
+        let sourceURL = try? PathSafety.resolve(relative: item.sourceRelativePath, under: root)
+        let sourceExists = sourceURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+
+        switch action {
+        case .archive:
+            // 记录里已有该项结果说明只是日志更新失败，不需要重新判断文件。
+            if let existing = existingRecords.first(where: { $0.itemID == item.id }),
+               existing.status == .succeeded {
+                return .recorded(existing)
+            }
+
+            guard let targetRelative = item.targetRelativePath else { return .ambiguous }
+            guard let targetURL = try? PathSafety.resolve(relative: targetRelative, under: root) else {
+                return .ambiguous
+            }
+            let targetExists = FileManager.default.fileExists(atPath: targetURL.path)
+
+            if !sourceExists, targetExists {
+                // 源不存在、目标存在，且目标身份可确认：补记成功。
+                guard let version = try? FileInspection.version(at: targetURL) else {
+                    return .ambiguous
+                }
+                return .recorded(makeRecord(
+                    item: item,
+                    plan: plan,
+                    resultingRelative: targetRelative,
+                    resultingTrash: nil,
+                    versionAfter: version
+                ))
+            }
+            if sourceExists, !targetExists {
+                // 明确没执行过：标记未执行，但不自动重放。
+                return .unperformed
+            }
+            if sourceExists, targetExists {
+                // 两边都有：可能是用户在别处放了同名文件，无法判断哪份是本次结果。
+                return .ambiguous
+            }
+            return .ambiguous
+
+        case .trash:
+            if let existing = existingRecords.first(where: { $0.itemID == item.id }),
+               existing.status == .succeeded {
+                return .recorded(existing)
+            }
+            // 废纸篓：源仍存在说明未执行；源不在且没有记录位置时无法确认结果，
+            // 不做广泛搜索，也不猜路径。交给用户核对。
+            if sourceExists { return .unperformed }
+            return .ambiguous
+
+        case .restore:
+            if let existing = existingRecords.first(where: { $0.itemID == item.id }),
+               existing.status == .succeeded {
+                return .recorded(existing)
+            }
+            let targetExists = item.targetRelativePath.flatMap {
+                try? PathSafety.resolve(relative: $0, under: root)
+            }.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+
+            if !sourceExists, targetExists {
+                let targetVersion = item.targetRelativePath.flatMap {
+                    try? PathSafety.resolve(relative: $0, under: root)
+                }.flatMap { try? FileInspection.version(at: $0) }
+                return .recorded(makeRecord(
+                    item: item,
+                    plan: plan,
+                    resultingRelative: item.targetRelativePath,
+                    resultingTrash: nil,
+                    versionAfter: targetVersion
+                ))
+            }
+            if sourceExists, !targetExists { return .unperformed }
+            return .ambiguous
+
+        case .restoreFromTrash:
+            // 废纸篓恢复：源在授权根之外，只能判断目标位置。
+            if let existing = existingRecords.first(where: { $0.itemID == item.id }),
+               existing.status == .succeeded {
+                return .recorded(existing)
+            }
+            guard let targetRelative = item.targetRelativePath,
+                  let targetURL = try? PathSafety.resolve(relative: targetRelative, under: root)
+            else { return .ambiguous }
+
+            if FileManager.default.fileExists(atPath: targetURL.path) {
+                return .recorded(makeRecord(
+                    item: item,
+                    plan: plan,
+                    resultingRelative: targetRelative,
+                    resultingTrash: nil,
+                    versionAfter: try? FileInspection.version(at: targetURL)
+                ))
+            }
+            // 目标不存在：可能还没恢复，也可能废纸篓已被清空。无法断定，交给用户。
+            return .ambiguous
+        }
+    }
+
+    private func makeRecord(
+        item: OperationItem,
+        plan: OperationPlan,
+        resultingRelative: String?,
+        resultingTrash: String?,
+        versionAfter: FileVersion?
+    ) -> OperationRecord {
+        OperationRecord(
+            id: UUID(),
+            planID: plan.id,
+            itemID: item.id,
+            fileID: item.fileID,
+            grantID: plan.grantID,
+            action: plan.action,
+            originalRelativePath: item.sourceRelativePath,
+            originalDisplayName: (item.sourceRelativePath as NSString).lastPathComponent,
+            resultingRelativePath: resultingRelative,
+            resultingTrashPath: resultingTrash,
+            versionBefore: item.expectedVersion,
+            versionAfter: versionAfter,
+            categoryID: plan.targetCategoryID,
+            status: .succeeded,
+            issue: nil,
+            recordedAt: clock.now
+        )
+    }
+}

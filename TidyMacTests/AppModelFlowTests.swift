@@ -1,0 +1,251 @@
+import Foundation
+import Testing
+@testable import TidyMac
+
+/// 通过 AppModel 验证界面所依赖的完整接线。
+///
+/// 这些测试跑的是 UI 实际调用的同一套方法（authorize → startScan → makePlan → execute），
+/// 因此能覆盖"按钮接错了方法"这类问题。文件操作仍然只发生在临时目录。
+@MainActor
+@Suite("应用流程（AppModel 级别）")
+struct AppModelFlowTests {
+
+    private func makeModel(
+        in directory: TestDirectory
+    ) -> AppModel {
+        let repository = InMemoryRepository()
+        return AppModel(
+            repository: repository,
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default
+        )
+    }
+
+    /// 等待扫描完成（扫描在 Task 中进行）。
+    private func waitForScan(_ model: AppModel, timeout: TimeInterval = 10) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        // 等扫描开始
+        while !model.isScanning, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        while model.isScanning, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+    }
+
+    @Test("授权 → 扫描 → 生成建议，初始零选中")
+    func fullScanFlow() async throws {
+        let directory = try TestDirectory(name: "flow-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        try directory.writeFile("invoice_oct.pdf", daysAgo: 20)
+        try directory.writeFile("ExampleApp.dmg", daysAgo: 20)
+        try directory.writeFile("assets.zip", daysAgo: 20)
+        try directory.writeFile("photo.png", daysAgo: 20)
+
+        let model = makeModel(in: directory)
+        await model.authorize(url: directory.root)
+        #expect(model.grant != nil)
+
+        model.startScan()
+        try await waitForScan(model)
+
+        // 四个文件都应生成建议，且全部未选中。
+        #expect(model.reviewItems.count == 4)
+        #expect(model.reviewItems.allSatisfy { !$0.isSelected })
+
+        let kinds = model.reviewItems.map(\.suggestion.kind)
+        // dmg 与 zip 进入待检查清单，不判断可删除。
+        #expect(kinds.filter { $0 == .reviewTemporary }.count == 2)
+        // 图片建议归档到图片类别。
+        #expect(kinds.contains(.archive(categoryID: ArchiveCategories.images.id)))
+        // PDF 没有语义证据，交给用户判断。
+        #expect(kinds.contains(.needsReview))
+
+        // 概览计数与列表一致。
+        let overview = model.overview
+        #expect(overview.reviewable == 4)
+        #expect(overview.temporaryItems == 2)
+        #expect(overview.needsDecision == 1)
+    }
+
+    @Test("归档流程：构造计划 → 执行 → 文件移动 → 记录可查")
+    func archiveFlow() async throws {
+        let directory = try TestDirectory(name: "archive-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("photo.png", daysAgo: 20)
+
+        let model = makeModel(in: directory)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        guard var item = model.reviewItems.first(where: { $0.file.displayName == name }) else {
+            Issue.record("应生成图片建议")
+            return
+        }
+        item.isSelected = true
+
+        let plan = try model.makePlan(action: .archive, selected: [item], categoryID: nil)
+        #expect(plan.items.count == 1)
+        // 目标应在授权目录内的归档子目录。
+        #expect(plan.items[0].targetRelativePath?.hasPrefix("已归档/图片/") == true)
+
+        let outcome = await model.execute(plan)
+        #expect(outcome?.plan.items.first?.status == .succeeded)
+
+        #expect(!directory.exists(name))
+        #expect(directory.exists("已归档/图片/\(name)"))
+
+        // 记录可查，并能列出恢复候选。
+        #expect(model.records.count == 1)
+        #expect(model.records.first?.originalDisplayName == name)
+        #expect(model.restoreCandidates.first?.availability.isAvailable == true)
+    }
+
+    @Test("保留决策后文件不再出现在待处理列表")
+    func keepDecisionRemovesFromList() async throws {
+        let directory = try TestDirectory(name: "keep-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("ExampleApp.dmg", daysAgo: 20)
+
+        let model = makeModel(in: directory)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        guard let item = model.reviewItems.first else {
+            Issue.record("应有建议")
+            return
+        }
+        await model.applyDecision(.keep, to: item)
+
+        // 被抑制的项仍在列表里（可查看），但 suppression 已设置。
+        let after = model.reviewItems.first { $0.id == item.id }
+        #expect(after?.suppression == .keep)
+        // 概览只统计未被抑制的项。
+        #expect(model.overview.reviewable == 0)
+        // 文件没有被移动。
+        #expect(directory.exists("ExampleApp.dmg"))
+    }
+
+    @Test("忽略后不可再被选中归档，撤销后恢复")
+    func ignoreAndUndo() async throws {
+        let directory = try TestDirectory(name: "ignore-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("assets.zip", daysAgo: 20)
+
+        let model = makeModel(in: directory)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        guard let item = model.reviewItems.first else {
+            Issue.record("应有建议")
+            return
+        }
+        await model.applyDecision(.ignore, to: item)
+        #expect(model.reviewItems.first?.suppression == .ignore)
+
+        await model.undoIgnore(fileID: item.file.id)
+        #expect(model.reviewItems.first?.suppression == nil)
+    }
+
+    @Test("需要判断的文件没有选类别时不能归档")
+    func needsReviewRequiresCategory() async throws {
+        let directory = try TestDirectory(name: "needs-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("mystery.pdf", daysAgo: 20)
+
+        let model = makeModel(in: directory)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        guard var item = model.reviewItems.first else {
+            Issue.record("应有建议")
+            return
+        }
+        #expect(item.suggestion.kind == .needsReview)
+        #expect(!item.canArchive)
+
+        item.isSelected = true
+        #expect(throws: AppModel.PlanError.self) {
+            _ = try model.makePlan(action: .archive, selected: [item], categoryID: nil)
+        }
+
+        // 明确指定类别后才允许。
+        item.overriddenCategoryID = ArchiveCategories.work.id
+        let plan = try model.makePlan(action: .archive, selected: [item], categoryID: ArchiveCategories.work.id)
+        #expect(plan.items[0].targetRelativePath == "已归档/工作文档/mystery.pdf")
+    }
+
+    @Test("空选择不能生成计划")
+    func emptySelectionCannotCreatePlan() async throws {
+        let directory = try TestDirectory(name: "empty-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf", daysAgo: 20)
+
+        let model = makeModel(in: directory)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        #expect(throws: AppModel.PlanError.self) {
+            _ = try model.makePlan(action: .archive, selected: [], categoryID: nil)
+        }
+    }
+
+    @Test("未授权时扫描不启动，也不产生记录")
+    func scanWithoutGrantDoesNothing() async throws {
+        let directory = try TestDirectory(name: "nogrant-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf", daysAgo: 20)
+
+        let model = makeModel(in: directory)
+        #expect(model.grant == nil)
+
+        model.startScan()
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(!model.isScanning)
+        #expect(model.reviewItems.isEmpty)
+        #expect(directory.exists("a.pdf"))
+    }
+
+    @Test("归档后可通过历史记录恢复")
+    func restoreFlowThroughModel() async throws {
+        let directory = try TestDirectory(name: "restore-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("photo.png", contents: "image-bytes", daysAgo: 20)
+
+        let model = makeModel(in: directory)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        guard var item = model.reviewItems.first(where: { $0.file.displayName == name }) else {
+            Issue.record("应有图片建议")
+            return
+        }
+        item.isSelected = true
+        let plan = try model.makePlan(action: .archive, selected: [item], categoryID: nil)
+        _ = await model.execute(plan)
+
+        #expect(!directory.exists(name))
+        guard let candidate = model.restoreCandidates.first(where: {
+            $0.record.originalDisplayName == name
+        }) else {
+            Issue.record("应出现恢复候选")
+            return
+        }
+        #expect(candidate.availability.isAvailable)
+
+        await model.restore(candidate)
+
+        // 恢复后：原位置有文件，归档位置不再有。
+        #expect(directory.exists(name))
+        #expect(directory.contents(of: name) == "image-bytes")
+        #expect(!directory.exists("已归档/图片/\(name)"))
+    }
+}

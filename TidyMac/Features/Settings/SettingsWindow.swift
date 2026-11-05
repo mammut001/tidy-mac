@@ -1,0 +1,228 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct SettingsWindow: View {
+    @Environment(AppModel.self) private var model
+    @State private var newExtension = ""
+    @State private var newCategoryID = ArchiveCategories.receipts.id
+    @State private var showingClearCacheConfirmation = false
+
+    var body: some View {
+        TabView {
+            generalTab
+                .tabItem { Label("通用", systemImage: "gearshape") }
+            preferencesTab
+                .tabItem { Label("偏好规则", systemImage: "list.bullet.rectangle") }
+            privacyTab
+                .tabItem { Label("数据与隐私", systemImage: "lock.shield") }
+        }
+        .frame(width: 520, height: 420)
+    }
+
+    // MARK: 通用
+
+    private var generalTab: some View {
+        Form {
+            Section("目录") {
+                if let grant = model.grant {
+                    LabeledContent("当前目录") {
+                        Text(grant.displayPath)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                    }
+                    if grant.status != .active {
+                        Label("授权已失效，需要重新选择目录", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                            .font(.caption)
+                    }
+                    Button("移除这个目录的授权", role: .destructive) {
+                        Task { await model.removeGrant() }
+                    }
+                } else {
+                    Text("尚未授权任何目录")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("运行") {
+                Toggle("暂停新的扫描与提醒", isOn: Binding(
+                    get: { model.settings.isPaused },
+                    set: { value in model.updateSettings { $0.isPaused = value } }
+                ))
+                Toggle("开机时启动", isOn: Binding(
+                    get: { model.settings.launchAtLoginEnabled },
+                    set: { value in model.updateSettings { $0.launchAtLoginEnabled = value } }
+                ))
+                .disabled(true)
+                Text("开机启动会在后续版本提供。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle("每周摘要提醒", isOn: Binding(
+                    get: { model.settings.notificationsEnabled },
+                    set: { value in model.updateSettings { $0.notificationsEnabled = value } }
+                ))
+                .disabled(true)
+                Text("通知会在 M5 阶段接入。当前只在应用内展示建议。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("时间设置") {
+                LabeledContent("这次保留", value: "\(model.thresholds.keepSuppressionDays) 天")
+                LabeledContent("新文件缓冲", value: "\(model.thresholds.newFileBufferDays) 天")
+                LabeledContent("稍后提醒预设", value: model.thresholds.snoozePresets.map { "\($0) 天" }.joined(separator: "、"))
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    // MARK: 偏好
+
+    private var preferencesTab: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("偏好只用来生成待确认的建议，不会自动移动文件。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+
+            List {
+                if model.preferenceRules.isEmpty {
+                    Text("还没有偏好规则")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.preferenceRules) { rule in
+                        PreferenceRuleRow(
+                            rule: rule,
+                            onToggle: { enabled in
+                                Task { await model.setPreferenceRuleEnabled(id: rule.id, enabled: enabled) }
+                            },
+                            onDelete: {
+                                Task { await model.deletePreferenceRule(id: rule.id) }
+                            }
+                        )
+                    }
+                }
+            }
+            .listStyle(.inset)
+
+            Divider()
+
+            HStack(spacing: 8) {
+                TextField("扩展名，例如 pdf", text: $newExtension)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 130)
+
+                Picker("归档到", selection: $newCategoryID) {
+                    ForEach(ArchiveCategories.all) { category in
+                        Text(category.displayName).tag(category.id)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 110)
+
+                Button("添加规则") {
+                    let ext = newExtension
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                        .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                        .lowercased()
+                    guard !ext.isEmpty else { return }
+                    Task {
+                        await model.addPreferenceRule(
+                            condition: .fileExtension(ext),
+                            categoryID: newCategoryID
+                        )
+                        newExtension = ""
+                    }
+                }
+                .disabled(newExtension.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(12)
+        }
+    }
+
+    // MARK: 隐私
+
+    private var privacyTab: some View {
+        Form {
+            Section("本地内容分析") {
+                Toggle("分析文本与 PDF 内容以优化建议", isOn: Binding(
+                    get: { model.settings.contentAnalysisEnabled },
+                    set: { value in model.updateSettings { $0.contentAnalysisEnabled = value } }
+                ))
+                .disabled(true)
+                Text("本地模型分类会在 M4 阶段接入。当前使用规则判断，不读取文件正文。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("本机数据") {
+                Text("文件索引、建议和操作记录都保存在这台 Mac 上，不上传任何内容。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Button("清除建议缓存…") {
+                    showingClearCacheConfirmation = true
+                }
+                Text("只清除建议与决策，保留操作记录和找回入口。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("关于") {
+                LabeledContent("版本", value: "0.1.0（M1–M3 规则模式）")
+                LabeledContent("最低系统", value: "macOS 26.0")
+            }
+        }
+        .formStyle(.grouped)
+        .confirmationDialog(
+            "清除建议缓存？",
+            isPresented: $showingClearCacheConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("清除建议缓存", role: .destructive) {
+                Task { await model.clearSuggestionCache() }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("会重新扫描后才能再次看到建议。你的文件不会被改动。")
+        }
+    }
+}
+
+private struct PreferenceRuleRow: View {
+    let rule: PreferenceRule
+    let onToggle: (Bool) -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        HStack {
+            Toggle("", isOn: Binding(
+                get: { rule.isEnabled },
+                set: { onToggle($0) }
+            ))
+            .labelsHidden()
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(rule.condition.localizedDescription)
+                    .font(.callout)
+                Text("归档到「\(ArchiveCategories.category(id: rule.targetCategoryID)?.displayName ?? rule.targetCategoryID)」")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            Button {
+                onDelete()
+            } label: {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(.vertical, 2)
+    }
+}

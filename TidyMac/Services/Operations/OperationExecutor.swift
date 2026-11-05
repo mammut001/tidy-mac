@@ -1,0 +1,528 @@
+import Foundation
+
+/// 执行结果。
+struct ExecutionOutcome: Sendable {
+    var plan: OperationPlan
+    /// 是否因为记账失败而中断（剩余条目未执行）。
+    var abortedByLoggingFailure: Bool
+    /// 是否因为用户停止而中断。
+    var stoppedByUser: Bool
+}
+
+/// 停止标志。
+///
+/// 与执行器分开保存，使得文件操作进行中（actor 被占用）时，
+/// 界面仍能立即登记"停止后续项"，不需要等待当前项完成。
+final class StopFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    var isSet: Bool {
+        lock.withLock { value }
+    }
+
+    func set() {
+        lock.withLock { value = true }
+    }
+
+    func reset() {
+        lock.withLock { value = false }
+    }
+}
+
+/// 文件操作执行器。
+///
+/// 关键不变量：
+/// 1. 只处理本次确认计划中的条目，每批只有一种动作。
+/// 2. 计划与条目先落盘；落盘失败不改任何文件。
+/// 3. 执行前重新读取实际身份、版本与目标目录；不一致就跳过。
+/// 4. 使用不会覆盖的底层语义；仅 fileExists 预检查不足以消除冲突。
+/// 5. 每完成一项立即记账；记账失败则停止后续文件操作，保留该项供重启核对。
+/// 6. 不把批量操作承诺为一个可整体回滚的事务。
+actor OperationExecutor {
+    private let repository: any Repository
+    private let mutator: any FileSystemMutating
+    private let access: any DirectoryAccessing
+    private let clock: any DateProviding
+    private let thresholds: AppThresholds
+
+    /// 用户点击"停止"后置位，仅阻止后续条目。非隔离，便于执行中随时设置。
+    nonisolated let stopFlag = StopFlag()
+    /// 同一 plan 只执行一次，防止双击重复处理。
+    private var executedPlanIDs: Set<UUID> = []
+
+    init(
+        repository: any Repository,
+        mutator: any FileSystemMutating = POSIXFileSystemMutator(),
+        access: any DirectoryAccessing,
+        clock: any DateProviding = SystemDateProvider(),
+        thresholds: AppThresholds = .default
+    ) {
+        self.repository = repository
+        self.mutator = mutator
+        self.access = access
+        self.clock = clock
+        self.thresholds = thresholds
+    }
+
+    func requestStop() {
+        stopFlag.set()
+    }
+
+    /// 执行一个已确认的计划。
+    func execute(
+        plan: OperationPlan,
+        grant: DirectoryGrant,
+        onItemUpdate: (@Sendable (OperationItem) -> Void)? = nil
+    ) async throws -> ExecutionOutcome {
+        guard plan.status == .confirmed, !plan.items.isEmpty else {
+            return ExecutionOutcome(plan: plan, abortedByLoggingFailure: false, stoppedByUser: false)
+        }
+        // 同一计划只执行一次。
+        guard !executedPlanIDs.contains(plan.id) else {
+            return ExecutionOutcome(plan: plan, abortedByLoggingFailure: false, stoppedByUser: false)
+        }
+        executedPlanIDs.insert(plan.id)
+        stopFlag.reset()
+
+        // 步骤 1：先把 running 状态落盘。失败则完全不触碰文件。
+        var running = plan
+        running.status = .running
+        do {
+            // 用 savePlan 而非 updatePlan：计划可能尚未入仓储，
+            // 执行器必须自己保证"持久化失败不改文件"。
+            try await repository.savePlan(running)
+        } catch {
+            executedPlanIDs.remove(plan.id)
+            throw ExecutorError.planPersistenceFailed
+        }
+
+        let grantAccess: GrantAccess
+        do {
+            grantAccess = try access.beginAccess(grant: grant)
+        } catch {
+            // 授权不可用：全部标记为跳过，不触碰文件。
+            var failed = running
+            for index in failed.items.indices {
+                failed.items[index].status = .skipped
+                failed.items[index].issue = .grantUnavailable
+                failed.items[index].finishedAt = clock.now
+            }
+            failed.status = .completedWithIssues
+            failed.finishedAt = clock.now
+            try? await repository.updatePlan(failed)
+            return ExecutionOutcome(plan: failed, abortedByLoggingFailure: false, stoppedByUser: false)
+        }
+        defer { grantAccess.end() }
+
+        let root = grantAccess.rootURL
+        var abortedByLoggingFailure = false
+        var stoppedByUser = false
+
+        for index in running.items.indices {
+            if stopFlag.isSet {
+                running.items[index].status = .skipped
+                running.items[index].issue = .userStopped
+                running.items[index].finishedAt = clock.now
+                stoppedByUser = true
+                onItemUpdate?(running.items[index])
+                continue
+            }
+
+            var item = running.items[index]
+
+            // 步骤 2：执行前复核。
+            let validation = validate(item: item, action: running.action, root: root, categoryID: running.targetCategoryID)
+            if case let .invalid(issue) = validation {
+                item.status = .skipped
+                item.issue = issue
+                item.finishedAt = clock.now
+                running.items[index] = item
+                onItemUpdate?(item)
+                // 跳过也要记账；记账失败则停止后续。
+                if !(await persist(item: item, plan: &running)) {
+                    abortedByLoggingFailure = true
+                    break
+                }
+                continue
+            }
+
+            // 步骤 3：先记录并持久化 executing，再动文件。
+            item.status = .executing
+            item.startedAt = clock.now
+            running.items[index] = item
+            do {
+                try await repository.updatePlan(running)
+            } catch {
+                // 无法记录 executing：不执行该项，停止后续。
+                abortedByLoggingFailure = true
+                running.items[index].status = .needsReconciliation
+                break
+            }
+            onItemUpdate?(item)
+
+            // 步骤 4：执行文件操作。
+            let result = perform(item: item, action: running.action, root: root, categoryID: running.targetCategoryID)
+
+            switch result {
+            case let .success(actualRelative, actualTrash, bookmark):
+                item.status = .succeeded
+                item.actualRelativePath = actualRelative
+                item.actualTrashPath = actualTrash
+                item.trashBookmark = bookmark
+                item.finishedAt = clock.now
+            case let .skipped(issue):
+                item.status = .skipped
+                item.issue = issue
+                item.finishedAt = clock.now
+            case let .failed(issue):
+                item.status = .failed
+                item.issue = issue
+                item.finishedAt = clock.now
+            case .indeterminate:
+                // 文件可能已移动但没有拿到确认。保留待核对，绝不猜。
+                item.status = .needsReconciliation
+                item.finishedAt = clock.now
+            }
+
+            running.items[index] = item
+            onItemUpdate?(item)
+
+            // 步骤 5：立即记账。失败则停止后续文件操作。
+            if !(await persist(item: item, plan: &running)) {
+                abortedByLoggingFailure = true
+                if item.status == .succeeded {
+                    // 已执行但记账失败：保留待核对，等重启核对补记。
+                    running.items[index].status = .needsReconciliation
+                }
+                break
+            }
+        }
+
+        // 收尾：把仍是 prepared／executing 的条目交给启动核对，不盲目重试。
+        for index in running.items.indices {
+            switch running.items[index].status {
+            case .prepared, .executing:
+                running.items[index].status = .needsReconciliation
+            default:
+                break
+            }
+        }
+
+        running.status = running.finalStatus()
+        running.finishedAt = clock.now
+        try? await repository.updatePlan(running)
+
+        return ExecutionOutcome(
+            plan: running,
+            abortedByLoggingFailure: abortedByLoggingFailure,
+            stoppedByUser: stoppedByUser
+        )
+    }
+
+    // MARK: 记账
+
+    /// 写一条操作记录并更新计划。返回 false 表示记账失败。
+    private func persist(item: OperationItem, plan: inout OperationPlan) async -> Bool {
+        let record = OperationRecord(
+            planID: plan.id,
+            itemID: item.id,
+            fileID: item.fileID,
+            grantID: plan.grantID,
+            action: plan.action,
+            originalRelativePath: item.sourceRelativePath,
+            originalDisplayName: (item.sourceRelativePath as NSString).lastPathComponent,
+            resultingRelativePath: item.actualRelativePath,
+            resultingTrashPath: item.actualTrashPath,
+            trashBookmark: item.trashBookmark,
+            versionBefore: item.expectedVersion,
+            versionAfter: item.expectedVersion,
+            categoryID: plan.targetCategoryID,
+            status: item.status,
+            issue: item.issue,
+            recordedAt: clock.now,
+            restoresRecordID: plan.restoresRecordID
+        )
+
+        do {
+            try await repository.appendRecord(record)
+        } catch {
+            return false
+        }
+
+        do {
+            try await repository.updatePlan(plan)
+        } catch {
+            return false
+        }
+        return true
+    }
+
+    // MARK: 校验
+
+    private enum Validation {
+        case valid(URL)
+        case invalid(OperationIssue)
+    }
+
+    private func validate(
+        item: OperationItem,
+        action: OperationAction,
+        root: URL,
+        categoryID: String?
+    ) -> Validation {
+        // 从废纸篓恢复：源在授权根之外，必须走书签校验，不能套用根目录约束。
+        if action == .restoreFromTrash {
+            guard item.targetRelativePath != nil else {
+                return .invalid(.targetDirectoryUnavailable)
+            }
+            guard item.trashBookmark != nil else {
+                return .invalid(.identityUnavailable)
+            }
+            return .valid(root)
+        }
+
+        let sourceURL: URL
+        do {
+            sourceURL = try PathSafety.resolve(relative: item.sourceRelativePath, under: root)
+            try PathSafety.ensureNoSymbolicLinkInParents(of: sourceURL, under: root)
+        } catch PathSafetyError.escapesGrant, PathSafetyError.notRelative {
+            return .invalid(.pathEscapesGrant)
+        } catch PathSafetyError.containsSymbolicLink {
+            return .invalid(.symbolicLinkChain)
+        } catch {
+            return .invalid(.pathEscapesGrant)
+        }
+
+        guard let fileType = try? FileInspection.fileType(at: sourceURL) else {
+            return .invalid(.sourceMissing)
+        }
+        guard fileType == .regular else {
+            return .invalid(.notRegularFile)
+        }
+
+        guard let current = try? FileInspection.version(at: sourceURL) else {
+            return .invalid(.identityUnavailable)
+        }
+        // 身份必须一致；版本变化说明文件已被修改或替换，旧计划失效。
+        guard current.identity == item.expectedVersion.identity else {
+            return .invalid(.sourceChanged)
+        }
+        guard current.size == item.expectedVersion.size,
+              current.modifiedAt == item.expectedVersion.modifiedAt
+        else {
+            return .invalid(.sourceChanged)
+        }
+
+        if action == .archive {
+            guard let categoryID,
+                  ArchiveCategories.category(id: categoryID) != nil
+            else {
+                return .invalid(.targetDirectoryUnavailable)
+            }
+        }
+
+        if action == .restore {
+            guard item.targetRelativePath != nil else {
+                return .invalid(.targetDirectoryUnavailable)
+            }
+        }
+
+        return .valid(sourceURL)
+    }
+
+    // MARK: 执行
+
+    private enum PerformResult {
+        case success(actualRelative: String?, actualTrash: String?, trashBookmark: Data?)
+        case skipped(OperationIssue)
+        case failed(OperationIssue)
+        /// 操作已下发但结果不确定（例如记账前崩溃、系统未返回位置）。
+        case indeterminate
+    }
+
+    private func perform(
+        item: OperationItem,
+        action: OperationAction,
+        root: URL,
+        categoryID: String?
+    ) -> PerformResult {
+        switch action {
+        case .archive:
+            return performArchive(item: item, root: root, categoryID: categoryID)
+        case .trash:
+            return performTrash(item: item, root: root)
+        case .restore:
+            return performRestore(item: item, root: root)
+        case .restoreFromTrash:
+            return performRestoreFromTrash(item: item, root: root)
+        }
+    }
+    private func performArchive(item: OperationItem, root: URL, categoryID: String?) -> PerformResult {
+        guard let categoryID,
+              let category = ArchiveCategories.category(id: categoryID)
+        else {
+            return .skipped(.targetDirectoryUnavailable)
+        }
+
+        let sourceURL: URL
+        do {
+            sourceURL = try PathSafety.resolve(relative: item.sourceRelativePath, under: root)
+        } catch {
+            return .skipped(.pathEscapesGrant)
+        }
+
+        // 归档目录只在确认含有该目标的操作后创建。
+        let archiveRoot = root.appendingPathComponent(ArchiveCategories.archiveRootName, isDirectory: true)
+        let targetDirectory = archiveRoot.appendingPathComponent(category.directoryName, isDirectory: true)
+
+        for directory in [archiveRoot, targetDirectory] {
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory) {
+                guard isDirectory.boolValue else {
+                    return .skipped(.targetDirectoryUnavailable)
+                }
+                // 已存在的目录同样不能是符号链接，避免越界写入。
+                if (try? FileInspection.fileType(at: directory)) == .symlink {
+                    return .skipped(.symbolicLinkChain)
+                }
+            } else {
+                do {
+                    try mutator.createDirectory(at: directory)
+                } catch {
+                    return .failed(.targetDirectoryUnavailable)
+                }
+            }
+        }
+
+        let fileName = (item.sourceRelativePath as NSString).lastPathComponent
+        let targetURL = targetDirectory.appendingPathComponent(fileName, isDirectory: false)
+
+        do {
+            try PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root)
+        } catch {
+            return .skipped(.symbolicLinkChain)
+        }
+
+        do {
+            try mutator.moveWithoutOverwrite(from: sourceURL, to: targetURL)
+        } catch FileSystemMutationError.targetExists {
+            return .skipped(.targetExists)
+        } catch let FileSystemMutationError.operationRejected(code) {
+            return .failed(code == EACCES ? .permissionDenied : .unknown)
+        } catch {
+            return .failed(.unknown)
+        }
+
+        let relative = [
+            ArchiveCategories.archiveRootName,
+            category.directoryName,
+            fileName,
+        ].joined(separator: "/")
+        return .success(actualRelative: relative, actualTrash: nil, trashBookmark: nil)
+    }
+
+    private func performTrash(item: OperationItem, root: URL) -> PerformResult {
+        let sourceURL: URL
+        do {
+            sourceURL = try PathSafety.resolve(relative: item.sourceRelativePath, under: root)
+        } catch {
+            return .skipped(.pathEscapesGrant)
+        }
+
+        do {
+            let resulting = try mutator.moveToTrash(sourceURL)
+            // 立即为废纸篓位置创建书签。M0 实测重启后仍可用，
+            // 但废纸篓被清空后同样会失效，因此只作为"有条件的恢复"。
+            let bookmark = try? resulting.bookmarkData(
+                options: [.withSecurityScope],
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+            )
+            return .success(actualRelative: nil, actualTrash: resulting.path, trashBookmark: bookmark)
+        } catch FileSystemMutationError.trashUnavailable {
+            // 废纸篓操作可能已部分完成但拿不到位置，不能猜。
+            return .indeterminate
+        } catch {
+            return .failed(.unknown)
+        }
+    }
+
+    private func performRestore(item: OperationItem, root: URL) -> PerformResult {
+        guard let targetRelative = item.targetRelativePath else {
+            return .skipped(.targetDirectoryUnavailable)
+        }
+        let sourceURL: URL
+        let targetURL: URL
+        do {
+            sourceURL = try PathSafety.resolve(relative: item.sourceRelativePath, under: root)
+            targetURL = try PathSafety.resolve(relative: targetRelative, under: root)
+            try PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root)
+        } catch {
+            return .skipped(.pathEscapesGrant)
+        }
+
+        do {
+            try mutator.moveWithoutOverwrite(from: sourceURL, to: targetURL)
+        } catch FileSystemMutationError.targetExists {
+            return .skipped(.targetExists)
+        } catch FileSystemMutationError.operationRejected {
+            return .failed(.unknown)
+        } catch {
+            return .failed(.unknown)
+        }
+        return .success(actualRelative: targetRelative, actualTrash: nil, trashBookmark: nil)
+    }
+
+    /// 从废纸篓恢复。
+    ///
+    /// 源路径在授权目录之外（系统废纸篓），因此不走 `PathSafety` 的根目录约束，
+    /// 而是必须用记录里保存的 security-scoped bookmark 解析。
+    /// 文件已不存在（废纸篓被清空）或书签失效时，明确失败，不猜测路径。
+    private func performRestoreFromTrash(item: OperationItem, root: URL) -> PerformResult {
+        guard let bookmark = item.trashBookmark else {
+            return .skipped(.identityUnavailable)
+        }
+        guard let targetRelative = item.targetRelativePath else {
+            return .skipped(.targetDirectoryUnavailable)
+        }
+
+        var isStale = false
+        guard let trashURL = try? URL(
+            resolvingBookmarkData: bookmark,
+            options: [.withSecurityScope],
+            relativeTo: nil,
+            bookmarkDataIsStale: &isStale
+        ) else {
+            return .skipped(.identityUnavailable)
+        }
+
+        let started = trashURL.startAccessingSecurityScopedResource()
+        defer { if started { trashURL.stopAccessingSecurityScopedResource() } }
+
+        guard FileManager.default.fileExists(atPath: trashURL.path) else {
+            // 废纸篓被清空，或用户手动删掉了。
+            return .skipped(.sourceMissing)
+        }
+
+        guard let targetURL = try? PathSafety.resolve(relative: targetRelative, under: root) else {
+            return .skipped(.pathEscapesGrant)
+        }
+        if FileManager.default.fileExists(atPath: targetURL.path) {
+            return .skipped(.targetExists)
+        }
+
+        do {
+            try mutator.moveWithoutOverwrite(from: trashURL, to: targetURL)
+        } catch FileSystemMutationError.targetExists {
+            return .skipped(.targetExists)
+        } catch {
+            return .failed(.permissionDenied)
+        }
+        return .success(actualRelative: targetRelative, actualTrash: nil, trashBookmark: nil)
+    }
+}
+
+enum ExecutorError: Error, Equatable {
+    case planPersistenceFailed
+}

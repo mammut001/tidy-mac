@@ -1,0 +1,80 @@
+name: TidyMac
+
+options:
+  bundleIdPrefix: com.example
+  createIntermediateGroups: true
+  deploymentTarget:
+    macOS: "26.0"
+  developmentLanguage: zh-Hans
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY: YES
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+    ENABLE_HARDENED_RUNTIME: NO
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    CLANG_ENABLE_MODULES: YES
+    DEAD_CODE_STRIPPING: YES
+    # 本地开发用 ad-hoc 签名，保证 App Sandbox entitlement 实际生效。
+    # 正式分发需要开发者账号、签名与公证，见 docs/TECH-SPIKE.md。
+
+targets:
+  TidyMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: TidyMac
+    settings:
+      base:
+        PRODUCT_NAME: TidyMac
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.TidyMac.dev
+        INFOPLIST_FILE: TidyMac/Resources/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: TidyMac/Resources/TidyMac.entitlements
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_USER_SELECTED_FILES: readwrite
+        ENABLE_INCOMING_NETWORK_CONNECTIONS: NO
+        ENABLE_OUTGOING_NETWORK_CONNECTIONS: NO
+        SWIFT_EMIT_LOC_STRINGS: YES
+        COMBINE_HIDPI_IMAGES: YES
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/../Frameworks"]
+
+  TidyMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: TidyMacTests
+    dependencies:
+      - target: TidyMac
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.TidyMac.dev.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/TidyMac.app/Contents/MacOS/TidyMac"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        SWIFT_VERSION: "6.0"
+
+schemes:
+  TidyMac:
+    build:
+      targets:
+        TidyMac: all
+        TidyMacTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - TidyMacTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
