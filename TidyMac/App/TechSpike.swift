@@ -26,10 +26,13 @@ enum TechSpike {
 
     static func runIfRequested() -> Bool {
         let args = CommandLine.arguments
-        guard args.contains("--tech-spike") || args.contains("--model-probe") else { return false }
+        guard args.contains("--tech-spike")
+            || args.contains("--model-probe")
+            || args.contains("--maintenance-probe")
+            || args.contains("--maintenance-flow")
+        else { return false }
         run()
-        return true
-    }
+        return true    }
 
     private static func run() {
         print("=== Tidy Mac M0 技术验证 ===")
@@ -66,6 +69,16 @@ enum TechSpike {
             return
         }
 
+        if CommandLine.arguments.contains("--maintenance-probe") {
+            MaintenanceProbe.run()
+            return
+        }
+
+        if MaintenanceFlow.runIfRequested() {
+            return
+        }
+
+        defer { NSApp.terminate(nil) }
         testBookmarkRoundTrip()
         print("")
         try? testArchiveMove()

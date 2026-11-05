@@ -48,17 +48,36 @@ struct AppThresholds: Sendable, Equatable {
     }
 }
 
+extension AppSettings {
+    /// 兼容旧版本存储：新增字段缺失时取默认值，不因解码失败丢掉用户已有设置。
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        contentAnalysisEnabled = try container.decodeIfPresent(Bool.self, forKey: .contentAnalysisEnabled) ?? false
+        notificationsEnabled = try container.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? false
+        launchAtLoginEnabled = try container.decodeIfPresent(Bool.self, forKey: .launchAtLoginEnabled) ?? false
+        isPaused = try container.decodeIfPresent(Bool.self, forKey: .isPaused) ?? false
+        lastDigestAt = try container.decodeIfPresent(Date.self, forKey: .lastDigestAt)
+        notifiedFileIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .notifiedFileIDs) ?? []
+    }
+}
+
 /// 应用设置。存 UserDefaults；内容分析与模型默认关闭。
 struct AppSettings: Sendable, Equatable, Codable {
     var contentAnalysisEnabled: Bool
     var notificationsEnabled: Bool
     var launchAtLoginEnabled: Bool
     var isPaused: Bool
+    /// 上次发送摘要的时间。用于每周最多一次的节流。
+    var lastDigestAt: Date?
+    /// 上次摘要已通知过的文件。旧建议未处理时不重复提醒。
+    var notifiedFileIDs: Set<UUID>
 
     static let `default` = AppSettings(
         contentAnalysisEnabled: false,
         notificationsEnabled: false,
         launchAtLoginEnabled: false,
-        isPaused: false
+        isPaused: false,
+        lastDigestAt: nil,
+        notifiedFileIDs: []
     )
 }

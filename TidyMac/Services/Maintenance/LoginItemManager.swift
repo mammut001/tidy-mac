@@ -1,0 +1,53 @@
+import Foundation
+import ServiceManagement
+
+/// 开机启动管理。
+///
+/// 使用 `SMAppService.mainApp`（macOS 13+）。失败时必须如实返回原因，
+/// 不能把开关拨到"已开启"却不生效。
+protocol LoginItemManaging: Sendable {
+    var isEnabled: Bool { get }
+    /// 返回 nil 表示成功，否则是给用户看的原因。
+    func setEnabled(_ enabled: Bool) -> String?
+}
+
+struct SystemLoginItemManager: LoginItemManaging {
+    var isEnabled: Bool {
+        SMAppService.mainApp.status == .enabled
+    }
+
+    func setEnabled(_ enabled: Bool) -> String? {
+        let service = SMAppService.mainApp
+        do {
+            if enabled {
+                // 已启用时重复注册会抛错，先判断。
+                if service.status == .enabled { return nil }
+                try service.register()
+            } else {
+                if service.status != .enabled { return nil }
+                try service.unregister()
+            }
+            return nil
+        } catch {
+            // 常见原因：ad-hoc 签名或未安装到 /Applications。
+            return "无法更改开机启动：\(error.localizedDescription)"
+        }
+    }
+}
+
+/// 测试用。
+final class FakeLoginItemManager: LoginItemManaging, @unchecked Sendable {
+    private let lock = NSLock()
+    private var enabled = false
+    var failureReason: String?
+
+    var isEnabled: Bool {
+        lock.withLock { enabled }
+    }
+
+    func setEnabled(_ value: Bool) -> String? {
+        if let failureReason { return failureReason }
+        lock.withLock { enabled = value }
+        return nil
+    }
+}

@@ -48,23 +48,25 @@ struct SettingsWindow: View {
             Section("运行") {
                 Toggle("暂停新的扫描与提醒", isOn: Binding(
                     get: { model.settings.isPaused },
-                    set: { value in model.updateSettings { $0.isPaused = value } }
+                    set: { value in Task { await model.setPaused(value) } }
                 ))
-                Toggle("开机时启动", isOn: Binding(
+                Text("暂停后不扫描、不监视目录变化、不提醒。已有建议和记录保持不变。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle("登录时启动", isOn: Binding(
                     get: { model.settings.launchAtLoginEnabled },
-                    set: { value in model.updateSettings { $0.launchAtLoginEnabled = value } }
+                    set: { value in Task { await model.setLaunchAtLogin(value) } }
                 ))
-                .disabled(true)
-                Text("开机启动会在后续版本提供。")
+                Text("只在新下载出现时静默检查，不会自动移动文件。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
                 Toggle("每周摘要提醒", isOn: Binding(
                     get: { model.settings.notificationsEnabled },
-                    set: { value in model.updateSettings { $0.notificationsEnabled = value } }
+                    set: { value in Task { await model.setNotificationsEnabled(value) } }
                 ))
-                .disabled(true)
-                Text("通知会在 M5 阶段接入。当前只在应用内展示建议。")
+                Text("最多每周一次，只在出现新的可操作建议时提醒。通知不含文件名。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -1,0 +1,58 @@
+import Foundation
+import UserNotifications
+
+/// 摘要通知。
+///
+/// 默认关闭。开启后初始方案为每周最多一次，仅在出现新的可操作建议时发出。
+/// 通知内容只说数量与入口，不含文件名或正文。
+protocol NotificationDelivering: Sendable {
+    /// 请求授权。返回 nil 表示成功。
+    func requestAuthorization() async -> String?
+    /// 发送摘要。
+    func deliverDigest(count: Int) async
+}
+
+struct SystemNotificationDeliverer: NotificationDelivering {
+    func requestAuthorization() async -> String? {
+        do {
+            let granted = try await UNUserNotificationCenter.current()
+                .requestAuthorization(options: [.alert, .sound])
+            return granted ? nil : "系统未允许通知，可在系统设置中开启"
+        } catch {
+            return "无法请求通知权限：\(error.localizedDescription)"
+        }
+    }
+
+    func deliverDigest(count: Int) async {
+        let content = UNMutableNotificationContent()
+        content.title = "Tidy Mac"
+        content.body = "有 \(count) 个下载项可以检查。"
+        content.sound = nil
+
+        let request = UNNotificationRequest(
+            identifier: "tidymac.digest.\(Int(Date().timeIntervalSince1970))",
+            content: content,
+            trigger: nil
+        )
+        try? await UNUserNotificationCenter.current().add(request)
+    }
+}
+
+/// 测试用。
+final class FakeNotificationDeliverer: NotificationDelivering, @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var deliveredCounts: [Int] = []
+    var authorizationFailure: String?
+
+    func requestAuthorization() async -> String? {
+        authorizationFailure
+    }
+
+    func deliverDigest(count: Int) async {
+        lock.withLock { deliveredCounts.append(count) }
+    }
+
+    var deliveries: [Int] {
+        lock.withLock { deliveredCounts }
+    }
+}

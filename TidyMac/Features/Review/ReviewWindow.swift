@@ -139,6 +139,7 @@ struct ReviewWindow: View {
             }
 
             analysisStatusBar
+            dueItemsBar
 
             if model.reviewItems.isEmpty {
                 emptyState
@@ -213,6 +214,32 @@ struct ReviewWindow: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
             .background(Color.orange.opacity(0.06))
+        }
+    }
+
+    /// 到期事项提示。
+    ///
+    /// 到期只意味着"该重新看一次"，不自动执行旧建议，也不自动勾选。
+    @ViewBuilder
+    private var dueItemsBar: some View {
+        if !model.dueItems.isEmpty {
+            HStack(spacing: 8) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.caption)
+                    .foregroundStyle(Color.accentColor)
+                Text("\(model.dueItems.count) 项提醒或保留期已到期，已重新进入列表")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("刷新") {
+                    Task { await model.checkDuePrompts() }
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(Color.accentColor.opacity(0.06))
         }
     }
 

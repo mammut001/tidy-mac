@@ -60,6 +60,19 @@ final class AppModel {
     private let classifierCoordinator: ClassificationCoordinator
     private let settingsStore: any SettingsStoring
 
+    // MARK: M5 持续维护
+
+    private let watcher: any DirectoryWatching
+    private let loginItems: any LoginItemManaging
+    private let notifications: any NotificationDelivering
+    private let dueChecker: DueChecker
+    private let digestThrottle: DigestThrottle
+
+    /// 待处理的到期事项（稍后提醒到期、保留期结束）。
+    private(set) var dueItems: [DueItem] = []
+    /// 最近一次目录事件的时间，用于界面提示"目录刚有变化"。
+    private(set) var lastDirectoryEventAt: Date?
+
     struct Banner: Identifiable, Equatable {
         enum Level { case info, warning, error }
         let id = UUID()
@@ -88,7 +101,11 @@ final class AppModel {
         thresholds: AppThresholds = .default,
         classifier: (any DocumentClassifying)? = nil,
         extractor: (any ContentExtracting)? = nil,
-        settingsStore: any SettingsStoring = UserDefaultsSettingsStore()
+        settingsStore: any SettingsStoring = UserDefaultsSettingsStore(),
+        watcher: (any DirectoryWatching)? = nil,
+        loginItems: (any LoginItemManaging)? = nil,
+        notifications: (any NotificationDelivering)? = nil,
+        clock: any DateProviding = SystemDateProvider()
     ) {
         self.repository = repository
         self.access = access
@@ -118,6 +135,18 @@ final class AppModel {
         )
         self.settings = settingsStore.load()
 
+        self.watcher = watcher ?? FSEventsDirectoryWatcher()
+        self.loginItems = loginItems ?? SystemLoginItemManager()
+        self.notifications = notifications ?? SystemNotificationDeliverer()
+        self.dueChecker = DueChecker(clock: clock)
+        self.digestThrottle = DigestThrottle(clock: clock)
+
+        // 以设置里的实际登录项状态为准，避免显示与实际不符。
+        if self.settings.launchAtLoginEnabled != self.loginItems.isEnabled {
+            self.settings.launchAtLoginEnabled = self.loginItems.isEnabled
+            settingsStore.save(self.settings)
+        }
+
         Task { await bootstrap() }
     }
 
@@ -131,6 +160,9 @@ final class AppModel {
         // 先核对上次中断的计划，不能让用户看到"成功"的假象。
         _ = await reconciliation.reconcilePendingWork()
         await refreshFromRepository()
+
+        // 补做到期检查：应用未运行期间到期的提醒在这里处理。
+        await refreshDueItems()
 
         if pendingReconciliationCount > 0 {
             banner = Banner(
@@ -171,6 +203,8 @@ final class AppModel {
             // 撤换目录时清理旧建议，避免旧目录的文件混进新列表。
             try await repository.clearSuggestionCache()
             await refreshFromRepository()
+            // 新目录：重新建立监视与到期上下文。
+            await startMaintenance()
         } catch {
             banner = Banner(level: .error, text: "无法保存对该目录的访问权限，请重新选择。")
         }
@@ -179,6 +213,8 @@ final class AppModel {
     func removeGrant() async {
         guard let grant else { return }
         invalidateAnalysis()
+        watcher.stop()
+        dueItems = []
         uiAccess?.end()
         uiAccess = nil
         try? await repository.removeGrant(id: grant.id)
@@ -243,6 +279,8 @@ final class AppModel {
 
                 // 规则建议已展示，再异步补充模型建议。不阻塞扫描界面。
                 self.startContentAnalysisIfNeeded()
+                // 扫描可能让某些决策失效或到期，同步刷新到期清单。
+                await self.refreshDueItems()
             } catch let error as DirectoryAccessError {
                 guard generation == self.scanGeneration else { return }
                 self.isScanning = false
@@ -756,10 +794,146 @@ final class AppModel {
         await refreshFromRepository()
     }
 
+    // MARK: 持续维护（M5）
+
+    /// 启动监视并补做到期检查。应用启动、授权变化、暂停状态变化时调用。
+    func startMaintenance() async {
+        guard let grant, grant.status == .active, !settings.isPaused else {
+            watcher.stop()
+            return
+        }
+
+        watcher.start(root: URL(fileURLWithPath: grant.displayPath)) { [weak self] event in
+            Task { @MainActor in
+                await self?.handleWatchEvent(event)
+            }
+        }
+
+        await refreshDueItems()
+    }
+
+    /// 目录变化处理。
+    ///
+    /// 事件只作为"索引可能过期"的线索，真正结论始终来自重新扫描。
+    /// 应用自己写入归档目录产生的变化不应触发建议重算（否则会形成循环）。
+    private func handleWatchEvent(_ event: WatchEvent) async {
+        lastDirectoryEventAt = Date()
+
+        if event.isOwnArchiveChange {
+            // 自己的归档操作：只更新界面，不触发新的建议计算。
+            await refreshFromRepository()
+            return
+        }
+
+        guard !settings.isPaused else { return }
+        guard !isScanning, !isExecuting else { return }
+
+        // 有变化就重新核对索引。requiresFullRescan 时同样走这一步，
+        // 因为完整扫描本来就是幂等的。
+        startScan()
+    }
+
+    /// 刷新到期事项。
+    ///
+    /// 到期后重新评估，不直接执行旧建议：这里只把事项呈现给用户。
+    func refreshDueItems() async {
+        guard let grant else {
+            dueItems = []
+            return
+        }
+        let snapshot = await repository.snapshot()
+        dueItems = dueChecker.dueItems(
+            files: snapshot.files,
+            decisions: snapshot.decisions,
+            grantID: grant.id
+        )
+    }
+
+    /// 应用运行中定期检查到期事项（启动、唤醒、定时器都可调用）。
+    func checkDuePrompts() async {
+        await refreshDueItems()
+        await maybeSendDigest()
+    }
+
+    /// 可能发送摘要提醒。
+    ///
+    /// 只有：用户开启通知、未暂停、确实有可操作项、且出现新项时才发送。
+    private func maybeSendDigest() async {
+        guard settings.notificationsEnabled, !settings.isPaused else { return }
+
+        let actionable = reviewItems.filter { $0.suppression == nil }
+        let ids = Set(actionable.map(\.id))
+        guard !ids.isEmpty else { return }
+
+        let shouldNotify = digestThrottle.shouldNotify(
+            lastSentAt: settings.lastDigestAt,
+            actionableFileIDs: ids,
+            notifiedFileIDs: settings.notifiedFileIDs
+        )
+        guard shouldNotify else { return }
+
+        await notifications.deliverDigest(count: actionable.count)
+        updateSettings { settings in
+            settings.lastDigestAt = Date()
+            settings.notifiedFileIDs = ids
+        }
+    }
+
+    /// 暂停／恢复。
+    ///
+    /// 暂停后停止新扫描、目录监视与提醒；已存在的建议与记录保持不变。
+    func setPaused(_ paused: Bool) async {
+        updateSettings { $0.isPaused = paused }
+        if paused {
+            watcher.stop()
+            cancelScan()
+            invalidateAnalysis()
+            dueItems = []
+        } else {
+            await startMaintenance()
+        }
+    }
+
+    /// 用户开启通知时的完整流程：先请求系统授权，再记录意图。
+    func setNotificationsEnabled(_ enabled: Bool) async {
+        guard enabled else {
+            updateSettings { $0.notificationsEnabled = false }
+            return
+        }
+
+        if let failure = await notifications.requestAuthorization() {
+            // 授权失败：不把开关拨成"已开启"。
+            updateSettings { $0.notificationsEnabled = false }
+            banner = Banner(level: .warning, text: failure)
+            return
+        }
+        updateSettings { settings in
+            settings.notificationsEnabled = true
+            // 开启时重置节流，让第一条摘要可以尽快发出。
+            settings.lastDigestAt = nil
+            settings.notifiedFileIDs = []
+        }
+        await maybeSendDigest()
+    }
+
+    /// 用户切换开机启动。失败时如实显示原因并恢复开关。
+    func setLaunchAtLogin(_ enabled: Bool) async {
+        if let failure = loginItems.setEnabled(enabled) {
+            updateSettings { $0.launchAtLoginEnabled = loginItems.isEnabled }
+            banner = Banner(level: .warning, text: failure)
+            return
+        }
+        updateSettings { $0.launchAtLoginEnabled = loginItems.isEnabled }
+    }
+
+    /// 停止监视（验收脚本在退出前调用，确保 FSEvents 已释放）。
+    func stopMaintenanceForProbe() {
+        watcher.stop()
+    }
+
     // MARK: 恢复
 
-    func restore(_ candidate: RestoreCandidate) async {
-        guard let grant else { return }
+    func restore(_ candidate: RestoreCandidate) async {        guard let grant else { return }
         guard let plan = try? await restoreService.makeRestorePlan(candidate: candidate, grant: grant) else {
             banner = Banner(level: .warning, text: "这项记录当前无法恢复。")
             return
