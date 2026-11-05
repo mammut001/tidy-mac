@@ -1,0 +1,26 @@
+# Tidy Mac
+
+原生 macOS 菜单栏下载整理助手。当前可本机试用：扫描、规则与人工分类、归档、废纸篓、记录恢复、目录监视及暂停／恢复。内容分析已接线，但系统模型尚未就绪，真实推理与分类质量仍未验证。
+
+## 开始试用
+
+```sh
+bash scripts/build-local.sh
+```
+
+打开生成的 `build/Tidy Mac.app`。先选专用测试目录，熟悉流程后再选择 Downloads。每次文件移动都需要明确确认；应用不自动删除文件。
+
+- [试用说明](./docs/TRY-IT.md)
+- [M6 验收记录](./docs/M6-EVALUATION.md)
+- [实施状态与限制](./docs/IMPLEMENTATION-STATUS.md)
+- [本地 AI 接入方案](./docs/M4-FOUNDATION-MODELS.md)
+
+最低目标 macOS 26.0；本机验证环境为 macOS 27、Xcode 27.1。产物为 ad-hoc 签名、启用 App Sandbox 的本机试用包，尚未公证或验证公开分发。
+
+## 开发检查
+
+```sh
+xcodebuild -project TidyMac.xcodeproj -scheme TidyMac -configuration Debug -destination 'platform=macOS' -derivedDataPath build/TestDerivedData CODE_SIGNING_ALLOWED=NO test
+```
+
+测试与运行使用独立 DerivedData，避免不签名测试覆盖运行应用的 entitlement。`bash scripts/build-local.sh --validation` 可生成独立配置的验证应用，不改变主应用授权和历史。

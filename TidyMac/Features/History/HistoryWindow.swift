@@ -129,11 +129,14 @@ private struct HistoryRow: View {
                 Button("显示") { onReveal() }
                     .buttonStyle(.borderless)
                     .font(.caption)
+                    .accessibilityLabel("在 Finder 中显示 \(record.originalDisplayName)")
 
                 if let candidate, candidate.availability.isAvailable {
                     Button("恢复") { onRestore(candidate) }
                         .buttonStyle(.borderless)
                         .font(.caption)
+                        .accessibilityLabel("恢复 \(record.originalDisplayName)")
+                        .accessibilityHint("移回原位置；有同名文件时不会覆盖")
                 } else if let candidate, case let .unavailable(reason) = candidate.availability {
                     Text(reason)
                         .font(.caption2)
@@ -144,6 +147,7 @@ private struct HistoryRow: View {
             }
         }
         .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
     }
 
     private var icon: String {

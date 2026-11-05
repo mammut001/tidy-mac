@@ -10,6 +10,82 @@ import Testing
 @Suite("应用流程（AppModel 级别）")
 struct AppModelFlowTests {
 
+    @Test("M6 冷启动恢复目录后自动监视和扫描，不依赖 delegate 通知")
+    func coldLaunchRestoresAuthorizedDirectory() async throws {
+        let directory = try TestDirectory(name: "m6-relaunch-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("offline-new.txt", contents: "created while app was closed")
+        var snapshot = RepositorySnapshot()
+        snapshot.grants = [makeGrant(for: directory)]
+        let watcher = ManualDirectoryWatcher()
+        var thresholds = AppThresholds.default
+        thresholds.stabilityObservationInterval = .milliseconds(1)
+        let model = AppModel(
+            repository: InMemoryRepository(snapshot), access: TemporaryDirectoryAccess(),
+            thresholds: thresholds, classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(), watcher: watcher,
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer()
+        )
+        let deadline = Date().addingTimeInterval(5)
+        while (!model.isBootstrapped || model.reviewItems.isEmpty), Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(model.isBootstrapped)
+        #expect(watcher.isRunning)
+        #expect(model.reviewItems.map(\.file.displayName) == ["offline-new.txt"])
+        #expect(model.reviewItems.allSatisfy { !$0.isSelected })
+        #expect(model.records.isEmpty)
+        model.stopMaintenanceForProbe()
+    }
+
+    @Test("M6 暂停时直接请求扫描也不会启动；恢复补扫暂停期间的新文件")
+    func pauseGuardAndResumeCatchUp() async throws {
+        let directory = try TestDirectory(name: "m6-catchup-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("before.txt")
+        var thresholds = AppThresholds.default
+        thresholds.stabilityObservationInterval = .milliseconds(1)
+        let model = AppModel(
+            repository: InMemoryRepository(), access: TemporaryDirectoryAccess(), thresholds: thresholds,
+            classifier: FakeClassifier(), extractor: FakeExtractor(), settingsStore: InMemorySettingsStore(),
+            watcher: ManualDirectoryWatcher(), loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(), automaticallyBootstrap: false
+        )
+        await model.bootstrap()
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+        await model.setPaused(true)
+        try directory.writeFile("during-pause.txt")
+        model.startScan()
+        #expect(!model.isScanning)
+        #expect(model.reviewItems.count == 1)
+        await model.setPaused(false)
+        try await waitForScan(model)
+        #expect(Set(model.reviewItems.map(\.file.displayName)) == ["before.txt", "during-pause.txt"])
+        #expect(model.records.isEmpty)
+        model.stopMaintenanceForProbe()
+    }
+
+    @Test("M6 无法建立持久仓储时不允许创建文件操作计划")
+    func storageFallbackCannotModifyFiles() async throws {
+        let directory = try TestDirectory(name: "m6-storage-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("keep.txt", contents: "must remain intact")
+        let model = AppModel(
+            repository: InMemoryRepository(), access: TemporaryDirectoryAccess(),
+            settingsStore: InMemorySettingsStore(), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            storageIssue: "无法保存整理记录", automaticallyBootstrap: false
+        )
+        await model.bootstrap()
+        #expect(model.banner?.text == "无法保存整理记录")
+        #expect(throws: AppModel.PlanError.self) {
+            _ = try model.makePlan(action: .trash, selectedIDs: [UUID()])
+        }
+        #expect(directory.contents(of: "keep.txt") == "must remain intact")
+    }
+
     @Test("窗口 ID 勾选能创建归档计划并真实移动，未勾选文件不变")
     func windowSelectionArchivesOnlySelectedIDs() async throws {
         let directory = try TestDirectory(name: "window-selection-\(UUID().uuidString)")

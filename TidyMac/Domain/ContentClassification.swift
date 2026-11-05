@@ -50,7 +50,7 @@ enum SystemModelAvailability: Equatable, Sendable {
         case .appleIntelligenceNotEnabled:
             "系统尚未开启 Apple Intelligence，可在系统设置中开启"
         case .modelNotReady:
-            "系统模型尚未就绪"
+            "系统模型尚未就绪，当前仍可用规则和手动分类，稍后可重新检查"
         case let .unknown(detail):
             "本地模型暂不可用（\(detail)）"
         }

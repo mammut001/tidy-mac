@@ -35,16 +35,25 @@ struct ReviewWindow: View {
     }
 
     var body: some View {
-        NavigationSplitView {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
-        } detail: {
+        HStack(spacing: 0) {
+            sidebar.frame(width: 190)
+            Divider()
             detailPane
         }
         .frame(minWidth: 860, minHeight: 560)
         .navigationTitle("整理建议")
         .toolbar { toolbarContent }
-        .searchable(text: $searchText, placement: .sidebar, prompt: "搜索文件名")
+        .searchable(text: $searchText, prompt: "搜索文件名")
+        .focusedSceneValue(\.reviewCommands, ReviewCommands(
+            selectAll: { selectAllVisible() },
+            clear: { selection.removeAll() },
+            toggleCurrent: {
+                if let item = focusedItem, item.suppression == nil { toggleSelection(item) }
+            },
+            hasVisibleItems: !visibleItems.isEmpty,
+            canToggleCurrent: focusedItem?.suppression == nil && focusedItem != nil,
+            hasSelection: !selection.isEmpty
+        ))
         .confirmationDialog(
             "确认归档所选文件？",
             isPresented: $showingArchiveConfirmation,
@@ -85,13 +94,15 @@ struct ReviewWindow: View {
                 }
             }
         }
-        .onChange(of: model.reviewItems.map(\.file.version)) { _, _ in
-            // 扫描或执行后，清掉不再存在的选中项与覆盖。
-            let validIDs = Set(model.reviewItems.map(\.id))
+        .onChange(of: model.reviewItems.map { ReviewRevision(id: $0.id, version: $0.file.version, suppression: $0.suppression) }) { old, current in
+            let oldVersions = Dictionary(uniqueKeysWithValues: old.map { ($0.id, $0.version) })
+            let validIDs = Set(current.filter { oldVersions[$0.id] == $0.version && $0.suppression == nil }.map(\.id))
             selection = selection.intersection(validIDs)
             categoryOverrides = categoryOverrides.filter { validIDs.contains($0.key) }
             refreshPreview()
         }
+        .onChange(of: filter) { _, _ in selection.removeAll(); focusedItemID = nil; refreshPreview() }
+        .onChange(of: searchText) { _, _ in selection.removeAll(); focusedItemID = nil; refreshPreview() }
     }
 
     // MARK: 侧边栏
@@ -132,6 +143,10 @@ struct ReviewWindow: View {
 
     private var detailPane: some View {
         VStack(spacing: 0) {
+            if let issue = model.storageIssue {
+                Label(issue, systemImage: "externaldrive.badge.exclamationmark")
+                    .font(.callout).foregroundStyle(.red).padding(12)
+            }
             if let banner = model.banner {
                 BannerView(banner: banner) {
                     model.banner = nil
@@ -140,6 +155,27 @@ struct ReviewWindow: View {
 
             analysisStatusBar
             dueItemsBar
+
+            if model.settings.isPaused {
+                HStack {
+                    Label("持续维护已暂停，现有文件仍可手动整理", systemImage: "pause.circle")
+                    Spacer()
+                    Button("恢复") { Task { await model.setPaused(false) } }
+                }
+                .font(.caption)
+                .padding(10)
+                .background(Color.secondary.opacity(0.08))
+            }
+
+            if model.isScanning {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("正在扫描，已发现 \(model.scanProgress) 个文件")
+                    Spacer()
+                    Button("取消扫描") { model.cancelScan() }
+                }
+                .font(.caption).padding(10)
+            }
 
             if model.reviewItems.isEmpty {
                 emptyState
@@ -150,17 +186,29 @@ struct ReviewWindow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
-                HSplitView {
-                    itemList
-                        .frame(minWidth: 380)
-                    previewPane
-                        .frame(minWidth: 300)
+                HStack(spacing: 0) {
+                    if visibleItems.isEmpty {
+                        ContentUnavailableView {
+                            Label("当前条件下没有文件", systemImage: "line.3.horizontal.decrease.circle")
+                        } description: {
+                            Text("试试清除搜索或切换分类。已保留的文件可在“已忽略或稍后”中查看。")
+                        } actions: {
+                            Button("显示全部文件") { searchText = ""; filter = .all }
+                        }
+                        .frame(minWidth: 320)
+                    } else {
+                        itemList.frame(minWidth: 320)
+                    }
+                    Divider()
+                    previewPane.frame(width: 300)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
             Divider()
             actionBar
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     /// 内容分析状态条。不阻塞列表，不抢焦点，也不改变勾选。
@@ -206,7 +254,7 @@ struct ReviewWindow: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("重新检查") {
-                    Task { await model.refreshClassifierAvailability() }
+                    Task { await model.retryContentAnalysis() }
                 }
                 .buttonStyle(.borderless)
                 .font(.caption)
@@ -249,10 +297,10 @@ struct ReviewWindow: View {
             Image(systemName: model.grant == nil ? "folder.badge.questionmark" : "checkmark.circle")
                 .font(.system(size: 40))
                 .foregroundStyle(.tertiary)
-            Text(model.grant == nil ? "还没有授权目录" : "暂时没有需要处理的项目")
+            Text(model.grant == nil ? "先选择一个整理目录" : model.isScanning ? "正在检查目录" : "暂时没有需要处理的项目")
                 .font(.title3)
             if model.grant == nil {
-                Text("选择一个下载目录。Tidy Mac 只在这个目录内工作，执行前先让你确认。")
+                Text("可以先选测试目录。只检查顶层文件，归档放入目录内的“已归档”文件夹，每次移动前由你确认。")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -264,8 +312,8 @@ struct ReviewWindow: View {
                 }
                 .controlSize(.large)
                 .padding(.top, 4)
-            } else {
-                Text("下载新文件后，可以从菜单栏重新扫描。")
+            } else if !model.isScanning {
+                Text(model.settings.isPaused ? "持续维护已暂停，可以恢复后重新扫描。" : "应用运行时会检查新文件，也可按 ⌘R 手动扫描。")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -275,19 +323,7 @@ struct ReviewWindow: View {
     }
 
     private func chooseDirectory() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = false
-        panel.message = "选择要整理的下载目录"
-        panel.prompt = "授权"
-        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        Task {
-            await model.authorize(url: url)
-            model.startScan()
-        }
+        DirectoryPicker.present(for: model)
     }
 
     private var itemList: some View {
@@ -516,8 +552,9 @@ struct ReviewWindow: View {
                             }
                         }
                     }
-                    .disabled(selection.isEmpty)
+                    .disabled(selection.isEmpty || model.storageIssue != nil)
                     .help("为勾选的文件统一选择归档类别")
+                    .accessibilityLabel("为所选 \(selection.count) 项设置归档类别")
                 }
                 HStack(spacing: 8) {
                     Button("这次保留") { apply(.keep) }
@@ -529,7 +566,7 @@ struct ReviewWindow: View {
                         .disabled(selection.isEmpty)
                     Spacer(minLength: 8)
                     Button("移到废纸篓…") { prepareTrashPlan() }
-                        .disabled(selection.isEmpty)
+                        .disabled(selection.isEmpty || model.storageIssue != nil)
                     Button("归档所选 \(selection.count) 项") { prepareArchivePlan() }
                         .buttonStyle(.borderedProminent)
                         .disabled(!canArchiveNow)
@@ -551,7 +588,7 @@ struct ReviewWindow: View {
             } label: {
                 Label("扫描", systemImage: "arrow.clockwise")
             }
-            .disabled(model.isScanning || model.settings.isPaused || model.grant == nil)
+            .disabled(model.isScanning || model.isExecuting || model.settings.isPaused || model.grant == nil)
         }
 
         ToolbarItem(placement: .primaryAction) {
@@ -562,6 +599,12 @@ struct ReviewWindow: View {
                 Label("选择", systemImage: "checklist")
             }
             .disabled(visibleItems.isEmpty)
+        }
+
+        ToolbarItem(placement: .primaryAction) {
+            Button("选择目录", systemImage: "folder.badge.plus") { chooseDirectory() }
+                .disabled(model.isScanning || model.isExecuting)
+                .help("选择或更换整理目录（⌘O）")
         }
     }
 
@@ -614,11 +657,12 @@ struct ReviewWindow: View {
 
     private var focusedItem: ReviewItem? {
         guard let focusedItemID else { return visibleItems.first }
-        return model.reviewItems.first { $0.id == focusedItemID } ?? visibleItems.first
+        return visibleItems.first { $0.id == focusedItemID } ?? visibleItems.first
     }
 
     private var canArchiveNow: Bool {
         model.grant != nil
+            && model.storageIssue == nil
             && !model.isExecuting
             && !selection.isEmpty
             && canArchiveSelection
@@ -682,6 +726,8 @@ struct ReviewWindow: View {
         } catch AppModel.PlanError.unavailableSelection {
             selection.removeAll()
             model.banner = AppModel.Banner(level: .warning, text: "文件状态已变化，请重新选择。")
+        } catch AppModel.PlanError.storageUnavailable {
+            model.banner = AppModel.Banner(level: .error, text: model.storageIssue ?? "记录暂不可用，无法归档。")
         } catch {
             model.banner = AppModel.Banner(level: .warning, text: "没有可归档的选中项。")
         }
@@ -762,15 +808,12 @@ private struct ReviewRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Button {
-                onToggleSelection()
-            } label: {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
-                    .font(.title3)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isSelected ? "取消选择 \(item.file.displayName)" : "选择 \(item.file.displayName)")
+            Toggle("选择 \(item.file.displayName)", isOn: Binding(
+                get: { isSelected }, set: { _ in onToggleSelection() }
+            ))
+            .toggleStyle(.checkbox)
+            .labelsHidden()
+            .accessibilityIdentifier("review.selection.\(item.file.displayName)")
             .disabled(item.suppression != nil)
             .help(isSelected ? "取消选择" : "选择这个文件")
 
@@ -804,6 +847,8 @@ private struct ReviewRow: View {
         .onTapGesture {
             onFocus()
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "查看详情") { onFocus() }
     }
 
     private var actionText: String {
@@ -964,5 +1009,32 @@ struct BannerView: View {
         case .warning: .orange
         case .error: .red
         }
+    }
+}
+
+private struct ReviewRevision: Equatable {
+    let id: UUID
+    let version: FileVersion
+    let suppression: DecisionKind?
+}
+
+/// 标准菜单使用当前整理窗口的动作；不依赖工具栏 Menu 是否已被打开。
+struct ReviewCommands {
+    let selectAll: () -> Void
+    let clear: () -> Void
+    let toggleCurrent: () -> Void
+    let hasVisibleItems: Bool
+    let canToggleCurrent: Bool
+    let hasSelection: Bool
+}
+
+private struct ReviewCommandsKey: FocusedValueKey {
+    typealias Value = ReviewCommands
+}
+
+extension FocusedValues {
+    var reviewCommands: ReviewCommands? {
+        get { self[ReviewCommandsKey.self] }
+        set { self[ReviewCommandsKey.self] = newValue }
     }
 }

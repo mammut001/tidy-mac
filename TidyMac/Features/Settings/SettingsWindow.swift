@@ -8,15 +8,21 @@ struct SettingsWindow: View {
     @State private var showingClearCacheConfirmation = false
 
     var body: some View {
-        TabView {
+        VStack(spacing: 0) {
+            if let banner = model.banner {
+                BannerView(banner: banner) { model.banner = nil }
+            }
+            TabView {
             generalTab
                 .tabItem { Label("通用", systemImage: "gearshape") }
             preferencesTab
                 .tabItem { Label("偏好规则", systemImage: "list.bullet.rectangle") }
             privacyTab
                 .tabItem { Label("数据与隐私", systemImage: "lock.shield") }
+            }
         }
-        .frame(width: 520, height: 420)
+        .frame(width: 560, height: 480)
+        .task { await model.refreshClassifierAvailability() }
     }
 
     // MARK: 通用
@@ -36,12 +42,15 @@ struct SettingsWindow: View {
                             .foregroundStyle(.orange)
                             .font(.caption)
                     }
+                    Button("更换整理目录…") { DirectoryPicker.present(for: model) }
+                        .disabled(model.isScanning || model.isExecuting)
                     Button("移除这个目录的授权", role: .destructive) {
                         Task { await model.removeGrant() }
                     }
                 } else {
                     Text("尚未授权任何目录")
                         .foregroundStyle(.secondary)
+                    Button("选择整理目录…") { DirectoryPicker.present(for: model) }
                 }
             }
 
@@ -124,6 +133,7 @@ struct SettingsWindow: View {
                     }
                 }
                 .labelsHidden()
+                .accessibilityLabel("新偏好规则的归档类别")
                 .frame(width: 110)
 
                 Button("添加规则") {
@@ -174,7 +184,7 @@ struct SettingsWindow: View {
                             .font(.caption)
                             .foregroundStyle(.orange)
                         Button("重新检查") {
-                            Task { await model.refreshClassifierAvailability() }
+                            Task { await model.retryContentAnalysis() }
                         }
                         .controlSize(.small)
                     }
@@ -215,8 +225,10 @@ struct SettingsWindow: View {
             }
 
             Section("关于") {
-                LabeledContent("版本", value: "0.1.0（M1–M3 规则模式）")
+                LabeledContent("版本", value: "0.1.0（本机试用）")
                 LabeledContent("最低系统", value: "macOS 26.0")
+                Text("本地 AI、通知和登录项的可用性取决于系统状态。未就绪时仍可手动归档。")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -247,6 +259,7 @@ private struct PreferenceRuleRow: View {
                 set: { onToggle($0) }
             ))
             .labelsHidden()
+            .accessibilityLabel("启用偏好：\(rule.condition.localizedDescription)")
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(rule.condition.localizedDescription)
@@ -264,6 +277,7 @@ private struct PreferenceRuleRow: View {
                 Image(systemName: "trash")
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel("删除偏好：\(rule.condition.localizedDescription)")
         }
         .padding(.vertical, 2)
     }

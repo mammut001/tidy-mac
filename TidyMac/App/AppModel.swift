@@ -29,6 +29,9 @@ final class AppModel {
     private(set) var records: [OperationRecord] = []
     private(set) var restoreCandidates: [RestoreCandidate] = []
     private(set) var preferenceRules: [PreferenceRule] = []
+    /// 生产仓储初始化失败时只允许查看，不以临时内存记录执行文件操作。
+    let storageIssue: String?
+    private(set) var isBootstrapped = false
 
     var settings: AppSettings
 
@@ -105,8 +108,11 @@ final class AppModel {
         watcher: (any DirectoryWatching)? = nil,
         loginItems: (any LoginItemManaging)? = nil,
         notifications: (any NotificationDelivering)? = nil,
-        clock: any DateProviding = SystemDateProvider()
+        clock: any DateProviding = SystemDateProvider(),
+        storageIssue: String? = nil,
+        automaticallyBootstrap: Bool = true
     ) {
+        self.storageIssue = storageIssue
         self.repository = repository
         self.access = access
         self.thresholds = thresholds
@@ -147,15 +153,18 @@ final class AppModel {
             settingsStore.save(self.settings)
         }
 
-        Task { await bootstrap() }
+        if automaticallyBootstrap {
+            Task { await bootstrap() }
+        }
     }
 
     /// 启动流程：读取授权、核对未完成操作、加载历史。
     func bootstrap() async {
         let snapshot = await repository.snapshot()
-        grant = snapshot.grants.first
+        if grant == nil {
+            grant = snapshot.grants.first
+        }
         settings = settingsStore.load()
-        settings.isPaused = settings.isPaused
 
         // 先核对上次中断的计划，不能让用户看到"成功"的假象。
         _ = await reconciliation.reconcilePendingWork()
@@ -170,6 +179,16 @@ final class AppModel {
                 text: "有 \(pendingReconciliationCount) 项上次未完成的操作需要核对，请查看记录。"
             )
         }
+        if let storageIssue {
+            banner = Banner(level: .error, text: storageIssue)
+        }
+        isBootstrapped = true
+        // 启动依赖完成后再恢复监视，避免 delegate 通知早于订阅或授权加载。
+        await refreshClassifierAvailability()
+        await startMaintenance()
+        if grant?.status == .active, !settings.isPaused {
+            startScan()
+        }
     }
 
 
@@ -181,6 +200,7 @@ final class AppModel {
     /// 也就是说授权必然来自一次真实的目录选择。代码中没有任何自动授权路径。
     func authorize(url: URL) async {
         do {
+            cancelScan()
             let newGrant = try BookmarkDirectoryAccess().makeGrant(for: url, clock: SystemDateProvider())
 
             // 换目录会作废所有在途分析。
@@ -212,6 +232,7 @@ final class AppModel {
 
     func removeGrant() async {
         guard let grant else { return }
+        cancelScan()
         invalidateAnalysis()
         watcher.stop()
         dueItems = []
@@ -222,6 +243,7 @@ final class AppModel {
         reviewItems = []
         records = []
         restoreCandidates = []
+        banner = Banner(level: .info, text: "已移除目录授权。文件没有移动或删除。")
     }
 
     // MARK: 扫描
@@ -237,7 +259,7 @@ final class AppModel {
             banner = Banner(level: .info, text: "先选择一个下载目录。")
             return
         }
-        guard !isScanning else { return }
+        guard !isScanning, !isExecuting, !settings.isPaused else { return }
 
         // 新扫描作废所有在途分析结果。
         invalidateAnalysis()
@@ -489,6 +511,7 @@ final class AppModel {
         case missingCategory
         case notConfirmed
         case unavailableSelection
+        case storageUnavailable
     }
 
     /// 窗口以 ID 集合保存勾选状态，不能依赖 ReviewItem 初始为 false 的 isSelected。
@@ -498,6 +521,7 @@ final class AppModel {
         selectedIDs: Set<UUID>,
         categoryOverrides: [UUID: String] = [:]
     ) throws -> OperationPlan {
+        guard storageIssue == nil else { throw PlanError.storageUnavailable }
         guard !selectedIDs.isEmpty else { throw PlanError.nothingSelected }
         let selected = reviewItems.filter { selectedIDs.contains($0.id) }
         guard selected.count == selectedIDs.count,
@@ -519,6 +543,7 @@ final class AppModel {
         selected items: [ReviewItem],
         categoryID: String?
     ) throws -> OperationPlan {
+        guard storageIssue == nil else { throw PlanError.storageUnavailable }
         guard let grant else { throw PlanError.notConfirmed }
         let actionable = items.filter { $0.isSelected }
         guard !actionable.isEmpty else { throw PlanError.nothingSelected }
@@ -584,6 +609,10 @@ final class AppModel {
 
     /// 用户在确认对话框中明确批准后调用。
     func execute(_ plan: OperationPlan) async -> ExecutionOutcome? {
+        guard storageIssue == nil else {
+            banner = Banner(level: .error, text: storageIssue ?? "无法保存记录，暂不能执行文件操作。")
+            return nil
+        }
         guard let grant else { return nil }
         guard !isExecuting else { return nil }
 
@@ -592,7 +621,12 @@ final class AppModel {
 
         isExecuting = true
         executionProgress = (0, plan.items.count)
-        defer { isExecuting = false }
+        defer {
+            isExecuting = false
+            if plan.action.isRestore {
+                startScan()
+            }
+        }
 
         do {
             let outcome = try await executor.execute(plan: plan, grant: grant) { [weak self] updated in
@@ -606,10 +640,6 @@ final class AppModel {
             }
             await refreshFromRepository()
 
-            if plan.action.isRestore, outcome.plan.succeededCount > 0 {
-                // 恢复会产生新文件版本，重扫后才能给该版本生成可执行的新建议。
-                startScan()
-            }
 
             let succeeded = outcome.plan.succeededCount
             let skipped = outcome.plan.skippedCount + outcome.plan.failedCount
@@ -663,6 +693,13 @@ final class AppModel {
         default:
             classifierStatus = .unavailable(reason: availability.localizedDescription)
         }
+    }
+
+    func retryContentAnalysis() async {
+        await refreshClassifierAvailability()
+        guard classifierStatus == .available, !isScanning, !isExecuting else { return }
+        invalidateAnalysis()
+        startContentAnalysisIfNeeded()
     }
 
     /// 取消正在进行的分析。立即让结果失效，不等待模型退出。
@@ -851,8 +888,19 @@ final class AppModel {
 
     /// 应用运行中定期检查到期事项（启动、唤醒、定时器都可调用）。
     func checkDuePrompts() async {
+        guard !settings.isPaused else { return }
         await refreshDueItems()
         await maybeSendDigest()
+    }
+
+    /// 回到前台／唤醒时补扫离线变化，监视和模型状态都在授权加载后处理。
+    func resumeAfterActivation() async {
+        guard isBootstrapped else { return }
+        await refreshClassifierAvailability()
+        await startMaintenance()
+        guard grant?.status == .active, !settings.isPaused else { return }
+        startScan()
+        await checkDuePrompts()
     }
 
     /// 可能发送摘要提醒。
@@ -891,6 +939,8 @@ final class AppModel {
             dueItems = []
         } else {
             await startMaintenance()
+            // 暂停期间可能出现新文件，恢复时立即核对，不能只等待下一条事件。
+            startScan()
         }
     }
 

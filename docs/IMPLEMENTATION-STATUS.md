@@ -12,7 +12,7 @@
 | M3 文件操作、日志与恢复 | 完成 | 归档、废纸篓、跨重启恢复、崩溃核对、逐项记账 |
 | M4 本地 AI 分类 | 接线完成，真实推理未验证 | 提取、校验、条件提交、取消与回退已实现并测试；本机模型 `modelNotReady`，见 `M4-EVALUATION.md` |
 | M5 持续维护与偏好 | 完成（部分未实测） | FSEvents、到期检查、暂停、摘要节流、登录项已实现；见 `M5-EVALUATION.md` |
-| M6 内测交付 | 未开始 | 需签名、公证与真实试用 |
+| M6 本机试用 | 已完成本轮基础验收 | 新用户流程、键盘命令、独立配置重启、固定试用包与说明；外部发布条件见 `M6-EVALUATION.md` |
 
 ## 构建与测试
 
@@ -30,7 +30,7 @@ xcodebuild -project TidyMac.xcodeproj -scheme TidyMac \
 
 ```text
 ** BUILD SUCCEEDED **
-✔ Test run with 104 tests in 11 suites passed after 28.313 seconds.
+✔ Test run with 107 tests in 11 suites passed after 28.617 seconds.
 M1 性能：1,000 个文件元数据扫描耗时 0.087 秒
 ```
 
@@ -110,7 +110,7 @@ xcodebuild -project TidyMac.xcodeproj -scheme TidyMac -configuration Debug \
   -destination 'platform=macOS' -derivedDataPath build/RunDerivedData build
 ```
 
-本地应用路径：`build/RunDerivedData/Build/Products/Debug/TidyMac.app`。
+固定试用路径：`build/Tidy Mac.app`，使用 `bash scripts/build-local.sh` 生成；完整说明见 [本机试用指南](./TRY-IT.md)。
 
 > 注：M4 已在此之后接入（见 `M4-EVALUATION.md`），但本机系统模型为 `modelNotReady`，分类质量未验证；PDF 与文本在没有模型时仍需手动指定类别。
 
@@ -186,6 +186,8 @@ ROADMAP 建议 SwiftData，实际实现使用**单文件 JSON + 原子替换**�
 
 ## 下一步
 
-1. M4：按 [Foundation Models 接入方案](./M4-FOUNDATION-MODELS.md) 实现，先做可用性探测与结构化输出校验，再做 ≥30 个样本的规则/模型对比。接入方案已完成，模型代码仍未实现。
-2. M5：FSEvents 增量核对、提醒到期检查、可选通知摘要、开机启动。
-3. M6：新用户体验打磨、VoiceOver 检查、干净账户重装验证、构建与内测说明。
+1. 按 [本机试用指南](./TRY-IT.md) 试用，记录建议是否有用、文件是否容易找回及暂停行为。
+2. 系统模型就绪后完成真实推理与样本评估；当前 M4 仅接线与回退已验证。
+3. 正式签名与外部分发条件具备时，再验证登录项、通知、全新系统账户及 macOS 26 真机。
+
+本轮完成内容和实际窗口结果见 [M6 验收记录](./M6-EVALUATION.md)。本机试用通过不等于外部发布验收全部通过。

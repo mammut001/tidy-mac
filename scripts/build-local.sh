@@ -1,0 +1,84 @@
+#!/bin/bash
+# 生成固定位置的本机试用应用；不安装登录项、不请求通知、不启动应用。
+set -euo pipefail
+
+project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$project_root"
+
+bundle_id="com.example.TidyMac.dev"
+derived="build/RunDerivedData"
+app_name="Tidy Mac.app"
+manifest_name="LOCAL-BUILD.json"
+if [[ "${1:-}" == "--validation" ]]; then
+    bundle_id="com.example.TidyMac.m6validation"
+    derived="build/M6ValidationDerivedData"
+    app_name="Tidy Mac Validation.app"
+    manifest_name="VALIDATION-BUILD.json"
+    shift
+fi
+if [[ $# -ne 0 ]]; then
+    echo 'Usage: bash scripts/build-local.sh [--validation]' >&2
+    exit 2
+fi
+
+mkdir -p build
+build_log="build/${manifest_name%.json}.log"
+if ! xcodebuild -project TidyMac.xcodeproj -scheme TidyMac -configuration Debug \
+    -destination 'platform=macOS' -derivedDataPath "$derived" \
+    "PRODUCT_BUNDLE_IDENTIFIER=$bundle_id" build > "$build_log" 2>&1; then
+    tail -60 "$build_log"
+    exit 1
+fi
+
+python3 - "$derived/Build/Products/Debug/TidyMac.app" "build/$app_name" "build/$manifest_name" <<'PY'
+from pathlib import Path
+import datetime, json, os, plistlib, shutil, subprocess, sys, tempfile
+
+source, destination, manifest = [Path(p).resolve() for p in sys.argv[1:]]
+subprocess.run(['codesign', '--verify', '--deep', '--strict', str(source)], check=True)
+entitlements = subprocess.run(
+    ['codesign', '-d', '--entitlements', '-', '--xml', str(source)],
+    capture_output=True, check=True
+)
+permissions = plistlib.loads(entitlements.stdout)
+for key in ['com.apple.security.app-sandbox', 'com.apple.security.files.user-selected.read-write',
+            'com.apple.security.files.bookmarks.app-scope']:
+    if permissions.get(key) is not True:
+        raise SystemExit('Missing required entitlement: ' + key)
+for key in ['com.apple.security.network.client', 'com.apple.security.network.server']:
+    if permissions.get(key):
+        raise SystemExit('Unexpected network entitlement: ' + key)
+
+stage = Path(tempfile.mkdtemp(prefix='.tidymac-local-', dir=destination.parent))
+backup = stage / 'Previous.app'
+try:
+    candidate = stage / destination.name
+    shutil.copytree(source, candidate, symlinks=True)
+    subprocess.run(['codesign', '--verify', '--deep', '--strict', str(candidate)], check=True)
+    if destination.exists():
+        os.replace(destination, backup)
+    try:
+        os.replace(candidate, destination)
+    except BaseException:
+        if backup.exists():
+            os.replace(backup, destination)
+        raise
+finally:
+    shutil.rmtree(stage)
+
+info = plistlib.loads((destination / 'Contents/Info.plist').read_bytes())
+revision = subprocess.check_output(['git', 'rev-parse', '--short', 'HEAD'], text=True).strip()
+dirty = bool(subprocess.check_output(['git', 'status', '--porcelain'], text=True).strip())
+metadata = {
+    'builtAtUTC': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    'appPath': str(destination), 'bundleIdentifier': info['CFBundleIdentifier'],
+    'version': info['CFBundleShortVersionString'], 'minimumOS': info['LSMinimumSystemVersion'],
+    'sourceRevision': revision, 'workingTreeDirty': dirty,
+    'signature': 'ad-hoc; local trial only; not notarized',
+    'sandboxVerified': True, 'networkEntitlements': False,
+}
+manifest.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + '\n')
+print('已生成：' + str(destination))
+print('构建记录：' + str(manifest))
+print('沙盒与签名检查通过；未注册登录项、未请求通知、未启动应用。')
+PY

@@ -33,7 +33,7 @@ struct MenuBarPanel: View {
                 .font(.headline)
             Spacer()
             Button {
-                model.updateSettings { $0.isPaused.toggle() }
+                Task { await model.setPaused(!model.settings.isPaused) }
             } label: {
                 Text(model.settings.isPaused ? "继续" : "暂停")
                     .font(.caption)
@@ -49,6 +49,7 @@ struct MenuBarPanel: View {
             }
             .buttonStyle(.borderless)
             .help("设置")
+            .accessibilityLabel("打开设置")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -63,7 +64,7 @@ struct MenuBarPanel: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("先选择一个下载目录。Tidy Mac 只在这个目录内工作。")
+            Text("先选择下载目录，也可以先用测试目录试一试。只检查顶层文件，整理前会列出去向。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -89,6 +90,7 @@ struct MenuBarPanel: View {
                 Text(model.scanProgress > 0 ? "已发现 \(model.scanProgress) 个文件" : "正在读取目录…")
                     .font(.callout)
             }
+
             Button("取消") {
                 model.cancelScan()
             }
@@ -193,6 +195,12 @@ struct MenuBarPanel: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Button("使用说明") {
+                openWindow(id: WindowID.help)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            .buttonStyle(.borderless)
+            .font(.caption)
             HStack(spacing: 6) {
                 Text(model.overview.lastActivityText.map { "最近整理：\($0)" } ?? "还没有整理记录")
                     .font(.caption)
@@ -241,23 +249,7 @@ struct MenuBarPanel: View {
     // MARK: 动作
 
     private func chooseDirectory() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = false
-        panel.message = "选择要整理的下载目录"
-        panel.prompt = "授权"
-
-        // 优先指向用户的下载目录，但不预设为已授权。
-        let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-        panel.directoryURL = downloads
-
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        Task {
-            await model.authorize(url: url)
-            model.startScan()
-        }
+        DirectoryPicker.present(for: model)
     }
 
     private func openReviewWindow() {
@@ -270,4 +262,5 @@ enum WindowID {
     static let review = "review"
     static let history = "history"
     static let settings = "settings"
+    static let help = "help"
 }
