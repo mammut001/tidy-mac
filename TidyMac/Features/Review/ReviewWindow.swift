@@ -138,6 +138,8 @@ struct ReviewWindow: View {
                 }
             }
 
+            analysisStatusBar
+
             if model.reviewItems.isEmpty {
                 emptyState
             } else {
@@ -157,6 +159,60 @@ struct ReviewWindow: View {
 
             Divider()
             actionBar
+        }
+    }
+
+    /// 内容分析状态条。不阻塞列表，不抢焦点，也不改变勾选。
+    @ViewBuilder
+    private var analysisStatusBar: some View {
+        switch model.analysisState {
+        case .idle:
+            EmptyView()
+        case let .running(done, total):
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("本地 AI 正在分析 \(done)/\(total)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("取消") { model.cancelAnalysis() }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(Color.accentColor.opacity(0.06))
+        case let .cancelling(done, total):
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("正在停止分析 \(done)/\(total)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(Color.secondary.opacity(0.08))
+        case let .blocked(reason):
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                Text(reason.localizedDescription)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("重新检查") {
+                    Task { await model.refreshClassifierAvailability() }
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(Color.orange.opacity(0.06))
         }
     }
 
@@ -266,6 +322,17 @@ struct ReviewWindow: View {
 
                         if item.suppression != nil {
                             suppressionNotice(for: item)
+                        }
+
+                        if let issue = model.analysisIssues[item.file.id] {
+                            HStack(spacing: 6) {
+                                Image(systemName: "info.circle")
+                                    .font(.caption2)
+                                Text(issue.localizedDescription)
+                                    .font(.caption)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .foregroundStyle(.secondary)
                         }
 
                         quickLookSection(for: item)

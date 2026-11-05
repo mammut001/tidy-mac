@@ -10,7 +10,7 @@
 | M1 只读扫描与索引 | 完成 | 顶层枚举、跳过原因、`firstSeenAt` 稳定、取消、1,000 文件耗时已记录 |
 | M2 建议、决策与预览 | 完成 | 规则建议、零选中、类别修改、保留/稍后/忽略、Quick Look 预览 |
 | M3 文件操作、日志与恢复 | 完成 | 归档、废纸篓、跨重启恢复、崩溃核对、逐项记账 |
-| M4 本地 AI 分类 | 未开始 | 接口与状态位已预留，默认关闭 |
+| M4 本地 AI 分类 | 接线完成，真实推理未验证 | 提取、校验、条件提交、取消与回退已实现并测试；本机模型 `modelNotReady`，见 `M4-EVALUATION.md` |
 | M5 持续维护与偏好 | 部分 | 偏好规则可增删停用；FSEvents、提醒、开机启动未实现 |
 | M6 内测交付 | 未开始 | 需签名、公证与真实试用 |
 
@@ -30,9 +30,24 @@ xcodebuild -project TidyMac.xcodeproj -scheme TidyMac \
 
 ```text
 ** BUILD SUCCEEDED **
-✔ Test run with 55 tests in 6 suites passed after 7.175 seconds.
+✔ Test run with 87 tests in 9 suites passed after 27.821 seconds.
 M1 性能：1,000 个文件元数据扫描耗时 0.087 秒
 ```
+
+M4 真实模型探测（签名沙盒应用）：
+
+```sh
+APP=build/RunDerivedData/Build/Products/Debug/TidyMac.app
+"$APP/Contents/MacOS/TidyMac" --model-probe
+```
+
+```text
+[1] 可用性：modelNotReady
+    系统模型尚未就绪
+[2] 跳过推理：模型不可用。
+```
+
+原因已核查：Apple M5 Pro、Apple Intelligence 已开启、`generativeexperiencesd` 在运行，但模型资产目录 `com_apple_MobileAsset_UAF_FM_GenerativeModels` 为空。**模型资源未下载到本机**，不是应用、沙盒或签名问题。详见 `M4-EVALUATION.md`。
 
 沙盒内完整流程验证（真实签名应用，容器内演示目录）：
 
@@ -122,8 +137,8 @@ xcodebuild -project TidyMac.xcodeproj -scheme TidyMac -configuration Debug \
 | A09 | 执行后未记账、重启核对、不盲目重试 | 通过 |
 | A10 | 恢复、重复恢复被阻止 | 通过 |
 | A11 | 外部改动 / 原位置重名 / 文件消失 | 通过 |
-| A12 | 模型不可用、无效类别、注入 | **未实现**（M4） |
-| A13 | 取消与过期结果 | 部分（扫描已实现；模型未实现） |
+| A12 | 模型不可用、无效类别、注入 | 通过（可控 fake 覆盖；真实模型不可用） |
+| A13 | 取消与过期结果 | 通过（扫描与协调器代次均已覆盖） |
 | A14 | 同名新身份、7 天边界、提醒到期 | 通过（时间语义用固定时钟测试） |
 | A15 | 事件重复/丢失、自身归档事件 | **未实现**（M5） |
 
@@ -143,7 +158,7 @@ ROADMAP 建议 SwiftData，实际实现使用**单文件 JSON + 原子替换**�
 
 ## 已知问题
 
-1. **模型分类未实现**。设置里的"内容分析"开关为禁用状态并说明会后续接入。规则模式本身可用。
+1. **模型分类已接入，但本机模型不可用**。真实可用性是 `modelNotReady`（模型资源未下载），因此分类质量、耗时与 30 份评估集均未验证。见 `M4-EVALUATION.md`。
 2. **通知与开机启动未实现**。对应开关禁用并标注。
 3. **FSEvents 增量扫描未实现**。当前是手动扫描，符合 M1–M3 范围。
 4. **批量归档限制为单一批次同一类别**。混合类别会提示先分开。这是有意的保守设计，避免一次确认里出现多个去向难以复核。

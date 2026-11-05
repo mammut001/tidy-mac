@@ -25,7 +25,8 @@ enum TechSpike {
     }
 
     static func runIfRequested() -> Bool {
-        guard CommandLine.arguments.contains("--tech-spike") else { return false }
+        let args = CommandLine.arguments
+        guard args.contains("--tech-spike") || args.contains("--model-probe") else { return false }
         run()
         return true
     }
@@ -57,6 +58,11 @@ enum TechSpike {
             testTrashRestoreEndToEndPhase2()
             print("")
             print("=== 验证结束 ===")
+            return
+        }
+
+        if CommandLine.arguments.contains("--model-probe") {
+            ModelProbe.run()
             return
         }
 

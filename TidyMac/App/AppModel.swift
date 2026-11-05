@@ -41,8 +41,24 @@ final class AppModel {
     /// 用户可见的错误与提示。
     var banner: Banner?
 
-    /// 分类器状态（M4 接入后使用）。
+    /// 分类器状态。
     private(set) var classifierStatus: ClassifierStatus = .disabled
+
+    /// 内容分析状态，与扫描状态分开：模型慢不应让界面卡住。
+    private(set) var analysisState: AnalysisState = .idle
+
+    /// 每个文件的分析失败原因，用于单项说明（不弹全屏错误）。
+    private(set) var analysisIssues: [UUID: ClassificationFailure] = [:]
+
+    /// 设置与偏好修订号，用于判定分析结果是否已失效。
+    private var settingsRevision = 0
+    private var preferenceRevision = 0
+    private var analysisTask: Task<Void, Never>?
+    /// 外部取消标志：协调器在推理中读取，按钮可立即生效。
+    nonisolated let analysisCancelFlag = StopFlag()
+
+    private let classifierCoordinator: ClassificationCoordinator
+    private let settingsStore: any SettingsStoring
 
     struct Banner: Identifiable, Equatable {
         enum Level { case info, warning, error }
@@ -69,11 +85,15 @@ final class AppModel {
     init(
         repository: any Repository,
         access: any DirectoryAccessing = BookmarkDirectoryAccess(),
-        thresholds: AppThresholds = .default
+        thresholds: AppThresholds = .default,
+        classifier: (any DocumentClassifying)? = nil,
+        extractor: (any ContentExtracting)? = nil,
+        settingsStore: any SettingsStoring = UserDefaultsSettingsStore()
     ) {
         self.repository = repository
         self.access = access
         self.thresholds = thresholds
+        self.settingsStore = settingsStore
         self.scanner = DirectoryScanner(thresholds: thresholds)
         self.suggester = RuleBasedSuggester(thresholds: thresholds)
         self.composer = ReviewComposer(thresholds: thresholds)
@@ -88,7 +108,15 @@ final class AppModel {
             access: access,
             executor: executor
         )
-        self.settings = SettingsStore.load()
+        let resolvedClassifier = classifier ?? ClassifierFactory.make()
+        self.classifierCoordinator = ClassificationCoordinator(
+            repository: repository,
+            classifier: resolvedClassifier,
+            extractor: extractor ?? DocumentTextExtractor(),
+            access: access,
+            thresholds: thresholds
+        )
+        self.settings = settingsStore.load()
 
         Task { await bootstrap() }
     }
@@ -97,7 +125,7 @@ final class AppModel {
     func bootstrap() async {
         let snapshot = await repository.snapshot()
         grant = snapshot.grants.first
-        settings = SettingsStore.load()
+        settings = settingsStore.load()
         settings.isPaused = settings.isPaused
 
         // 先核对上次中断的计划，不能让用户看到"成功"的假象。
@@ -123,6 +151,9 @@ final class AppModel {
         do {
             let newGrant = try BookmarkDirectoryAccess().makeGrant(for: url, clock: SystemDateProvider())
 
+            // 换目录会作废所有在途分析。
+            invalidateAnalysis()
+
             // 审计：每次授权都留一条记录，便于事后核对授权范围。
             AuthorizationAudit.record(
                 path: url.path,
@@ -147,6 +178,7 @@ final class AppModel {
 
     func removeGrant() async {
         guard let grant else { return }
+        invalidateAnalysis()
         uiAccess?.end()
         uiAccess = nil
         try? await repository.removeGrant(id: grant.id)
@@ -170,6 +202,9 @@ final class AppModel {
             return
         }
         guard !isScanning else { return }
+
+        // 新扫描作废所有在途分析结果。
+        invalidateAnalysis()
 
         scanGeneration += 1
         let generation = scanGeneration
@@ -205,6 +240,9 @@ final class AppModel {
                 )
                 self.isScanning = false
                 await self.refreshFromRepository()
+
+                // 规则建议已展示，再异步补充模型建议。不阻塞扫描界面。
+                self.startContentAnalysisIfNeeded()
             } catch let error as DirectoryAccessError {
                 guard generation == self.scanGeneration else { return }
                 self.isScanning = false
@@ -387,9 +425,9 @@ final class AppModel {
 
         do {
             try await repository.saveDecision(decision)
-            // 注意：不把建议状态改成 dismissed。
-            // 「始终忽略」是决策，不是删除建议；条目要留在列表里（带"已忽略"标记），
-            // 否则用户无法在设置或列表里撤销。抑制逻辑由 ReviewComposer 处理。
+            // 人工决策优先：该文件的在途模型结果必须作废，
+            // 由 RepositoryRules 的条件提交再次兜底。
+            analysisIssues.removeValue(forKey: item.file.id)
             await refreshFromRepository()
         } catch {
             banner = Banner(level: .error, text: "没能保存这次选择，文件没有任何变化。")
@@ -511,6 +549,9 @@ final class AppModel {
         guard let grant else { return nil }
         guard !isExecuting else { return nil }
 
+        // 文件操作会改变版本，在途分析结果必须作废。
+        invalidateAnalysis()
+
         isExecuting = true
         executionProgress = (0, plan.items.count)
         defer { isExecuting = false }
@@ -569,6 +610,152 @@ final class AppModel {
         composer.isBeyondBuffer(item.file)
     }
 
+    // MARK: 内容分析（M4）
+
+    /// 刷新模型可用性。应用进入前台、用户开启开关或点击"重新检查"时调用。
+    func refreshClassifierAvailability() async {
+        let availability = await classifierCoordinator.availability()
+        if !settings.contentAnalysisEnabled {
+            classifierStatus = .disabled
+            return
+        }
+        switch availability {
+        case .available:
+            classifierStatus = .available
+        default:
+            classifierStatus = .unavailable(reason: availability.localizedDescription)
+        }
+    }
+
+    /// 取消正在进行的分析。立即让结果失效，不等待模型退出。
+    func cancelAnalysis() {
+        analysisCancelFlag.set()
+        if case let .running(done, total) = analysisState {
+            analysisState = .cancelling(done: done, total: total)
+        }
+        Task { await classifierCoordinator.invalidate() }
+    }
+
+    /// 作废分析结果（新扫描、换目录、暂停、清缓存、改偏好、开始执行时调用）。
+    private func invalidateAnalysis() {
+        analysisTask?.cancel()
+        analysisTask = nil
+        analysisCancelFlag.set()
+        analysisState = .idle
+        analysisIssues.removeAll()
+        Task { await classifierCoordinator.invalidate() }
+    }
+
+    /// 规则建议展示后，异步补充模型建议。
+    ///
+    /// 不阻塞界面：扫描完成后立即返回，分析在后台串行进行。
+    private func startContentAnalysisIfNeeded() {
+        guard settings.contentAnalysisEnabled, !settings.isPaused, let grant else {
+            analysisState = .idle
+            return
+        }
+
+        let candidates = reviewItems.filter {
+            ClassificationValidator.isCandidate(item: $0, isBeyondBuffer: composer.isBeyondBuffer($0.file))
+        }
+        guard !candidates.isEmpty else {
+            analysisState = .idle
+            return
+        }
+
+        analysisCancelFlag.reset()
+        analysisIssues.removeAll()
+        analysisState = .running(done: 0, total: candidates.count)
+
+        let settingsRev = settingsRevision
+        let preferenceRev = preferenceRevision
+        let coordinator = classifierCoordinator
+
+        analysisTask = Task { [weak self] in
+            // 先确认模型可用，避免让界面显示"分析中"却什么都不做。
+            let availability = await coordinator.availability()
+            guard let self, !Task.isCancelled else { return }
+
+            guard availability.isAvailable else {
+                self.analysisState = .blocked(reason: .modelUnavailable(availability))
+                self.classifierStatus = .unavailable(reason: availability.localizedDescription)
+                return
+            }
+            self.classifierStatus = .available
+
+            let cancelFlag = self.analysisCancelFlag
+            let finalState = await coordinator.analyze(
+                candidates: candidates,
+                grant: grant,
+                settingsRevision: settingsRev,
+                preferenceRevision: preferenceRev,
+                onResult: { [weak self] outcome in
+                    await MainActor.run {
+                        guard let self else { return }
+                        if case let .failure(failure) = outcome.result {
+                            self.analysisIssues[outcome.request.fileID] = failure
+                        }
+                    }
+                },
+                isCancelled: { cancelFlag.isSet }
+            )
+
+            guard !Task.isCancelled else { return }
+            self.analysisState = finalState
+            // 注意：不清空 analysisIssues。分析结束后用户仍需看到单项失败原因，
+            // 否则失败会变成静默回退。
+            await self.refreshFromRepository()
+        }
+    }
+
+    /// 用户切换内容分析开关。
+    func setContentAnalysisEnabled(_ enabled: Bool) async {
+        updateSettings { $0.contentAnalysisEnabled = enabled }
+        settingsRevision += 1
+        invalidateAnalysis()
+
+        if enabled {
+            await refreshClassifierAvailability()
+            startContentAnalysisIfNeeded()
+        } else {
+            classifierStatus = .disabled
+            // 关闭后重新生成规则建议：不保留旧模型建议。
+            await regenerateRulesOnly()
+        }
+    }
+
+    /// 丢弃模型建议并重建规则建议。保留文件、决策与操作历史。
+    private func regenerateRulesOnly() async {
+        let before = await repository.snapshot()
+        let modelSuggestionIDs = before.suggestions
+            .filter { $0.source == .model && $0.status == .active }
+            .map(\.id)
+        if !modelSuggestionIDs.isEmpty {
+            try? await repository.updateSuggestionStatus(ids: modelSuggestionIDs, status: .superseded)
+        }
+
+        // 必须读作废之后的状态：否则会把刚作废的模型建议仍当成"活动建议"，
+        // 从而跳过规则建议重建，界面就会出现"建议消失"。
+        let after = await repository.snapshot()
+        let activeFileIDs = Set(
+            after.suggestions.filter { $0.status == .active }.map(\.fileID)
+        )
+
+        var rebuilt: [Suggestion] = []
+        for file in after.files where !activeFileIDs.contains(file.id) {
+            guard file.isPresentAtSource, !file.isArchived else { continue }
+            if let suggestion = suggester.suggestion(
+                for: RuleBasedSuggester.Context(file: file, preferenceRules: after.preferenceRules)
+            ) {
+                rebuilt.append(suggestion)
+            }
+        }
+        if !rebuilt.isEmpty {
+            try? await repository.saveSuggestions(rebuilt)
+        }
+        await refreshFromRepository()
+    }
+
     // MARK: 恢复
 
     func restore(_ candidate: RestoreCandidate) async {
@@ -590,7 +777,12 @@ final class AppModel {
         )
         do {
             try await repository.savePreferenceRule(rule)
+            // 偏好变更会改变建议优先级，作废在途分析。
+            preferenceRevision += 1
+            invalidateAnalysis()
             await refreshFromRepository()
+            await regenerateRulesOnly()
+            startContentAnalysisIfNeeded()
         } catch {
             banner = Banner(level: .error, text: "没能保存偏好规则。")
         }
@@ -599,7 +791,10 @@ final class AppModel {
     func deletePreferenceRule(id: UUID) async {
         do {
             try await repository.deletePreferenceRule(id: id)
+            preferenceRevision += 1
+            invalidateAnalysis()
             await refreshFromRepository()
+            startContentAnalysisIfNeeded()
         } catch {
             banner = Banner(level: .error, text: "没能删除偏好规则。")
         }
@@ -609,7 +804,10 @@ final class AppModel {
         guard var rule = preferenceRules.first(where: { $0.id == id }) else { return }
         rule.isEnabled = enabled
         try? await repository.savePreferenceRule(rule)
+        preferenceRevision += 1
+        invalidateAnalysis()
         await refreshFromRepository()
+        startContentAnalysisIfNeeded()
     }
 
     // MARK: 设置
@@ -618,13 +816,17 @@ final class AppModel {
         var updated = settings
         transform(&updated)
         settings = updated
-        SettingsStore.save(updated)
+        settingsStore.save(updated)
     }
 
     func clearSuggestionCache() async {
         do {
+            // 先作废在途分析，避免清除后又被迟到结果写回。
+            invalidateAnalysis()
+            await classifierCoordinator.clearCache()
             try await repository.clearSuggestionCache()
             await refreshFromRepository()
+            await regenerateRulesOnly()
             banner = Banner(level: .info, text: "已清除建议缓存。操作记录仍然保留。")
         } catch {
             banner = Banner(level: .error, text: "清除失败。")
@@ -689,10 +891,16 @@ enum ClassifierStatus: Equatable, Sendable {
 
 // MARK: - 设置持久化
 
-enum SettingsStore {
-    private static let key = "TidyMac.AppSettings.v1"
+/// 设置存储。默认写 UserDefaults；测试可注入内存实现，避免用例之间互相污染。
+protocol SettingsStoring: Sendable {
+    func load() -> AppSettings
+    func save(_ settings: AppSettings)
+}
 
-    static func load() -> AppSettings {
+struct UserDefaultsSettingsStore: SettingsStoring {
+    private let key = "TidyMac.AppSettings.v1"
+
+    func load() -> AppSettings {
         guard let data = UserDefaults.standard.data(forKey: key),
               let decoded = try? JSONDecoder().decode(AppSettings.self, from: data)
         else {
@@ -701,9 +909,37 @@ enum SettingsStore {
         return decoded
     }
 
-    static func save(_ settings: AppSettings) {
+    func save(_ settings: AppSettings) {
         guard let data = try? JSONEncoder().encode(settings) else { return }
         UserDefaults.standard.set(data, forKey: key)
+    }
+}
+
+/// 测试用。不写 UserDefaults，用例之间完全隔离。
+final class InMemorySettingsStore: SettingsStoring, @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: AppSettings
+
+    init(_ initial: AppSettings = .default) {
+        value = initial
+    }
+
+    func load() -> AppSettings {
+        lock.withLock { value }
+    }
+
+    func save(_ settings: AppSettings) {
+        lock.withLock { value = settings }
+    }
+}
+
+enum SettingsStore {
+    static func load() -> AppSettings {
+        UserDefaultsSettingsStore().load()
+    }
+
+    static func save(_ settings: AppSettings) {
+        UserDefaultsSettingsStore().save(settings)
     }
 }
 

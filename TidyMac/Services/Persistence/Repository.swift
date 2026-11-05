@@ -72,6 +72,17 @@ protocol Repository: Sendable {
 
     func saveSuggestions(_ suggestions: [Suggestion]) async throws
     func updateSuggestionStatus(ids: [UUID], status: SuggestionStatus) async throws
+
+    /// 条件提交模型增强建议。
+    ///
+    /// 必须在单次事务内完成全部检查，不能"先检查、await、再无条件保存"。
+    /// 返回 false 表示条件已失效，调用方应丢弃结果。
+    func saveEnhancedSuggestion(
+        _ suggestion: Suggestion,
+        expectedBaseSuggestionID: UUID,
+        expectedFileVersion: FileVersion
+    ) async throws -> Bool
+
     func saveDecision(_ decision: UserDecision) async throws
     func removeDecisions(forFileID fileID: UUID) async throws
 
@@ -330,6 +341,23 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
         }
     }
 
+    func saveEnhancedSuggestion(
+        _ suggestion: Suggestion,
+        expectedBaseSuggestionID: UUID,
+        expectedFileVersion: FileVersion
+    ) async throws -> Bool {
+        var accepted = false
+        try mutate { snapshot in
+            accepted = RepositoryRules.applyEnhancedSuggestion(
+                suggestion,
+                expectedBaseSuggestionID: expectedBaseSuggestionID,
+                expectedFileVersion: expectedFileVersion,
+                in: &snapshot
+            )
+        }
+        return accepted
+    }
+
     func saveDecision(_ decision: UserDecision) async throws {
         try mutate { snapshot in
             // 同一文件身份上的同类型决策只保留最新一条。
@@ -421,6 +449,54 @@ enum PersistenceError: Error, Equatable {
     case planNotFound
     case recordNotFound
     case writeFailed
+}
+
+// MARK: - 共用事务规则
+
+/// 两个仓储实现共用的条件提交规则。
+///
+/// 抽成一处是为了保证 FileBackedRepository 与 InMemoryRepository 行为一致：
+/// 否则测试通过的规则可能在真实仓储里不同。
+enum RepositoryRules {
+    /// 条件提交模型增强建议。
+    ///
+    /// 全部检查在同一次事务中进行，中间没有 await 窗口。
+    static func applyEnhancedSuggestion(
+        _ suggestion: Suggestion,
+        expectedBaseSuggestionID: UUID,
+        expectedFileVersion: FileVersion,
+        at date: Date = Date(),
+        in snapshot: inout RepositorySnapshot
+    ) -> Bool {
+        guard let baseIndex = snapshot.suggestions.firstIndex(where: { $0.id == expectedBaseSuggestionID })
+        else { return false }
+
+        let base = snapshot.suggestions[baseIndex]
+        guard base.status == .active, base.kind == .needsReview else { return false }
+        guard base.fileID == suggestion.fileID else { return false }
+
+        guard let file = snapshot.files.first(where: { $0.id == suggestion.fileID })
+        else { return false }
+
+        guard file.isPresentAtSource, !file.isArchived else { return false }
+        guard file.version == expectedFileVersion else { return false }
+        guard suggestion.fileVersion == file.version else { return false }
+        guard let grant = snapshot.grants.first(where: { $0.id == file.grantID }),
+              grant.status == .active
+        else { return false }
+
+        // 期间若用户已做出决策（保留/稍后/忽略），人工选择优先。
+        let hasActiveDecision = snapshot.decisions.contains { decision in
+            guard decision.fileID == file.id else { return false }
+            guard decision.fileVersion.identity == file.version.identity else { return false }
+            return decision.isActive(at: date)
+        }
+        if hasActiveDecision { return false }
+
+        snapshot.suggestions[baseIndex].status = .superseded
+        snapshot.suggestions.append(suggestion)
+        return true
+    }
 }
 
 extension JSONDecoder {
@@ -528,6 +604,23 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
                 snapshot.suggestions[index].status = status
             }
         }
+    }
+
+    func saveEnhancedSuggestion(
+        _ suggestion: Suggestion,
+        expectedBaseSuggestionID: UUID,
+        expectedFileVersion: FileVersion
+    ) async throws -> Bool {
+        var accepted = false
+        try mutate { snapshot in
+            accepted = RepositoryRules.applyEnhancedSuggestion(
+                suggestion,
+                expectedBaseSuggestionID: expectedBaseSuggestionID,
+                expectedFileVersion: expectedFileVersion,
+                in: &snapshot
+            )
+        }
+        return accepted
     }
 
     func saveDecision(_ decision: UserDecision) async throws {

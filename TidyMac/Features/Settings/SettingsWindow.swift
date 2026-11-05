@@ -149,14 +149,54 @@ struct SettingsWindow: View {
     private var privacyTab: some View {
         Form {
             Section("本地内容分析") {
-                Toggle("分析文本与 PDF 内容以优化建议", isOn: Binding(
+                Toggle("用本机 AI 分析文本与 PDF，提供归档建议", isOn: Binding(
                     get: { model.settings.contentAnalysisEnabled },
-                    set: { value in model.updateSettings { $0.contentAnalysisEnabled = value } }
+                    set: { value in
+                        Task { await model.setContentAnalysisEnabled(value) }
+                    }
                 ))
-                .disabled(true)
-                Text("本地模型分类会在 M4 阶段接入。当前使用规则判断，不读取文件正文。")
+
+                Text("仅在已授权的目录内按需读取支持的 txt／md／文字型 PDF。内容不上传，也不联网。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+
+                // 模型状态：不可用时说明原因，但基础整理仍然可用。
+                switch model.classifierStatus {
+                case .disabled:
+                    Label("内容分析已关闭，当前使用规则判断", systemImage: "circle.dashed")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                case let .unavailable(reason):
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(reason, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                        Button("重新检查") {
+                            Task { await model.refreshClassifierAvailability() }
+                        }
+                        .controlSize(.small)
+                    }
+                case .available:
+                    Label("本地模型可用", systemImage: "checkmark.seal")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                }
+
+                if case let .running(done, total) = model.analysisState {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("正在分析 \(done)/\(total)")
+                            .font(.caption)
+                        Button("取消") { model.cancelAnalysis() }
+                            .controlSize(.small)
+                    }
+                }
+                if case let .blocked(reason) = model.analysisState {
+                    Text(reason.localizedDescription)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("本机数据") {
