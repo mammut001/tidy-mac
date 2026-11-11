@@ -1,10 +1,17 @@
 import SwiftUI
 import AppKit
 
-/// 菜单栏面板。宽度约 360 pt，只呈现概况与入口。
+/// 菜单栏面板。
+///
+/// 设计取向：这是"常驻在菜单栏里的小尾巴"，不是工作台。
+/// 用户点开只需要三件事：现在有没有在自动整理、刚整理了什么、去哪改设置。
+/// 因此面板固定 360 pt 宽、总高不超过约 520 pt，明细一律放进独立窗口。
 struct MenuBarPanel: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+
+    /// 面板最多展示的最近整理条数。超出部分去「整理记录」看。
+    private static let recentLimit = MenuBarActivity.limit
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -16,8 +23,14 @@ struct MenuBarPanel: View {
             } else if model.isScanning {
                 scanningState
             } else {
-                overviewSection
+                statusRows
             }
+
+            Divider()
+            autoSortSection
+
+            Divider()
+            recentActivitySection
 
             Divider()
             footer
@@ -29,9 +42,21 @@ struct MenuBarPanel: View {
 
     private var header: some View {
         HStack(spacing: 8) {
+            Image(systemName: "tray.full")
+                .foregroundStyle(.secondary)
             Text("Tidy Mac")
                 .font(.headline)
+            if model.settings.isPaused {
+                Text("已暂停")
+                    .font(.caption2)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(.quaternary, in: Capsule())
+            }
             Spacer()
+
+            // 暂停同时停止扫描、目录监视与提醒，必须走模型的 async 入口，
+            // 不能只改设置字段（那样 FSEvents 仍在跑）。
             Button {
                 Task { await model.setPaused(!model.settings.isPaused) }
             } label: {
@@ -39,11 +64,10 @@ struct MenuBarPanel: View {
                     .font(.caption)
             }
             .buttonStyle(.borderless)
-            .help(model.settings.isPaused ? "恢复扫描与提醒" : "暂停新的扫描与提醒")
+            .help(model.settings.isPaused ? "恢复扫描、监视与提醒" : "停止扫描、监视与提醒")
 
             Button {
-                openWindow(id: WindowID.settings)
-                NSApp.activate(ignoringOtherApps: true)
+                openSettings()
             } label: {
                 Image(systemName: "gearshape")
             }
@@ -59,18 +83,18 @@ struct MenuBarPanel: View {
 
     private var needsAuthorization: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("帮你处理下载后留下的文件，执行前先让你确认。")
+            Text("先选一个目录，之后下载的东西会自动归位。")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("先选择下载目录，也可以先用测试目录试一试。只检查顶层文件，整理前会列出去向。")
+            Text("只检查顶层文件；移动前会先判断类型，认不出的留在原地。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             Button {
-                chooseDirectory()
+                DirectoryPicker.present(for: model)
             } label: {
                 Label("选择下载目录", systemImage: "folder.badge.plus")
                     .frame(maxWidth: .infinity)
@@ -99,26 +123,23 @@ struct MenuBarPanel: View {
         .padding(14)
     }
 
-    // MARK: 概览
+    // MARK: 目录与待办
 
-    private var overviewSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private var statusRows: some View {
+        VStack(alignment: .leading, spacing: 8) {
             if let grant = model.grant {
                 HStack(spacing: 4) {
                     Image(systemName: grant.status == .active ? "folder" : "exclamationmark.triangle")
-                        .foregroundStyle(grant.status == .active ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.orange))
+                        .foregroundStyle(
+                            grant.status == .active
+                                ? AnyShapeStyle(.secondary)
+                                : AnyShapeStyle(Color.orange)
+                        )
                     Text(URL(fileURLWithPath: grant.displayPath).lastPathComponent)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    if model.settings.isPaused {
-                        Text("已暂停")
-                            .font(.caption2)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(.quaternary, in: Capsule())
-                    }
                 }
             }
 
@@ -127,28 +148,14 @@ struct MenuBarPanel: View {
             }
 
             let overview = model.overview
-
-            if overview.reviewable == 0 {
-                Text("暂时没有需要处理的项目")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            } else {
+            if overview.reviewable > 0 {
                 Text("有 \(overview.reviewable) 个下载项可以检查")
                     .font(.callout)
                     .fontWeight(.medium)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    if overview.temporaryItems > 0 {
-                        countRow("安装包与压缩包", overview.temporaryItems)
-                    }
-                    if overview.archivableItems > 0 {
-                        countRow("建议归档的资料", overview.archivableItems)
-                    }
-                    if overview.needsDecision > 0 {
-                        countRow("需要你判断", overview.needsDecision)
-                    }
-                }
-                .font(.callout)
+            } else {
+                Text("暂时没有需要处理的项目")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
 
             Button {
@@ -166,17 +173,8 @@ struct MenuBarPanel: View {
                     .foregroundStyle(.orange)
             }
         }
-        .padding(14)
-    }
-
-    private func countRow(_ title: String, _ count: Int) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text("\(count) 项")
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
     }
 
     private var permissionWarning: some View {
@@ -185,42 +183,147 @@ struct MenuBarPanel: View {
                 .font(.caption)
                 .foregroundStyle(.orange)
             Button("重新授权") {
-                chooseDirectory()
+                DirectoryPicker.present(for: model)
             }
             .controlSize(.small)
         }
     }
 
-    // MARK: 底部
+    // MARK: 自动整理开关
 
-    private var footer: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button("使用说明") {
-                openWindow(id: WindowID.help)
-                NSApp.activate(ignoringOtherApps: true)
+    private var autoSortSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(isOn: Binding(
+                get: { model.settings.autoSortEnabled },
+                // 走 async 入口：开启后立即补做一次整理，不需要等下一次扫描。
+                set: { value in Task { await model.setAutoSortEnabled(value) } }
+            )) {
+                HStack(spacing: 4) {
+                    Text("自动整理")
+                        .font(.callout)
+                        .fontWeight(.medium)
+                    Text(model.settings.autoSortEnabled ? "已开启" : "已关闭")
+                        .font(.caption)
+                        .foregroundStyle(model.settings.autoSortEnabled ? .secondary : .tertiary)
+                }
             }
-            .buttonStyle(.borderless)
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            Text(
+                model.settings.isPaused
+                    ? "暂停期间不整理；继续后会自动补做。"
+                    : "新下载的文件过 \(model.settings.autoSortDelayHours) 小时后按类型归位，只移动不删除。"
+            )
             .font(.caption)
-            HStack(spacing: 6) {
-                Text(model.overview.lastActivityText.map { "最近整理：\($0)" } ?? "还没有整理记录")
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+
+            if let summary = model.lastAutoSortSummary {
+                Text("上次整理：\(summary.movedCount) 个文件\(summaryDetail(summary))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
 
+    private func summaryDetail(_ summary: AppModel.AutoSortSummary) -> String {
+        let detail = summary.byKind
+            .sorted { $0.value > $1.value }
+            .map { "\($0.key) \($0.value)" }
+            .joined(separator: "、")
+        return detail.isEmpty ? "" : "（\(detail)）"
+    }
+
+    // MARK: 最近整理
+
+    private var recentActivitySection: some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Button("查看记录") {
-                    openWindow(id: WindowID.history)
-                    NSApp.activate(ignoringOtherApps: true)
+                Text("最近整理")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if !recentRows.isEmpty {
+                    Button("全部记录") { openHistoryWindow() }
+                        .buttonStyle(.borderless)
+                        .font(.caption2)
                 }
-                .buttonStyle(.borderless)
+            }
+
+            if recentRows.isEmpty {
+                Text("还没有自动整理记录")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 2)
+            } else {
+                VStack(spacing: 4) {
+                    ForEach(recentRows) { row in
+                        recentRow(row)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    /// 只取成功归档的记录：失败与跳过的条目留在「整理记录」里说明原因，
+    /// 放在这里会让"最近整理"看起来像做了一堆没成的事。
+    private var recentRows: [MenuBarActivityRow] {
+        MenuBarActivity.recent(from: model.records, limit: Self.recentLimit)
+    }
+
+    private func recentRow(_ row: MenuBarActivityRow) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: row.systemImage)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .frame(width: 12)
+
+            Text(row.displayName)
                 .font(.caption)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .layoutPriority(1)
+
+            Spacer(minLength: 2)
+
+            Text(row.destinationName)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+
+            Text(MenuBarActivity.compactTimeText(row.at))
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .monospacedDigit()
+                .fixedSize()
+        }
+        .help(row.relativePath)
+    }
+
+    // MARK: 底部
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button("查看记录") { openHistoryWindow() }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .disabled(model.records.isEmpty)
 
                 Spacer()
 
                 Button {
                     if let grant = model.grant {
-                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: grant.displayPath)])
+                        NSWorkspace.shared.activateFileViewerSelecting([
+                            URL(fileURLWithPath: grant.displayPath)
+                        ])
                     }
                 } label: {
                     Text("打开下载目录")
@@ -230,16 +333,24 @@ struct MenuBarPanel: View {
                 .disabled(model.grant == nil)
             }
 
-            if model.grant != nil, !model.isScanning {
+            HStack {
                 Button {
                     model.startScan()
                 } label: {
                     Label("重新扫描", systemImage: "arrow.clockwise")
                         .font(.caption)
-                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderless)
-                .disabled(model.settings.isPaused)
+                .disabled(model.grant == nil || model.isScanning || model.settings.isPaused)
+
+                Spacer()
+
+                Button("使用说明") {
+                    openWindow(id: WindowID.help)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
             }
         }
         .padding(.horizontal, 14)
@@ -248,12 +359,18 @@ struct MenuBarPanel: View {
 
     // MARK: 动作
 
-    private func chooseDirectory() {
-        DirectoryPicker.present(for: model)
-    }
-
     private func openReviewWindow() {
         openWindow(id: WindowID.review)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func openHistoryWindow() {
+        openWindow(id: WindowID.history)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func openSettings() {
+        openWindow(id: WindowID.settings)
         NSApp.activate(ignoringOtherApps: true)
     }
 }

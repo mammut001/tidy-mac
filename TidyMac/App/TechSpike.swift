@@ -31,9 +31,11 @@ enum TechSpike {
             || args.contains("--maintenance-probe")
             || args.contains("--maintenance-flow")
             || args.contains("--autosort-demo")
+            || args.contains("--fm-spike")
         else { return false }
         run()
-        return true    }
+        return true
+    }
 
     private static func run() {
         print("=== Tidy Mac M0 技术验证 ===")
@@ -80,6 +82,10 @@ enum TechSpike {
         }
 
         if AutoSortDemo.runIfRequested() {
+            return
+        }
+
+        if FoundationModelSpike.runIfRequested() {
             return
         }
 

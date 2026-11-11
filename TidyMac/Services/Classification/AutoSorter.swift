@@ -15,7 +15,8 @@ struct AutoSortDecision: Sendable, Equatable {
 /// 自动分类器。
 ///
 /// 设计原则（用户明确要求"下了东西就分类好"）：
-/// - **只按扩展名判断**，不读内容。确定、可解释、不会把文件送到意外位置。
+/// - **按扩展名判断**，不读内容。确定、可解释、不会把文件送到意外位置。
+///   唯一例外是敏感文件名命中：宁可放进安全箱，也不要把证件或私钥当普通文档。
 /// - 认得出来就移，认不出来留在原地等用户判断，绝不猜。
 /// - 只移动不删除，每一步都有操作记录可撤销。
 ///
@@ -46,7 +47,8 @@ struct AutoSorter: Sendable {
         autoSortEnabled: Bool
     ) -> [AutoSortDecision] {
         files.map { file in
-            let kind = resolveKind(file: file, preferenceRules: preferenceRules)
+            let resolved = resolveKind(file: file, preferenceRules: preferenceRules)
+            let kind = resolved.kind
             let displayName = file.displayName
 
             guard autoSortEnabled else {
@@ -124,29 +126,61 @@ struct AutoSorter: Sendable {
                 displayName: displayName,
                 kind: kind,
                 shouldMove: true,
-                reason: reasonText(for: kind)
+                // 敏感命中时用检测器给出的具体依据，而不是泛泛的"归入某类"。
+                reason: resolved.sensitiveReason ?? reasonText(for: kind)
             )
         }
     }
 
-    /// 偏好规则优先，其次看扩展名。
-    private func resolveKind(file: FileRecord, preferenceRules: [PreferenceRule]) -> FileKind {
+    /// 偏好规则优先，其次看扩展名，最后看敏感特征。
+    ///
+    /// 顺序说明：用户明确指定的偏好规则最优先（用户说了算），
+    /// 其次是扩展名，最后敏感文件名命中会把结论改判到「安全箱」。
+    private func resolveKind(
+        file: FileRecord,
+        preferenceRules: [PreferenceRule]
+    ) -> (kind: FileKind, sensitiveReason: String?) {
         let ext = (file.displayName as NSString).pathExtension.lowercased()
         for rule in preferenceRules where rule.isEnabled {
             switch rule.condition {
             case let .fileExtension(ruleExt):
                 if !ruleExt.isEmpty, ruleExt.lowercased() == ext,
                    let kind = FileKind.from(categoryID: rule.targetCategoryID) {
-                    return kind
+                    return (kind, nil)
                 }
             case let .uniformType(identifier):
                 if file.contentTypeIdentifier == identifier,
                    let kind = FileKind.from(categoryID: rule.targetCategoryID) {
-                    return kind
+                    return (kind, nil)
                 }
             }
         }
-        return FileKindClassifier.kind(forFileName: file.displayName)
+
+        let kind = FileKindClassifier.kind(forFileName: file.displayName)
+        // 敏感命中优先于扩展名：私钥、护照扫描、签证材料常常就是 .pdf/.csv/无扩展名，
+        // 只按扩展名会把它们送进「文档」这种谁都可能点开的目录。
+        if let sensitiveReason = sensitiveOverrideReason(fileName: file.displayName) {
+            return (.safeBox, sensitiveReason)
+        }
+        return (kind, nil)
+    }
+
+    /// 敏感文件改判为「安全箱」。
+    ///
+    /// - Returns: 命中时返回给用户看的依据；未命中返回 nil。
+    private func sensitiveOverrideReason(fileName: String) -> String? {
+        // TODO: 内容级检测需要提取后的正文（`SensitiveContentDetector.detect(content:)`），
+        // 而 `AutoSorter` 是纯同步、无目录访问的判定层。内容检测属于后续一遍
+        // "已经拿到目录访问权"的流程（扫描后或归档前复核），不在这里读文件。
+        // 当前只传 content: nil，仅用文件名 + 扩展名信号：
+        // 已能覆盖 id_rsa、*.pem、签证材料.pdf、行程单.pdf、firefox-passwords-temporary.csv 等。
+        let detection = SensitiveContentDetector.detect(fileName: fileName, content: nil)
+        guard SensitiveContentDetector.shouldRouteToSafeBox(detection, fileName: fileName) else {
+            return nil
+        }
+        let descriptions = detection.signals.map(\.description)
+        guard !descriptions.isEmpty else { return "看起来包含敏感内容" }
+        return descriptions.joined(separator: "、") + "，归入「安全箱」"
     }
 
     private func activeSuppression(for file: FileRecord, decisions: [UserDecision]) -> DecisionKind? {
@@ -187,6 +221,7 @@ struct AutoSorter: Sendable {
         case .images: "图片文件，归入「图片」"
         case .media: "音视频文件，归入「音视频」"
         case .archives: "压缩包，归入「压缩包」"
+        case .safeBox: "包含敏感内容，归入「安全箱」"
         case .unsorted: "认不出类型"
         }
     }

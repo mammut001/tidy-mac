@@ -12,6 +12,11 @@ enum FileKind: String, CaseIterable, Sendable, Codable {
     case images
     case media
     case archives
+    /// 敏感文件：私钥、证件、签证、财务记录等。
+    ///
+    /// 单独成箱而不是混在「文档」里：用户找证件时不需要翻遍所有 PDF，
+    /// 也避免敏感材料出现在普通浏览路径上。
+    case safeBox
     case unsorted
 
     var displayName: String {
@@ -21,6 +26,7 @@ enum FileKind: String, CaseIterable, Sendable, Codable {
         case .images: "图片"
         case .media: "音视频"
         case .archives: "压缩包"
+        case .safeBox: "安全箱"
         case .unsorted: "待确认"
         }
     }
@@ -40,6 +46,7 @@ enum FileKind: String, CaseIterable, Sendable, Codable {
         case .images: "photo"
         case .media: "play.rectangle"
         case .archives: "archivebox"
+        case .safeBox: "lock.shield"
         case .unsorted: "questionmark.folder"
         }
     }

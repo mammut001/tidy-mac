@@ -60,7 +60,7 @@ struct SettingsWindow: View {
                     set: { value in Task { await model.setAutoSortEnabled(value) } }
                 ))
 
-                Text("按文件类型移入「文档」「软件」「图片」「音视频」「压缩包」文件夹。只移动不删除，认不出的留在原地等你判断。")
+                Text("按文件类型移入「文档」「软件」「图片」「音视频」「压缩包」文件夹，含私钥、证件、签证等敏感特征的移入「安全箱」。只移动不删除，认不出的留在原地等你判断。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -93,7 +93,7 @@ struct SettingsWindow: View {
                     get: { model.settings.launchAtLoginEnabled },
                     set: { value in Task { await model.setLaunchAtLogin(value) } }
                 ))
-                Text("只在新下载出现时静默检查，不会自动移动文件。")
+                Text("登录后在菜单栏常驻，按「自动整理」的设置处理新下载。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 

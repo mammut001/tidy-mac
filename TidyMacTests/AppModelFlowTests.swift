@@ -182,9 +182,19 @@ struct AppModelFlowTests {
     }
 
     /// 等待扫描完成（扫描在 Task 中进行）。
+    /// 等待扫描完成。
+    ///
+    /// 必须同时等 `bootstrap()` 结束：它在尾部会自行触发一次扫描，
+    /// 如果只盯着一次 `isScanning` 起落，可能与启动扫描交错，
+    /// 造成"扫描已完成但列表仍为空"的偶发失败。
     private func waitForScan(_ model: AppModel, timeout: TimeInterval = 10) async throws {
         let deadline = Date().addingTimeInterval(timeout)
-        // 等扫描开始
+
+        // 先等启动流程结束（它会自发一次扫描）。
+        while !model.isBootstrapped, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        // 再等这一轮扫描起落。
         while !model.isScanning, Date() < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }

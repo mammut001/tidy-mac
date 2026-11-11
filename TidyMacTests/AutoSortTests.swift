@@ -148,6 +148,70 @@ struct AutoSorterTests {
         #expect(decisions[0].reason.contains("等你判断"))
     }
 
+    // MARK: 安全箱
+
+    @Test("私钥与证件类文件名改判到安全箱，并给出具体依据")
+    func sensitiveNamesRouteToSafeBox() {
+        let clock = MutableDateProvider(start)
+        let sorter = AutoSorter(clock: clock)
+        let grantID = UUID()
+        let names = [
+            "id_rsa",
+            "服务器证书.pem",
+            "签证材料.pdf",
+            "护照扫描.pdf",
+            "行程单.pdf",
+            "firefox-passwords-temporary.csv",
+        ]
+
+        for name in names {
+            let file = makeFile(
+                name: name,
+                grantID: grantID,
+                firstSeenAt: start.addingTimeInterval(-10 * 86_400)
+            )
+            let decisions = sorter.evaluate(
+                files: [file],
+                decisions: [],
+                preferenceRules: [],
+                autoSortEnabled: true
+            )
+            #expect(decisions[0].kind == .safeBox, "\(name) 应归入安全箱")
+            #expect(decisions[0].shouldMove, "\(name) 应可自动移动")
+            #expect(decisions[0].reason.contains("安全箱"), "\(name) 的依据应说明去向")
+        }
+    }
+
+    @Test("普通文档不会被误判进安全箱")
+    func ordinaryDocumentsAreNotSensitive() {
+        let clock = MutableDateProvider(start)
+        let sorter = AutoSorter(clock: clock)
+        let grantID = UUID()
+        let names = ["课程报告.pdf", "成绩表.xlsx", "笔记.md", "截图.png", "资料.zip"]
+
+        for name in names {
+            let file = makeFile(
+                name: name,
+                grantID: grantID,
+                firstSeenAt: start.addingTimeInterval(-10 * 86_400)
+            )
+            let decisions = sorter.evaluate(
+                files: [file],
+                decisions: [],
+                preferenceRules: [],
+                autoSortEnabled: true
+            )
+            #expect(decisions[0].kind != .safeBox, "\(name) 不应归入安全箱")
+        }
+    }
+
+    @Test("安全箱目录名参与扫描跳过集合")
+    func safeBoxDirectoryIsSkipped() {
+        #expect(FileKindClassifier.allDirectoryNames.contains("安全箱"))
+        #expect(FileKind.safeBox.isAutoMovable)
+        #expect(FileKind.safeBox.directoryName == "安全箱")
+    }
+
     @Test("用户保留过的文件不会被自动移动")
     func userDecisionWins() {
         let clock = MutableDateProvider(start)
@@ -305,6 +369,10 @@ struct AutoSortIntegrationTests {
 
     private func waitForScan(_ model: AppModel, timeout: TimeInterval = 10) async throws {
         let deadline = Date().addingTimeInterval(timeout)
+        // 先等启动流程结束：它会自行触发一次扫描，不等就会与显式扫描交错。
+        while !model.isBootstrapped, Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
         while !model.isScanning, Date() < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -467,5 +535,68 @@ struct AutoSortIntegrationTests {
         #expect(directory.contents(of: "文档/report.pdf") == "existing")
         // 新文件仍在顶层，等内容被跳过。
         #expect(directory.exists("report.pdf"))
+    }
+
+    @Test("敏感文件被移入安全箱目录")
+    func sensitiveFilesLandInSafeBox() async throws {
+        let directory = try TestDirectory(name: "safebox-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        try directory.writeFile("id_rsa", daysAgo: 30)
+        try directory.writeFile("签证材料.pdf", daysAgo: 30)
+        try directory.writeFile("护照扫描.pdf", daysAgo: 30)
+        try directory.writeFile("课程报告.pdf", daysAgo: 30)
+        try directory.writeFile("截图.png", daysAgo: 30)
+        try directory.writeFile("mystery.qqq999", daysAgo: 30)
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+
+        let model = makeModel(in: directory, settings: settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+        try await Task.sleep(for: .milliseconds(600))
+
+        #expect(directory.exists("安全箱/id_rsa"))
+        #expect(directory.exists("安全箱/签证材料.pdf"))
+        #expect(directory.exists("安全箱/护照扫描.pdf"))
+        #expect(directory.exists("文档/课程报告.pdf"))
+        #expect(directory.exists("图片/截图.png"))
+        // 认不出的仍留在顶层。
+        #expect(directory.exists("mystery.qqq999"))
+
+        // 原位置已空。
+        #expect(!directory.exists("id_rsa"))
+        #expect(!directory.exists("签证材料.pdf"))
+
+        // 整理结果里应能看到安全箱这一类。
+        #expect(model.lastAutoSortSummary?.byKind["安全箱"] == 3)
+    }
+
+    @Test("安全箱目录不会被当成待整理文件夹")
+    func safeBoxDirectoryIsSkippedDuringScan() async throws {
+        let directory = try TestDirectory(name: "safebox-skip-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        try FileManager.default.createDirectory(
+            at: directory.url("安全箱"),
+            withIntermediateDirectories: true
+        )
+        try directory.writeFile("安全箱/already-id_rsa", daysAgo: 30)
+        try directory.writeFile("report.pdf", daysAgo: 30)
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+
+        let model = makeModel(in: directory, settings: settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+        try await Task.sleep(for: .milliseconds(500))
+
+        #expect(!model.reviewItems.contains { $0.file.displayName == "安全箱" })
+        #expect(directory.exists("安全箱/already-id_rsa"))
+        #expect(directory.exists("文档/report.pdf"))
     }
 }

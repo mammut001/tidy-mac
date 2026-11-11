@@ -157,8 +157,12 @@ struct ContentAnalysisTests {
     }
 
     private func seedScan(_ model: AppModel) async throws {
-        model.startScan()
         let deadline = Date().addingTimeInterval(8)
+        // 先等启动流程结束：它会自行触发一次扫描，不等就会与显式扫描交错。
+        while !model.isBootstrapped, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        model.startScan()
         while !model.isScanning, Date() < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
