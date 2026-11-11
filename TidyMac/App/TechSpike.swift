@@ -30,6 +30,7 @@ enum TechSpike {
             || args.contains("--model-probe")
             || args.contains("--maintenance-probe")
             || args.contains("--maintenance-flow")
+            || args.contains("--autosort-demo")
         else { return false }
         run()
         return true    }
@@ -75,6 +76,10 @@ enum TechSpike {
         }
 
         if MaintenanceFlow.runIfRequested() {
+            return
+        }
+
+        if AutoSortDemo.runIfRequested() {
             return
         }
 

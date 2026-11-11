@@ -22,6 +22,8 @@ struct AppThresholds: Sendable, Equatable {
     var inferenceTimeoutSeconds: Double
     /// 判定"下载中"时要求大小在两次观察之间保持不变。
     var stabilityObservationInterval: Duration
+    /// 自动整理只处理修改时间超过该小时数的文件，避免移动正在使用的内容。
+    var autoSortDelayHours: Int
 
     static let `default` = AppThresholds(
         keepSuppressionDays: 7,
@@ -32,7 +34,8 @@ struct AppThresholds: Sendable, Equatable {
         maxPDFBytes: 25 * 1024 * 1024,
         maxPromptCharacters: 2_000,
         inferenceTimeoutSeconds: 20,
-        stabilityObservationInterval: .milliseconds(350)
+        stabilityObservationInterval: .milliseconds(350),
+        autoSortDelayHours: 24
     )
 
     var keepSuppressionInterval: TimeInterval {
@@ -56,6 +59,8 @@ extension AppSettings {
         notificationsEnabled = try container.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? false
         launchAtLoginEnabled = try container.decodeIfPresent(Bool.self, forKey: .launchAtLoginEnabled) ?? false
         isPaused = try container.decodeIfPresent(Bool.self, forKey: .isPaused) ?? false
+        autoSortEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoSortEnabled) ?? true
+        autoSortDelayHours = try container.decodeIfPresent(Int.self, forKey: .autoSortDelayHours) ?? 24
         lastDigestAt = try container.decodeIfPresent(Date.self, forKey: .lastDigestAt)
         notifiedFileIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .notifiedFileIDs) ?? []
     }
@@ -67,6 +72,10 @@ struct AppSettings: Sendable, Equatable, Codable {
     var notificationsEnabled: Bool
     var launchAtLoginEnabled: Bool
     var isPaused: Bool
+    /// 自动整理：新下载的文件按类型自动移动到分类目录。
+    var autoSortEnabled: Bool
+    /// 自动整理只处理「首次发现」超过该小时数的文件，避免干扰正在使用的内容。
+    var autoSortDelayHours: Int
     /// 上次发送摘要的时间。用于每周最多一次的节流。
     var lastDigestAt: Date?
     /// 上次摘要已通知过的文件。旧建议未处理时不重复提醒。
@@ -77,6 +86,8 @@ struct AppSettings: Sendable, Equatable, Codable {
         notificationsEnabled: false,
         launchAtLoginEnabled: false,
         isPaused: false,
+        autoSortEnabled: true,
+        autoSortDelayHours: 24,
         lastDigestAt: nil,
         notifiedFileIDs: []
     )

@@ -23,7 +23,7 @@ struct AppModelFlowTests {
         let model = AppModel(
             repository: InMemoryRepository(snapshot), access: TemporaryDirectoryAccess(),
             thresholds: thresholds, classifier: FakeClassifier(), extractor: FakeExtractor(),
-            settingsStore: InMemorySettingsStore(), watcher: watcher,
+            settingsStore: InMemorySettingsStore(Self.autoSortOff()), watcher: watcher,
             loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer()
         )
         let deadline = Date().addingTimeInterval(5)
@@ -47,7 +47,7 @@ struct AppModelFlowTests {
         thresholds.stabilityObservationInterval = .milliseconds(1)
         let model = AppModel(
             repository: InMemoryRepository(), access: TemporaryDirectoryAccess(), thresholds: thresholds,
-            classifier: FakeClassifier(), extractor: FakeExtractor(), settingsStore: InMemorySettingsStore(),
+            classifier: FakeClassifier(), extractor: FakeExtractor(), settingsStore: InMemorySettingsStore(Self.autoSortOff()),
             watcher: ManualDirectoryWatcher(), loginItems: FakeLoginItemManager(),
             notifications: FakeNotificationDeliverer(), automaticallyBootstrap: false
         )
@@ -74,7 +74,7 @@ struct AppModelFlowTests {
         try directory.writeFile("keep.txt", contents: "must remain intact")
         let model = AppModel(
             repository: InMemoryRepository(), access: TemporaryDirectoryAccess(),
-            settingsStore: InMemorySettingsStore(), watcher: ManualDirectoryWatcher(),
+            settingsStore: InMemorySettingsStore(Self.autoSortOff()), watcher: ManualDirectoryWatcher(),
             loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
             storageIssue: "无法保存整理记录", automaticallyBootstrap: false
         )
@@ -105,7 +105,7 @@ struct AppModelFlowTests {
         #expect(plan.items.first?.fileID == item.file.id)
         let outcome = await model.execute(plan)
         #expect(outcome?.plan.succeededCount == 1)
-        #expect(directory.contents(of: "已归档/图片/selected.png") == "selected-image")
+        #expect(directory.contents(of: "图片/selected.png") == "selected-image")
         #expect(!directory.exists("selected.png"))
         #expect(directory.contents(of: "untouched.png") == "untouched-image")
         #expect(model.reviewItems.map(\.file.displayName) == ["untouched.png"])
@@ -162,6 +162,13 @@ struct AppModelFlowTests {
         #expect(directory.exists("photo.png"))
     }
 
+    /// 关闭自动整理：这些用例手工构造计划，不希望文件被自动移走。
+    private static func autoSortOff() -> AppSettings {
+        var settings = AppSettings.default
+        settings.autoSortEnabled = false
+        return settings
+    }
+
     private func makeModel(
         in directory: TestDirectory
     ) -> AppModel {
@@ -169,7 +176,8 @@ struct AppModelFlowTests {
         return AppModel(
             repository: repository,
             access: TemporaryDirectoryAccess(),
-            thresholds: .default
+            thresholds: .default,
+            settingsStore: InMemorySettingsStore(Self.autoSortOff())
         )
     }
 
@@ -241,13 +249,13 @@ struct AppModelFlowTests {
         let plan = try model.makePlan(action: .archive, selected: [item], categoryID: nil)
         #expect(plan.items.count == 1)
         // 目标应在授权目录内的归档子目录。
-        #expect(plan.items[0].targetRelativePath?.hasPrefix("已归档/图片/") == true)
+        #expect(plan.items[0].targetRelativePath?.hasPrefix("图片/") == true)
 
         let outcome = await model.execute(plan)
         #expect(outcome?.plan.items.first?.status == .succeeded)
 
         #expect(!directory.exists(name))
-        #expect(directory.exists("已归档/图片/\(name)"))
+        #expect(directory.exists("图片/\(name)"))
 
         // 记录可查，并能列出恢复候选。
         #expect(model.records.count == 1)
@@ -398,7 +406,7 @@ struct AppModelFlowTests {
         // 恢复后：原位置有文件，归档位置不再有。
         #expect(directory.exists(name))
         #expect(directory.contents(of: name) == "image-bytes")
-        #expect(!directory.exists("已归档/图片/\(name)"))
+        #expect(!directory.exists("图片/\(name)"))
         try await waitForScan(model)
         let restored = try #require(model.reviewItems.first { $0.file.displayName == name })
         #expect(restored.file.version == (try FileInspection.version(at: directory.url(name))))

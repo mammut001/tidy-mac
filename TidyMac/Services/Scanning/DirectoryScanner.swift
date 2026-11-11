@@ -140,6 +140,11 @@ final class DirectoryScanner: Sendable {
                 skipped.append(SkippedItem(relativePath: name, reason: .archiveFolder))
                 continue
             }
+            // 自动分类目录同样跳过，否则会把「文档」「软件」当成待整理文件。
+            if FileKindClassifier.allDirectoryNames.contains(name) {
+                skipped.append(SkippedItem(relativePath: name, reason: .archiveFolder))
+                continue
+            }
             if options.detectTemporaryDownloads, FileInspection.isTemporaryDownload(at: url) {
                 skipped.append(SkippedItem(relativePath: name, reason: .temporaryDownload))
                 continue

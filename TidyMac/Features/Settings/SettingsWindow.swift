@@ -54,6 +54,32 @@ struct SettingsWindow: View {
                 }
             }
 
+            Section("自动整理") {
+                Toggle("新下载的文件自动分类", isOn: Binding(
+                    get: { model.settings.autoSortEnabled },
+                    set: { value in Task { await model.setAutoSortEnabled(value) } }
+                ))
+
+                Text("按文件类型移入「文档」「软件」「图片」「音视频」「压缩包」文件夹。只移动不删除，认不出的留在原地等你判断。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                LabeledContent("等待时间", value: "\(model.settings.autoSortDelayHours) 小时后整理")
+                Text("刚下载的文件先留在原地，避免移动你正在使用的内容。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if let summary = model.lastAutoSortSummary {
+                    let detail = summary.byKind
+                        .sorted { $0.value > $1.value }
+                        .map { "\($0.key) \($0.value)" }
+                        .joined(separator: "、")
+                    Text("上次整理：\(summary.movedCount) 个文件（\(detail)）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section("运行") {
                 Toggle("暂停新的扫描与提醒", isOn: Binding(
                     get: { model.settings.isPaused },

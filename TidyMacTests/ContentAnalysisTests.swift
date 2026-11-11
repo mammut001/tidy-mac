@@ -123,8 +123,17 @@ struct ContentAnalysisTests {
             thresholds: .default,
             classifier: classifier,
             extractor: extractor,
-            settingsStore: InMemorySettingsStore(settings)
+            // 内容分析测试默认关闭自动整理：否则文件会先被移进分类目录，
+            // 被测的分析路径就再也看不到它们了。
+            settingsStore: InMemorySettingsStore(Self.settingsWithAutoSortOff(settings))
         )
+    }
+
+    /// 保留调用方设置，只强制关闭自动整理。
+    private static func settingsWithAutoSortOff(_ settings: AppSettings) -> AppSettings {
+        var copy = settings
+        copy.autoSortEnabled = false
+        return copy
     }
 
     /// 等待分析进入终态。

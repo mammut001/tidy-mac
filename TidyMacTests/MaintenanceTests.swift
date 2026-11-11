@@ -266,6 +266,13 @@ struct MaintenanceTests {
 @Suite("M5 维护接线（AppModel）")
 struct MaintenanceRoutingTests {
 
+    /// 关闭自动整理，避免文件被移走影响维护语义的断言。
+    private static func autoSortOff(_ settings: AppSettings) -> AppSettings {
+        var copy = settings
+        copy.autoSortEnabled = false
+        return copy
+    }
+
     private func makeModel(
         watcher: ManualDirectoryWatcher = ManualDirectoryWatcher(),
         loginItems: FakeLoginItemManager = FakeLoginItemManager(),
@@ -278,7 +285,7 @@ struct MaintenanceRoutingTests {
             thresholds: .default,
             classifier: FakeClassifier(),
             extractor: FakeExtractor(),
-            settingsStore: InMemorySettingsStore(settings),
+            settingsStore: InMemorySettingsStore(Self.autoSortOff(settings)),
             watcher: watcher,
             loginItems: loginItems,
             notifications: notifications

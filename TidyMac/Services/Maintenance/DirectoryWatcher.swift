@@ -154,7 +154,9 @@ final class WatchContext: @unchecked Sendable {
 
             // 是否落在归档目录内。
             let first = relative.split(separator: "/").first.map(String.init) ?? ""
-            if first != archiveComponent { allInArchive = false }
+            let isArchivePath = first == archiveComponent
+                || FileKindClassifier.allDirectoryNames.contains(first)
+            if !isArchivePath { allInArchive = false }
         }
 
         let event = WatchEvent(

@@ -324,7 +324,8 @@ actor OperationExecutor {
 
         if action == .archive {
             guard let categoryID,
-                  ArchiveCategories.category(id: categoryID) != nil
+                  FileKind.from(categoryID: categoryID) != nil
+                    || ArchiveCategories.category(id: categoryID) != nil
             else {
                 return .invalid(.targetDirectoryUnavailable)
             }
@@ -367,9 +368,7 @@ actor OperationExecutor {
         }
     }
     private func performArchive(item: OperationItem, root: URL, categoryID: String?) -> PerformResult {
-        guard let categoryID,
-              let category = ArchiveCategories.category(id: categoryID)
-        else {
+        guard let categoryID else {
             return .skipped(.targetDirectoryUnavailable)
         }
 
@@ -380,26 +379,37 @@ actor OperationExecutor {
             return .skipped(.pathEscapesGrant)
         }
 
-        // 归档目录只在确认含有该目标的操作后创建。
-        let archiveRoot = root.appendingPathComponent(ArchiveCategories.archiveRootName, isDirectory: true)
-        let targetDirectory = archiveRoot.appendingPathComponent(category.directoryName, isDirectory: true)
+        // 目标目录解析：新的直观类别（文档／软件／图片…）直接放在根下；
+        // 旧的手动归档类别保留在「已归档」子目录，避免两套结构混在一起。
+        let targetDirectory: URL
+        let relativeDirectory: String
+        if let kind = FileKind.from(categoryID: categoryID) {
+            relativeDirectory = kind.directoryName
+            targetDirectory = root.appendingPathComponent(kind.directoryName, isDirectory: true)
+        } else if let legacy = ArchiveCategories.category(id: categoryID) {
+            relativeDirectory = "\(ArchiveCategories.archiveRootName)/\(legacy.directoryName)"
+            targetDirectory = root
+                .appendingPathComponent(ArchiveCategories.archiveRootName, isDirectory: true)
+                .appendingPathComponent(legacy.directoryName, isDirectory: true)
+        } else {
+            return .skipped(.targetDirectoryUnavailable)
+        }
 
-        for directory in [archiveRoot, targetDirectory] {
-            var isDirectory: ObjCBool = false
-            if FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory) {
-                guard isDirectory.boolValue else {
-                    return .skipped(.targetDirectoryUnavailable)
-                }
-                // 已存在的目录同样不能是符号链接，避免越界写入。
-                if (try? FileInspection.fileType(at: directory)) == .symlink {
-                    return .skipped(.symbolicLinkChain)
-                }
-            } else {
-                do {
-                    try mutator.createDirectory(at: directory)
-                } catch {
-                    return .failed(.targetDirectoryUnavailable)
-                }
+        // 目录只在确认含有该目标的操作后才创建。
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: targetDirectory.path, isDirectory: &isDirectory) {
+            guard isDirectory.boolValue else {
+                return .skipped(.targetDirectoryUnavailable)
+            }
+            // 已存在的目录同样不能是符号链接，避免越界写入。
+            if (try? FileInspection.fileType(at: targetDirectory)) == .symlink {
+                return .skipped(.symbolicLinkChain)
+            }
+        } else {
+            do {
+                try mutator.createDirectory(at: targetDirectory)
+            } catch {
+                return .failed(.targetDirectoryUnavailable)
             }
         }
 
@@ -422,11 +432,7 @@ actor OperationExecutor {
             return .failed(.unknown)
         }
 
-        let relative = [
-            ArchiveCategories.archiveRootName,
-            category.directoryName,
-            fileName,
-        ].joined(separator: "/")
+        let relative = [relativeDirectory, fileName].joined(separator: "/")
         return .success(actualRelative: relative, actualTrash: nil, trashBookmark: nil)
     }
 

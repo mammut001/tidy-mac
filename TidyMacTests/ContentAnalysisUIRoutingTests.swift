@@ -10,6 +10,13 @@ import Testing
 @Suite("M4 设置与状态文案")
 struct ContentAnalysisUIRoutingTests {
 
+    /// 关闭自动整理：本套件测的是分析状态映射，不希望文件被移走改变前提。
+    private static func autoSortOff() -> AppSettings {
+        var settings = AppSettings.default
+        settings.autoSortEnabled = false
+        return settings
+    }
+
     private func makeModel(
         availability: SystemModelAvailability,
         settings: AppSettings = .default
@@ -101,7 +108,7 @@ struct ContentAnalysisUIRoutingTests {
             thresholds: .default,
             classifier: classifier,
             extractor: FakeExtractor(),
-            settingsStore: InMemorySettingsStore()
+            settingsStore: InMemorySettingsStore(Self.autoSortOff())
         )
 
         await model.setContentAnalysisEnabled(true)
@@ -131,7 +138,7 @@ struct ContentAnalysisUIRoutingTests {
             thresholds: .default,
             classifier: classifier,
             extractor: FakeExtractor(),
-            settingsStore: InMemorySettingsStore()
+            settingsStore: InMemorySettingsStore(Self.autoSortOff())
         )
 
         await model.authorize(url: directory.root)

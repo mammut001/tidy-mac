@@ -70,6 +70,7 @@ final class AppModel {
     private let notifications: any NotificationDelivering
     private let dueChecker: DueChecker
     private let digestThrottle: DigestThrottle
+    private let autoSorter: AutoSorter
 
     /// 待处理的到期事项（稍后提醒到期、保留期结束）。
     private(set) var dueItems: [DueItem] = []
@@ -146,6 +147,8 @@ final class AppModel {
         self.notifications = notifications ?? SystemNotificationDeliverer()
         self.dueChecker = DueChecker(clock: clock)
         self.digestThrottle = DigestThrottle(clock: clock)
+        // 自动整理使用同一时钟与阈值，保证"缓冲期"语义一致。
+        self.autoSorter = AutoSorter(thresholds: thresholds, clock: clock)
 
         // 以设置里的实际登录项状态为准，避免显示与实际不符。
         if self.settings.launchAtLoginEnabled != self.loginItems.isEnabled {
@@ -303,6 +306,8 @@ final class AppModel {
                 self.startContentAnalysisIfNeeded()
                 // 扫描可能让某些决策失效或到期，同步刷新到期清单。
                 await self.refreshDueItems()
+                // 自动整理放在最后：先让用户看到文件，再按类型归位。
+                await self.runAutoSortIfNeeded()
             } catch let error as DirectoryAccessError {
                 guard generation == self.scanGeneration else { return }
                 self.isScanning = false
@@ -565,15 +570,11 @@ final class AppModel {
                 }
                 // needsReview 的文件必须由用户明确选择类别才能归档。
                 guard let effectiveCategory,
-                      let category = ArchiveCategories.category(id: effectiveCategory)
+                      let directoryName = Self.archiveDirectoryName(for: effectiveCategory)
                 else { throw PlanError.missingCategory }
 
                 resolvedCategories.insert(effectiveCategory)
-                let target = [
-                    ArchiveCategories.archiveRootName,
-                    category.directoryName,
-                    item.file.displayName,
-                ].joined(separator: "/")
+                let target = [directoryName, item.file.displayName].joined(separator: "/")
 
                 operationItems.append(OperationItem(
                     fileID: item.file.id,
@@ -596,6 +597,13 @@ final class AppModel {
         // 一批只能有一个归档类别，避免一次确认里出现多个去向难以复核。
         guard resolvedCategories.count <= 1 else { throw PlanError.mixedActions }
 
+        // 类别必须能解析出目标目录，否则执行时会被跳过。
+        for category in resolvedCategories {
+            guard Self.archiveDirectoryName(for: category) != nil else {
+                throw PlanError.missingCategory
+            }
+        }
+
         return OperationPlan(
             grantID: grant.id,
             action: action,
@@ -605,6 +613,21 @@ final class AppModel {
             createdAt: Date(),
             confirmedAt: Date()
         )
+    }
+
+    /// 类别 ID → 目标目录相对路径（不含文件名）。
+    ///
+    /// 与 `OperationExecutor.performArchive` 使用同一套规则：
+    /// 直观类别（文档／软件／图片…）直接放在根下；旧的手动类别保留在「已归档」下。
+    /// 抽成一处避免两处逻辑走偏导致"预览说的位置"与"实际移动到的位置"不一致。
+    static func archiveDirectoryName(for categoryID: String) -> String? {
+        if let kind = FileKind.from(categoryID: categoryID) {
+            return kind.directoryName
+        }
+        if let legacy = ArchiveCategories.category(id: categoryID) {
+            return "\(ArchiveCategories.archiveRootName)/\(legacy.directoryName)"
+        }
+        return nil
     }
 
     /// 用户在确认对话框中明确批准后调用。
@@ -676,6 +699,108 @@ final class AppModel {
     /// 是否已过自动维护缓冲期（供界面标注"刚发现"）。
     func isBeyondBuffer(_ item: ReviewItem) -> Bool {
         composer.isBeyondBuffer(item.file)
+    }
+
+    // MARK: 自动整理
+
+    /// 自动整理状态，供界面显示。
+    private(set) var lastAutoSortSummary: AutoSortSummary?
+
+    struct AutoSortSummary: Sendable, Equatable {
+        var movedCount: Int
+        var skippedCount: Int
+        var at: Date
+        /// 各分类的移动数量。
+        var byKind: [String: Int]
+    }
+
+    /// 扫描完成后自动分类。
+    ///
+    /// 只移动类型明确、已过缓冲期、用户没有表达过意图的文件。
+    /// 认不出的留在原地，不猜。
+    private func runAutoSortIfNeeded() async {
+        guard settings.autoSortEnabled, !settings.isPaused, let grant else { return }
+        guard !isExecuting else { return }
+
+        let snapshot = await repository.snapshot()
+        let files = snapshot.files.filter {
+            $0.grantID == grant.id && $0.isPresentAtSource && !$0.isArchived
+        }
+        guard !files.isEmpty else { return }
+
+        let decisions = autoSorter.evaluate(
+            files: files,
+            decisions: snapshot.decisions,
+            preferenceRules: snapshot.preferenceRules,
+            autoSortEnabled: true
+        )
+
+        // 按类别分组：一批只能有一个目标类别（执行器的既有约束）。
+        var groups: [FileKind: [AutoSortDecision]] = [:]
+        for decision in decisions where decision.shouldMove {
+            groups[decision.kind, default: []].append(decision)
+        }
+        guard !groups.isEmpty else { return }
+
+        var moved = 0
+        var byKind: [String: Int] = [:]
+
+        for (kind, group) in groups {
+            let items = group.map { decision in
+                OperationItem(
+                    fileID: decision.fileID,
+                    sourceRelativePath: decision.relativePath,
+                    targetRelativePath: "\(kind.directoryName)/\(decision.displayName)",
+                    expectedVersion: files.first { $0.id == decision.fileID }?.version
+                        ?? FileVersion(
+                            identity: FileIdentity(deviceID: 0, fileID: 0),
+                            size: 0,
+                            modifiedAt: Date.distantPast,
+                            statusChangedAt: Date.distantPast
+                        )
+                )
+            }
+
+            let plan = OperationPlan(
+                grantID: grant.id,
+                action: .archive,
+                targetCategoryID: kind.categoryID,
+                items: items,
+                status: .confirmed,
+                createdAt: Date(),
+                confirmedAt: Date()
+            )
+
+            do {
+                let outcome = try await executor.execute(plan: plan, grant: grant)
+                moved += outcome.plan.succeededCount
+                if outcome.plan.succeededCount > 0 {
+                    byKind[kind.displayName] = outcome.plan.succeededCount
+                }
+            } catch {
+                // 自动整理失败不打断用户：保留原文件，下次扫描再试。
+                continue
+            }
+        }
+
+        guard moved > 0 else { return }
+
+        lastAutoSortSummary = AutoSortSummary(
+            movedCount: moved,
+            skippedCount: decisions.filter { !$0.shouldMove }.count,
+            at: Date(),
+            byKind: byKind
+        )
+
+        await refreshFromRepository()
+    }
+
+    /// 用户切换自动整理。
+    func setAutoSortEnabled(_ enabled: Bool) async {
+        updateSettings { $0.autoSortEnabled = enabled }
+        if enabled {
+            await runAutoSortIfNeeded()
+        }
     }
 
     // MARK: 内容分析（M4）

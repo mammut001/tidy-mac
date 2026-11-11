@@ -1,0 +1,114 @@
+import Foundation
+import UniformTypeIdentifiers
+
+/// 下载文件的直观类别。
+///
+/// 与旧版「票据／研究资料」不同：这里按**文件是什么**分类，
+/// 而不是按内容语义。理由是自动整理需要确定、可解释的判断，
+/// 而"这是不是发票"需要读内容，容易错。
+enum FileKind: String, CaseIterable, Sendable, Codable {
+    case documents
+    case apps
+    case images
+    case media
+    case archives
+    case unsorted
+
+    var displayName: String {
+        switch self {
+        case .documents: "文档"
+        case .apps: "软件"
+        case .images: "图片"
+        case .media: "音视频"
+        case .archives: "压缩包"
+        case .unsorted: "待确认"
+        }
+    }
+
+    /// 归类目录名。与显示名一致，便于用户在 Finder 里认出。
+    var directoryName: String { displayName }
+
+    /// 该类是否应当自动移动。
+    ///
+    /// `unsorted` 不自动移动：认不出来就留在原地，不猜。
+    var isAutoMovable: Bool { self != .unsorted }
+
+    var systemImage: String {
+        switch self {
+        case .documents: "doc.text"
+        case .apps: "shippingbox"
+        case .images: "photo"
+        case .media: "play.rectangle"
+        case .archives: "archivebox"
+        case .unsorted: "questionmark.folder"
+        }
+    }
+}
+
+/// 扩展名 → 类别。
+///
+/// 纯查表，不读文件内容：确定性、可解释、不会把文件送到意外的位置。
+/// 判断不了的返回 `unsorted`，不猜。
+enum FileKindClassifier {
+    static let documents: Set<String> = [
+        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key",
+        "txt", "md", "markdown", "rtf", "csv", "tsv", "json", "xml", "yaml", "yml",
+        "r", "rmd", "ipynb", "py", "js", "ts", "swift", "java", "c", "cpp", "h",
+        "html", "htm", "tex", "bib", "log", "epub",
+    ]
+
+    static let apps: Set<String> = [
+        "dmg", "pkg", "mpkg", "app", "ipa", "exe", "msi", "deb", "rpm",
+    ]
+
+    static let images: Set<String> = [
+        "png", "jpg", "jpeg", "heic", "heif", "gif", "webp", "tiff", "tif", "bmp",
+        "svg", "ico", "raw", "psd", "sketch", "fig",
+    ]
+
+    static let media: Set<String> = [
+        "mp4", "mov", "m4v", "avi", "mkv", "webm", "flv", "wmv",
+        "mp3", "m4a", "wav", "aiff", "aac", "flac", "ogg", "opus",
+    ]
+
+    static let archives: Set<String> = [
+        "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst", "dmgpart",
+    ]
+
+    /// 按扩展名判定类别。
+    ///
+    /// 注意 `.dmg` 同时是安装介质：这里归入"软件"，
+    /// 因为用户的直觉是"这是个软件"，而不是"这是个压缩包"。
+    static func kind(forFileName name: String) -> FileKind {
+        let ext = (name as NSString).pathExtension.lowercased()
+        guard !ext.isEmpty else { return .unsorted }
+
+        // 优先级：软件 > 压缩包 > 文档 > 图片 > 音视频。
+        // 顺序有意义：.pkg 归软件而不是其他。
+        if apps.contains(ext) { return .apps }
+        if archives.contains(ext) { return .archives }
+        if documents.contains(ext) { return .documents }
+        if images.contains(ext) { return .images }
+        if media.contains(ext) { return .media }
+        return .unsorted
+    }
+
+    /// 所有归类目录名，用于扫描时跳过。
+    static var allDirectoryNames: Set<String> {
+        Set(FileKind.allCases.map(\.directoryName))
+    }
+}
+
+// MARK: - 与归档类别的兼容映射
+
+/// 旧的 `ArchiveCategories` 用于手动整理路径；这里把新的 `FileKind`
+/// 映射到同一套目录名，避免两套目录结构并存。
+extension FileKind {
+    /// 执行器使用的类别 ID。与 `displayName` 一致，保证目录名直观。
+    var categoryID: String { rawValue }
+
+    /// 从类别 ID 还原。执行器只持有 ID，不持有 `FileKind`。
+    static func from(categoryID: String) -> FileKind? {
+        FileKind(rawValue: categoryID)
+    }
+}
