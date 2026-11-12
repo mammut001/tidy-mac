@@ -1,5 +1,19 @@
 import Foundation
 
+/// 已归档文件的重评估输入。
+///
+/// 这些文件不在顶层，扫描器看不到它们（扫描器只列顶层、不递归），
+/// 因此需要单独枚举分类目录来拿到。
+struct FiledFile: Sendable, Equatable {
+    var fileID: UUID
+    /// 相对授权根的路径，例如 `文档/report.pdf`。
+    var relativePath: String
+    var displayName: String
+    /// 当前所在的分类目录。
+    var currentKind: FileKind
+    var version: FileVersion
+}
+
 /// 自动分类结果。
 struct AutoSortDecision: Sendable, Equatable {
     var fileID: UUID
@@ -106,10 +120,11 @@ struct AutoSorter: Sendable {
                 )
             }
 
-            // 已经在归类目录里的不再处理（避免来回移动）。
-            if FileKindClassifier.allDirectoryNames.contains(
-                (file.relativePath as NSString).deletingLastPathComponent.components(separatedBy: "/").first ?? ""
-            ) {
+            // 防御：带目录分隔符的路径不该由这里处理。
+            // 正常路径下扫描器只产出顶层文件名，因此这条不会触发；
+            // 但一旦发生，按名拼接目标会得到「文档/文档/a.pdf」这种错误路径。
+            // 已归档文件走 `reclassification(for:preferenceRules:)` 这条独立入口。
+            if file.relativePath.contains("/") {
                 return AutoSortDecision(
                     fileID: file.id,
                     relativePath: file.relativePath,
@@ -132,6 +147,52 @@ struct AutoSorter: Sendable {
         }
     }
 
+    /// 判断已归档文件是否被放错了目录。
+    ///
+    /// 存在这个入口的原因：文件一旦移进分类目录，就不再出现在顶层扫描里，
+    /// 主记录也会被标记为"不在原位"。于是**分类规则升级后，旧的错误分类永远无法纠正**。
+    /// 实例：安全箱类别上线前，明文密码导出被归类为「文档」，之后一直卡在那里。
+    ///
+    /// 判定策略：
+    /// - 当前所在目录已经等于正确类别 → 不动（避免每次扫描来回搬）。
+    /// - 正确类别是 `.unsorted` 或不可自动移动 → 不动（认不出的不折腾）。
+    /// - 只处理安全箱的纠正，以及扩展名规则与目录明显不符的情况。
+    ///
+    /// 保守取舍：移动已归档文件比移动新下载文件风险高（用户可能已经习惯那个位置），
+    /// 因此这里只纠正**明确错误**，不做任何"可能更合适"的猜测。
+    func reclassification(
+        for filed: FiledFile,
+        preferenceRules: [PreferenceRule]
+    ) -> AutoSortDecision? {
+        let resolved = resolveKind(
+            forFileName: filed.displayName,
+            contentTypeIdentifier: nil,
+            preferenceRules: preferenceRules
+        )
+        let targetKind = resolved.kind
+
+        // 已经在正确目录：不用动。
+        guard targetKind != filed.currentKind else { return nil }
+
+        // 认不出的不折腾已有归类。
+        guard targetKind.isAutoMovable else { return nil }
+
+        // 敏感文件放错位置的纠正优先：这是唯一"明确错误"的强信号。
+        // 其余情况（例如用户手动把 pdf 放进图片）尊重现状，不擅自搬动。
+        let isSensitiveCorrection = targetKind == .safeBox
+        guard isSensitiveCorrection else { return nil }
+
+        return AutoSortDecision(
+            fileID: filed.fileID,
+            relativePath: filed.relativePath,
+            displayName: filed.displayName,
+            kind: targetKind,
+            shouldMove: true,
+            reason: (resolved.sensitiveReason ?? "包含敏感内容")
+                + "，从「\(filed.currentKind.displayName)」移入「安全箱」"
+        )
+    }
+
     /// 偏好规则优先，其次看扩展名，最后看敏感特征。
     ///
     /// 顺序说明：用户明确指定的偏好规则最优先（用户说了算），
@@ -140,7 +201,23 @@ struct AutoSorter: Sendable {
         file: FileRecord,
         preferenceRules: [PreferenceRule]
     ) -> (kind: FileKind, sensitiveReason: String?) {
-        let ext = (file.displayName as NSString).pathExtension.lowercased()
+        resolveKind(
+            forFileName: file.displayName,
+            contentTypeIdentifier: file.contentTypeIdentifier,
+            preferenceRules: preferenceRules
+        )
+    }
+
+    /// 按文件名与类型解析应归类别。
+    ///
+    /// 抽出这个重载是因为「已归档文件的重评估」手里只有文件名与类型，
+    /// 没有 `FileRecord`（那些文件已脱离顶层索引）。
+    private func resolveKind(
+        forFileName name: String,
+        contentTypeIdentifier: String?,
+        preferenceRules: [PreferenceRule]
+    ) -> (kind: FileKind, sensitiveReason: String?) {
+        let ext = (name as NSString).pathExtension.lowercased()
         for rule in preferenceRules where rule.isEnabled {
             switch rule.condition {
             case let .fileExtension(ruleExt):
@@ -149,17 +226,17 @@ struct AutoSorter: Sendable {
                     return (kind, nil)
                 }
             case let .uniformType(identifier):
-                if file.contentTypeIdentifier == identifier,
+                if contentTypeIdentifier == identifier,
                    let kind = FileKind.from(categoryID: rule.targetCategoryID) {
                     return (kind, nil)
                 }
             }
         }
 
-        let kind = FileKindClassifier.kind(forFileName: file.displayName)
+        let kind = FileKindClassifier.kind(forFileName: name)
         // 敏感命中优先于扩展名：私钥、护照扫描、签证材料常常就是 .pdf/.csv/无扩展名，
         // 只按扩展名会把它们送进「文档」这种谁都可能点开的目录。
-        if let sensitiveReason = sensitiveOverrideReason(fileName: file.displayName) {
+        if let sensitiveReason = sensitiveOverrideReason(fileName: name) {
             return (.safeBox, sensitiveReason)
         }
         return (kind, nil)

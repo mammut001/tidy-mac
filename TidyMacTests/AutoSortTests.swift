@@ -340,7 +340,34 @@ struct AutoSorterTests {
             autoSortEnabled: true
         )
 
+        // 带目录的路径不能走"按名拼接目标"这条路径，
+        // 否则会生成「文档/文档/a.pdf」。已归档文件由重评估入口单独处理。
         #expect(!results[0].shouldMove)
+        #expect(results[0].reason == "已在分类目录中")
+    }
+
+    @Test("已归档文件的纠正由独立入口负责，不从 evaluate 混进来")
+    func filedFileGoesThroughReclassificationEntry() {
+        let clock = MutableDateProvider(start)
+        let sorter = AutoSorter(clock: clock)
+
+        let filed = FiledFile(
+            fileID: UUID(),
+            relativePath: "文档/firefox-passwords-temporary.csv",
+            displayName: "firefox-passwords-temporary.csv",
+            currentKind: .documents,
+            version: FileVersion(
+                identity: FileIdentity(deviceID: 1, fileID: 1),
+                size: 100,
+                modifiedAt: start.addingTimeInterval(-30 * 86_400),
+                statusChangedAt: start
+            )
+        )
+
+        // 重评估入口认得出它是敏感文件、放错了目录。
+        let decision = sorter.reclassification(for: filed, preferenceRules: [])
+        #expect(decision?.kind == .safeBox)
+        #expect(decision?.shouldMove == true)
     }
 }
 

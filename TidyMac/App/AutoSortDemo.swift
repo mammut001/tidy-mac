@@ -252,13 +252,85 @@ enum AutoSortDemo {
         }
         await MainActor.run { watchModel.stopMaintenanceForProbe() }
 
+        // [9] 重评估：模拟"安全箱类别上线前被误分类"的文件。
+        // 这是真实发生过的场景：firefox-passwords-temporary.csv 曾经卡在「文档」里。
         print("")
-        if mismatches.isEmpty, watchMismatches.isEmpty {
-            print("    结果：通过 —— 所有样本都落在预期目录，安全箱已生效；目录监视可独立触发整理")
+        print("[9] 已有错误分类的纠正（重评估）")
+        var reclassifyMismatches: [String] = []
+
+        let misplaced: [(String, String)] = [
+            ("误放-密码导出.csv", "文档"),
+            ("误放-旧版护照.pdf", "文档"),
+            ("误放-id_ed25519", "音视频"),
+        ]
+        for (name, folder) in misplaced {
+            let directory = root.appendingPathComponent(folder, isDirectory: true)
+            try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+            let fileURL = directory.appendingPathComponent(name)
+            try? "sample-\(name)".data(using: .utf8)?.write(to: fileURL)
+            try? fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: fileURL.path)
+        }
+        print("    已把 \(misplaced.count) 个敏感文件放进错误目录")
+
+        let reclassifyModel = await MainActor.run {
+            AppModel(
+                repository: InMemoryRepository(),
+                access: LocalAccess(),
+                thresholds: .default,
+                classifier: UnavailableClassifier(),
+                extractor: DocumentTextExtractor(),
+                settingsStore: InMemorySettingsStore(settings),
+                watcher: ManualDirectoryWatcher(),
+                loginItems: NoopLoginItems(),
+                notifications: SilentNotifications(),
+                clock: SystemDateProvider()
+            )
+        }
+        await reclassifyModel.authorize(url: root)
+        await MainActor.run { reclassifyModel.startScan() }
+
+        // 等扫描 + 重评估完成。
+        var waitedForReclass = 0
+        while waitedForReclass < 20_000 {
+            try? await Task.sleep(for: .milliseconds(300))
+            waitedForReclass += 300
+            let allMoved = misplaced.allSatisfy { name, _ in
+                fm.fileExists(atPath: root.appendingPathComponent("安全箱/\(name)").path)
+            }
+            if allMoved { break }
+        }
+
+        for (name, folder) in misplaced {
+            let inSafeBox = fm.fileExists(
+                atPath: root.appendingPathComponent("安全箱/\(name)").path
+            )
+            let stillInOld = fm.fileExists(
+                atPath: root.appendingPathComponent("\(folder)/\(name)").path
+            )
+            if !inSafeBox || stillInOld {
+                reclassifyMismatches.append("\(name) 仍留在 \(folder)")
+            }
+            print("    \(inSafeBox && !stillInOld ? "√" : "×") \(name)（原在 \(folder)）→ 安全箱")
+        }
+
+        // 再跑一次，确认不会反复搬动。
+        await MainActor.run { reclassifyModel.startScan() }
+        try? await Task.sleep(for: .milliseconds(1_500))
+        for (name, _) in misplaced {
+            if !fm.fileExists(atPath: root.appendingPathComponent("安全箱/\(name)").path) {
+                reclassifyMismatches.append("\(name) 第二次扫描后位置不稳定")
+            }
+        }
+        print("    第二次扫描后位置稳定：\(reclassifyMismatches.isEmpty ? "是" : "否")")
+
+        print("")
+        if mismatches.isEmpty, watchMismatches.isEmpty, reclassifyMismatches.isEmpty {
+            print("    结果：通过 —— 所有样本都落在预期目录，安全箱已生效；目录监视可独立触发整理；已有错误分类可被纠正")
         } else {
             print("    结果：未通过")
             for mismatch in mismatches { print("      · \(mismatch)") }
             for mismatch in watchMismatches { print("      · \(mismatch)") }
+            for mismatch in reclassifyMismatches { print("      · [重评估] \(mismatch)") }
         }
 
         try? fm.removeItem(at: repositoryFileURL)

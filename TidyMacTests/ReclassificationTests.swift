@@ -1,0 +1,302 @@
+import Foundation
+import Testing
+@testable import TidyMac
+
+@Suite("已归档文件的重评估")
+struct ReclassificationTests {
+
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func makeVersion(seed: UInt64 = 1, modifiedAt: Date? = nil) -> FileVersion {
+        FileVersion(
+            identity: FileIdentity(deviceID: 1, fileID: seed),
+            size: 100,
+            modifiedAt: modifiedAt ?? start.addingTimeInterval(-30 * 86_400),
+            statusChangedAt: start
+        )
+    }
+
+    private func makeFiled(
+        name: String,
+        currentKind: FileKind,
+        seed: UInt64 = 1
+    ) -> FiledFile {
+        FiledFile(
+            fileID: UUID(),
+            relativePath: "\(currentKind.directoryName)/\(name)",
+            displayName: name,
+            currentKind: currentKind,
+            version: makeVersion(seed: seed)
+        )
+    }
+
+    // MARK: 核心场景：旧版本误分类能被纠正
+
+    @Test("明文密码导出卡在「文档」时会被改判到安全箱")
+    func misplacedPasswordExportIsCorrected() {
+        let clock = MutableDateProvider(start)
+        let sorter = AutoSorter(clock: clock)
+
+        // 模拟真实情况：安全箱类别上线前，这个文件被归进了「文档」。
+        let filed = makeFiled(name: "firefox-passwords-temporary.csv", currentKind: .documents)
+
+        let decision = sorter.reclassification(for: filed, preferenceRules: [])
+
+        #expect(decision != nil)
+        #expect(decision?.kind == .safeBox)
+        #expect(decision?.shouldMove == true)
+        // 依据里要说明是从哪个目录移出，用户才知道为什么被搬动。
+        #expect(decision?.reason.contains("文档") == true)
+    }
+
+    @Test("私钥卡在「文档」时会被改判到安全箱")
+    func misplacedPrivateKeyIsCorrected() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        let filed = makeFiled(name: "id_rsa", currentKind: .documents)
+
+        let decision = sorter.reclassification(for: filed, preferenceRules: [])
+
+        #expect(decision?.kind == .safeBox)
+    }
+
+    @Test("证件材料卡在「文档」时会被改判到安全箱")
+    func misplacedIdentityDocumentIsCorrected() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        let filed = makeFiled(name: "加拿大签证材料.pdf", currentKind: .documents)
+
+        let decision = sorter.reclassification(for: filed, preferenceRules: [])
+
+        #expect(decision?.kind == .safeBox)
+    }
+
+    // MARK: 不重复搬动
+
+    @Test("已经在安全箱的文件不再移动")
+    func alreadyInSafeBoxIsLeftAlone() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        let filed = makeFiled(name: "id_rsa", currentKind: .safeBox)
+
+        #expect(sorter.reclassification(for: filed, preferenceRules: []) == nil)
+    }
+
+    @Test("普通文档在「文档」目录不会被搬动")
+    func ordinaryDocumentStaysPut() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        let filed = makeFiled(name: "课程报告.pdf", currentKind: .documents)
+
+        #expect(sorter.reclassification(for: filed, preferenceRules: []) == nil)
+    }
+
+    @Test("用户手动把 pdf 放进图片目录时不被擅自搬回")
+    func manualPlacementIsRespected() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        // pdf 按扩展名应属文档，但用户可能有意放在图片里（例如截图导出的 pdf）。
+        let filed = makeFiled(name: "截图.pdf", currentKind: .images)
+
+        // 只纠正敏感文件，其余尊重现状。
+        #expect(sorter.reclassification(for: filed, preferenceRules: []) == nil)
+    }
+
+    @Test("认不出类型的已归档文件不会被搬动")
+    func unsortedIsNeverMoved() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        // 在图片目录里的奇怪扩展名：既不是敏感，也认不出。
+        let filed = makeFiled(name: "mystery.qqq999", currentKind: .images)
+
+        #expect(sorter.reclassification(for: filed, preferenceRules: []) == nil)
+    }
+
+    // MARK: 用户偏好优先
+
+    @Test("用户明确指定某扩展名归某类时，重评估不去改它")
+    func preferenceRuleWinsOverReclassification() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        // 用户规定 .csv 归「文档」，即使文件名像密码导出也应尊重。
+        let rule = PreferenceRule(
+            condition: .fileExtension("csv"),
+            targetCategoryID: FileKind.documents.categoryID,
+            createdAt: start
+        )
+        let filed = makeFiled(name: "firefox-passwords-temporary.csv", currentKind: .documents)
+
+        // 偏好把它解析成文档，与当前位置一致 → 不动。
+        #expect(sorter.reclassification(for: filed, preferenceRules: [rule]) == nil)
+    }
+}
+
+// MARK: - 端到端
+
+@MainActor
+@Suite("重评估端到端")
+struct ReclassificationIntegrationTests {
+
+    private func makeModel(
+        in directory: TestDirectory,
+        settings: AppSettings,
+        clock: any DateProviding = SystemDateProvider()
+    ) -> AppModel {
+        AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            clock: clock
+        )
+    }
+
+    /// 等待扫描与重评估完成。
+    ///
+    /// 注意不能只等"isScanning 先变 true 再变 false"：启动流程可能已经
+    /// 完成过一轮扫描，此时再等就只会空等到超时（表现为每个用例固定 15 秒）。
+    /// 改成"等到扫描静止"：不再扫描即可认为这一轮结束。
+    private func waitForScan(_ model: AppModel, timeout: TimeInterval = 15) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+
+        while !model.isBootstrapped, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        model.startScan()
+
+        // 等它真正开始（给一点启动时间），然后等静止。
+        var sawScanning = false
+        while Date() < deadline {
+            if model.isScanning {
+                sawScanning = true
+            } else if sawScanning {
+                break
+            } else if model.settings.isPaused {
+                // 暂停状态下扫描根本不会启动，直接结束等待。
+                break
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        // 重评估在扫描之后执行，给它一点时间落盘。
+        try await Task.sleep(for: .milliseconds(400))
+    }
+
+    @Test("误放在「文档」的密码导出会被搬到安全箱")
+    func misplacedFileIsMovedToSafeBox() async throws {
+        let directory = try TestDirectory(name: "reclass-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        // 预先存在「文档」目录，里面放一份密码导出（模拟旧版本的错误分类）。
+        try FileManager.default.createDirectory(
+            at: directory.url("文档"),
+            withIntermediateDirectories: true
+        )
+        let passwordFile = directory.url("文档/firefox-passwords-temporary.csv")
+        try "\"url\",\"username\",\"password\"\n\"https://a\",\"me\",\"pw\""
+            .data(using: .utf8)?
+            .write(to: passwordFile)
+        // 修改时间设为 30 天前，确保不被缓冲期挡住。
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-30 * 86_400)],
+            ofItemAtPath: passwordFile.path
+        )
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+
+        let model = makeModel(in: directory, settings: settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        // 关键断言：文件被搬到安全箱，原位置已空。
+        #expect(directory.exists("安全箱/firefox-passwords-temporary.csv"))
+        #expect(!directory.exists("文档/firefox-passwords-temporary.csv"))
+    }
+
+    @Test("已在正确目录的文件不会被反复搬动")
+    func correctlyFiledFileIsStable() async throws {
+        let directory = try TestDirectory(name: "stable-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        try FileManager.default.createDirectory(
+            at: directory.url("安全箱"),
+            withIntermediateDirectories: true
+        )
+        let keyFile = directory.url("安全箱/id_rsa")
+        try "private".data(using: .utf8)?.write(to: keyFile)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-30 * 86_400)],
+            ofItemAtPath: keyFile.path
+        )
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+
+        let model = makeModel(in: directory, settings: settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        // 再扫一次，确认没有来回搬动。
+        model.startScan()
+        try await waitForScan(model)
+
+        #expect(directory.exists("安全箱/id_rsa"))
+    }
+
+    @Test("自动整理关闭时不纠正已有分类")
+    func disabledDoesNotReclassify() async throws {
+        let directory = try TestDirectory(name: "reclassoff-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        try FileManager.default.createDirectory(
+            at: directory.url("文档"),
+            withIntermediateDirectories: true
+        )
+        let passwordFile = directory.url("文档/firefox-passwords-temporary.csv")
+        try "pw".data(using: .utf8)?.write(to: passwordFile)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-30 * 86_400)],
+            ofItemAtPath: passwordFile.path
+        )
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = false
+
+        let model = makeModel(in: directory, settings: settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        // 开关关闭：文件留在原处。
+        #expect(directory.exists("文档/firefox-passwords-temporary.csv"))
+        #expect(!directory.exists("安全箱/firefox-passwords-temporary.csv"))
+    }
+
+    @Test("暂停时不纠正已有分类")
+    func pausedDoesNotReclassify() async throws {
+        let directory = try TestDirectory(name: "reclasspause-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        try FileManager.default.createDirectory(
+            at: directory.url("文档"),
+            withIntermediateDirectories: true
+        )
+        let passwordFile = directory.url("文档/firefox-passwords-temporary.csv")
+        try "pw".data(using: .utf8)?.write(to: passwordFile)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-30 * 86_400)],
+            ofItemAtPath: passwordFile.path
+        )
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.isPaused = true
+
+        let model = makeModel(in: directory, settings: settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        #expect(directory.exists("文档/firefox-passwords-temporary.csv"))
+    }
+}

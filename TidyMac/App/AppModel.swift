@@ -308,6 +308,11 @@ final class AppModel {
                 await self.refreshDueItems()
                 // 自动整理放在最后：先让用户看到文件，再按类型归位。
                 await self.runAutoSortIfNeeded()
+                // 再纠正已归档文件里的明确错误（例如旧的密码导出卡在「文档」）。
+                // 顺序放在新文件整理之后：先把新文件归位，再看已有的是否放错。
+                if let grant = self.grant {
+                    await self.reclassifyFiledFilesIfNeeded(grant: grant)
+                }
             } catch let error as DirectoryAccessError {
                 guard generation == self.scanGeneration else { return }
                 self.isScanning = false
@@ -792,6 +797,154 @@ final class AppModel {
             byKind: byKind
         )
 
+        await refreshFromRepository()
+    }
+
+    /// 枚举分类目录里已归档的文件，用于纠正错误分类。
+    ///
+    /// 为什么必须单独枚举：扫描器只列顶层、不递归，因此移进分类目录的文件
+    /// 不会出现在 `snapshot.files` 的"在源位置"集合里。
+    /// 不补这一步，分类规则升级后旧的错误分类永远无法纠正。
+    ///
+    /// 只读顶层分类目录的一层，不递归进子目录。
+    private func collectFiledFiles(root: URL) -> [FiledFile] {
+        let fm = FileManager.default
+        var result: [FiledFile] = []
+
+        for kind in FileKind.allCases where kind != .unsorted {
+            let directory = root.appendingPathComponent(kind.directoryName, isDirectory: true)
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: directory.path, isDirectory: &isDir),
+                  isDir.boolValue
+            else { continue }
+            // 分类目录本身不能是符号链接，避免越过授权范围读写。
+            guard (try? FileInspection.fileType(at: directory)) != .symlink else { continue }
+
+            guard let entries = try? fm.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]
+            ) else { continue }
+
+            for entry in entries {
+                guard let isRegular = try? entry.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile,
+                      isRegular == true
+                else { continue }
+                // 只处理普通文件，符号链接与包跳过。
+                guard (try? FileInspection.fileType(at: entry)) == .regular else { continue }
+                guard let version = try? FileInspection.version(at: entry) else { continue }
+
+                result.append(FiledFile(
+                    // 归档文件脱离了主索引，用"类别 + 文件名"派生稳定 ID。
+                    // 这里不需要与主索引的 UUID 对齐：重评估只用于生成新计划。
+                    fileID: UUID(),
+                    relativePath: "\(kind.directoryName)/\(entry.lastPathComponent)",
+                    displayName: entry.lastPathComponent,
+                    currentKind: kind,
+                    version: version
+                ))
+            }
+        }
+        return result
+    }
+
+    /// 廉价探针：检查分类目录里是否存在"看起来敏感、却不在安全箱"的文件。
+    ///
+    /// 只列文件名，不读版本、不比对内容，因此远比完整枚举便宜。
+    /// 目的是让"没有错误分类可纠正"的常见情况直接跳过重评估。
+    private func quickProbeForMisplacedSensitiveFiles() async -> Bool {
+        guard let grant else { return false }
+        let grantAccess: GrantAccess
+        do {
+            grantAccess = try access.beginAccess(grant: grant)
+        } catch {
+            return false
+        }
+        defer { grantAccess.end() }
+
+        let fm = FileManager.default
+        let root = grantAccess.rootURL
+
+        for kind in FileKind.allCases where kind != .unsorted && kind != .safeBox {
+            let directory = root.appendingPathComponent(kind.directoryName, isDirectory: true)
+            guard let names = try? fm.contentsOfDirectory(atPath: directory.path) else { continue }
+            for name in names where !name.hasPrefix(".") {
+                let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+                if SensitiveContentDetector.shouldRouteToSafeBox(detection, fileName: name) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    /// 纠正已归档文件里的明确错误分类（当前只处理"敏感文件放错位置"）。
+    ///
+    /// 与新增文件的自动整理分开执行：移动已归档文件的风险更高，
+    /// 因此这里只处理安全箱纠正，并受同一套开关与暂停状态约束。
+    private func reclassifyFiledFilesIfNeeded(grant: DirectoryGrant) async {
+        guard settings.autoSortEnabled, !settings.isPaused else { return }
+        guard !isExecuting else { return }
+
+        // 前置检查：只有分类目录里存在"文件名带敏感特征、且不在安全箱"的文件时
+        // 才值得开一次访问会话去枚举。目录枚举要遍历 6 个文件夹，
+        // 每轮扫描都做会明显拖慢整体耗时（实测让测试套件时间翻倍）。
+        let hasReclassifyCandidate = await quickProbeForMisplacedSensitiveFiles()
+        guard hasReclassifyCandidate else { return }
+
+        let grantAccess: GrantAccess
+        do {
+            grantAccess = try access.beginAccess(grant: grant)
+        } catch {
+            return
+        }
+        defer { grantAccess.end() }
+
+        let root = grantAccess.rootURL
+        let filed = collectFiledFiles(root: root)
+        guard !filed.isEmpty else { return }
+
+        let snapshot = await repository.snapshot()
+        var groups: [FileKind: [AutoSortDecision]] = [:]
+        for item in filed {
+            guard let decision = autoSorter.reclassification(
+                for: item,
+                preferenceRules: snapshot.preferenceRules
+            ) else { continue }
+            groups[decision.kind, default: []].append(decision)
+        }
+        guard !groups.isEmpty else { return }
+
+        var moved = 0
+        for (kind, group) in groups {
+            let items = group.compactMap { decision -> OperationItem? in
+                // 从相对路径找回版本，供执行器复核。
+                guard let source = filed.first(where: { $0.relativePath == decision.relativePath })
+                else { return nil }
+                return OperationItem(
+                    fileID: source.fileID,
+                    sourceRelativePath: decision.relativePath,
+                    targetRelativePath: "\(kind.directoryName)/\(decision.displayName)",
+                    expectedVersion: source.version
+                )
+            }
+            guard !items.isEmpty else { continue }
+
+            let plan = OperationPlan(
+                grantID: grant.id,
+                action: .archive,
+                targetCategoryID: kind.categoryID,
+                items: items,
+                status: .confirmed,
+                createdAt: Date(),
+                confirmedAt: Date()
+            )
+            if let outcome = try? await executor.execute(plan: plan, grant: grant) {
+                moved += outcome.plan.succeededCount
+            }
+        }
+
+        guard moved > 0 else { return }
         await refreshFromRepository()
     }
 
