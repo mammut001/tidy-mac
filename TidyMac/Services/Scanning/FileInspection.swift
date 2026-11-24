@@ -66,9 +66,21 @@ enum FileInspection {
         }
     }
 
+    /// 隐藏项：以「.」开头、带 UF_HIDDEN 标志（Finder 不显示），或以「~$」开头的文件。
+    ///
+    /// Office 打开文稿时会在旁边建「~$文稿名.pptx」所有者文件，在 APFS 上它只靠 UF_HIDDEN 隐藏，
+    /// 名字不以「.」开头；在 exFAT／SMB 等不支持该标志的卷上只能靠「~$」前缀认出来。
+    /// 标志用 `lstat` 读取，不跟随符号链接；读取失败按「不隐藏」处理，由后面的类型检查报告不可读。
     static func isHidden(at url: URL) -> Bool {
         let name = url.lastPathComponent
-        return name.hasPrefix(".")
+        if name.hasPrefix(".") || name.hasPrefix("~$") { return true }
+        var info = stat()
+        let result = url.withUnsafeFileSystemRepresentation { path -> Int32 in
+            guard let path else { return -1 }
+            return lstat(path, &info)
+        }
+        guard result == 0 else { return false }
+        return info.st_flags & UInt32(UF_HIDDEN) != 0
     }
 
     static func isPackage(at url: URL) -> Bool {
@@ -91,16 +103,26 @@ enum FileInspection {
         (try? url.resourceValues(forKeys: [.contentTypeKey]))?.contentType
     }
 
+    /// 下载中的中间文件后缀：Safari「.download」包、Chrome／Edge「.crdownload」、
+    /// Firefox「.part」、aria2／Motrix 的「.aria2」控制文件。
+    static let inProgressDownloadSuffixes = [".download", ".crdownload", ".part", ".aria2"]
+
     /// 下载临时项：Safari／Chrome 等浏览器在下载中会使用的中间文件名。
     static func isTemporaryDownload(at url: URL) -> Bool {
         let name = url.lastPathComponent
-        // 浏览器下载中的扩展名
-        if name.hasSuffix(".download") || name.hasSuffix(".crdownload") || name.hasSuffix(".part") {
-            return true
-        }
-        // Safari 的 .download 目录/文件与部分客户端的临时标记
-        if name.hasSuffix(".aria2") { return true }
-        return false
+        return inProgressDownloadSuffixes.contains { name.hasSuffix($0) }
+    }
+
+    /// 已经用上最终文件名、其实还在下载的文件：同一目录里有「<名字> + 下载中后缀」的兄弟项。
+    ///
+    /// - Firefox 先在最终名处放一个 0 字节占位文件，数据写进「<名字>.part」，下完才改名覆盖占位文件。
+    /// - aria2／Motrix 把数据直接写进最终名（常常预先分配好完整大小），旁边放「<名字>.aria2」控制文件；
+    ///   暂停时数据文件既不变大也不变时间，两次元数据观察拦不住。
+    /// - Chrome「.crdownload」、Safari「.download」一并检查，规则一致。
+    ///
+    /// `siblingNames` 来自同一次目录列举：不额外读目录，也不逐个 stat。
+    static func hasInProgressDownloadSibling(name: String, siblingNames: Set<String>) -> Bool {
+        inProgressDownloadSuffixes.contains { siblingNames.contains(name + $0) }
     }
 
     /// 体积单位格式化，界面与日志共用。
