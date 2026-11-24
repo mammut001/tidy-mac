@@ -368,6 +368,7 @@ struct NotReadyFilesIntegrationTests {
         var settings = AppSettings.default
         settings.autoSortEnabled = true
         settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
         let model = AppModel(
             repository: InMemoryRepository(),
             access: TemporaryDirectoryAccess(),

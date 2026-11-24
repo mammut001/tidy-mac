@@ -94,6 +94,7 @@ struct SnapshotTests {
         var settings = AppSettings.default
         settings.autoSortEnabled = true
         settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
         let model = makeModel(settings)
         await model.authorize(url: directory.root)
         model.startScan()
@@ -112,6 +113,7 @@ struct SnapshotTests {
         var settings = AppSettings.default
         settings.autoSortEnabled = true
         settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
         let model = makeModel(settings)
         await model.authorize(url: directory.root)
         await model.setPaused(true)

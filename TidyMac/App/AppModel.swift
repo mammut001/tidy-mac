@@ -104,6 +104,9 @@ final class AppModel {
     private(set) var autoSortPreview: AutoSortPreview = .empty
     /// 最近一次扫描完成的时间，用于定期兜底补扫。
     private(set) var lastScanFinishedAt: Date?
+    /// 最近一次完整（未取消、未出错）扫描所属的授权目录 ID。
+    /// `lastScanFinishedAt` 是跨目录的会话状态；换目录后不能拿旧目录的扫描当作新目录已扫完。
+    private(set) var lastCompletedScanGrantID: UUID?
     /// 本应用刚移动过的文件（顶层名称 → 时间）。用于识别「自己的操作」引起的目录事件，
     /// 避免每次整理完又触发一轮没有意义的扫描。
     private var recentlyMovedSources: [String: Date] = [:]
@@ -122,6 +125,18 @@ final class AppModel {
     /// 而自动整理一次可能执行好几个计划（每个类别一批）；只靠执行器的标志，
     /// 用户按「停止」「暂停」「关闭自动整理」「移除授权」后，后面几批还会照常移动文件。
     private let autoSortStop = StopFlag()
+    /// 当前正在运行的执行来源（自动整理／手动确认批次）。
+    /// 关闭自动整理或暂停维护只应停掉自动整理，不能顺带中止用户明确确认过的手动归档或清理。
+    private enum ExecutionOrigin {
+        case autoSort
+        case manual
+    }
+    private var currentExecutionOrigin: ExecutionOrigin?
+    /// 在途的自动整理完整链路计数（含 `runAutoSortIfNeeded` 到 `reclassifyFiledFilesIfNeeded` 之间的衔接）。
+    /// 移除或切换授权时要等整条链路退出，不能在两步之间 `isExecuting == false` 的瞬间提前放行。
+    private var inFlightAutoSortChains = 0
+    /// 正在切换或移除目录授权：在此期间禁止自动整理与重评估继续或启动新批次。
+    private var grantTransitionInProgress = false
     /// 上次尝试恢复失效授权的时间（定时检查里节流用）。
     private var lastAccessRetryAt: Date?
 
@@ -140,7 +155,7 @@ final class AppModel {
     /// 没有任何扫描、整理在进行，且（若会自动启动）启动流程已完成。
     var isIdle: Bool {
         (isBootstrapped || !bootstrapsAutomatically)
-            && !isScanning && !isExecuting
+            && !isScanning && !isExecuting && inFlightAutoSortChains == 0
             && scansStarted == scansCompleted
     }
 
@@ -243,6 +258,10 @@ final class AppModel {
             resetAutoSortConsent()
         } else if let grant, grant.status != .removed {
             adoptLegacyAutoSortChoice(for: grant.displayPath)
+        } else if settings.autoSortDecided, settings.autoSortConsentPath == nil {
+            // 旧设置里只有无目录的「已选择」，而启动时又没有任何可用授权：
+            // 清掉它，免得之后首次授权某个目录时跳过预览直接整理。
+            resetAutoSortConsent()
         }
         // 上次访问失败（外接盘没插、权限一时失效）不应让目录永久停用：启动时再试一次。
         await retryAccessIfNeeded()
@@ -284,11 +303,15 @@ final class AppModel {
     /// 只有 `NSOpenPanel.runModal()` 返回 `.OK` 才会走到这里，
     /// 也就是说授权必然来自一次真实的目录选择。代码中没有任何自动授权路径。
     func authorize(url: URL) async {
+        grantTransitionInProgress = true
+        defer { grantTransitionInProgress = false }
         do {
             cancelScan()
-            // 旧目录上可能还有一批自动整理在跑：先让它停下，再换授权。
-            if isExecuting {
-                requestAutoSortStop()
+            rescanRequested = false
+            // 旧目录上可能还有整理在跑：先让整条自动整理链路或当前批次停下，再换授权。
+            requestAutoSortStop()
+            executor.stopFlag.set()
+            if isExecuting || inFlightAutoSortChains > 0 {
                 await waitForExecutionToFinish()
             }
             let fresh = try BookmarkDirectoryAccess().makeGrant(for: url, clock: SystemDateProvider())
@@ -299,8 +322,7 @@ final class AppModel {
             let existingRow = known.grants.first(where: { $0.displayPath == fresh.displayPath })
             // 自动整理的同意只对做选择时的那个目录有效。换了目录、移除后重新添加
             // （移除时已清掉同意）都要重新询问并先预览：否则新目录的全部积压
-            // 会在没有预览的情况下被立刻搬走。
-            adoptLegacyAutoSortChoice(for: fresh.displayPath)
+            // 会在没有预览的情况下被立刻搬走。旧版无目录同意只在启动时认领，不在这里认领。
             if settings.autoSortConsentPath != fresh.displayPath {
                 resetAutoSortConsent()
             }
@@ -331,6 +353,8 @@ final class AppModel {
 
             try await repository.upsertGrant(newGrant)
             grant = newGrant
+            lastCompletedScanGrantID = nil
+            autoSortPreview = .empty
             // 换目录后旧访问权必须释放，否则会一直占着上一份授权。
             uiAccess?.end()
             uiAccess = nil
@@ -348,12 +372,19 @@ final class AppModel {
 
     func removeGrant() async {
         guard grant != nil else { return }
+        grantTransitionInProgress = true
+        defer { grantTransitionInProgress = false }
         cancelScan()
+        rescanRequested = false
         invalidateAnalysis()
         watcher.stop()
-        // 在途的自动整理先停下：以前移除授权后，剩下的类别批次照样在移动文件。
-        if isExecuting {
-            requestAutoSortStop()
+        // 自动整理的同意随授权一起撤回；在等待在途整理退出前先清掉，
+        // 避免前一步刚停下、紧接着的重评估又以为同意仍在而搬动文件。
+        resetAutoSortConsent()
+        // 在途的整理先停下：以前移除授权后，剩下的类别批次或重评估照样在移动文件。
+        requestAutoSortStop()
+        executor.stopFlag.set()
+        if isExecuting || inFlightAutoSortChains > 0 {
             await waitForExecutionToFinish()
         }
         dueItems = []
@@ -370,9 +401,10 @@ final class AppModel {
             retired.bookmark = Data()
             try? await repository.upsertGrant(retired)
         }
-        // 自动整理的同意随授权一起撤回；重新添加时会再问一次并先预览。
-        resetAutoSortConsent()
         self.grant = nil
+        lastScanFinishedAt = nil
+        lastCompletedScanGrantID = nil
+        autoSortPreview = .empty
         reviewItems = []
         records = []
         restoreCandidates = []
@@ -392,7 +424,7 @@ final class AppModel {
             banner = Banner(level: .info, text: "先选择一个下载目录。")
             return
         }
-        guard !isScanning, !isExecuting, !settings.isPaused else { return }
+        guard !grantTransitionInProgress, !isScanning, !isExecuting, !settings.isPaused else { return }
         // 访问曾经失败的目录：先试一次能否重新访问。以前失败一次就永久停用，
         // 而目录监视还在不停触发扫描、每次都失败。
         if grant.status != .active {
@@ -451,14 +483,22 @@ final class AppModel {
                 // 扫描可能让某些决策失效或到期，同步刷新到期清单。
                 await self.refreshDueItems()
                 // 自动整理放在最后：先让用户看到文件，再按类型归位。
-                await self.runAutoSortIfNeeded()
-                // 再纠正已归档文件里的明确错误（例如旧的密码导出卡在「文档」）。
-                // 顺序放在新文件整理之后：先把新文件归位，再看已有的是否放错。
-                if let grant = self.grant {
-                    await self.reclassifyFiledFilesIfNeeded(grant: grant)
+                do {
+                    self.inFlightAutoSortChains += 1
+                    defer { self.inFlightAutoSortChains -= 1 }
+                    await self.runAutoSortIfNeeded()
+                    // 再纠正已归档文件里的明确错误（例如旧的密码导出卡在「文档」）。
+                    // 顺序放在新文件整理之后：先把新文件归位，再看已有的是否放错。
+                    if let currentGrant = self.grant, currentGrant.id == grant.id {
+                        await self.reclassifyFiledFilesIfNeeded(grant: currentGrant)
+                    }
                 }
 
-                if !result.cancelled { self.lastScanFinishedAt = self.clock.now }
+                guard !Task.isCancelled, generation == self.scanGeneration, self.grant?.id == grant.id else { return }
+                if !result.cancelled {
+                    self.lastScanFinishedAt = self.clock.now
+                    self.lastCompletedScanGrantID = grant.id
+                }
                 await self.refreshAutoSortPreview()
                 // 扫描或整理期间到来的目录事件不再丢弃：结束后补扫一次。
                 self.runPendingRescanIfNeeded()
@@ -894,10 +934,12 @@ final class AppModel {
         invalidateAnalysis()
 
         isExecuting = true
+        currentExecutionOrigin = .manual
         mutationEpoch += 1
         executionProgress = (0, plan.items.count)
         defer {
             isExecuting = false
+            currentExecutionOrigin = nil
             mutationEpoch += 1
             if plan.action.isRestore {
                 startScan()
@@ -953,8 +995,22 @@ final class AppModel {
     }
 
     func stopExecution() {
+        let stoppingAutoSort = currentExecutionOrigin == .autoSort
+            || (inFlightAutoSortChains > 0 && currentExecutionOrigin != .manual)
         // 手动批次与自动整理都在这里停：自动整理由好几批组成，只停执行器只会停掉当前这一批。
         requestAutoSortStop()
+        executor.stopFlag.set()
+        if stoppingAutoSort {
+            // 用户在自动整理进行中点了停止：关闭当前目录的自动整理，但保留已做过选择的路径记录，
+            // 这样后续重评估、补扫与定时扫描都不会继续搬剩下的文件；需要时可再次开启并预览。
+            updateSettings {
+                $0.autoSortEnabled = false
+            }
+            banner = Banner(
+                level: .info,
+                text: "已停止。自动整理已关闭，剩下的文件留在原处；需要时可以重新开启。"
+            )
+        }
     }
 
     /// 是否已过自动维护缓冲期（供界面标注"刚发现"）。
@@ -980,17 +1036,19 @@ final class AppModel {
     /// 只移动类型明确、已过缓冲期、用户没有表达过意图的文件。
     /// 认不出的留在原地，不猜。
     private func runAutoSortIfNeeded() async {
-        guard isAutoSortActive, !settings.isPaused, let grant, grant.status == .active else { return }
+        guard !grantTransitionInProgress, isAutoSortActive, !settings.isPaused, let grant, grant.status == .active else { return }
         // 与手动整理走同一道闸：存储不可用时不动文件；有别的整理在进行时不叠加。
         guard storageIssue == nil, !isExecuting else { return }
 
         // 占用「执行中」状态。以前自动整理不占用：用户可以同时点手动整理，两批操作交错执行，
         // 界面上也完全看不出正在整理。
         isExecuting = true
+        currentExecutionOrigin = .autoSort
         mutationEpoch += 1
         autoSortStop.reset()
         defer {
             isExecuting = false
+            currentExecutionOrigin = nil
             mutationEpoch += 1
         }
 
@@ -1282,7 +1340,8 @@ final class AppModel {
     /// 与新增文件的自动整理分开执行：移动已归档文件的风险更高，
     /// 因此这里只处理安全箱纠正，并受同一套开关与暂停状态约束。
     private func reclassifyFiledFilesIfNeeded(grant: DirectoryGrant) async {
-        guard isAutoSortActive, !settings.isPaused, grant.status == .active else { return }
+        guard !grantTransitionInProgress, !autoSortStop.isSet else { return }
+        guard isAutoSortActive, !settings.isPaused, self.grant?.id == grant.id, grant.status == .active else { return }
         guard !isExecuting else { return }
 
         // 前置检查：只有分类目录里存在"文件名带敏感特征、且不在安全箱"的文件时
@@ -1292,12 +1351,15 @@ final class AppModel {
         guard hasReclassifyCandidate else { return }
 
         // 同样走存储检查并占用执行状态，不与手动整理交错。
-        guard storageIssue == nil, !isExecuting else { return }
+        // 注意绝不在这里重置 autoSortStop：前一步自动整理里收到的停止或移除授权，必须一并拦住重评估。
+        guard storageIssue == nil, !isExecuting, !grantTransitionInProgress, !autoSortStop.isSet,
+              shouldContinueAutoSort(grantID: grant.id) else { return }
         isExecuting = true
+        currentExecutionOrigin = .autoSort
         mutationEpoch += 1
-        autoSortStop.reset()
         defer {
             isExecuting = false
+            currentExecutionOrigin = nil
             mutationEpoch += 1
         }
 
@@ -1363,6 +1425,7 @@ final class AppModel {
             if let outcome = try? await executor.execute(plan: plan, grant: grant) {
                 moved += outcome.plan.succeededCount
             }
+            if autoSortStop.isSet { break }
         }
 
         guard moved > 0 else { return }
@@ -1385,9 +1448,12 @@ final class AppModel {
             $0.autoSortConsentPath = path
         }
         if enabled {
+            inFlightAutoSortChains += 1
+            defer { inFlightAutoSortChains -= 1 }
             await runAutoSortIfNeeded()
             if let grant { await reclassifyFiledFilesIfNeeded(grant: grant) }
         }
+        guard !grantTransitionInProgress else { return }
         await refreshAutoSortPreview()
         runPendingRescanIfNeeded()
     }
@@ -1416,7 +1482,8 @@ final class AppModel {
 
     /// 自动整理批次之间检查：用户是否让它停下。
     private func shouldContinueAutoSort(grantID: UUID) -> Bool {
-        isAutoSortActive
+        !grantTransitionInProgress
+            && isAutoSortActive
             && !settings.isPaused
             && grant?.id == grantID
             && grant?.status == .active
@@ -1425,16 +1492,19 @@ final class AppModel {
     }
 
     /// 让正在进行的自动整理在当前文件之后停下，不再开始下一批。
+    /// 只在当前运行的是自动整理时才设置执行器的停止标志，避免把用户确认过的手动归档或清理也一并停掉。
     private func requestAutoSortStop() {
         autoSortStop.set()
-        executor.stopFlag.set()
+        if currentExecutionOrigin == .autoSort {
+            executor.stopFlag.set()
+        }
     }
 
-    /// 等在途的整理停下（最多等 `timeout` 秒）。换目录或移除授权前调用，
-    /// 免得旧目录上的一批操作在授权被换掉之后还在跑。
+    /// 等在途的整理（含自动整理与重评估完整链路）停下（最多等 `timeout` 秒）。
+    /// 换目录或移除授权前调用，免得旧目录上的一批操作在授权被换掉之后还在跑。
     private func waitForExecutionToFinish(timeout: TimeInterval = 10) async {
         let deadline = Date().addingTimeInterval(timeout)
-        while isExecuting, Date() < deadline {
+        while (isExecuting || inFlightAutoSortChains > 0), Date() < deadline {
             try? await Task.sleep(for: .milliseconds(20))
         }
     }
@@ -1523,18 +1593,34 @@ final class AppModel {
         autoSortPreview = await computeAutoSortPreview()
     }
 
-    /// 开启前的预览必须基于一次已完成的扫描。
+    typealias AutoSortPreviewReadiness = TidyMac.AutoSortPreviewReadiness
+
+    /// 开启前的预览必须基于当前授权目录一次已完成的扫描。
     ///
-    /// 以前刚授权、扫描还没写入结果时点「开启…」，预览会说「现在没有符合条件的文件」，
-    /// 确认之后整批积压却被立刻搬走。这里先等在途的扫描结束；本次运行还没扫描过就先扫一次。
-    /// 此时还没有同意，扫描不会移动任何文件。
-    func prepareAutoSortPreview() async {
+    /// 暂停维护时不启动扫描，直接返回 `.paused`；若当前目录还没有成功完成过扫描，
+    /// 先启动一次扫描并等待完成，仍未完成则返回 `.scanIncomplete`。只有 `.ready` 才会刷新并采信预览。
+    @discardableResult
+    func prepareAutoSortPreview() async -> AutoSortPreviewReadiness {
+        guard !settings.isPaused else { return .paused }
+        guard let grant, grant.status == .active else { return .noActiveGrant }
         await waitUntilIdle(timeout: 30)
-        if lastScanFinishedAt == nil, grant?.status == .active, !settings.isPaused {
+        guard !settings.isPaused else { return .paused }
+        guard let currentGrant = self.grant, currentGrant.id == grant.id, currentGrant.status == .active else {
+            return .noActiveGrant
+        }
+        if lastCompletedScanGrantID != currentGrant.id {
             startScan()
             await waitUntilIdle(timeout: 60)
         }
+        guard !settings.isPaused else { return .paused }
+        guard let finalGrant = self.grant, finalGrant.id == currentGrant.id else {
+            return .noActiveGrant
+        }
+        guard lastCompletedScanGrantID == finalGrant.id else {
+            return .scanIncomplete
+        }
         await refreshAutoSortPreview()
+        return .ready
     }
 
     /// 记下本应用刚移动过的顶层文件名，用于识别「自己的操作」引起的目录事件。
@@ -1545,7 +1631,7 @@ final class AppModel {
 
     /// 之前因为正在扫描／执行而积压的补扫请求，在空闲时兑现。
     private func runPendingRescanIfNeeded() {
-        guard rescanRequested, !isScanning, !isExecuting else { return }
+        guard !grantTransitionInProgress, rescanRequested, !isScanning, !isExecuting else { return }
         startScan()
     }
 
@@ -1554,7 +1640,7 @@ final class AppModel {
     /// 以前没有任何东西会在「到点」时去重新检查：「24 小时后整理」只会在下一次碰巧触发扫描时才兑现，
     /// 于是文件过了点也静静地躺在那里。现在：
     /// - 到了某个文件的最早可整理时刻，立刻重新扫描并整理；
-    /// - 兜底：目录事件可能丢失（例如扫描期间到来的），超过 30 分钟没扫描就补扫一次。
+    /// - 兜底：目录事件可能丢失（例如扫描期间到来的），超过 30 分钟没扫描或当前目录还没扫完过就补扫一次。
     /// 如果 Mac 在睡眠，这里自然不会运行；醒来后（唤醒通知与下一次定时）会立刻补上。
     func runScheduledScanIfNeeded() {
         guard isBootstrapped, !settings.isPaused, !isScanning, !isExecuting else { return }
@@ -1567,10 +1653,11 @@ final class AppModel {
             }
             return
         }
-        guard grant?.status == .active else { return }
+        guard let grant, grant.status == .active else { return }
         let due = isAutoSortActive
             && (autoSortPreview.nextEligibleAt.map { $0 <= now } ?? false)
-        let stale = lastScanFinishedAt.map { now.timeIntervalSince($0) > 1_800 } ?? true
+        let stale = lastCompletedScanGrantID != grant.id
+            || (lastScanFinishedAt.map { now.timeIntervalSince($0) > 1_800 } ?? true)
         if due || stale { startScan() }
     }
 
@@ -2132,6 +2219,14 @@ final class InMemorySettingsStore: SettingsStoring, @unchecked Sendable {
 }
 
 // MARK: - 自动整理预览
+
+/// 开启自动整理前的预览就绪状态。
+enum AutoSortPreviewReadiness: Equatable, Sendable {
+    case ready
+    case paused
+    case noActiveGrant
+    case scanIncomplete
+}
 
 /// 自动整理的当前状态：开启后会立刻移动什么、什么在等时间、什么不会动。
 struct AutoSortPreview: Equatable, Sendable {

@@ -19,6 +19,7 @@ struct UserIntentTests {
     private func makeModel(
         settings: AppSettings,
         repository: InMemoryRepository = InMemoryRepository(),
+        watcher: ManualDirectoryWatcher = ManualDirectoryWatcher(),
         mutator: (any FileSystemMutating)? = nil,
         startupNotice: String? = nil
     ) -> AppModel {
@@ -29,7 +30,7 @@ struct UserIntentTests {
             classifier: UnavailableClassifier(),
             extractor: DocumentTextExtractor(),
             settingsStore: InMemorySettingsStore(settings),
-            watcher: ManualDirectoryWatcher(),
+            watcher: watcher,
             loginItems: NoopLoginItems(),
             notifications: SilentNotifications(),
             startupNotice: startupNotice,
@@ -521,5 +522,249 @@ struct UserIntentTests {
             .filter { $0.hasPrefix("state-unreadable-") }
         #expect(backups.count == 1)
         try await repository.upsertGrant(makeGrant(for: directory))
+    }
+
+    // MARK: 预览就绪、停止与手动批次隔离（第 4 轮排查）
+
+    @Test("暂停状态下准备自动整理预览：直接返回 .paused，不扫描也不记录同意")
+    func preparePreviewWhilePausedReturnsPaused() async throws {
+        let directory = try TestDirectory(name: "preview-paused-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf", daysAgo: 30)
+        let model = makeModel(settings: .default)
+
+        await model.setPaused(true)
+        await model.authorize(url: directory.root)
+        let readiness = await model.prepareAutoSortPreview()
+
+        #expect(readiness == .paused)
+        #expect(model.lastCompletedScanGrantID == nil)
+        #expect(model.autoSortPreview.movableNowCount == 0)
+        #expect(!model.isAutoSortActive)
+        #expect(model.needsAutoSortChoice)
+        #expect(!model.settings.autoSortDecided)
+        #expect(!model.settings.autoSortEnabled)
+        #expect(directory.exists("a.pdf"))
+    }
+
+    @Test("切换目录 A → B：B 完成扫描前预览不处于 .ready；B 扫描完成后才就绪并反映 B 的文件")
+    func preparePreviewRequiresCompletedScanOfCurrentGrant() async throws {
+        let first = try TestDirectory(name: "preview-a-\(UUID().uuidString)")
+        let second = try TestDirectory(name: "preview-b-\(UUID().uuidString)")
+        defer { first.cleanup(); second.cleanup() }
+        try first.writeFile("a.pdf", daysAgo: 30)
+        try second.writeFile("b.pdf", daysAgo: 30)
+        try second.writeFile("c.png", daysAgo: 30)
+        let model = makeModel(settings: .default)
+
+        await model.authorize(url: first.root)
+        let firstGrantID = try #require(model.grant?.id)
+        await scan(model)
+        #expect(model.lastCompletedScanGrantID == firstGrantID)
+        #expect(await model.prepareAutoSortPreview() == .ready)
+        #expect(model.autoSortPreview.movableNowCount == 1)
+
+        // 切换到 B：即使上一轮扫描留下了 lastScanFinishedAt，B 自身还没有完成过扫描。
+        await model.authorize(url: second.root)
+        let secondGrantID = try #require(model.grant?.id)
+        #expect(model.lastScanFinishedAt != nil)
+        #expect(model.lastCompletedScanGrantID == nil)
+
+        // B 尚未完成扫描时（例如维护暂停，或扫描因目录不可访问而未能完成），就绪状态不能是 .ready。
+        await model.setPaused(true)
+        #expect(await model.prepareAutoSortPreview() == .paused)
+        await model.setPaused(false)
+        model.cancelScan()
+        await model.waitUntilIdle()
+
+        let movedAside = second.root.deletingLastPathComponent()
+            .appendingPathComponent("TidyMacTests-aside-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.moveItem(at: second.root, to: movedAside)
+        #expect(await model.prepareAutoSortPreview() == .scanIncomplete)
+        try FileManager.default.moveItem(at: movedAside, to: second.root)
+
+        // B 恢复可访问后完成扫描，预览就绪并如实列出 B 的 2 个文件。
+        await model.authorize(url: second.root)
+        #expect(model.grant?.id == secondGrantID)
+        await scan(model)
+        #expect(model.lastCompletedScanGrantID == secondGrantID)
+        #expect(await model.prepareAutoSortPreview() == .ready)
+        #expect(model.autoSortPreview.movableNowCount == 2)
+    }
+
+    @Test("旧设置只有无目录的已开启记录且启动时无授权：清掉旧同意，之后首次授权目录先询问而不直接移动文件")
+    func legacyConsentWithoutGrantAtBootstrapIsReset() async throws {
+        let directory = try TestDirectory(name: "legacy-nogrant-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("old.pdf", daysAgo: 30)
+        var legacy = settings(enabled: true, decided: true)
+        legacy.autoSortConsentPath = nil
+        let model = makeModel(settings: legacy)
+
+        await model.bootstrap()
+        await model.waitUntilIdle()
+        #expect(!model.settings.autoSortEnabled)
+        #expect(!model.settings.autoSortDecided)
+        #expect(model.settings.autoSortConsentPath == nil)
+
+        await model.authorize(url: directory.root)
+        await scan(model)
+
+        #expect(!model.isAutoSortActive)
+        #expect(model.needsAutoSortChoice)
+        #expect(directory.exists("old.pdf"))
+        #expect(!directory.exists("文档/old.pdf"))
+    }
+
+    @Test("自动整理进行中按「停止后续项」：关闭自动整理，紧接着的重评估与补扫都不再搬动剩余文件")
+    func stopDuringAutoSortTurnsOffAutoSortAndHoldsRemainingFiles() async throws {
+        let directory = try TestDirectory(name: "stop-autosort-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        for index in 1...3 {
+            try directory.writeFile("doc\(index).pdf", daysAgo: 30)
+            try directory.writeFile("pic\(index).png", daysAgo: 30)
+            try directory.writeFile("song\(index).mp3", daysAgo: 30)
+        }
+        try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
+        try directory.writeFile("文档/Chrome Passwords.csv", contents: "url,username,password", daysAgo: 30)
+
+        let slow = FlakyMutator()
+        slow.delayPerMove = 0.25
+        let watcher = ManualDirectoryWatcher()
+        let model = makeModel(settings: .default, watcher: watcher, mutator: slow)
+
+        await model.authorize(url: directory.root)
+        await scan(model)
+        let running = Task { await model.chooseAutoSort(true) }
+        try await Task.sleep(for: .milliseconds(350))
+        // 模拟批次运行期间收到目录事件（触发 rescanRequested）。
+        watcher.emit(WatchEvent(requiresFullRescan: false, isOwnArchiveChange: false, changedPaths: ["song3.mp3"]))
+        model.stopExecution()
+        await running.value
+        await model.waitUntilIdle(timeout: 15)
+
+        #expect(model.settings.autoSortEnabled == false)
+        #expect(model.settings.autoSortDecided == true)
+        #expect(model.settings.autoSortConsentPath == directory.root.path)
+        #expect(!model.isAutoSortActive)
+        #expect(model.banner?.text == "已停止。自动整理已关闭，剩下的文件留在原处；需要时可以重新开启。")
+
+        // 紧跟在自动整理后面的安全箱重评估不得越过停止标志搬文件。
+        #expect(directory.exists("文档/Chrome Passwords.csv"))
+        #expect(!directory.exists("安全箱/Chrome Passwords.csv"))
+
+        let movedAfterStop = files(in: directory, folder: "文档")
+            .filter { $0.hasPrefix("doc") }.count
+            + files(in: directory, folder: "图片").count
+            + files(in: directory, folder: "音视频").count
+        #expect(movedAfterStop >= 1)
+        #expect(movedAfterStop < 9)
+
+        // 即使再次强制扫描，剩下的文件也留在原处。
+        await scan(model)
+        let movedAfterRescan = files(in: directory, folder: "文档")
+            .filter { $0.hasPrefix("doc") }.count
+            + files(in: directory, folder: "图片").count
+            + files(in: directory, folder: "音视频").count
+        #expect(movedAfterRescan == movedAfterStop)
+        #expect(directory.exists("文档/Chrome Passwords.csv"))
+        #expect(!directory.exists("安全箱/Chrome Passwords.csv"))
+    }
+
+    @Test("手动归档批次执行期间关闭自动整理：已确认的手动批次全部完成，不被半途掐断")
+    func disablingAutoSortDuringManualBatchLetsItFinish() async throws {
+        let directory = try TestDirectory(name: "manual-disable-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        for index in 1...4 {
+            // 刚创建的文件处于自动整理等待期，不会在开启自动整理时被自动搬走，可由用户手动勾选归档。
+            try directory.writeFile("doc\(index).pdf", daysAgo: 0)
+        }
+        let slow = FlakyMutator()
+        slow.delayPerMove = 0.2
+        let model = makeModel(settings: .default, mutator: slow)
+
+        await model.authorize(url: directory.root)
+        await scan(model)
+        await model.chooseAutoSort(true)
+        await model.waitUntilIdle()
+
+        let selectedIDs = Set(model.reviewItems.map(\.id))
+        #expect(selectedIDs.count == 4)
+        let plan = try model.makePlan(action: .archive, selectedIDs: selectedIDs)
+
+        let running = Task { await model.execute(plan) }
+        try await Task.sleep(for: .milliseconds(250))
+        await model.setAutoSortEnabled(false)
+        let outcome = await running.value
+        await model.waitUntilIdle(timeout: 15)
+
+        #expect(outcome?.plan.succeededCount == 4)
+        #expect(outcome?.plan.skippedCount == 0)
+        for index in 1...4 {
+            #expect(directory.exists("文档/doc\(index).pdf"))
+        }
+    }
+
+    @Test("手动归档批次执行期间暂停持续维护：已确认的手动批次全部完成")
+    func pausingDuringManualBatchLetsItFinish() async throws {
+        let directory = try TestDirectory(name: "manual-pause-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        for index in 1...4 {
+            try directory.writeFile("doc\(index).pdf", daysAgo: 0)
+        }
+        let slow = FlakyMutator()
+        slow.delayPerMove = 0.2
+        let model = makeModel(settings: .default, mutator: slow)
+
+        await model.authorize(url: directory.root)
+        await scan(model)
+
+        let selectedIDs = Set(model.reviewItems.map(\.id))
+        #expect(selectedIDs.count == 4)
+        let plan = try model.makePlan(action: .archive, selectedIDs: selectedIDs)
+
+        let running = Task { await model.execute(plan) }
+        try await Task.sleep(for: .milliseconds(250))
+        await model.setPaused(true)
+        let outcome = await running.value
+        await model.waitUntilIdle(timeout: 15)
+
+        #expect(outcome?.plan.succeededCount == 4)
+        #expect(outcome?.plan.skippedCount == 0)
+        for index in 1...4 {
+            #expect(directory.exists("文档/doc\(index).pdf"))
+        }
+    }
+
+    @Test("自动整理进行中移除目录授权：重评估不会在等待期间把敏感文件搬进安全箱")
+    func removeGrantDuringAutoSortDoesNotMoveMisfiledSensitiveFile() async throws {
+        let directory = try TestDirectory(name: "remove-during-sort-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        for index in 1...3 {
+            try directory.writeFile("doc\(index).pdf", daysAgo: 30)
+            try directory.writeFile("pic\(index).png", daysAgo: 30)
+        }
+        try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
+        try directory.writeFile("文档/Chrome Passwords.csv", contents: "url,username,password", daysAgo: 30)
+
+        let slow = FlakyMutator()
+        slow.delayPerMove = 0.25
+        let model = makeModel(settings: .default, mutator: slow)
+
+        await model.authorize(url: directory.root)
+        await scan(model)
+        let running = Task { await model.chooseAutoSort(true) }
+        try await Task.sleep(for: .milliseconds(300))
+        await model.removeGrant()
+        await running.value
+        await model.waitUntilIdle(timeout: 15)
+
+        #expect(model.grant == nil)
+        #expect(!model.isAutoSortActive)
+        #expect(!model.settings.autoSortEnabled)
+        #expect(!model.settings.autoSortDecided)
+        #expect(model.settings.autoSortConsentPath == nil)
+        #expect(directory.exists("文档/Chrome Passwords.csv"))
+        #expect(!directory.exists("安全箱/Chrome Passwords.csv"))
     }
 }
