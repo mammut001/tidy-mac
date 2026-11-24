@@ -47,11 +47,28 @@ struct ReviewComposer: Sendable {
 
     /// 某个文件当前是否应被抑制。
     func suppression(for file: FileRecord, decisions: [UserDecision]) -> DecisionKind? {
-        suppression(for: file, fileDecisions: decisions.filter { $0.fileID == file.id })
+        suppression(
+            for: file,
+            fileDecisions: decisions.filter { $0.fileID == file.id },
+            ignoredIdentities: Self.ignoredIdentities(in: decisions)
+        )
+    }
+
+    /// 所有「始终忽略」决定覆盖的文件身份。
+    ///
+    /// 「始终忽略」跟着文件走，而不是跟着某条索引记录走：文件被改名、被拿回顶层、
+    /// 恢复到原位后，索引会给它一条新记录（新 ID），但它仍是用户说过「别动」的那个文件。
+    static func ignoredIdentities(in decisions: [UserDecision]) -> Set<FileIdentity> {
+        Set(decisions.lazy.filter { $0.kind == .ignore }.map(\.fileVersion.identity))
     }
 
     /// 已按文件筛好决策的版本。`compose` 先按文件分组一次，避免对每个文件都扫一遍全部决策。
-    private func suppression(for file: FileRecord, fileDecisions: [UserDecision]) -> DecisionKind? {
+    private func suppression(
+        for file: FileRecord,
+        fileDecisions: [UserDecision],
+        ignoredIdentities: Set<FileIdentity>
+    ) -> DecisionKind? {
+        if ignoredIdentities.contains(file.version.identity) { return .ignore }
         let now = clock.now
         for decision in fileDecisions {
             switch decision.kind {
@@ -90,6 +107,7 @@ struct ReviewComposer: Sendable {
             suggestionsByFile[suggestion.fileID, default: []].append(suggestion)
         }
         let decisionsByFile = Dictionary(grouping: decisions, by: \.fileID)
+        let ignored = Self.ignoredIdentities(in: decisions)
 
         return files
             .filter { $0.grantID == grantID && $0.isPresentAtSource && !$0.isArchived }
@@ -104,7 +122,11 @@ struct ReviewComposer: Sendable {
                     suggestion: suggestion,
                     isSelected: false,
                     overriddenCategoryID: nil,
-                    suppression: suppression(for: file, fileDecisions: decisionsByFile[file.id] ?? [])
+                    suppression: suppression(
+                        for: file,
+                        fileDecisions: decisionsByFile[file.id] ?? [],
+                        ignoredIdentities: ignored
+                    )
                 )
             }
             .sorted { lhs, rhs in

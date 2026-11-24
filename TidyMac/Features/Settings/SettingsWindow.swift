@@ -38,7 +38,7 @@ struct SettingsWindow: View {
         Form {
             Section("自动整理") {
                 Toggle("新下载的文件自动分类", isOn: Binding(
-                    get: { model.settings.autoSortEnabled },
+                    get: { model.isAutoSortActive },
                     set: { value in
                         if value {
                             // 开启前先给你看「现在会移动什么」，同意后才真正开启；
@@ -70,10 +70,10 @@ struct SettingsWindow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                if model.settings.autoSortEnabled {
+                if model.isAutoSortActive {
                     let preview = model.autoSortPreview
                     if preview.waitingCount > 0, let next = preview.nextEligibleAt {
-                        Text("还有 \(preview.waitingCount) 个文件在等，最早 \(next.formatted(date: .omitted, time: .shortened)) 到点。")
+                        Text("还有 \(preview.waitingCount) 个文件在等，最早 \(MenuBarPanel.dueText(next)) 到点。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

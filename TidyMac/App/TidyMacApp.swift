@@ -24,6 +24,13 @@ struct TidyMacApp: App {
             return
         }
 
+        // 同一个应用只运行一份。两份进程共用同一个状态文件，各自从启动时的缓存整文件改写，
+        // 后写的会悄悄丢掉另一份的操作记录与日志；还会对同一目录重复整理。
+        // （例如 Finder 里双击了另一份构建出来的副本，bundle ID 相同。）
+        if !AppDelegate.isProbe, SingleInstance.anotherInstanceIsRunning() {
+            SingleInstance.activateExistingAndExit()
+        }
+
         let repository: any Repository
         let storageIssue: String?
         var startupNotice: String?
@@ -32,7 +39,8 @@ struct TidyMacApp: App {
             repository = fileBacked
             // 状态文件无法读取时会从空白状态开始；必须告诉用户，不能悄悄丢掉历史。
             startupNotice = fileBacked.loadNotice
-            storageIssue = nil
+            // 读不出又没能备份：只读运行，不能执行任何会写记录的文件操作。
+            storageIssue = fileBacked.isReadOnly ? fileBacked.loadNotice : nil
         } catch {
             repository = InMemoryRepository()
             storageIssue = "无法保存整理记录，文件操作暂不可用。请检查可用空间和应用数据目录，重启后再试。"
@@ -236,6 +244,28 @@ enum DirectoryPicker {
     }
 }
 
+/// 单实例保护。
+enum SingleInstance {
+    static func anotherInstanceIsRunning() -> Bool {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return false }
+        let me = ProcessInfo.processInfo.processIdentifier
+        return NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .contains { $0.processIdentifier != me && !$0.isTerminated }
+    }
+
+    /// 把已在运行的那一份带到前面（打开整理窗口），然后安静地退出这一份。
+    /// 这时还没有读写任何状态，也没有开始监视目录。
+    static func activateExistingAndExit() -> Never {
+        if let bundleID = Bundle.main.bundleIdentifier {
+            let me = ProcessInfo.processInfo.processIdentifier
+            NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .first { $0.processIdentifier != me }?
+                .activate()
+        }
+        exit(0)
+    }
+}
+
 /// 无人使用时的后台唤醒。
 ///
 /// 菜单栏应用没有可见窗口时，macOS 的 App Nap 会合并、拖延进程内的定时器，
@@ -274,7 +304,16 @@ enum AutoSortConsent {
     /// 询问并在用户同意后开启。返回是否已开启。
     @discardableResult
     static func requestEnable(for model: AppModel) async -> Bool {
-        await model.refreshAutoSortPreview()
+        guard let grant = model.grant, grant.status == .active else {
+            let alert = NSAlert()
+            alert.messageText = "先选择要整理的目录"
+            alert.informativeText = "自动整理只对你选定的目录生效。按 ⌘O 选择目录后，会先给你看预览，再决定是否开启。"
+            alert.addButton(withTitle: "好")
+            alert.runModal()
+            return false
+        }
+        // 预览必须基于一次已完成的扫描，否则可能说「不会移动任何东西」，确认后却搬走整批积压。
+        await model.prepareAutoSortPreview()
         let preview = model.autoSortPreview
         let delay = AppSettings.delayText(minutes: model.settings.autoSortDelayMinutes)
 
@@ -292,12 +331,18 @@ enum AutoSortConsent {
             lines.append("另有 \(preview.waitingCount) 个文件还在等待时间，到点后自动整理。")
         }
 
+        if !model.topLevelFolderNames.isEmpty {
+            lines.append("顶层的 \(model.topLevelFolderNames.count) 个文件夹不会被移动：自动整理只处理顶层文件。")
+        }
+
         let alert = NSAlert()
-        alert.messageText = "开启自动整理？"
+        alert.messageText = "为「\((grant.displayPath as NSString).lastPathComponent)」开启自动整理？"
         alert.informativeText = lines.joined(separator: "\n\n")
         alert.addButton(withTitle: "开启自动整理")
         alert.addButton(withTitle: "取消")
         guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        // 对话框开着的时候用户可能换了目录：同意只对刚才预览的那个目录有效。
+        guard model.grant?.id == grant.id else { return false }
         await model.chooseAutoSort(true)
         return true
     }

@@ -67,8 +67,12 @@ extension AppSettings {
         // 旧设置里没有这个字段时按「关闭」处理：自动整理会移动文件，必须由用户明确开启。
         // 之前版本把缺失解码成「开启」，等于更新时替用户打开了它。
         autoSortEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoSortEnabled) ?? false
-        autoSortDecided = try container.decodeIfPresent(Bool.self, forKey: .autoSortDecided)
-            ?? autoSortEnabled
+        // 没有这个字段的设置来自默认开启自动整理的旧版本：那时的「开启」不是用户的选择，
+        // 按「还没选择」处理，授权后会问一次并先预览。以前把它当成已选择，升级用户永远看不到询问。
+        autoSortDecided = try container.decodeIfPresent(Bool.self, forKey: .autoSortDecided) ?? false
+        // 旧设置没有「为哪个目录做的选择」：按没有选择处理，授权后会重新问一次并先预览。
+        // 旧版本默认开启自动整理，那时的「开启」不一定是用户的决定。
+        autoSortConsentPath = try container.decodeIfPresent(String.self, forKey: .autoSortConsentPath)
         // 兼容旧字段（小时）：旧设置里存过小时数就换算成分钟，没有则用默认值。
         if let minutes = try container.decodeIfPresent(Int.self, forKey: .autoSortDelayMinutes) {
             autoSortDelayMinutes = minutes
@@ -98,6 +102,11 @@ struct AppSettings: Sendable, Equatable, Codable {
     /// 用户是否已经就「自动整理」做出过明确选择（开启或明确选择只手动）。
     /// 为 false 时界面会询问一次，询问之前不会移动任何文件。
     var autoSortDecided: Bool
+    /// 上面的选择是针对哪个目录做的（授权目录的路径）。
+    ///
+    /// 自动整理的同意只对这一个目录有效：换目录、移除后重新添加、状态丢失后重新授权，
+    /// 都要重新询问并先给出预览，否则新目录里的全部积压会在没有预览的情况下被立刻搬走。
+    var autoSortConsentPath: String? = nil
     /// 自动整理的等待分钟数：文件最后修改、且进入目录都超过该时间才处理。
     var autoSortDelayMinutes: Int
     /// 上次发送摘要的时间。用于每周最多一次的节流。

@@ -59,6 +59,7 @@ struct MenuBarPanelLayoutTests {
 
         var settings = AppSettings.default
         settings.autoSortEnabled = true
+        settings.autoSortDecided = true
 
         let repository = InMemoryRepository()
         let model = AppModel(

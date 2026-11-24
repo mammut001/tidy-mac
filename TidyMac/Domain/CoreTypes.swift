@@ -62,16 +62,19 @@ struct FileVersion: Hashable, Sendable, Codable {
         { other in self.identity == other.identity }
     }
 
-    /// 与 `==` 的区别：时间允许 1 毫秒以内的差异。
+    /// 「还是同一份内容吗」：身份、大小与修改时间一致（时间允许 1 毫秒以内的差异）。
     ///
-    /// 旧版本的状态文件以「毫秒」存时间，先乘 1000 再除 1000，约 2.4% 的纳秒精度 mtime
-    /// 往返后会差一个浮点最后一位，用 `==` 比较会把没改过的文件误判成「已变化」。
-    /// 新格式已无损保存，但读取旧数据时仍需要这个容差。`Hashable` 仍使用精确相等。
+    /// 不比较 ctime（`statusChangedAt`）：打开文件、打标签、Finder 预览、去掉隔离属性
+    /// 都会改 ctime，但内容没变。以前把它算进来，用户点了「这次保留」，
+    /// 之后只要在 Finder 里打开一次，这个决定就失效，自动整理照样把文件搬走。
+    /// 执行器复核也只看身份 + 大小 + 修改时间，两处口径一致。
+    ///
+    /// 时间容差：旧版本的状态文件以「毫秒」存时间，约 2.4% 的纳秒精度 mtime
+    /// 往返后会差一个浮点最后一位。`Hashable` 仍使用精确相等。
     func matches(_ other: FileVersion) -> Bool {
         identity == other.identity
             && size == other.size
             && abs(modifiedAt.timeIntervalSince(other.modifiedAt)) < 0.001
-            && abs(statusChangedAt.timeIntervalSince(other.statusChangedAt)) < 0.001
     }
 }
 
@@ -84,6 +87,9 @@ enum GrantStatus: String, Sendable, Codable {
     case stale
     /// 用户或系统拒绝访问。
     case denied
+    /// 用户移除了授权。保留这一行（不含书签）只为让同一目录再次授权时沿用原 ID，
+    /// 「始终忽略」等决定和整理记录不会断开；它不会被选中，也不能用来访问目录。
+    case removed
 }
 
 struct DirectoryGrant: Identifiable, Hashable, Sendable, Codable {

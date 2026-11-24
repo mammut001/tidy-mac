@@ -434,7 +434,7 @@ struct ReviewWindow: View {
     }
 
     private func autoSortStatusLine(for item: ReviewItem) -> String? {
-        guard model.settings.autoSortEnabled,
+        guard model.isAutoSortActive,
               let status = model.autoSortPreview.fileStatus[item.file.id] else { return nil }
         switch status {
         case let .movesNow(kind):
@@ -507,6 +507,15 @@ struct ReviewWindow: View {
             case .snooze: Text("已稍后提醒，到期后会重新出现")
             case .ignore: Text("始终忽略这个文件")
             case .none: EmptyView()
+            }
+            Spacer(minLength: 8)
+            // 说明里承诺过「可在已忽略里撤销」，以前却没有任何入口。
+            if item.suppression != nil {
+                Button(item.suppression == .ignore ? "撤销忽略" : "撤销") {
+                    Task { await model.clearDecision(for: item) }
+                }
+                .buttonStyle(.borderless)
+                .help("撤销后这个文件重新出现在建议里；开着自动整理时会按规则处理它。")
             }
         }
         .font(.caption)

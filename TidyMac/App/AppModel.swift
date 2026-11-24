@@ -118,6 +118,19 @@ final class AppModel {
     /// 注入的时钟。到点重检、扫描完成时间都用它，才能用固定时钟测试而不是真的等。
     private let clock: any DateProviding
 
+    /// 自动整理的停止信号。执行器在每个计划开始时会清掉它自己的停止标志，
+    /// 而自动整理一次可能执行好几个计划（每个类别一批）；只靠执行器的标志，
+    /// 用户按「停止」「暂停」「关闭自动整理」「移除授权」后，后面几批还会照常移动文件。
+    private let autoSortStop = StopFlag()
+    /// 上次尝试恢复失效授权的时间（定时检查里节流用）。
+    private var lastAccessRetryAt: Date?
+
+    /// 上一次扫描看到的顶层文件夹（不含分类文件夹）。自动整理只处理顶层文件，
+    /// 这些文件夹会一直留着；界面据此如实告诉用户，另存网页的配套文件夹也据此识别。
+    var topLevelFolderNames: Set<String> {
+        Set(lastScan.skipped.lazy.filter { $0.reason == .directory }.map(\.relativePath))
+    }
+
     /// 已开始／已结束的扫描任务数（结束包含扫描后的自动整理与重评估）。
     /// 两者相等才说明没有扫描在途。靠「观察 isScanning 变成 true」判断扫描有没有发生是不可靠的：
     /// 扫描很快时，轮询根本看不到它为 true。
@@ -155,7 +168,8 @@ final class AppModel {
         clock: any DateProviding = SystemDateProvider(),
         storageIssue: String? = nil,
         startupNotice: String? = nil,
-        automaticallyBootstrap: Bool = true
+        automaticallyBootstrap: Bool = true,
+        mutator: (any FileSystemMutating)? = nil
     ) {
         self.storageIssue = storageIssue
         self.startupNotice = startupNotice
@@ -168,8 +182,10 @@ final class AppModel {
         self.scanner = DirectoryScanner(thresholds: thresholds)
         self.suggester = RuleBasedSuggester(thresholds: thresholds)
         self.composer = ReviewComposer(thresholds: thresholds)
+        // mutator 只给测试注入（例如放慢每次移动，验证「停止」「暂停」能在批次之间生效）。
         self.executor = OperationExecutor(
             repository: repository,
+            mutator: mutator ?? POSIXFileSystemMutator(),
             access: access,
             thresholds: thresholds
         )
@@ -212,11 +228,24 @@ final class AppModel {
     func bootstrap() async {
         let snapshot = await repository.snapshot()
         if grant == nil {
-            // 取最近授权的目录，不是列表里的第一个：用户换过目录后旧授权仍留在列表里，
+            // 取最近一次授权的目录，不是列表里的第一个：用户换过目录后旧授权仍留在列表里，
             // 取第一个会在重启后悄悄回到旧目录，并在那里自动整理。
-            grant = snapshot.grants.max { $0.createdAt < $1.createdAt }
+            // 按 lastVerifiedAt 而不是 createdAt：同一目录重新授权会沿用原来的创建时间，
+            // 按创建时间选，A → B → 再选 A 之后重启会回到 B。已移除的授权不选。
+            grant = snapshot.grants
+                .filter { $0.status != .removed }
+                .max { ($0.lastVerifiedAt ?? $0.createdAt) < ($1.lastVerifiedAt ?? $1.createdAt) }
         }
         settings = settingsStore.load()
+        if startupNotice != nil {
+            // 整理记录丢了（状态文件无法读取）：「始终忽略」等决定也跟着没了。
+            // 这时继续按原来的同意自动整理，会在没有预览的情况下搬走用户保护过的文件。再问一次。
+            resetAutoSortConsent()
+        } else if let grant, grant.status != .removed {
+            adoptLegacyAutoSortChoice(for: grant.displayPath)
+        }
+        // 上次访问失败（外接盘没插、权限一时失效）不应让目录永久停用：启动时再试一次。
+        await retryAccessIfNeeded()
 
         // 先核对上次中断的计划，不能让用户看到"成功"的假象。
         _ = await reconciliation.reconcilePendingWork()
@@ -257,13 +286,26 @@ final class AppModel {
     func authorize(url: URL) async {
         do {
             cancelScan()
+            // 旧目录上可能还有一批自动整理在跑：先让它停下，再换授权。
+            if isExecuting {
+                requestAutoSortStop()
+                await waitForExecutionToFinish()
+            }
             let fresh = try BookmarkDirectoryAccess().makeGrant(for: url, clock: SystemDateProvider())
 
             // 同一目录重新授权：沿用原来的授权 ID 与创建时间，文件记录、忽略／保留决策
             // 和操作历史才不会断开。以前每次都生成新 ID，重新授权等于把这些全部孤立。
             let known = await repository.snapshot()
+            let existingRow = known.grants.first(where: { $0.displayPath == fresh.displayPath })
+            // 自动整理的同意只对做选择时的那个目录有效。换了目录、移除后重新添加
+            // （移除时已清掉同意）都要重新询问并先预览：否则新目录的全部积压
+            // 会在没有预览的情况下被立刻搬走。
+            adoptLegacyAutoSortChoice(for: fresh.displayPath)
+            if settings.autoSortConsentPath != fresh.displayPath {
+                resetAutoSortConsent()
+            }
             let newGrant: DirectoryGrant
-            if let existing = known.grants.first(where: { $0.displayPath == fresh.displayPath }) {
+            if let existing = existingRow {
                 newGrant = DirectoryGrant(
                     id: existing.id,
                     bookmark: fresh.bookmark,
@@ -305,18 +347,31 @@ final class AppModel {
     }
 
     func removeGrant() async {
-        guard let grant else { return }
+        guard grant != nil else { return }
         cancelScan()
         invalidateAnalysis()
         watcher.stop()
+        // 在途的自动整理先停下：以前移除授权后，剩下的类别批次照样在移动文件。
+        if isExecuting {
+            requestAutoSortStop()
+            await waitForExecutionToFinish()
+        }
         dueItems = []
         uiAccess?.end()
         uiAccess = nil
-        // 本应用一次只整理一个目录：移除时把所有授权都清掉。只删当前这个的话，
+        // 本应用一次只整理一个目录：移除时把所有授权都作废。只作废当前这个的话，
         // 之前换目录留下的旧授权会在下次启动时被选中，悄悄回到旧目录并在那里自动整理。
-        for known in await repository.snapshot().grants {
-            try? await repository.removeGrant(id: known.id)
+        //
+        // 作废而不是删除：保留路径与 ID（清掉书签，之后无法再访问），同一目录再次添加时沿用原 ID，
+        // 用户的「始终忽略」和整理记录才接得上。以前直接删除，重新添加后这些全部失效。
+        for known in await repository.snapshot().grants where known.status != .removed {
+            var retired = known
+            retired.status = .removed
+            retired.bookmark = Data()
+            try? await repository.upsertGrant(retired)
         }
+        // 自动整理的同意随授权一起撤回；重新添加时会再问一次并先预览。
+        resetAutoSortConsent()
         self.grant = nil
         reviewItems = []
         records = []
@@ -333,11 +388,18 @@ final class AppModel {
     }
 
     func startScan() {
-        guard let grant else {
+        guard var grant, grant.status != .removed else {
             banner = Banner(level: .info, text: "先选择一个下载目录。")
             return
         }
         guard !isScanning, !isExecuting, !settings.isPaused else { return }
+        // 访问曾经失败的目录：先试一次能否重新访问。以前失败一次就永久停用，
+        // 而目录监视还在不停触发扫描、每次都失败。
+        if grant.status != .active {
+            guard reactivateGrantIfAccessible() else { return }
+            guard let refreshed = self.grant else { return }
+            grant = refreshed
+        }
         // 这次扫描会看到最新状态，之前积压的「请补扫」请求就算兑现了。
         rescanRequested = false
 
@@ -476,15 +538,20 @@ final class AppModel {
             return ScanResult(listed: 0, added: 0, updated: 0, skipped: [], cancelled: true, discarded: true)
         }
 
-        // 用户把文件从分类目录手动拿回了原位（同一个文件，身份相同）：这是明确的意图，
+        // 用户把文件从分类目录手动拿回了顶层（同一个文件，身份相同）：这是明确的意图，
         // 记为「始终忽略」，否则一过等待时间自动整理又会把它搬走。可在「已忽略」里撤销。
-        var archivedByPath: [String: FileRecord] = [:]
-        for file in existing where file.isArchived { archivedByPath[file.relativePath] = file }
-        for record in output.records {
-            guard let old = archivedByPath[record.relativePath],
-                  old.version.identity == record.version.identity else { continue }
+        //
+        // 按文件身份认，不按路径：以前只有「放回原名、原位置」才认得出，拿回来时改了名、
+        // 或者那条索引记录已被别的同名文件替换，文件就又会被搬走。
+        let returned = Self.filesReturnedToTopLevel(
+            discovered: output.records,
+            existing: existing,
+            records: snapshot.records.filter { $0.grantID == grant.id },
+            decisions: snapshot.decisions
+        )
+        for record in returned {
             try? await repository.saveDecision(UserDecision(
-                fileID: old.id,
+                fileID: record.id,
                 fileVersion: record.version,
                 kind: .ignore,
                 expiresAt: nil,
@@ -528,6 +595,34 @@ final class AppModel {
         )
     }
 
+    /// 曾经访问失败（书签暂时解析不了、外接盘没插、权限一时失效）的授权，再试一次。
+    /// 能访问就恢复为有效，并保存；不能访问就保持原状，不弹提示。
+    @discardableResult
+    private func reactivateGrantIfAccessible() -> Bool {
+        guard var grant, grant.status == .stale || grant.status == .denied else {
+            return self.grant?.status == .active
+        }
+        guard let probe = try? access.beginAccess(grant: grant) else { return false }
+        probe.end()
+        grant.status = .active
+        grant.lastVerifiedAt = Date()
+        self.grant = grant
+        let repository = self.repository
+        Task { try? await repository.upsertGrant(grant) }
+        return true
+    }
+
+    /// 启动、唤醒与定时检查时调用：访问恢复了就重新开始监视与整理。
+    func retryAccessIfNeeded() async {
+        guard let grant, grant.status == .stale || grant.status == .denied else { return }
+        guard reactivateGrantIfAccessible(), let updated = self.grant else { return }
+        try? await repository.upsertGrant(updated)
+        if isBootstrapped {
+            await startMaintenance()
+            startScan()
+        }
+    }
+
     private func markGrantUnavailable(_ error: DirectoryAccessError) async {
         guard var grant else { return }
         grant.status = error == .bookmarkStale || error == .bookmarkResolutionFailed ? .stale : .denied
@@ -561,8 +656,14 @@ final class AppModel {
             grantID: grant?.id ?? UUID()
         )
         reviewItems = items
-        records = snapshot.records.sorted { $0.recordedAt > $1.recordedAt }
+        // 记录与可恢复项只显示当前目录的：换过目录后，旧目录的记录按当前目录去「显示」「恢复」
+        // 会指到错误的位置。旧目录的记录仍保存着，重新授权那个目录即可看到。
+        let currentGrantID = grant?.id
+        records = snapshot.records
+            .filter { $0.grantID == currentGrantID }
+            .sorted { $0.recordedAt > $1.recordedAt }
         restoreCandidates = await restoreService.restoreCandidates()
+            .filter { $0.record.grantID == currentGrantID }
         pendingReconciliationCount = snapshot.plans
             .flatMap(\.items)
             .filter { $0.status == .needsReconciliation }
@@ -619,10 +720,36 @@ final class AppModel {
         }
     }
 
-    func undoIgnore(fileID: UUID) async {
+    /// 撤销用户对某个文件的决定（始终忽略、这次保留、稍后提醒）。
+    func clearDecision(for item: ReviewItem) async {
+        if item.suppression == .ignore {
+            await undoIgnore(fileID: item.file.id)
+            return
+        }
         do {
-            try await repository.removeDecisions(forFileID: fileID)
+            try await repository.removeDecisions(forFileID: item.file.id)
             await refreshFromRepository()
+            await runAutoSortIfNeeded()
+            await refreshAutoSortPreview()
+        } catch {
+            banner = Banner(level: .error, text: "没能撤销这个决定。")
+        }
+    }
+
+    func undoIgnore(fileID: UUID) async {
+        // 「始终忽略」按文件身份生效：撤销时也要把跟着同一文件身份记下的那些一起撤掉，
+        // 否则界面说「已撤销」，文件却仍被当成忽略。
+        let identity = reviewItems.first(where: { $0.file.id == fileID })?.file.version.identity
+        do {
+            if let identity {
+                try await repository.removeIgnoreDecisions(fileID: fileID, identity: identity)
+            } else {
+                try await repository.removeDecisions(forFileID: fileID)
+            }
+            await refreshFromRepository()
+            // 撤销后可能已经到点：现在就按规则处理，而不是等下一次补扫。
+            await runAutoSortIfNeeded()
+            await refreshAutoSortPreview()
         } catch {
             banner = Banner(level: .error, text: "没能撤销忽略。")
         }
@@ -780,13 +907,15 @@ final class AppModel {
         }
 
         do {
+            // 进度按「已结束的条目」计数。以前每次回调都写成 (1, N)，进度条永远停在第一项。
+            let total = plan.items.count
+            let finishedIDs = ProgressCounter()
             let outcome = try await executor.execute(plan: plan, grant: grant) { [weak self] updated in
+                guard updated.status.isTerminal else { return }
+                let done = finishedIDs.insert(updated.id)
                 Task { @MainActor in
-                    guard let self else { return }
-                    self.executionProgress = (
-                        plan.items.filter { $0.id == updated.id }.count,
-                        plan.items.count
-                    )
+                    guard let self, self.isExecuting else { return }
+                    self.executionProgress = (min(done, total), total)
                 }
             }
             for item in outcome.plan.items where item.status == .succeeded {
@@ -824,7 +953,8 @@ final class AppModel {
     }
 
     func stopExecution() {
-        executor.stopFlag.set()
+        // 手动批次与自动整理都在这里停：自动整理由好几批组成，只停执行器只会停掉当前这一批。
+        requestAutoSortStop()
     }
 
     /// 是否已过自动维护缓冲期（供界面标注"刚发现"）。
@@ -850,7 +980,7 @@ final class AppModel {
     /// 只移动类型明确、已过缓冲期、用户没有表达过意图的文件。
     /// 认不出的留在原地，不猜。
     private func runAutoSortIfNeeded() async {
-        guard settings.autoSortEnabled, !settings.isPaused, let grant else { return }
+        guard isAutoSortActive, !settings.isPaused, let grant, grant.status == .active else { return }
         // 与手动整理走同一道闸：存储不可用时不动文件；有别的整理在进行时不叠加。
         guard storageIssue == nil, !isExecuting else { return }
 
@@ -858,6 +988,7 @@ final class AppModel {
         // 界面上也完全看不出正在整理。
         isExecuting = true
         mutationEpoch += 1
+        autoSortStop.reset()
         defer {
             isExecuting = false
             mutationEpoch += 1
@@ -877,7 +1008,9 @@ final class AppModel {
             autoSortEnabled: true,
             // 等待时间来自设置。以前 AutoSorter 读的是另一份默认值，设置里改了也不生效。
             delayMinutes: settings.autoSortDelayMinutes,
-            backlogCutoff: backlogCutoff(for: grant)
+            backlogCutoff: backlogCutoff(for: grant),
+            topLevelFolders: topLevelFolderNames,
+            restoredIdentities: Self.restoredIdentities(in: snapshot.records, grantID: grant.id)
         )
 
         // 按类别分组：一批只能有一个目标类别（执行器的既有约束）。
@@ -889,8 +1022,14 @@ final class AppModel {
 
         var moved = 0
         var byKind: [String: Int] = [:]
+        let total = groups.values.reduce(0) { $0 + $1.count }
+        var finished = 0
+        executionProgress = (0, total)
 
-        for (kind, group) in groups {
+        // 固定顺序（按类别名），每次运行的批次顺序一致，便于核对记录。
+        for (kind, group) in groups.sorted(by: { $0.key.directoryName < $1.key.directoryName }) {
+            // 每一批开始前看一眼：用户暂停了、关掉了自动整理、换了目录、按了停止，就不再开始新的一批。
+            guard shouldContinueAutoSort(grantID: grant.id) else { break }
             let items = group.compactMap { decision -> OperationItem? in
                 // 找不到对应记录就不动它，不凑一个假版本去碰运气。
                 guard let file = filesByID[decision.fileID] else { return nil }
@@ -926,6 +1065,10 @@ final class AppModel {
                 if outcome.plan.succeededCount > 0 {
                     byKind[kind.displayName] = outcome.plan.succeededCount
                 }
+                finished += items.count
+                executionProgress = (min(finished, total), total)
+                // 执行器在这一批里收到了停止：剩下的批次也不做。
+                if autoSortStop.isSet { break }
             } catch {
                 // 自动整理失败不打断用户：保留原文件，下次扫描再试。
                 continue
@@ -944,6 +1087,81 @@ final class AppModel {
         await refreshFromRepository()
     }
 
+    /// 这次扫描在顶层看到的文件里，哪些是本应用归档过、又被用户拿回来的。
+    ///
+    /// 按文件身份（设备号 + inode）认：改了名、放到别的名字下、或原来那条索引记录已被
+    /// 同名的新下载替换，都还认得出。已经记为「始终忽略」的不重复记。
+    /// 「恢复」过的归档不算（恢复本身已经记了忽略，且那是应用自己移回来的）。
+    static func filesReturnedToTopLevel(
+        discovered: [FileRecord],
+        existing: [FileRecord],
+        records: [OperationRecord],
+        decisions: [UserDecision]
+    ) -> [FileRecord] {
+        let restoredRecordIDs = Set(records.lazy
+            .filter { $0.status == .succeeded && $0.action.isRestore }
+            .compactMap(\.restoresRecordID))
+        var archived = Set(existing.lazy.filter(\.isArchived).map(\.version.identity))
+        for record in records
+        where record.status == .succeeded && record.action == .archive && !restoredRecordIDs.contains(record.id) {
+            archived.insert((record.versionAfter ?? record.versionBefore).identity)
+        }
+        guard !archived.isEmpty else { return [] }
+        let ignored = ReviewComposer.ignoredIdentities(in: decisions)
+        // 一直待在顶层、从未离开的同一文件，只是普通的重扫，不是「拿回来」。
+        let presentBefore = Set(existing.lazy
+            .filter { $0.isPresentAtSource && !$0.isArchived }
+            .map { "\($0.relativePath)\u{0}\($0.version.identity.deviceID):\($0.version.identity.fileID)" })
+        return discovered.filter { file in
+            let identity = file.version.identity
+            guard archived.contains(identity), !ignored.contains(identity) else { return false }
+            let key = "\(file.relativePath)\u{0}\(identity.deviceID):\(identity.fileID)"
+            return !presentBefore.contains(key)
+        }
+    }
+
+    /// 用户在记录里恢复过的文件身份。自动整理不再搬它们（不管恢复时自动整理开没开）。
+    static func restoredIdentities(in records: [OperationRecord], grantID: UUID) -> Set<FileIdentity> {
+        Set(records.lazy
+            .filter { $0.grantID == grantID && $0.status == .succeeded && $0.action.isRestore }
+            .map { ($0.versionAfter ?? $0.versionBefore).identity })
+    }
+
+    /// 已在分类目录里的文件中，用户表达过意图、不应再被「纠正」的文件身份。
+    ///
+    /// - 「始终忽略」，以及仍然有效的「这次保留」「稍后提醒」；
+    /// - 恢复过的文件（不管恢复时自动整理开没开）；
+    /// - 本应用放到某处、之后被用户自己挪到别处的文件：用户把它从安全箱拖回「文档」，
+    ///   就是在说「放这儿」。以前下一次扫描就又把它搬回安全箱，恢复也一样，来回拉锯。
+    static func identitiesUserPlaced(
+        filed: [FiledFile],
+        records: [OperationRecord],
+        decisions: [UserDecision],
+        now: Date
+    ) -> Set<FileIdentity> {
+        var result = ReviewComposer.ignoredIdentities(in: decisions)
+        for decision in decisions where decision.kind != .ignore && decision.isActive(at: now) {
+            result.insert(decision.fileVersion.identity)
+        }
+        // 每个文件身份最近一次被本应用移动后所在的位置。
+        var lastPlacement: [FileIdentity: (at: Date, path: String?)] = [:]
+        for record in records where record.status == .succeeded {
+            let identity = (record.versionAfter ?? record.versionBefore).identity
+            if record.action.isRestore {
+                result.insert(identity)
+                continue
+            }
+            if let current = lastPlacement[identity], current.at > record.recordedAt { continue }
+            lastPlacement[identity] = (record.recordedAt, record.resultingRelativePath)
+        }
+        for file in filed {
+            guard let placement = lastPlacement[file.version.identity],
+                  let path = placement.path else { continue }
+            if path != file.relativePath { result.insert(file.version.identity) }
+        }
+        return result
+    }
+
     /// 枚举分类目录里已归档的文件，用于纠正错误分类。
     ///
     /// 为什么必须单独枚举：扫描器只列顶层、不递归，因此移进分类目录的文件
@@ -951,9 +1169,14 @@ final class AppModel {
     /// 不补这一步，分类规则升级后旧的错误分类永远无法纠正。
     ///
     /// 只读顶层分类目录的一层，不递归进子目录。
-    private func collectFiledFiles(root: URL) -> [FiledFile] {
+    private func collectFiledFiles(root: URL, records: [OperationRecord] = []) -> [FiledFile] {
         let fm = FileManager.default
         var result: [FiledFile] = []
+        // 有记录的文件沿用记录里的文件 ID：恢复时记下的「始终忽略」、历史里的同一文件才对得上。
+        var knownIDs: [FileIdentity: UUID] = [:]
+        for record in records.sorted(by: { $0.recordedAt < $1.recordedAt }) where record.status == .succeeded {
+            knownIDs[(record.versionAfter ?? record.versionBefore).identity] = record.fileID
+        }
 
         for kind in FileKind.allCases where kind != .unsorted {
             let directory = root.appendingPathComponent(kind.directoryName, isDirectory: true)
@@ -979,9 +1202,9 @@ final class AppModel {
                 guard let version = try? FileInspection.version(at: entry) else { continue }
 
                 result.append(FiledFile(
-                    // 归档文件脱离了主索引，用"类别 + 文件名"派生稳定 ID。
-                    // 这里不需要与主索引的 UUID 对齐：重评估只用于生成新计划。
-                    fileID: UUID(),
+                    // 归档文件脱离了主索引：有操作记录的沿用记录里的 ID，没有记录的（旧版本或用户自己放进来的）
+                    // 才新生成。判断用户意图看的是文件身份，不靠这个 ID。
+                    fileID: knownIDs[version.identity] ?? UUID(),
                     relativePath: "\(kind.directoryName)/\(entry.lastPathComponent)",
                     displayName: entry.lastPathComponent,
                     currentKind: kind,
@@ -1028,7 +1251,7 @@ final class AppModel {
     /// 与新增文件的自动整理分开执行：移动已归档文件的风险更高，
     /// 因此这里只处理安全箱纠正，并受同一套开关与暂停状态约束。
     private func reclassifyFiledFilesIfNeeded(grant: DirectoryGrant) async {
-        guard settings.autoSortEnabled, !settings.isPaused else { return }
+        guard isAutoSortActive, !settings.isPaused, grant.status == .active else { return }
         guard !isExecuting else { return }
 
         // 前置检查：只有分类目录里存在"文件名带敏感特征、且不在安全箱"的文件时
@@ -1041,6 +1264,7 @@ final class AppModel {
         guard storageIssue == nil, !isExecuting else { return }
         isExecuting = true
         mutationEpoch += 1
+        autoSortStop.reset()
         defer {
             isExecuting = false
             mutationEpoch += 1
@@ -1055,22 +1279,32 @@ final class AppModel {
         defer { grantAccess.end() }
 
         let root = grantAccess.rootURL
-        let filed = collectFiledFiles(root: root)
+        let snapshot = await repository.snapshot()
+        let records = snapshot.records.filter { $0.grantID == grant.id }
+        let filed = collectFiledFiles(root: root, records: records)
         guard !filed.isEmpty else { return }
 
-        let snapshot = await repository.snapshot()
+        // 用户表达过意图的文件（忽略、保留、恢复过、自己挪过位置的）不再纠正。
+        let userPlaced = Self.identitiesUserPlaced(
+            filed: filed,
+            records: records,
+            decisions: snapshot.decisions,
+            now: clock.now
+        )
         var groups: [FileKind: [AutoSortDecision]] = [:]
         for item in filed {
             guard let decision = autoSorter.reclassification(
                 for: item,
-                preferenceRules: snapshot.preferenceRules
+                preferenceRules: snapshot.preferenceRules,
+                suppressedIdentities: userPlaced
             ) else { continue }
             groups[decision.kind, default: []].append(decision)
         }
         guard !groups.isEmpty else { return }
 
         var moved = 0
-        for (kind, group) in groups {
+        for (kind, group) in groups.sorted(by: { $0.key.directoryName < $1.key.directoryName }) {
+            guard shouldContinueAutoSort(grantID: grant.id) else { break }
             let items = group.compactMap { decision -> OperationItem? in
                 // 从相对路径找回版本，供执行器复核。
                 guard let source = filed.first(where: { $0.relativePath == decision.relativePath })
@@ -1108,12 +1342,20 @@ final class AppModel {
     ///
     /// 任何一次明确的切换都算「已做出选择」，之后不再询问。
     func setAutoSortEnabled(_ enabled: Bool) async {
+        if !enabled {
+            // 正在跑的那一批在当前文件之后停下，后面的批次不再开始。
+            requestAutoSortStop()
+        }
+        let path = grant?.displayPath
         updateSettings {
             $0.autoSortEnabled = enabled
-            $0.autoSortDecided = true
+            // 还没有授权目录时不算做过选择：等授权了具体目录，再针对它询问并预览。
+            $0.autoSortDecided = path != nil
+            $0.autoSortConsentPath = path
         }
         if enabled {
             await runAutoSortIfNeeded()
+            if let grant { await reclassifyFiledFilesIfNeeded(grant: grant) }
         }
         await refreshAutoSortPreview()
         runPendingRescanIfNeeded()
@@ -1125,13 +1367,71 @@ final class AppModel {
     }
 
     /// 授权了目录、却还没对「自动整理」做出过选择。界面据此询问一次，询问之前不会移动任何文件。
+    ///
+    /// 选择只对做选择时的那个目录有效：换了目录（或旧设置不知道是为哪个目录做的选择）就再问一次。
     var needsAutoSortChoice: Bool {
-        grant != nil && !settings.autoSortDecided
+        guard let grant, grant.status != .removed else { return false }
+        return !settings.autoSortDecided || settings.autoSortConsentPath != grant.displayPath
+    }
+
+    /// 自动整理此刻是否真的对当前目录生效。界面开关和所有自动移动都以它为准，
+    /// 不直接看 `settings.autoSortEnabled`：那个值可能是为别的目录、或在旧版本里默认打开的。
+    var isAutoSortActive: Bool {
+        guard let grant else { return false }
+        return settings.autoSortEnabled
+            && settings.autoSortDecided
+            && settings.autoSortConsentPath == grant.displayPath
+    }
+
+    /// 自动整理批次之间检查：用户是否让它停下。
+    private func shouldContinueAutoSort(grantID: UUID) -> Bool {
+        isAutoSortActive
+            && !settings.isPaused
+            && grant?.id == grantID
+            && grant?.status == .active
+            && !autoSortStop.isSet
+            && !Task.isCancelled
+    }
+
+    /// 让正在进行的自动整理在当前文件之后停下，不再开始下一批。
+    private func requestAutoSortStop() {
+        autoSortStop.set()
+        executor.stopFlag.set()
+    }
+
+    /// 等在途的整理停下（最多等 `timeout` 秒）。换目录或移除授权前调用，
+    /// 免得旧目录上的一批操作在授权被换掉之后还在跑。
+    private func waitForExecutionToFinish(timeout: TimeInterval = 10) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while isExecuting, Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    /// 按目录记录同意之前做出的明确选择（`autoSortDecided` 为真、却不知道是哪个目录）：
+    /// 用到它第一次生效的那个目录上。启动时就是当前目录。
+    /// 旧版本默认开启、从没问过用户的设置不在此列：解码时那种情况算「没有选择」。
+    private func adoptLegacyAutoSortChoice(for path: String) {
+        guard settings.autoSortDecided, settings.autoSortConsentPath == nil else { return }
+        updateSettings { $0.autoSortConsentPath = path }
+    }
+
+    /// 清掉自动整理的同意（换目录、移除授权、重新建立授权时）。之后会再询问并先预览。
+    private func resetAutoSortConsent() {
+        guard settings.autoSortDecided || settings.autoSortEnabled || settings.autoSortConsentPath != nil
+        else { return }
+        updateSettings {
+            $0.autoSortEnabled = false
+            $0.autoSortDecided = false
+            $0.autoSortConsentPath = nil
+        }
     }
 
     /// 设置等待时间。
     func setAutoSortDelay(minutes: Int) async {
         updateSettings { $0.autoSortDelayMinutes = max(1, minutes) }
+        // 缩短等待后，有些文件已经到点：现在就整理，而不是让界面说「马上会移入」却等半小时补扫。
+        await runAutoSortIfNeeded()
         await refreshAutoSortPreview()
     }
 
@@ -1156,7 +1456,9 @@ final class AppModel {
             preferenceRules: snapshot.preferenceRules,
             autoSortEnabled: true,
             delayMinutes: settings.autoSortDelayMinutes,
-            backlogCutoff: backlogCutoff(for: grant)
+            backlogCutoff: backlogCutoff(for: grant),
+            topLevelFolders: topLevelFolderNames,
+            restoredIdentities: Self.restoredIdentities(in: snapshot.records, grantID: grant.id)
         )
 
         var movable: [FileKind: Int] = [:]
@@ -1190,6 +1492,20 @@ final class AppModel {
         autoSortPreview = await computeAutoSortPreview()
     }
 
+    /// 开启前的预览必须基于一次已完成的扫描。
+    ///
+    /// 以前刚授权、扫描还没写入结果时点「开启…」，预览会说「现在没有符合条件的文件」，
+    /// 确认之后整批积压却被立刻搬走。这里先等在途的扫描结束；本次运行还没扫描过就先扫一次。
+    /// 此时还没有同意，扫描不会移动任何文件。
+    func prepareAutoSortPreview() async {
+        await waitUntilIdle(timeout: 30)
+        if lastScanFinishedAt == nil, grant?.status == .active, !settings.isPaused {
+            startScan()
+            await waitUntilIdle(timeout: 60)
+        }
+        await refreshAutoSortPreview()
+    }
+
     /// 记下本应用刚移动过的顶层文件名，用于识别「自己的操作」引起的目录事件。
     private func markRecentlyMoved(_ relativePath: String) {
         guard !relativePath.contains("/") else { return }
@@ -1210,10 +1526,18 @@ final class AppModel {
     /// - 兜底：目录事件可能丢失（例如扫描期间到来的），超过 30 分钟没扫描就补扫一次。
     /// 如果 Mac 在睡眠，这里自然不会运行；醒来后（唤醒通知与下一次定时）会立刻补上。
     func runScheduledScanIfNeeded() {
-        guard isBootstrapped, grant?.status == .active, !settings.isPaused,
-              !isScanning, !isExecuting else { return }
+        guard isBootstrapped, !settings.isPaused, !isScanning, !isExecuting else { return }
         let now = clock.now
-        let due = settings.autoSortEnabled
+        // 访问失败过的目录：每 5 分钟试一次能否恢复（外接盘插回、权限恢复）。
+        if let status = grant?.status, status == .stale || status == .denied {
+            if lastAccessRetryAt.map({ now.timeIntervalSince($0) >= 300 }) ?? true {
+                lastAccessRetryAt = now
+                Task { await retryAccessIfNeeded() }
+            }
+            return
+        }
+        guard grant?.status == .active else { return }
+        let due = isAutoSortActive
             && (autoSortPreview.nextEligibleAt.map { $0 <= now } ?? false)
         let stale = lastScanFinishedAt.map { now.timeIntervalSince($0) > 1_800 } ?? true
         if due || stale { startScan() }
@@ -1496,6 +1820,8 @@ final class AppModel {
     func setPaused(_ paused: Bool) async {
         updateSettings { $0.isPaused = paused }
         if paused {
+            // 正在跑的自动整理在当前文件之后停下：「暂停」要立刻生效，不能等剩下的类别批次跑完。
+            requestAutoSortStop()
             watcher.stop()
             cancelScan()
             invalidateAnalysis()
@@ -1554,25 +1880,32 @@ final class AppModel {
         }
         // 先记下「始终忽略」再执行：execute() 结束时会立刻启动一次重扫，
         // 若决策在那之后才落盘，自动整理可能先读到旧状态，又把刚恢复的文件搬走。
+        //
+        // 只在自动整理开着时记「始终忽略」（界面上能撤销）。关着时恢复的文件不记忽略，
+        // 免得挡住用户之后亲手再归档它；自动整理另外按「恢复记录」认出这些文件，打开后也不会搬走它们。
         let record = candidate.record
-        var savedIgnore = false
-        if settings.autoSortEnabled {
-            try? await repository.saveDecision(UserDecision(
-                fileID: record.fileID,
-                fileVersion: record.versionAfter ?? record.versionBefore,
-                kind: .ignore,
-                expiresAt: nil,
-                createdAt: Date()
-            ))
-            savedIgnore = true
+        guard isAutoSortActive else {
+            _ = await execute(plan)
+            return
         }
+        let ignore = UserDecision(
+            fileID: record.fileID,
+            fileVersion: record.versionAfter ?? record.versionBefore,
+            kind: .ignore,
+            expiresAt: nil,
+            createdAt: Date()
+        )
+        // 已经被忽略（同一文件身份）就不重复记，也不会在失败回滚时误删原有的那条。
+        let alreadyIgnored = ReviewComposer.ignoredIdentities(in: await repository.snapshot().decisions)
+            .contains(ignore.fileVersion.identity)
+        let savedIgnore = alreadyIgnored ? false : (try? await repository.saveDecision(ignore)) != nil
         guard let outcome = await execute(plan), outcome.plan.succeededCount > 0 else {
-            // 没恢复成功就不该留下这条忽略。
-            if savedIgnore { try? await repository.removeDecisions(forFileID: record.fileID) }
+            // 没恢复成功就不该留下这条忽略。只撤这一条，不碰这个文件原有的其他决定。
+            if savedIgnore { try? await repository.removeDecision(id: ignore.id) }
             return
         }
 
-        if savedIgnore {
+        if savedIgnore || alreadyIgnored {
             await refreshFromRepository()
             banner = Banner(
                 level: .info,
@@ -1779,5 +2112,28 @@ struct AutoSortPreview: Equatable, Sendable {
         FileKind.allCases
             .compactMap { kind in movableNow[kind].map { "\(kind.displayName) \($0)" } }
             .joined(separator: "、")
+    }
+}
+
+private extension ItemStatus {
+    /// 条目已经有了结果（成功、跳过、失败或待核对）。
+    var isTerminal: Bool {
+        switch self {
+        case .succeeded, .skipped, .failed, .needsReconciliation: true
+        case .prepared, .executing: false
+        }
+    }
+}
+
+/// 执行器的进度回调不在主线程上：用锁保护的集合按条目去重计数。
+private final class ProgressCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var ids: Set<UUID> = []
+
+    func insert(_ id: UUID) -> Int {
+        lock.withLock {
+            ids.insert(id)
+            return ids.count
+        }
     }
 }

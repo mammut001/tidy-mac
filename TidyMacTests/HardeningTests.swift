@@ -330,7 +330,7 @@ struct PersistenceHardeningTests {
         #expect(snapshot.decisions.count == 1)
     }
 
-    @Test("旧设置缺少新字段时：自动整理保持关闭；已开启过的视为已决定；小时换算成分钟")
+    @Test("旧设置缺少新字段时：自动整理保持关闭；旧版本默认的「开启」不算选择；小时换算成分钟")
     func legacySettingsDecoding() throws {
         func decode(_ json: String) throws -> AppSettings {
             try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8))
@@ -340,9 +340,13 @@ struct PersistenceHardeningTests {
         #expect(!empty.autoSortEnabled)
         #expect(!empty.autoSortDecided)
         #expect(empty.autoSortDelayMinutes == 60)
-        // 明确开启过的用户不必再被询问一次。
+        // 旧版本默认开启、从没问过用户：那个「开启」不是用户的选择，授权后要问一次并先预览。
         let enabled = try decode(#"{"autoSortEnabled":true}"#)
-        #expect(enabled.autoSortEnabled && enabled.autoSortDecided)
+        #expect(!enabled.autoSortDecided)
+        #expect(enabled.autoSortConsentPath == nil)
+        // 明确选择过（有 autoSortDecided 字段）的保持已选择。
+        let decided = try decode(#"{"autoSortEnabled":true,"autoSortDecided":true}"#)
+        #expect(decided.autoSortEnabled && decided.autoSortDecided)
         // 旧字段是小时。
         #expect(try decode(#"{"autoSortDelayHours":24}"#).autoSortDelayMinutes == 1_440)
         // 新安装的默认值。
@@ -1145,7 +1149,17 @@ struct ReviewFindingsTests {
         await model.removeGrant()
 
         #expect(model.grant == nil)
-        #expect(await repo.snapshot().grants.isEmpty)
+        // 授权行保留路径与 ID（同一目录再次添加时沿用），但都作废、清掉书签，启动时不会被选中。
+        let grants = await repo.snapshot().grants
+        #expect(grants.count == 2)
+        #expect(grants.allSatisfy { $0.status == .removed && $0.bookmark.isEmpty })
+        let restarted = AppModel(repository: repo, access: TemporaryDirectoryAccess(),
+                                 settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
+                                 loginItems: NoopLoginItems(), notifications: SilentNotifications(),
+                                 automaticallyBootstrap: false)
+        await restarted.bootstrap()
+        await restarted.waitUntilIdle()
+        #expect(restarted.grant == nil)
     }
 
     @MainActor

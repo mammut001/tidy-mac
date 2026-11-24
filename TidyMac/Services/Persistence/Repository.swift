@@ -88,6 +88,10 @@ protocol Repository: Sendable {
 
     func saveDecision(_ decision: UserDecision) async throws
     func removeDecisions(forFileID fileID: UUID) async throws
+    /// 只删一条决定（例如恢复失败时撤回刚记下的「始终忽略」），不碰同一文件的其他决定。
+    func removeDecision(id: UUID) async throws
+    /// 撤销「始终忽略」：这条索引记录上的，以及跟着同一文件身份记下的（改名、拿回、恢复后记的）。
+    func removeIgnoreDecisions(fileID: UUID, identity: FileIdentity) async throws
 
     func savePlan(_ plan: OperationPlan) async throws
     func updatePlan(_ plan: OperationPlan) async throws
@@ -195,6 +199,10 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
     /// 界面据此提示用户，而不是悄悄从空白状态重新开始。
     let loadNotice: String?
 
+    /// 状态文件存在但读不出来、又没能备份：这时任何写入都会用空白状态覆盖掉它，
+    /// 旧的整理记录就再也找不回来了。只读运行，写入一律拒绝，由界面提示用户。
+    let isReadOnly: Bool
+
     /// 版本 2 起使用 Date 的默认编码（浮点秒数，Swift 以可无损往返的最短形式输出）。
     private let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
@@ -207,6 +215,7 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
         let loaded = Self.load(from: fileURL)
         cache = loaded.snapshot
         loadNotice = loaded.notice
+        isReadOnly = loaded.readOnly
     }
 
     /// 默认位置：应用容器内的 Application Support。
@@ -232,10 +241,23 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
         let loaded = Self.load(from: fileURL)
         cache = loaded.snapshot
         loadNotice = loaded.notice
+        isReadOnly = loaded.readOnly
     }
 
-    private static func load(from url: URL) -> (snapshot: RepositorySnapshot, notice: String?) {
-        guard let data = try? Data(contentsOf: url) else { return (RepositorySnapshot(), nil) }
+    private static func load(from url: URL) -> (snapshot: RepositorySnapshot, notice: String?, readOnly: Bool) {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            // 没有状态文件：第一次运行，正常从空白开始。
+            if !FileManager.default.fileExists(atPath: url.path) { return (RepositorySnapshot(), nil, false) }
+            // 文件在，却读不了（权限、磁盘错误）：不能当成「没有记录」继续写，否则会覆盖它。
+            return (
+                RepositorySnapshot(),
+                "整理记录文件暂时无法读取，为避免覆盖旧记录，这次只能查看、不能整理。你的文件没有被改动。请重启应用再试。",
+                true
+            )
+        }
 
         // 先只读版本号，决定用哪种时间格式解码。没有版本号的当作版本 1。
         struct Header: Decodable { var schemaVersion: Int? }
@@ -247,18 +269,26 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
             // 内存中升级到当前版本，下一次写入就是新格式。
             snapshot.schemaVersion = RepositorySnapshot.currentSchemaVersion
             RepositoryRules.compact(&snapshot, now: Date())
-            return (snapshot, nil)
+            return (snapshot, nil, false)
         }
 
         // 无法读取的数据不静默覆盖：先备份，并明确告诉用户，而不是悄悄从空白状态重新开始
         // （那会让整理记录和找回入口无声无息地消失）。
-        let backupName = "state-unreadable-\(Int(Date().timeIntervalSince1970)).json"
+        // 文件名带随机后缀：同一秒内两次启动不会因为重名而备份失败。
+        let stamp = Int(Date().timeIntervalSince1970)
+        let backupName = "state-unreadable-\(stamp)-\(UUID().uuidString.prefix(8)).json"
         let backup = url.deletingLastPathComponent().appendingPathComponent(backupName)
         let copied = (try? FileManager.default.copyItem(at: url, to: backup)) != nil
-        let notice = copied
-            ? "整理记录文件无法读取，已另存为 \(backupName)，现在从空白状态开始。你的文件没有被改动，旧记录可从备份找回。"
-            : "整理记录文件无法读取，且备份失败，现在从空白状态开始。你的文件没有被改动。"
-        return (RepositorySnapshot(), notice)
+        guard copied else {
+            // 备份失败时继续写就会把唯一的一份旧记录覆盖掉：只读运行。
+            return (
+                RepositorySnapshot(),
+                "整理记录文件无法读取，也没能备份。为避免覆盖旧记录，这次只能查看、不能整理。你的文件没有被改动。",
+                true
+            )
+        }
+        let notice = "整理记录文件无法读取，已另存为 \(backupName)，现在从空白状态开始。你的文件没有被改动，旧记录可从备份找回。"
+        return (RepositorySnapshot(), notice, false)
     }
 
     // MARK: 读取
@@ -270,6 +300,7 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
     // MARK: 写入
 
     private func mutate(_ body: (inout RepositorySnapshot) throws -> Void) throws {
+        guard !isReadOnly else { throw PersistenceError.writeFailed }
         try lock.withLock {
             var updated = cache
             try body(&updated)
@@ -357,6 +388,20 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
     func removeDecisions(forFileID fileID: UUID) async throws {
         try mutate { snapshot in
             snapshot.decisions.removeAll { $0.fileID == fileID }
+        }
+    }
+
+    func removeDecision(id: UUID) async throws {
+        try mutate { snapshot in
+            snapshot.decisions.removeAll { $0.id == id }
+        }
+    }
+
+    func removeIgnoreDecisions(fileID: UUID, identity: FileIdentity) async throws {
+        try mutate { snapshot in
+            snapshot.decisions.removeAll {
+                $0.kind == .ignore && ($0.fileID == fileID || $0.fileVersion.identity == identity)
+            }
         }
     }
 
@@ -686,6 +731,18 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
 
     func removeDecisions(forFileID fileID: UUID) async throws {
         try mutate { $0.decisions.removeAll { $0.fileID == fileID } }
+    }
+
+    func removeDecision(id: UUID) async throws {
+        try mutate { $0.decisions.removeAll { $0.id == id } }
+    }
+
+    func removeIgnoreDecisions(fileID: UUID, identity: FileIdentity) async throws {
+        try mutate { snapshot in
+            snapshot.decisions.removeAll {
+                $0.kind == .ignore && ($0.fileID == fileID || $0.fileVersion.identity == identity)
+            }
+        }
     }
 
     func savePlan(_ plan: OperationPlan) async throws {
