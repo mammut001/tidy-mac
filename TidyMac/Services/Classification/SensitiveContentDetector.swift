@@ -15,6 +15,7 @@ import Foundation
 /// `Report4.pdf`、`view2.png`、`wifi2023.pdf`，`.key` 扩展名还会把 Keynote 演示文稿当成私钥。
 /// 现在的规则：
 /// - 英文关键词按「词」匹配（以非字母数字分隔），`report4` 不会命中 `t4`；
+/// - 私钥／密钥库文件名要求扩展名像密钥文件（无扩展名、`.pem`…），`SSH Key Setup Guide.pdf` 这类教程、课件不算；
 /// - 凭证类（密码导出、云凭证）还要求扩展名像数据文件，`Password Guide.pdf` 不算；
 /// - 证件／签证／财务类要求扩展名像扫描件或文档，且文件名不含「指南／模板」等参考资料标记；
 /// - 只宁可漏判、不要误判：被误送进「安全箱」的普通文件，用户会再也找不到它。
@@ -105,6 +106,25 @@ enum SensitiveContentDetector {
     private static let keyFileTokens: Set<String> = ["privatekey", "sshkey"]
     private static let keystoreTokens: Set<String> = ["keystore", "truststore"]
 
+    /// 私钥文件名只在这些扩展名上生效：无扩展名（`id_rsa`、`private_key`）或私钥专用的扩展名。
+    /// 文档、演示文稿、图片、网页、电子书一律不算：`SSH Key Setup Guide.pdf`、
+    /// `Public and Private Key Cryptography.pptx` 是教程和课件，不是私钥。
+    private static let keyNameExtensions: Set<String> = ["", "pem", "ppk", "priv", "openssh"]
+
+    /// 这些扩展名也常用于普通文件（Keynote 演示文稿、文本笔记、备份）：
+    /// 只有文件名主干**全部由私钥用词（和数字）组成**时才算，
+    /// 例如 `private_key.key`、`id_rsa.txt`、`id_rsa.bak`；`Private Key Basics.key`、`ssh key notes.txt` 不算。
+    private static let strictKeyNameExtensions: Set<String> = ["key", "txt", "bak", "old", "backup"]
+
+    /// 私钥文件名里允许出现的全部用词，供 `strictKeyNameExtensions` 判断主干。
+    private static let keyNameVocabulary: Set<String> = Set(keyFilePhrases.joined()).union(keyFileTokens)
+
+    /// 密钥库文件名（keystore、truststore）只在这些扩展名上生效，`Android keystore explained.pdf` 不算。
+    /// `keystore.properties` 是 Android 存放密钥库密码的惯用文件名。
+    private static let keystoreNameExtensions: Set<String> = [
+        "", "jks", "keystore", "bks", "p12", "pfx", "properties",
+    ]
+
     private static let passwordTokens: Set<String> = [
         "password", "passwords", "1password", "lastpass", "bitwarden", "keychain",
     ]
@@ -190,13 +210,19 @@ enum SensitiveContentDetector {
             }
         }
 
-        // 2. 私钥文件名（id_rsa、private_key…）。`.pub` 是公钥，不敏感。
-        if ext != "pub" {
-            if keyFilePhrases.contains(where: { hasPhrase(words, $0) })
-                || !keyFileTokens.isDisjoint(with: words) {
-                add(.sshPrivateKey, 10)
+        // 2. 私钥、密钥库文件名（id_rsa、private_key、keystore…）：扩展名要像密钥文件，且不是参考资料。
+        //    这两项都算高置信度，会把已归档的文件搬进安全箱，所以不能只看文件名里的词。
+        //    `.pub` 是公钥，不在任何一个扩展名集合里，不敏感。
+        if !isReference {
+            let keyNameHit = keyFilePhrases.contains(where: { hasPhrase(words, $0) })
+                || !keyFileTokens.isDisjoint(with: words)
+            if keyNameHit {
+                let stemWords = tokens(of: (lowerName as NSString).deletingPathExtension)
+                let extensionFits = keyNameExtensions.contains(ext)
+                    || (strictKeyNameExtensions.contains(ext) && stemWords.allSatisfy(isKeyNameWord))
+                if extensionFits { add(.sshPrivateKey, 10) }
             }
-            if !keystoreTokens.isDisjoint(with: words) {
+            if keystoreNameExtensions.contains(ext), !keystoreTokens.isDisjoint(with: words) {
                 add(.certificateBundle, 10)
             }
         }
@@ -281,6 +307,11 @@ enum SensitiveContentDetector {
         }
         if !current.isEmpty { result.append(current) }
         return result
+    }
+
+    /// 是否是私钥文件名里会出现的词（`private`、`rsa`…）或纯数字（`private_key_2`、`id_rsa (1)`）。
+    private static func isKeyNameWord(_ word: String) -> Bool {
+        keyNameVocabulary.contains(word) || word.allSatisfy(\.isNumber)
     }
 
     /// 词序列里是否连续出现了某个短语。
