@@ -23,7 +23,7 @@ struct RestoreCandidate: Identifiable, Sendable {
 
 /// 恢复服务。
 ///
-/// 只在条件成立时执行：文件仍存在、权限有效、原位置可用、没有同名冲突。
+/// 只在条件成立时执行：文件仍存在且仍是当初那一份（身份一致）、权限有效、原位置可用、没有同名冲突。
 actor RestoreService {
     private let repository: any Repository
     private let access: any DirectoryAccessing
@@ -190,16 +190,27 @@ actor RestoreService {
             )
         }
 
-        if let version = try? FileInspection.version(at: sourceURL),
-           version.identity != record.versionAfter?.identity,
-           let expected = record.versionAfter,
-           version.identity != expected.identity {
+        // 与执行器同一套判断（FileIdentityCheck）：身份一致就是当初归档的那一份，即使之后被原地编辑过
+        // 也能移回原处；身份不同说明已被替换，不提供恢复并说明原因。
+        // 旧记录可能没有 versionAfter，回退到 versionBefore（重命名不改 inode），与恢复计划的预期版本一致。
+        if let issue = FileIdentityCheck.issue(at: sourceURL, expected: record.versionAfter ?? record.versionBefore) {
+            let reason: String
+            switch issue {
+            case .sourceChanged:
+                reason = "归档位置的文件已被替换或外部改动，不是当初归档的那一份，请在 Finder 中处理"
+            case .notRegularFile:
+                reason = "归档位置已不是普通文件"
+            case .sourceMissing:
+                reason = "文件已不在原归档位置"
+            default:
+                reason = "无法确认文件身份"
+            }
             return RestoreCandidate(
                 record: record,
                 displayName: record.originalDisplayName,
                 currentRelativePath: currentPath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: "文件已被外部改动")
+                availability: .unavailable(reason: reason)
             )
         }
 
@@ -235,6 +246,11 @@ actor RestoreService {
 
         let started = trashURL.startAccessingSecurityScopedResource()
         let exists = FileManager.default.fileExists(atPath: trashURL.path)
+        // 书签按路径优先解析：废纸篓清空后又落进一个同名文件，书签会解析到那个文件（isStale 为真）。
+        // 与执行器一样，无论 isStale 与否都核对身份。
+        let identityIssue = exists
+            ? FileIdentityCheck.issue(at: trashURL, expected: record.versionAfter ?? record.versionBefore)
+            : nil
         if started { trashURL.stopAccessingSecurityScopedResource() }
 
         guard exists else {
@@ -244,6 +260,16 @@ actor RestoreService {
                 currentRelativePath: record.resultingTrashPath ?? record.originalRelativePath,
                 originalRelativePath: record.originalRelativePath,
                 availability: .unavailable(reason: "废纸篓中已找不到这个文件（可能已清空）")
+            )
+        }
+
+        if identityIssue != nil {
+            return RestoreCandidate(
+                record: record,
+                displayName: record.originalDisplayName,
+                currentRelativePath: record.resultingTrashPath ?? record.originalRelativePath,
+                originalRelativePath: record.originalRelativePath,
+                availability: .unavailable(reason: "废纸篓里这个位置已是另一个同名文件，原文件可能已被清空")
             )
         }
 

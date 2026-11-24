@@ -450,6 +450,45 @@ struct OperationExecutorTests {
         }
     }
 
+    /// 移到废纸篓总是被系统拒绝（例如文件被锁定、所在卷没有废纸篓），文件不动。
+    private struct TrashRejectingMutator: FileSystemMutating {
+        let base = POSIXFileSystemMutator()
+        func moveWithoutOverwrite(from: URL, to: URL) throws { try base.moveWithoutOverwrite(from: from, to: to) }
+        func moveToTrash(_ url: URL) throws -> URL { throw FileSystemMutationError.trashUnavailable }
+        func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+    }
+
+    @Test("C7 移到废纸篓被拒绝、文件仍在原处时记为失败，不留下永远待核对的条目")
+    func rejectedTrashWithFileInPlaceIsAFailure() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("locked.txt", contents: "keep")
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(
+            repository: repository,
+            mutator: TrashRejectingMutator(),
+            access: TemporaryDirectoryAccess()
+        )
+        let item = OperationItem(
+            fileID: UUID(),
+            sourceRelativePath: name,
+            targetRelativePath: nil,
+            expectedVersion: try FileInspection.version(at: directory.url(name))
+        )
+
+        let outcome = try await executor.execute(
+            plan: makePlan(directory: directory, items: [item], action: .trash, categoryID: nil),
+            grant: makeGrant(for: directory)
+        )
+
+        #expect(directory.contents(of: name) == "keep")
+        #expect(outcome.plan.items[0].status == .failed)
+        #expect(outcome.plan.pendingReconciliationCount == 0)
+        let record = await repository.snapshot().records.first
+        #expect(record?.status == .failed)
+    }
+
     // MARK: 归档目录创建
 
     @Test("M3 归档目录只在确认后创建，且类别目录正确")

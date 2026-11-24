@@ -480,4 +480,302 @@ struct ReconciliationTests {
         #expect(outcome.plan.items.first?.status == .succeeded)
         #expect(directory.contents(of: name) == "payload")
     }
+
+    // MARK: 审查发现 C7／C8／C29／L1
+
+    @Test("C7 带着待核对项结束的计划，启动时仍会重新核对：补记移动、清掉提示")
+    func reconcileRevisitsFinishedPlansWithPendingItems() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let grant = makeGrant(for: directory)
+
+        // 计划一：自动整理已把 a.pdf 移进 文档/，但记账失败；执行器收尾时把计划存成 completedWithIssues。
+        try directory.writeFile("a.pdf", contents: "mine")
+        let moved = try FileInspection.version(at: directory.url("a.pdf"))
+        try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: directory.url("a.pdf"), to: directory.url("文档/a.pdf"))
+        let archiveItem = OperationItem(
+            fileID: UUID(), sourceRelativePath: "a.pdf", targetRelativePath: "文档/a.pdf",
+            expectedVersion: moved, status: .needsReconciliation, actualRelativePath: "文档/a.pdf"
+        )
+        let archivePlan = OperationPlan(
+            grantID: grant.id, action: .archive, targetCategoryID: "documents", items: [archiveItem],
+            status: .completedWithIssues, createdAt: Date(), confirmedAt: Date(), finishedAt: Date(),
+            origin: .autoSort, collisionPolicy: .appendSuffix
+        )
+
+        // 计划二：旧版本把「移到废纸篓被拒绝」记成结果不明，文件其实还在原处。
+        try directory.writeFile("b.txt", contents: "still here")
+        let trashItem = OperationItem(
+            fileID: UUID(), sourceRelativePath: "b.txt", targetRelativePath: nil,
+            expectedVersion: try FileInspection.version(at: directory.url("b.txt")),
+            status: .needsReconciliation
+        )
+        let trashPlan = OperationPlan(
+            grantID: grant.id, action: .trash, targetCategoryID: nil, items: [trashItem],
+            status: .completedWithIssues, createdAt: Date(), confirmedAt: Date(), finishedAt: Date()
+        )
+
+        var seed = RepositorySnapshot()
+        seed.grants = [grant]
+        seed.plans = [archivePlan, trashPlan]
+        let repository = InMemoryRepository(seed)
+
+        let report = await ReconciliationService(repository: repository, access: TemporaryDirectoryAccess())
+            .reconcilePendingWork()
+        #expect(report.inspectedItems == 2)
+
+        let snapshot = await repository.snapshot()
+        // 移动过的文件补上了记录，且保留自动整理的来源。
+        #expect(snapshot.records.count == 1)
+        let record = try #require(snapshot.records.first)
+        #expect(record.resultingRelativePath == "文档/a.pdf")
+        #expect(record.origin == .autoSort)
+        let archived = try #require(snapshot.plans.first { $0.id == archivePlan.id })
+        #expect(archived.items.first?.status == .succeeded)
+        #expect(archived.status == .completed)
+        // 没有任何条目还停在待核对，启动提示可以消失。
+        #expect(snapshot.plans.flatMap(\.items).allSatisfy { $0.status != .needsReconciliation })
+        // 没有重放：文件都还在原来的地方。
+        #expect(directory.contents(of: "文档/a.pdf") == "mine")
+        #expect(directory.contents(of: "b.txt") == "still here")
+    }
+
+    @Test("C8 废纸篓原位置换成了另一个同名文件时，不提供也不执行恢复")
+    func trashRestoreRejectsDifferentFileAtSameTrashPath() async throws {
+        let root = try TestDirectory()
+        defer { root.cleanup() }
+        // 授权根之外的目录，代替 ~/.Trash；不碰真实废纸篓。
+        let fakeTrash = try TestDirectory()
+        defer { fakeTrash.cleanup() }
+
+        let name = try fakeTrash.writeFile("invoice.pdf", contents: "original")
+        let trashURL = fakeTrash.url(name)
+        let original = try FileInspection.version(at: trashURL)
+        let bookmark = try trashURL.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        )
+        // 原文件留在别处（保证新文件拿不到同一个 inode），同一路径上落进一个无关的同名文件。
+        try FileManager.default.moveItem(at: trashURL, to: fakeTrash.url("elsewhere.pdf"))
+        try fakeTrash.writeFile("invoice.pdf", contents: "someone else's file")
+        #expect(try FileInspection.version(at: trashURL).identity != original.identity)
+
+        let repository = InMemoryRepository()
+        let grant = makeGrant(for: root)
+        try await repository.upsertGrant(grant)
+        let record = OperationRecord(
+            planID: UUID(), itemID: UUID(), fileID: UUID(), grantID: grant.id, action: .trash,
+            originalRelativePath: "invoice.pdf", originalDisplayName: "invoice.pdf",
+            resultingRelativePath: nil, resultingTrashPath: trashURL.path, trashBookmark: bookmark,
+            versionBefore: original, versionAfter: original, categoryID: nil,
+            status: .succeeded, issue: nil, recordedAt: Date()
+        )
+        try await repository.appendRecord(record)
+
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let service = RestoreService(repository: repository, access: TemporaryDirectoryAccess(), executor: executor)
+
+        // 界面：不提供恢复，并说明原因。
+        let candidate = try #require(await service.restoreCandidates().first)
+        #expect(candidate.availability.isAvailable == false)
+        if case let .unavailable(reason) = candidate.availability {
+            #expect(reason.contains("另一个"))
+        }
+
+        // 执行器：即使绕过界面直接提交计划，也不能把别人的文件搬进来。
+        let plan = OperationPlan(
+            grantID: grant.id, action: .restoreFromTrash, targetCategoryID: nil, restoresRecordID: record.id,
+            items: [OperationItem(
+                fileID: record.fileID, sourceRelativePath: trashURL.path, targetRelativePath: "invoice.pdf",
+                expectedVersion: original, trashBookmark: bookmark
+            )],
+            status: .confirmed, createdAt: Date(), confirmedAt: Date()
+        )
+        let outcome = try await executor.execute(plan: plan, grant: grant)
+        #expect(outcome.plan.items.first?.status == .skipped)
+        #expect(outcome.plan.items.first?.issue == .sourceChanged)
+        #expect(!root.exists("invoice.pdf"))
+        #expect(fakeTrash.contents(of: "invoice.pdf") == "someone else's file")
+    }
+
+    @Test("C29 归档后被原地编辑的文件仍是同一个文件，可以恢复且内容不丢")
+    func inPlaceEditedArchiveCanBeRestored() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("edit-me.txt", contents: "payload")
+
+        let repository = InMemoryRepository()
+        let grant = makeGrant(for: directory)
+        try await repository.upsertGrant(grant)
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let item = OperationItem(
+            fileID: UUID(), sourceRelativePath: name, targetRelativePath: "已归档/票据/\(name)",
+            expectedVersion: try FileInspection.version(at: directory.url(name))
+        )
+        let plan = OperationPlan(
+            grantID: grant.id, action: .archive, targetCategoryID: ArchiveCategories.receipts.id,
+            items: [item], status: .confirmed, createdAt: Date(), confirmedAt: Date()
+        )
+        _ = try await executor.execute(plan: plan, grant: grant)
+
+        // 原地编辑：inode 不变，大小与修改时间都变了。
+        let archived = directory.url("已归档/票据/\(name)")
+        let before = try FileInspection.version(at: archived)
+        let handle = try FileHandle(forWritingTo: archived)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(" edited".utf8))
+        try handle.close()
+        let edited = try FileInspection.version(at: archived)
+        #expect(edited.identity == before.identity)
+        #expect(edited.size != before.size)
+
+        let service = RestoreService(repository: repository, access: TemporaryDirectoryAccess(), executor: executor)
+        let candidate = try #require(await service.restoreCandidates().first)
+        #expect(candidate.availability.isAvailable)
+        let restorePlan = try #require(try await service.makeRestorePlan(candidate: candidate, grant: grant))
+
+        // 以前：界面提供恢复，执行器却每次都以「文件在确认后发生变化」跳过。
+        let outcome = try await executor.execute(plan: restorePlan, grant: grant)
+        #expect(outcome.plan.items.first?.status == .succeeded)
+        #expect(directory.contents(of: name) == "payload edited")
+        #expect(!directory.exists("已归档/票据/\(name)"))
+        // 恢复记录写的是实际版本。
+        let restoreRecord = await repository.snapshot().records.first { $0.action == .restore }
+        #expect(restoreRecord?.versionAfter?.size == edited.size)
+    }
+
+    @Test("C29 归档位置的文件已被替换（身份不同）时不提供恢复，并说明原因")
+    func replacedArchiveIsNotOffered() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("swap.pdf", contents: "archived")
+        let version = try FileInspection.version(at: directory.url(name))
+
+        // 归档位置上的文件被另存替换：同名但是另一个 inode。原文件留在别处，保证 inode 不同。
+        try FileManager.default.createDirectory(at: directory.url("已归档/票据"), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: directory.url(name), to: directory.url("kept-original.pdf"))
+        try "replacement".data(using: .utf8)?.write(to: directory.url("已归档/票据/\(name)"))
+
+        let repository = InMemoryRepository()
+        let grant = makeGrant(for: directory)
+        try await repository.upsertGrant(grant)
+        // 旧记录没有 versionAfter：以前因此完全不核对身份。
+        let record = OperationRecord(
+            planID: UUID(), itemID: UUID(), fileID: UUID(), grantID: grant.id, action: .archive,
+            originalRelativePath: name, originalDisplayName: name,
+            resultingRelativePath: "已归档/票据/\(name)", resultingTrashPath: nil,
+            versionBefore: version, versionAfter: nil, categoryID: ArchiveCategories.receipts.id,
+            status: .succeeded, issue: nil, recordedAt: Date()
+        )
+        try await repository.appendRecord(record)
+
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let service = RestoreService(repository: repository, access: TemporaryDirectoryAccess(), executor: executor)
+        let candidate = try #require(await service.restoreCandidates().first)
+        #expect(candidate.availability.isAvailable == false)
+        if case let .unavailable(reason) = candidate.availability {
+            #expect(reason.contains("替换"))
+        } else {
+            Issue.record("应说明为什么不能恢复")
+        }
+        #expect(!directory.exists(name))
+    }
+
+    @Test("L1 核对恢复计划：原位置上是另一个同名文件时不补记成功")
+    func reconcileRestoreRequiresSameFileAtTarget() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let grant = makeGrant(for: directory)
+        try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
+
+        // 被恢复的文件本身挪到了别处（仍存在，保证 inode 不会被新文件复用）。
+        try directory.writeFile("keep-a.pdf", contents: "mine-a")
+        let mineA = try FileInspection.version(at: directory.url("keep-a.pdf"))
+        try directory.writeFile("keep-b.pdf", contents: "mine-b")
+        let mineB = try FileInspection.version(at: directory.url("keep-b.pdf"))
+        // 原位置上各有一个无关的同名文件。
+        try directory.writeFile("a.pdf", contents: "other-a")
+        try directory.writeFile("b.pdf", contents: "other-b")
+
+        let restoreItem = OperationItem(
+            fileID: UUID(), sourceRelativePath: "文档/a.pdf", targetRelativePath: "a.pdf",
+            expectedVersion: mineA, status: .executing
+        )
+        let restorePlan = OperationPlan(
+            grantID: grant.id, action: .restore, targetCategoryID: nil, restoresRecordID: UUID(),
+            items: [restoreItem], status: .running, createdAt: Date(), confirmedAt: Date()
+        )
+        let trashItem = OperationItem(
+            fileID: UUID(), sourceRelativePath: "/nowhere/.Trash/b.pdf", targetRelativePath: "b.pdf",
+            expectedVersion: mineB, status: .executing, trashBookmark: Data()
+        )
+        let trashPlan = OperationPlan(
+            grantID: grant.id, action: .restoreFromTrash, targetCategoryID: nil, restoresRecordID: UUID(),
+            items: [trashItem], status: .running, createdAt: Date(), confirmedAt: Date()
+        )
+
+        var seed = RepositorySnapshot()
+        seed.grants = [grant]
+        seed.plans = [restorePlan, trashPlan]
+        let repository = InMemoryRepository(seed)
+        let report = await ReconciliationService(repository: repository, access: TemporaryDirectoryAccess())
+            .reconcilePendingWork()
+
+        #expect(report.needsAttention == 2)
+        let snapshot = await repository.snapshot()
+        #expect(snapshot.records.isEmpty)
+        #expect(snapshot.plans.flatMap(\.items).allSatisfy { $0.status == .needsReconciliation })
+        #expect(directory.contents(of: "a.pdf") == "other-a")
+        #expect(directory.contents(of: "b.pdf") == "other-b")
+    }
+
+    @Test("L1 核对补记的恢复记录带上 restoresRecordID，原记录不再显示可恢复")
+    func reconciledRestoreRecordKeepsLink() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let grant = makeGrant(for: directory)
+        try directory.writeFile("c.pdf", contents: "back")
+        let version = try FileInspection.version(at: directory.url("c.pdf"))
+
+        // 原始归档记录；文件已经被移回原处（同一个 inode），但恢复没来得及记账。
+        let archiveRecord = OperationRecord(
+            planID: UUID(), itemID: UUID(), fileID: UUID(), grantID: grant.id, action: .archive,
+            originalRelativePath: "c.pdf", originalDisplayName: "c.pdf",
+            resultingRelativePath: "文档/c.pdf", resultingTrashPath: nil,
+            versionBefore: version, versionAfter: version, categoryID: "documents",
+            status: .succeeded, issue: nil, recordedAt: Date(), origin: .autoSort
+        )
+        let item = OperationItem(
+            fileID: archiveRecord.fileID, sourceRelativePath: "文档/c.pdf", targetRelativePath: "c.pdf",
+            expectedVersion: version, status: .executing
+        )
+        let plan = OperationPlan(
+            grantID: grant.id, action: .restore, targetCategoryID: nil, restoresRecordID: archiveRecord.id,
+            items: [item], status: .running, createdAt: Date(), confirmedAt: Date()
+        )
+
+        var seed = RepositorySnapshot()
+        seed.grants = [grant]
+        seed.plans = [plan]
+        seed.records = [archiveRecord]
+        let repository = InMemoryRepository(seed)
+        let report = await ReconciliationService(repository: repository, access: TemporaryDirectoryAccess())
+            .reconcilePendingWork()
+        #expect(report.completedRecords == 1)
+
+        let restored = try #require(await repository.snapshot().records.first { $0.action == .restore })
+        #expect(restored.restoresRecordID == archiveRecord.id)
+        #expect(restored.resultingRelativePath == "c.pdf")
+
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let service = RestoreService(repository: repository, access: TemporaryDirectoryAccess(), executor: executor)
+        let original = await service.restoreCandidates().first { $0.record.id == archiveRecord.id }
+        if case let .unavailable(reason) = original?.availability {
+            #expect(reason.contains("已经恢复过"))
+        } else {
+            Issue.record("原记录应显示为已恢复过")
+        }
+    }
 }

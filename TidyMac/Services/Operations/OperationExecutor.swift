@@ -30,6 +30,23 @@ final class StopFlag: @unchecked Sendable {
     }
 }
 
+/// 「还是不是当初那一份文件」的统一判断。执行器与恢复服务共用，避免界面说能恢复、执行时却拒绝。
+///
+/// 同卷内的重命名（归档、移到废纸篓、移回原处）都保留设备号与 inode，所以身份就是判断依据：
+/// 原地编辑只改大小与修改时间，仍是同一个文件，移回原处不会丢内容，也不会覆盖（RENAME_EXCL）。
+/// 身份不同说明已被替换（另存、重新下载、废纸篓被清空后又落进一个同名文件），绝不能当成原文件搬动。
+/// 不比较 ctime：每次重命名都会改变它。
+enum FileIdentityCheck {
+    /// 返回 nil 表示 `url` 上是普通文件且身份与 `expected` 一致；否则返回不能操作的原因。
+    static func issue(at url: URL, expected: FileVersion) -> OperationIssue? {
+        guard let fileType = try? FileInspection.fileType(at: url) else { return .sourceMissing }
+        guard fileType == .regular else { return .notRegularFile }
+        guard let current = try? FileInspection.version(at: url) else { return .identityUnavailable }
+        guard current.identity == expected.identity else { return .sourceChanged }
+        return nil
+    }
+}
+
 /// 文件操作执行器。
 ///
 /// 关键不变量：
@@ -323,12 +340,17 @@ actor OperationExecutor {
         guard current.identity == item.expectedVersion.identity else {
             return .invalid(.sourceChanged)
         }
-        // 时间允许 1 毫秒容差：旧版本状态文件以毫秒保存时间，往返后约 2.4% 的文件会差一个
-        // 浮点最后一位。精确相等会把没改过的文件判成「已变化」，导致重启后无法恢复。
-        guard current.size == item.expectedVersion.size,
-              abs(current.modifiedAt.timeIntervalSince(item.expectedVersion.modifiedAt)) < 0.001
-        else {
-            return .invalid(.sourceChanged)
+        // 恢复只要求身份一致（见 FileIdentityCheck）：归档后被原地编辑过的文件仍是同一个文件，
+        // 可以移回原处；以前这里也比大小与时间，界面提供「恢复」却每次都以「已变化」失败。
+        // 归档／移到废纸篓仍要求版本一致：用户确认的是预览时的那个版本。
+        if action != .restore {
+            // 时间允许 1 毫秒容差：旧版本状态文件以毫秒保存时间，往返后约 2.4% 的文件会差一个
+            // 浮点最后一位。精确相等会把没改过的文件判成「已变化」，导致重启后无法恢复。
+            guard current.size == item.expectedVersion.size,
+                  abs(current.modifiedAt.timeIntervalSince(item.expectedVersion.modifiedAt)) < 0.001
+            else {
+                return .invalid(.sourceChanged)
+            }
         }
 
         if action == .archive {
@@ -495,7 +517,12 @@ actor OperationExecutor {
             )
             return .success(actualRelative: nil, actualTrash: resulting.path, trashBookmark: bookmark)
         } catch FileSystemMutationError.trashUnavailable {
-            // 废纸篓操作可能已部分完成但拿不到位置，不能猜。
+            // 系统报错时文件多半根本没动（被锁定、所在卷没有废纸篓…）。原处仍是同一个文件，
+            // 就是明确的失败；以前一律记成「结果不明」，计划带着待核对项结束，提示永远不消失。
+            if FileIdentityCheck.issue(at: sourceURL, expected: item.expectedVersion) == nil {
+                return .failed(.unknown)
+            }
+            // 原处已不见又拿不到新位置：可能已部分完成，不能猜，交给核对。
             return .indeterminate
         } catch {
             return .failed(.unknown)
@@ -557,6 +584,12 @@ actor OperationExecutor {
         guard FileManager.default.fileExists(atPath: trashURL.path) else {
             // 废纸篓被清空，或用户手动删掉了。
             return .skipped(.sourceMissing)
+        }
+
+        // 书签按路径优先解析：原文件被清空后，同一路径上另一个同名文件也会解析成功（isStale 为真，
+        // 甚至原文件仍在别处时也一样）。所以无论 isStale 与否都必须核对身份，不一致就不动它。
+        if let issue = FileIdentityCheck.issue(at: trashURL, expected: item.expectedVersion) {
+            return .skipped(issue)
         }
 
         guard let targetURL = try? PathSafety.resolve(relative: targetRelative, under: root) else {
