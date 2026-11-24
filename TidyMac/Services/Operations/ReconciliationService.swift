@@ -29,7 +29,7 @@ actor ReconciliationService {
         var grantsUnavailable: [UUID]
     }
 
-    /// 核对所有处于 running／confirmed 的计划。
+    /// 核对所有处于 running／confirmed 的计划，以及仍有未定条目的已结束计划。
     func reconcilePendingWork() async -> Report {
         let snapshot = await repository.snapshot()
         var report = Report(
@@ -40,12 +40,16 @@ actor ReconciliationService {
             grantsUnavailable: []
         )
 
-        let pendingPlans = snapshot.plans.filter {
-            $0.status == .running || $0.status == .confirmed || $0.status == .draft
+        // 不能只看 running／confirmed：执行器收尾时若仍有待核对项（记账失败、执行中状态没写进去），
+        // 计划会以 completedWithIssues 落盘。以前这类计划从不再核对，移动过的文件没有记录，
+        // 「需要核对」的提示也永远不消失。草稿从未执行，不核对。
+        let pendingPlans = snapshot.plans.filter { plan in
+            guard plan.status != .draft, plan.status != .cancelled else { return false }
+            return plan.status == .running || plan.status == .confirmed
+                || plan.items.contains { !$0.isResolved }
         }
 
         for plan in pendingPlans {
-            guard plan.status != .draft else { continue }
             var updatedPlan = plan
             guard let grant = snapshot.grants.first(where: { $0.id == plan.grantID }) else {
                 updatedPlan.status = .completedWithIssues
@@ -85,6 +89,8 @@ actor ReconciliationService {
                 switch outcome {
                 case let .recorded(record):
                     updatedPlan.items[index].status = .succeeded
+                    // 上一次核对可能留下 .unknown；确认成功后不再带着旧原因。
+                    updatedPlan.items[index].issue = nil
                     updatedPlan.items[index].finishedAt = clock.now
                     updatedPlan.items[index].actualRelativePath = record.resultingRelativePath
                     updatedPlan.items[index].actualTrashPath = record.resultingTrashPath
@@ -160,7 +166,13 @@ actor ReconciliationService {
                 // 源已经不在。结果必须是「计划里的那个文件」：核对身份，不能只看目标位置有没有文件。
                 // 自动整理遇到同名时会改成「名称 (2).扩展名」，所以后缀候选也要看；
                 // 否则崩溃后会把原来就在那里的另一个文件误认成本次结果，之后「恢复」会搬错文件。
-                for relative in Self.candidateTargets(for: targetRelative, policy: plan.collisionPolicy) {
+                // 执行器已拿到实际位置（移动成功、记账失败）时先看那里，同样要核对身份。
+                var candidates = Self.candidateTargets(for: targetRelative, policy: plan.collisionPolicy)
+                if let actual = item.actualRelativePath {
+                    candidates.removeAll { $0 == actual }
+                    candidates.insert(actual, at: 0)
+                }
+                for relative in candidates {
                     guard let url = try? PathSafety.resolve(relative: relative, under: root),
                           FileManager.default.fileExists(atPath: url.path) else { continue }
                     guard let version = try? FileInspection.version(at: url),
@@ -201,14 +213,18 @@ actor ReconciliationService {
                existing.status == .succeeded {
                 return .recorded(existing)
             }
-            let targetExists = item.targetRelativePath.flatMap {
+            let targetURL = item.targetRelativePath.flatMap {
                 try? PathSafety.resolve(relative: $0, under: root)
-            }.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+            }
+            let targetExists = targetURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
 
             if !sourceExists, targetExists {
-                let targetVersion = item.targetRelativePath.flatMap {
-                    try? PathSafety.resolve(relative: $0, under: root)
-                }.flatMap { try? FileInspection.version(at: $0) }
+                // 原位置上必须就是被恢复的那个文件（移回原处保留 inode）。别的同名文件不能补记成功，
+                // 否则会把它的版本写进原文件的索引。
+                guard let targetURL,
+                      FileIdentityCheck.issue(at: targetURL, expected: item.expectedVersion) == nil,
+                      let targetVersion = try? FileInspection.version(at: targetURL)
+                else { return .ambiguous }
                 return .recorded(makeRecord(
                     item: item,
                     plan: plan,
@@ -231,12 +247,16 @@ actor ReconciliationService {
             else { return .ambiguous }
 
             if FileManager.default.fileExists(atPath: targetURL.path) {
+                // 同样只认身份一致的文件；原位置上是别的同名文件时无法断定，交给用户。
+                guard FileIdentityCheck.issue(at: targetURL, expected: item.expectedVersion) == nil,
+                      let targetVersion = try? FileInspection.version(at: targetURL)
+                else { return .ambiguous }
                 return .recorded(makeRecord(
                     item: item,
                     plan: plan,
                     resultingRelative: targetRelative,
                     resultingTrash: nil,
-                    versionAfter: try? FileInspection.version(at: targetURL)
+                    versionAfter: targetVersion
                 ))
             }
             // 目标不存在：可能还没恢复，也可能废纸篓已被清空。无法断定，交给用户。
@@ -266,6 +286,8 @@ actor ReconciliationService {
         resultingTrash: String?,
         versionAfter: FileVersion?
     ) -> OperationRecord {
+        // 补记的记录要和执行器写的一样完整：来源（自动整理要在历史里单独标记）
+        // 与 restoresRecordID（否则原记录不会被标成「已恢复过」）。
         OperationRecord(
             id: UUID(),
             planID: plan.id,
@@ -282,7 +304,9 @@ actor ReconciliationService {
             categoryID: plan.targetCategoryID,
             status: .succeeded,
             issue: nil,
-            recordedAt: clock.now
+            recordedAt: clock.now,
+            restoresRecordID: plan.restoresRecordID,
+            origin: plan.origin
         )
     }
 }
