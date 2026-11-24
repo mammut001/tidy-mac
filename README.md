@@ -1,6 +1,6 @@
 # Tidy Mac
 
-原生 macOS 菜单栏下载整理助手。当前可本机试用：扫描、规则与人工分类、归档、废纸篓、记录恢复、目录监视及暂停／恢复。内容分析已接线，但系统模型尚未就绪，真实推理与分类质量仍未验证。
+原生 macOS 菜单栏下载整理助手。当前可本机试用：扫描、规则与人工分类、归档、废纸篓、记录恢复、目录监视及暂停／恢复，以及**可选的自动整理**（默认关闭，开启前先预览）。内容分析已接线，但系统模型尚未就绪，真实推理与分类质量仍未验证。
 
 ## 开始试用
 
@@ -8,7 +8,7 @@
 bash scripts/build-local.sh
 ```
 
-打开生成的 `build/Tidy Mac.app`。先选专用测试目录，熟悉流程后再选择 Downloads。每次文件移动都需要明确确认；应用不自动删除文件。
+打开生成的 `build/Tidy Mac.app`。先选专用测试目录，熟悉流程后再选择 Downloads。手动整理的每次文件移动都需要明确确认；「自动整理」需要你明确开启，开启前会预览会移动什么，之后按设定的等待时间自动归位。应用不会删除文件。
 
 - [试用说明](./docs/TRY-IT.md)
 - [M6 验收记录](./docs/M6-EVALUATION.md)
@@ -23,4 +23,8 @@ bash scripts/build-local.sh
 xcodebuild -project TidyMac.xcodeproj -scheme TidyMac -configuration Debug -destination 'platform=macOS' -derivedDataPath build/TestDerivedData CODE_SIGNING_ALLOWED=NO test
 ```
 
-测试与运行使用独立 DerivedData，避免不签名测试覆盖运行应用的 entitlement。`bash scripts/build-local.sh --validation` 可生成独立配置的验证应用，不改变主应用授权和历史。
+**测试宿主就是应用本体。** 测试进程里 `RuntimeEnvironment.isIsolated` 为真：应用一律用内存仓储、内存设置、手动监视器，不读不写真实状态文件、不读真实授权目录，因此跑测试不会碰你的真实 Downloads。需要时可用 `TIDYMAC_ISOLATED=1` 显式要求隔离，或用 `TIDYMAC_STATE_DIR=<目录>` 把状态指到临时目录。
+
+**不要打开 `build/TestDerivedData` 里的应用。** 那是不签名、没有沙盒的测试产物；它用真实的状态路径，等于让一个没有沙盒保护的实例去整理你的真实目录。日常使用只用 `build/Tidy Mac.app`。
+
+`bash scripts/build-local.sh --validation` 可生成独立配置的验证应用，不改变主应用授权和历史。开发探针（`--tech-spike`、`--dev-flow`、`--autosort-demo` 等）只在定义了 `DEV_TOOLS` 的 Debug 构建里存在，试用包默认不含；需要时用 `bash scripts/build-local.sh --dev`，且探针只允许在临时目录里运行。

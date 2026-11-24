@@ -61,6 +61,18 @@ struct FileVersion: Hashable, Sendable, Codable {
     var identityMatches: (FileVersion) -> Bool {
         { other in self.identity == other.identity }
     }
+
+    /// 与 `==` 的区别：时间允许 1 毫秒以内的差异。
+    ///
+    /// 旧版本的状态文件以「毫秒」存时间，先乘 1000 再除 1000，约 2.4% 的纳秒精度 mtime
+    /// 往返后会差一个浮点最后一位，用 `==` 比较会把没改过的文件误判成「已变化」。
+    /// 新格式已无损保存，但读取旧数据时仍需要这个容差。`Hashable` 仍使用精确相等。
+    func matches(_ other: FileVersion) -> Bool {
+        identity == other.identity
+            && size == other.size
+            && abs(modifiedAt.timeIntervalSince(other.modifiedAt)) < 0.001
+            && abs(statusChangedAt.timeIntervalSince(other.statusChangedAt)) < 0.001
+    }
 }
 
 // MARK: - 授权目录

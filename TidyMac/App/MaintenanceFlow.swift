@@ -1,3 +1,5 @@
+#if DEV_TOOLS
+// 开发／验收探针：只在定义了 DEV_TOOLS 的构建（Debug）里编译，用户用的试用包不含这些代码。
 import Foundation
 import AppKit
 
@@ -21,12 +23,9 @@ enum MaintenanceFlow {
             NSApp.terminate(nil)
             return true
         }
-        // 只允许在测试用途目录上跑。
-        let name = url.lastPathComponent.lowercased()
-        let isSafe = url.path.hasPrefix(NSTemporaryDirectory())
-            || name.contains("demo") || name.contains("test")
-        guard isSafe else {
-            print("[maintenance-flow] 拒绝执行：\(url.path) 看起来是真实个人目录。")
+        // 只允许在临时目录里跑。
+        guard DevDriver.isSafeDemoTarget(url) else {
+            print("[maintenance-flow] 拒绝执行：\(url.path) 不在临时目录内。")
             NSApp.terminate(nil)
             return true
         }
@@ -175,12 +174,5 @@ struct FakeClassifierForFlow: DocumentClassifying {
     }
 }
 
-struct NoopLoginItems: LoginItemManaging {
-    var isEnabled: Bool { false }
-    func setEnabled(_ enabled: Bool) -> String? { "流程验证不修改登录项" }
-}
 
-struct SilentNotifications: NotificationDelivering {
-    func requestAuthorization() async -> String? { "流程验证不请求通知权限" }
-    func deliverDigest(count: Int) async {}
-}
+#endif

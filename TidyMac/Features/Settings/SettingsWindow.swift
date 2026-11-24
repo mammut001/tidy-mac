@@ -7,6 +7,13 @@ struct SettingsWindow: View {
     @State private var newCategoryID = ArchiveCategories.receipts.id
     @State private var showingClearCacheConfirmation = false
 
+    /// 等待时间的可选项；如果当前值（例如旧设置里的 12 小时）不在预设里，也要显示出来。
+    private var delayChoices: [Int] {
+        let current = model.settings.autoSortDelayMinutes
+        let choices = AppSettings.delayChoices
+        return choices.contains(current) ? choices : (choices + [current]).sorted()
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if let banner = model.banner {
@@ -21,7 +28,7 @@ struct SettingsWindow: View {
                 .tabItem { Label("数据与隐私", systemImage: "lock.shield") }
             }
         }
-        .frame(width: 560, height: 480)
+        .frame(width: 560, height: 560)
         .task { await model.refreshClassifierAvailability() }
     }
 
@@ -29,6 +36,65 @@ struct SettingsWindow: View {
 
     private var generalTab: some View {
         Form {
+            Section("自动整理") {
+                Toggle("新下载的文件自动分类", isOn: Binding(
+                    get: { model.settings.autoSortEnabled },
+                    set: { value in
+                        if value {
+                            // 开启前先给你看「现在会移动什么」，同意后才真正开启；
+                            // 取消时开关会自动回到关闭（它读的是模型里的真实状态）。
+                            Task { await AutoSortConsent.requestEnable(for: model) }
+                        } else {
+                            Task { await model.setAutoSortEnabled(false) }
+                        }
+                    }
+                ))
+
+                Text("按文件类型移入「文档」「软件」「图片」「音视频」「压缩包」文件夹，疑似私钥、证件、签证、密码导出的移入「安全箱」。只移动不删除，认不出的留在原地等你判断；重名时在文件名后加「 (2)」，不会覆盖。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Text("「安全箱」只是把它们单独放进一个文件夹，方便找到、避免混在普通文档里；并没有加密，也没有额外的访问限制。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Picker("等待时间", selection: Binding(
+                    get: { model.settings.autoSortDelayMinutes },
+                    set: { value in Task { await model.setAutoSortDelay(minutes: value) } }
+                )) {
+                    ForEach(delayChoices, id: \.self) { minutes in
+                        Text(AppSettings.delayText(minutes: minutes)).tag(minutes)
+                    }
+                }
+                Text("文件最后修改、且进入目录都超过这个时间才会被整理，避免移动你正在使用的内容。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if model.settings.autoSortEnabled {
+                    let preview = model.autoSortPreview
+                    if preview.waitingCount > 0, let next = preview.nextEligibleAt {
+                        Text("还有 \(preview.waitingCount) 个文件在等，最早 \(next.formatted(date: .omitted, time: .shortened)) 到点。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if preview.heldBackCount > 0 {
+                        Text("\(preview.heldBackCount) 个文件认不出类型或已被你保留，不会自动整理。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if let summary = model.lastAutoSortSummary {
+                    let detail = summary.byKind
+                        .sorted { $0.value > $1.value }
+                        .map { "\($0.key) \($0.value)" }
+                        .joined(separator: "、")
+                    Text("上次整理：\(summary.movedCount) 个文件（\(detail)）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section("目录") {
                 if let grant = model.grant {
                     LabeledContent("当前目录") {
@@ -51,32 +117,6 @@ struct SettingsWindow: View {
                     Text("尚未授权任何目录")
                         .foregroundStyle(.secondary)
                     Button("选择整理目录…") { DirectoryPicker.present(for: model) }
-                }
-            }
-
-            Section("自动整理") {
-                Toggle("新下载的文件自动分类", isOn: Binding(
-                    get: { model.settings.autoSortEnabled },
-                    set: { value in Task { await model.setAutoSortEnabled(value) } }
-                ))
-
-                Text("按文件类型移入「文档」「软件」「图片」「音视频」「压缩包」文件夹，含私钥、证件、签证等敏感特征的移入「安全箱」。只移动不删除，认不出的留在原地等你判断。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                LabeledContent("等待时间", value: "\(model.settings.autoSortDelayHours) 小时后整理")
-                Text("刚下载的文件先留在原地，避免移动你正在使用的内容。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                if let summary = model.lastAutoSortSummary {
-                    let detail = summary.byKind
-                        .sorted { $0.value > $1.value }
-                        .map { "\($0.key) \($0.value)" }
-                        .joined(separator: "、")
-                    Text("上次整理：\(summary.movedCount) 个文件（\(detail)）")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -245,7 +285,7 @@ struct SettingsWindow: View {
                 Button("清除建议缓存…") {
                     showingClearCacheConfirmation = true
                 }
-                Text("只清除建议与决策，保留操作记录和找回入口。")
+                Text("只清除建议缓存，保留你的保留／忽略选择、操作记录和找回入口。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -268,7 +308,7 @@ struct SettingsWindow: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("会重新扫描后才能再次看到建议。你的文件不会被改动。")
+            Text("会重新扫描后才能再次看到建议。你的文件不会被改动，保留／忽略的选择也会保留。")
         }
     }
 }

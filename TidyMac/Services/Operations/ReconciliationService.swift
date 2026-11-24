@@ -156,18 +156,25 @@ actor ReconciliationService {
             }
             let targetExists = FileManager.default.fileExists(atPath: targetURL.path)
 
-            if !sourceExists, targetExists {
-                // 源不存在、目标存在，且目标身份可确认：补记成功。
-                guard let version = try? FileInspection.version(at: targetURL) else {
-                    return .ambiguous
+            if !sourceExists {
+                // 源已经不在。结果必须是「计划里的那个文件」：核对身份，不能只看目标位置有没有文件。
+                // 自动整理遇到同名时会改成「名称 (2).扩展名」，所以后缀候选也要看；
+                // 否则崩溃后会把原来就在那里的另一个文件误认成本次结果，之后「恢复」会搬错文件。
+                for relative in Self.candidateTargets(for: targetRelative, policy: plan.collisionPolicy) {
+                    guard let url = try? PathSafety.resolve(relative: relative, under: root),
+                          FileManager.default.fileExists(atPath: url.path) else { continue }
+                    guard let version = try? FileInspection.version(at: url),
+                          version.identity == item.expectedVersion.identity else { continue }
+                    return .recorded(makeRecord(
+                        item: item,
+                        plan: plan,
+                        resultingRelative: relative,
+                        resultingTrash: nil,
+                        versionAfter: version
+                    ))
                 }
-                return .recorded(makeRecord(
-                    item: item,
-                    plan: plan,
-                    resultingRelative: targetRelative,
-                    resultingTrash: nil,
-                    versionAfter: version
-                ))
+                // 有文件但身份对不上，或根本找不到：无法确认，交给用户核对，不猜。
+                return .ambiguous
             }
             if sourceExists, !targetExists {
                 // 明确没执行过：标记未执行，但不自动重放。
@@ -235,6 +242,21 @@ actor ReconciliationService {
             // 目标不存在：可能还没恢复，也可能废纸篓已被清空。无法断定，交给用户。
             return .ambiguous
         }
+    }
+
+    /// 计划目标本身，以及（自动整理的冲突策略下）加了后缀的候选路径。
+    static func candidateTargets(for targetRelative: String, policy: CollisionPolicy) -> [String] {
+        var result = [targetRelative]
+        guard policy == .appendSuffix else { return result }
+        let directory = (targetRelative as NSString).deletingLastPathComponent
+        let name = (targetRelative as NSString).lastPathComponent
+        let stem = (name as NSString).deletingPathExtension
+        let ext = (name as NSString).pathExtension
+        for number in 2...99 {
+            let candidate = ext.isEmpty ? "\(stem) (\(number))" : "\(stem) (\(number)).\(ext)"
+            result.append(directory.isEmpty ? candidate : directory + "/" + candidate)
+        }
+        return result
     }
 
     private func makeRecord(

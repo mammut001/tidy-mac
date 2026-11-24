@@ -47,6 +47,15 @@ actor RestoreService {
         let snapshot = await repository.snapshot()
         var candidates: [RestoreCandidate] = []
 
+        // 已经恢复过的记录 ID，一次算好。以前对每条记录都扫一遍全部记录，是 O(n²)。
+        let restoredIDs = Set(snapshot.records.compactMap { record in
+            record.status == .succeeded ? record.restoresRecordID : nil
+        })
+        // 每个授权只解析一次书签、只开一次访问会话。以前每条记录都重新解析一遍，
+        // 而界面每次刷新都要重算全部候选，历史记录一多就会拖慢整个应用。
+        let sessions = GrantSessionCache(access: access)
+        defer { sessions.endAll() }
+
         for record in snapshot.records.sorted(by: { $0.recordedAt > $1.recordedAt }) {
             guard record.status == .succeeded else { continue }
             guard let grant = snapshot.grants.first(where: { $0.id == record.grantID }) else {
@@ -60,16 +69,39 @@ actor RestoreService {
                 continue
             }
 
-            let candidate = evaluate(record: record, grant: grant, snapshot: snapshot)
+            let candidate = evaluate(record: record, grant: grant, restoredIDs: restoredIDs, sessions: sessions)
             candidates.append(candidate)
         }
         return candidates
     }
 
+    /// 一次 `restoreCandidates()` 调用内，每个授权只开一次访问会话。
+    private final class GrantSessionCache {
+        private let access: any DirectoryAccessing
+        private var sessions: [UUID: GrantAccess?] = [:]
+
+        init(access: any DirectoryAccessing) {
+            self.access = access
+        }
+
+        func access(for grant: DirectoryGrant) -> GrantAccess? {
+            if let cached = sessions[grant.id] { return cached }
+            let opened = try? access.beginAccess(grant: grant)
+            sessions[grant.id] = .some(opened)
+            return opened
+        }
+
+        func endAll() {
+            for case let session? in sessions.values { session.end() }
+            sessions.removeAll()
+        }
+    }
+
     private func evaluate(
         record: OperationRecord,
         grant: DirectoryGrant,
-        snapshot: RepositorySnapshot
+        restoredIDs: Set<UUID>,
+        sessions: GrantSessionCache
     ) -> RestoreCandidate {
         let currentPath = record.currentRelativePath ?? record.originalRelativePath
         let base = RestoreCandidate(
@@ -91,9 +123,7 @@ actor RestoreService {
         }
 
         // 已经恢复过的记录不再提供重复恢复。
-        if snapshot.records.contains(where: {
-            $0.restoresRecordID == record.id && $0.status == .succeeded
-        }) {
+        if restoredIDs.contains(record.id) {
             return RestoreCandidate(
                 record: record,
                 displayName: record.originalDisplayName,
@@ -104,7 +134,7 @@ actor RestoreService {
         }
 
         if record.action == .trash {
-            return evaluateTrashRestore(record: record, grant: grant)
+            return evaluateTrashRestore(record: record, grant: grant, sessions: sessions)
         }
 
         guard record.resultingRelativePath != nil else {
@@ -117,7 +147,7 @@ actor RestoreService {
             )
         }
 
-        guard let grantAccess = try? access.beginAccess(grant: grant) else {
+        guard let grantAccess = sessions.access(for: grant) else {
             return RestoreCandidate(
                 record: record,
                 displayName: record.originalDisplayName,
@@ -126,7 +156,6 @@ actor RestoreService {
                 availability: .unavailable(reason: "需要重新授权目录")
             )
         }
-        defer { grantAccess.end() }
 
         let root = grantAccess.rootURL
         guard let sourceURL = try? PathSafety.resolve(relative: currentPath, under: root),
@@ -181,7 +210,11 @@ actor RestoreService {
     ///
     /// M0 实测：沙盒应用重启后可通过书签读取废纸篓文件。
     /// 但废纸篓被清空后书签同样失效，因此仍按条件判断，不承诺永久可撤销。
-    private func evaluateTrashRestore(record: OperationRecord, grant: DirectoryGrant) -> RestoreCandidate {
+    private func evaluateTrashRestore(
+        record: OperationRecord,
+        grant: DirectoryGrant,
+        sessions: GrantSessionCache
+    ) -> RestoreCandidate {
         let base = RestoreCandidate(
             record: record,
             displayName: record.originalDisplayName,
@@ -214,7 +247,7 @@ actor RestoreService {
             )
         }
 
-        guard let grantAccess = try? access.beginAccess(grant: grant) else {
+        guard let grantAccess = sessions.access(for: grant) else {
             return RestoreCandidate(
                 record: record,
                 displayName: record.originalDisplayName,
@@ -223,7 +256,6 @@ actor RestoreService {
                 availability: .unavailable(reason: "需要重新授权目录")
             )
         }
-        defer { grantAccess.end() }
 
         guard let targetURL = try? PathSafety.resolve(
             relative: record.originalRelativePath,

@@ -188,19 +188,8 @@ struct AppModelFlowTests {
     /// 如果只盯着一次 `isScanning` 起落，可能与启动扫描交错，
     /// 造成"扫描已完成但列表仍为空"的偶发失败。
     private func waitForScan(_ model: AppModel, timeout: TimeInterval = 10) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-
-        // 先等启动流程结束（它会自发一次扫描）。
-        while !model.isBootstrapped, Date() < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        // 再等这一轮扫描起落。
-        while !model.isScanning, Date() < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        while model.isScanning, Date() < deadline {
-            try await Task.sleep(for: .milliseconds(30))
-        }
+        // 等启动流程与所有已开始的扫描都结束；扫描很快时观察不到 isScanning 为 true。
+        await model.waitUntilIdle(timeout: timeout)
     }
 
     @Test("授权 → 扫描 → 生成建议，初始零选中")

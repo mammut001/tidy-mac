@@ -24,6 +24,9 @@ struct AutoSortDecision: Sendable, Equatable {
     var shouldMove: Bool
     /// 给用户看的一句话依据。确定性事实，不含推测。
     var reason: String
+    /// 唯一的阻碍是「还没到时间」时，这是它最早可以被整理的时刻；否则为 nil。
+    /// 调度器据此在到点时重新检查，界面据此告诉用户「还有几个文件在等」。
+    var waitUntil: Date? = nil
 }
 
 /// 自动分类器。
@@ -37,7 +40,7 @@ struct AutoSortDecision: Sendable, Equatable {
 /// 安全边界（与既有约束一致）：
 /// - 不处理文件夹、应用包、符号链接、云端占位项。
 /// - 刚下载完的文件要经过稳定性检查（由扫描器负责），不会移动正在写入的文件。
-/// - 目标同名时不覆盖，跳过并在结果里说明。
+/// - 目标同名时不覆盖：自动整理会在文件名后加「 (2)」，仍然不覆盖任何已有文件。
 struct AutoSorter: Sendable {
     private let thresholds: AppThresholds
     private let clock: any DateProviding
@@ -54,13 +57,23 @@ struct AutoSorter: Sendable {
     ///   - decisions: 用户已有决策（保留／稍后／忽略）。
     ///   - preferenceRules: 用户明确偏好，优先于扩展名判断。
     ///   - autoSortEnabled: 用户是否开启了自动整理。
+    ///   - delayMinutes: 等待分钟数（来自设置）。nil 时用默认值。
+    ///   - backlogCutoff: 在此时间之前就已被发现的文件算「积压」（首次授权时已存在的文件），
+    ///     不必再等「到达」后的延迟，只看最后修改时间。nil 表示没有积压，所有文件都要等。
     func evaluate(
         files: [FileRecord],
         decisions: [UserDecision],
         preferenceRules: [PreferenceRule],
-        autoSortEnabled: Bool
+        autoSortEnabled: Bool,
+        delayMinutes: Int? = nil,
+        backlogCutoff: Date? = nil
     ) -> [AutoSortDecision] {
-        files.map { file in
+        let delay = delayMinutes ?? thresholds.autoSortDelayMinutes
+        let now = clock.now
+        // 按文件分组一次，避免对每个文件都扫一遍全部决策。
+        let decisionsByFile = Dictionary(grouping: decisions, by: \.fileID)
+
+        return files.map { file in
             let resolved = resolveKind(file: file, preferenceRules: preferenceRules)
             let kind = resolved.kind
             let displayName = file.displayName
@@ -77,7 +90,7 @@ struct AutoSorter: Sendable {
             }
 
             // 用户已表达过意图的文件不动。
-            if let suppression = activeSuppression(for: file, decisions: decisions) {
+            if let suppression = activeSuppression(for: file, decisions: decisionsByFile[file.id] ?? []) {
                 let text: String
                 switch suppression {
                 case .keep: text = "你选择了这次保留"
@@ -91,21 +104,6 @@ struct AutoSorter: Sendable {
                     kind: kind,
                     shouldMove: false,
                     reason: text
-                )
-            }
-
-            // 刚出现不久的文件先不动：可能还在下载或正在使用。
-            // 用「文件最后修改时间」而不是 firstSeenAt：
-            // 后者是应用首次索引该文件的时间，对刚安装应用的用户来说，
-            // 所有历史文件都会被当成"刚发现"，导致永远不整理。
-            if !isSettled(file) {
-                return AutoSortDecision(
-                    fileID: file.id,
-                    relativePath: file.relativePath,
-                    displayName: displayName,
-                    kind: kind,
-                    shouldMove: false,
-                    reason: "刚下载不久，稍后再整理"
                 )
             }
 
@@ -135,6 +133,20 @@ struct AutoSorter: Sendable {
                 )
             }
 
+            // 刚出现不久的文件先不动：可能还在下载或正在使用。
+            let readyAt = settleTime(for: file, delayMinutes: delay, backlogCutoff: backlogCutoff)
+            if now < readyAt {
+                return AutoSortDecision(
+                    fileID: file.id,
+                    relativePath: file.relativePath,
+                    displayName: displayName,
+                    kind: kind,
+                    shouldMove: false,
+                    reason: "刚下载不久，稍后再整理",
+                    waitUntil: readyAt
+                )
+            }
+
             return AutoSortDecision(
                 fileID: file.id,
                 relativePath: file.relativePath,
@@ -156,10 +168,9 @@ struct AutoSorter: Sendable {
     /// 判定策略：
     /// - 当前所在目录已经等于正确类别 → 不动（避免每次扫描来回搬）。
     /// - 正确类别是 `.unsorted` 或不可自动移动 → 不动（认不出的不折腾）。
-    /// - 只处理安全箱的纠正，以及扩展名规则与目录明显不符的情况。
-    ///
-    /// 保守取舍：移动已归档文件比移动新下载文件风险高（用户可能已经习惯那个位置），
-    /// 因此这里只纠正**明确错误**，不做任何"可能更合适"的猜测。
+    /// - 只处理**高置信度**的敏感文件（私钥、证书、凭证、密码导出）。
+    ///   证件／签证／财务这类靠文件名判断的，只在新文件入库时采信，
+    ///   不拿来搬动用户已经归好类的文件——万一判错，用户会找不到它。
     func reclassification(
         for filed: FiledFile,
         preferenceRules: [PreferenceRule]
@@ -177,10 +188,8 @@ struct AutoSorter: Sendable {
         // 认不出的不折腾已有归类。
         guard targetKind.isAutoMovable else { return nil }
 
-        // 敏感文件放错位置的纠正优先：这是唯一"明确错误"的强信号。
-        // 其余情况（例如用户手动把 pdf 放进图片）尊重现状，不擅自搬动。
-        let isSensitiveCorrection = targetKind == .safeBox
-        guard isSensitiveCorrection else { return nil }
+        // 只纠正高置信度的敏感文件；其余情况尊重现状，不擅自搬动。
+        guard targetKind == .safeBox, resolved.sensitiveHighConfidence else { return nil }
 
         return AutoSortDecision(
             fileID: filed.fileID,
@@ -200,7 +209,7 @@ struct AutoSorter: Sendable {
     private func resolveKind(
         file: FileRecord,
         preferenceRules: [PreferenceRule]
-    ) -> (kind: FileKind, sensitiveReason: String?) {
+    ) -> (kind: FileKind, sensitiveReason: String?, sensitiveHighConfidence: Bool) {
         resolveKind(
             forFileName: file.displayName,
             contentTypeIdentifier: file.contentTypeIdentifier,
@@ -216,79 +225,91 @@ struct AutoSorter: Sendable {
         forFileName name: String,
         contentTypeIdentifier: String?,
         preferenceRules: [PreferenceRule]
-    ) -> (kind: FileKind, sensitiveReason: String?) {
+    ) -> (kind: FileKind, sensitiveReason: String?, sensitiveHighConfidence: Bool) {
         let ext = (name as NSString).pathExtension.lowercased()
         for rule in preferenceRules where rule.isEnabled {
             switch rule.condition {
             case let .fileExtension(ruleExt):
                 if !ruleExt.isEmpty, ruleExt.lowercased() == ext,
                    let kind = FileKind.from(categoryID: rule.targetCategoryID) {
-                    return (kind, nil)
+                    return (kind, nil, false)
                 }
             case let .uniformType(identifier):
                 if contentTypeIdentifier == identifier,
                    let kind = FileKind.from(categoryID: rule.targetCategoryID) {
-                    return (kind, nil)
+                    return (kind, nil, false)
                 }
             }
+        }
+
+        // Keynote 演示文稿与 SSH/TLS 私钥共用 .key 扩展名，仅凭文件名分不清：
+        // 都不自动移动，留在原地等用户判断（私钥仍留在顶层，没有比以前更糟）。
+        if ext == "key" {
+            if let sensitive = sensitiveOverride(fileName: name), sensitive.highConfidence {
+                return (.safeBox, sensitive.reason, true)   // server.key、id_rsa.key 这类明确的私钥名
+            }
+            return (.unsorted, nil, false)
         }
 
         let kind = FileKindClassifier.kind(forFileName: name)
         // 敏感命中优先于扩展名：私钥、护照扫描、签证材料常常就是 .pdf/.csv/无扩展名，
         // 只按扩展名会把它们送进「文档」这种谁都可能点开的目录。
-        if let sensitiveReason = sensitiveOverrideReason(fileName: name) {
-            return (.safeBox, sensitiveReason)
+        if let sensitive = sensitiveOverride(fileName: name) {
+            return (.safeBox, sensitive.reason, sensitive.highConfidence)
         }
-        return (kind, nil)
+        return (kind, nil, false)
     }
 
     /// 敏感文件改判为「安全箱」。
     ///
     /// - Returns: 命中时返回给用户看的依据；未命中返回 nil。
-    private func sensitiveOverrideReason(fileName: String) -> String? {
-        // TODO: 内容级检测需要提取后的正文（`SensitiveContentDetector.detect(content:)`），
-        // 而 `AutoSorter` 是纯同步、无目录访问的判定层。内容检测属于后续一遍
-        // "已经拿到目录访问权"的流程（扫描后或归档前复核），不在这里读文件。
-        // 当前只传 content: nil，仅用文件名 + 扩展名信号：
-        // 已能覆盖 id_rsa、*.pem、签证材料.pdf、行程单.pdf、firefox-passwords-temporary.csv 等。
+    private func sensitiveOverride(fileName: String) -> (reason: String, highConfidence: Bool)? {
+        // 内容级检测需要提取后的正文（`SensitiveContentDetector.detect(content:)`），
+        // 而 `AutoSorter` 是纯同步、无目录访问的判定层，因此这里只用文件名 + 扩展名信号。
         let detection = SensitiveContentDetector.detect(fileName: fileName, content: nil)
         guard SensitiveContentDetector.shouldRouteToSafeBox(detection, fileName: fileName) else {
             return nil
         }
         let descriptions = detection.signals.map(\.description)
-        guard !descriptions.isEmpty else { return "看起来包含敏感内容" }
-        return descriptions.joined(separator: "、") + "，归入「安全箱」"
+        let reason = descriptions.isEmpty
+            ? "看起来包含敏感内容"
+            : descriptions.joined(separator: "、") + "，归入「安全箱」"
+        return (reason, detection.isHighConfidence)
     }
 
+    /// `decisions` 应已按文件筛好。
     private func activeSuppression(for file: FileRecord, decisions: [UserDecision]) -> DecisionKind? {
         let now = clock.now
-        for decision in decisions where decision.fileID == file.id {
+        for decision in decisions {
             switch decision.kind {
             case .ignore:
                 if decision.fileVersion.identity == file.version.identity { return .ignore }
             case .keep, .snooze:
-                guard decision.fileVersion == file.version else { continue }
+                // 用 matches 而不是 ==：旧状态文件的时间有 1 毫秒量级的往返误差。
+                guard decision.fileVersion.matches(file.version) else { continue }
                 if decision.isActive(at: now) { return decision.kind }
             }
         }
         return nil
     }
 
-    /// 文件是否已经"落定"，不再被写入。
+    /// 文件最早可以被整理的时刻。
     ///
-    /// 判定依据：
-    /// - 修改时间距今超过 `autoSortDelayHours`（默认 24 小时），且
-    /// - 首次被发现距今也超过同一阈值（避免刚装好应用就把老文件全清走时打断用户）。
+    /// 两个条件都要满足：
+    /// 1. 距最后一次修改已经过了等待时间（文件没在被写入）；
+    /// 2. 距被应用发现也过了等待时间。刚拷贝进来、移进来、从压缩包解出来的文件，
+    ///    修改时间可能是几个月前，只看 mtime 会让它们一进目录就被移走，而你可能正在用。
     ///
-    /// 用修改时间而非 firstSeenAt 是关键：firstSeenAt 是应用首次索引时间，
-    /// 首次安装时所有历史文件都会是"刚刚发现"。
-    private func isSettled(_ file: FileRecord) -> Bool {
-        let threshold = TimeInterval(max(1, thresholds.autoSortDelayHours)) * 3_600
-        let modifiedAge = clock.now.timeIntervalSince(file.version.modifiedAt)
-        guard modifiedAge >= threshold else { return false }
-        // 修改时间在未来（时区/时钟异常）：保守不动。
-        if modifiedAge < 0 { return false }
-        return true
+    /// 例外是「积压」：应用首次授权时目录里就已存在的文件，只看修改时间。
+    /// 否则新用户授权后要白等一个延迟才能看到整理效果。
+    private func settleTime(for file: FileRecord, delayMinutes: Int, backlogCutoff: Date?) -> Date {
+        let delay = TimeInterval(max(1, delayMinutes)) * 60
+        var ready = file.version.modifiedAt.addingTimeInterval(delay)
+        let isBacklog = backlogCutoff.map { file.firstSeenAt <= $0 } ?? false
+        if !isBacklog {
+            ready = max(ready, file.firstSeenAt.addingTimeInterval(delay))
+        }
+        return ready
     }
 
     private func reasonText(for kind: FileKind) -> String {

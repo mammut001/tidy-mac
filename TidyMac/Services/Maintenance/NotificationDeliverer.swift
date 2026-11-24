@@ -38,6 +38,12 @@ struct SystemNotificationDeliverer: NotificationDelivering {
     }
 }
 
+/// 隔离环境与演示用：不请求权限、不发通知。
+struct SilentNotifications: NotificationDelivering {
+    func requestAuthorization() async -> String? { "流程验证不请求通知权限" }
+    func deliverDigest(count: Int) async {}
+}
+
 /// 测试用。
 final class FakeNotificationDeliverer: NotificationDelivering, @unchecked Sendable {
     private let lock = NSLock()

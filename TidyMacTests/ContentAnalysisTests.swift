@@ -157,18 +157,10 @@ struct ContentAnalysisTests {
     }
 
     private func seedScan(_ model: AppModel) async throws {
-        let deadline = Date().addingTimeInterval(8)
         // 先等启动流程结束：它会自行触发一次扫描，不等就会与显式扫描交错。
-        while !model.isBootstrapped, Date() < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        await model.waitUntilIdle(timeout: 8)
         model.startScan()
-        while !model.isScanning, Date() < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        while model.isScanning, Date() < deadline {
-            try await Task.sleep(for: .milliseconds(30))
-        }
+        await model.waitUntilIdle(timeout: 8)
     }
 
     // MARK: FM01
@@ -370,6 +362,10 @@ struct ContentAnalysisTests {
         // 开启分析，让它在推理中。
         await model.setContentAnalysisEnabled(true)
         try await Task.sleep(for: .milliseconds(120))
+
+        // 之后的新一轮分析要很慢：否则扫描现在很快，新一轮分析会在断言之前合法完成，
+        // 断言就分不清「旧结果被丢弃」与「新结果已生效」。第一次调用已经在途，不受影响。
+        classifier.delayPerCall = 5
 
         // 立刻重新扫描，作废在途结果。
         model.startScan()

@@ -1,3 +1,5 @@
+#if DEV_TOOLS
+// 开发／验收探针：只在定义了 DEV_TOOLS 的构建（Debug）里编译，用户用的试用包不含这些代码。
 import Foundation
 import AppKit
 
@@ -125,3 +127,5 @@ enum ModelProbe {
         }
     }
 }
+
+#endif

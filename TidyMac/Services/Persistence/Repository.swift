@@ -8,7 +8,10 @@ import Darwin
 /// 带 `schemaVersion`，便于后续迁移。所有业务层对象都是值类型，
 /// 不跨 actor 传递引用类型实体。
 struct RepositorySnapshot: Codable, Sendable, Equatable {
-    static let currentSchemaVersion = 1
+    /// 版本 2：时间无损保存（直接存 Date 的浮点值）。
+    /// 版本 1：时间存成「毫秒」，往返后约 2.4% 的纳秒精度 mtime 不再与磁盘相等，
+    /// 导致重启后部分归档文件被误判为「已变化」而无法恢复。读取时仍兼容版本 1。
+    static let currentSchemaVersion = 2
 
     var schemaVersion: Int = RepositorySnapshot.currentSchemaVersion
     var grants: [DirectoryGrant] = []
@@ -96,7 +99,8 @@ protocol Repository: Sendable {
 
     /// 清除操作历史（与分析缓存分开调用）。
     func clearOperationHistory() async throws
-    /// 清除建议与分析缓存，保留操作历史（找回入口不能一起丢）。
+    /// 清除建议与分析缓存。保留操作历史（找回入口不能一起丢），
+    /// 也保留用户的保留／稍后／忽略选择：那是用户的意图，不是缓存。
     func clearSuggestionCache() async throws
     /// 重置全部业务数据。
     func resetAll() async throws
@@ -187,26 +191,31 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
     private let lock = NSLock()
     private var cache: RepositorySnapshot
 
+    /// 启动时读取状态遇到问题（文件损坏或来自更新版本）的说明。nil 表示一切正常。
+    /// 界面据此提示用户，而不是悄悄从空白状态重新开始。
+    let loadNotice: String?
+
+    /// 版本 2 起使用 Date 的默认编码（浮点秒数，Swift 以可无损往返的最短形式输出）。
     private let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        encoder.dateEncodingStrategy = .millisecondsSince1970
         return encoder
-    }()
-
-    private let decoder: JSONDecoder = {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .millisecondsSince1970
-        return decoder
     }()
 
     init(fileURL: URL) {
         self.fileURL = fileURL
-        cache = Self.load(from: fileURL)
+        let loaded = Self.load(from: fileURL)
+        cache = loaded.snapshot
+        loadNotice = loaded.notice
     }
 
     /// 默认位置：应用容器内的 Application Support。
     static func defaultFileURL() throws -> URL {
+        // 开发验证可用 TIDYMAC_STATE_DIR 把状态指到临时目录，避免碰真实状态。
+        if let override = ProcessInfo.processInfo.environment["TIDYMAC_STATE_DIR"], !override.isEmpty {
+            return URL(fileURLWithPath: override, isDirectory: true)
+                .appendingPathComponent("state.json", isDirectory: false)
+        }
         let directory = try FileManager.default.url(
             for: .applicationSupportDirectory,
             in: .userDomainMask,
@@ -220,19 +229,36 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
 
     init() throws {
         self.fileURL = try Self.defaultFileURL()
-        cache = Self.load(from: fileURL)
+        let loaded = Self.load(from: fileURL)
+        cache = loaded.snapshot
+        loadNotice = loaded.notice
     }
 
-    private static func load(from url: URL) -> RepositorySnapshot {
-        guard let data = try? Data(contentsOf: url) else { return RepositorySnapshot() }
-        guard let snapshot = try? JSONDecoder.milliseconds.decode(RepositorySnapshot.self, from: data) else {
-            // 损坏的数据不静默覆盖：改名保留一份，让用户还能找回日志。
-            let backup = url.deletingLastPathComponent()
-                .appendingPathComponent("state-corrupt-\(Int(Date().timeIntervalSince1970)).json")
-            try? FileManager.default.copyItem(at: url, to: backup)
-            return RepositorySnapshot()
+    private static func load(from url: URL) -> (snapshot: RepositorySnapshot, notice: String?) {
+        guard let data = try? Data(contentsOf: url) else { return (RepositorySnapshot(), nil) }
+
+        // 先只读版本号，决定用哪种时间格式解码。没有版本号的当作版本 1。
+        struct Header: Decodable { var schemaVersion: Int? }
+        let version = (try? JSONDecoder().decode(Header.self, from: data))?.schemaVersion ?? 1
+        let decoder = JSONDecoder()
+        if version <= 1 { decoder.dateDecodingStrategy = .millisecondsSince1970 }
+
+        if var snapshot = try? decoder.decode(RepositorySnapshot.self, from: data) {
+            // 内存中升级到当前版本，下一次写入就是新格式。
+            snapshot.schemaVersion = RepositorySnapshot.currentSchemaVersion
+            RepositoryRules.compact(&snapshot, now: Date())
+            return (snapshot, nil)
         }
-        return snapshot
+
+        // 无法读取的数据不静默覆盖：先备份，并明确告诉用户，而不是悄悄从空白状态重新开始
+        // （那会让整理记录和找回入口无声无息地消失）。
+        let backupName = "state-unreadable-\(Int(Date().timeIntervalSince1970)).json"
+        let backup = url.deletingLastPathComponent().appendingPathComponent(backupName)
+        let copied = (try? FileManager.default.copyItem(at: url, to: backup)) != nil
+        let notice = copied
+            ? "整理记录文件无法读取，已另存为 \(backupName)，现在从空白状态开始。你的文件没有被改动，旧记录可从备份找回。"
+            : "整理记录文件无法读取，且备份失败，现在从空白状态开始。你的文件没有被改动。"
+        return (RepositorySnapshot(), notice)
     }
 
     // MARK: 读取
@@ -275,59 +301,19 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
         vanishedFileIDs: [UUID]
     ) async throws {
         try mutate { snapshot in
-            var byPath = Dictionary(
-                uniqueKeysWithValues: snapshot.files
-                    .filter { $0.grantID == grantID }
-                    .map { ($0.relativePath, $0) }
+            RepositoryRules.applyScan(
+                grantID: grantID,
+                discovered: discovered,
+                vanishedFileIDs: vanishedFileIDs,
+                in: &snapshot
             )
-
-            for record in discovered {
-                if let existing = byPath[record.relativePath] {
-                    var merged = existing
-                    merged.version = record.version
-                    merged.byteCount = record.byteCount
-                    merged.contentTypeIdentifier = record.contentTypeIdentifier
-                    merged.displayName = record.displayName
-                    merged.lastSeenAt = record.lastSeenAt
-                    merged.isPresentAtSource = true
-                    // firstSeenAt 保留原值，刷新不得覆盖。
-                    if merged.isArchived == false {
-                        merged.archivedRelativePath = nil
-                    }
-                    byPath[record.relativePath] = merged
-                } else {
-                    byPath[record.relativePath] = record
-                }
-            }
-
-            for id in vanishedFileIDs {
-                if let key = byPath.first(where: { $0.value.id == id })?.key,
-                   var record = byPath[key] {
-                    record.isPresentAtSource = false
-                    byPath[key] = record
-                }
-            }
-
-            let others = snapshot.files.filter { $0.grantID != grantID }
-            snapshot.files = others + byPath.values.sorted { $0.relativePath < $1.relativePath }
         }
     }
 
     func saveSuggestions(_ suggestions: [Suggestion]) async throws {
         guard !suggestions.isEmpty else { return }
         try mutate { snapshot in
-            let newIDs = Set(suggestions.map(\.id))
-            let affectedFileIDs = Set(suggestions.map(\.fileID))
-            // 同文件同版本的旧活动建议标记为 superseded。
-            for index in snapshot.suggestions.indices {
-                let existing = snapshot.suggestions[index]
-                guard affectedFileIDs.contains(existing.fileID),
-                      !newIDs.contains(existing.id),
-                      existing.status == .active
-                else { continue }
-                snapshot.suggestions[index].status = .superseded
-            }
-            snapshot.suggestions.append(contentsOf: suggestions)
+            RepositoryRules.applySuggestions(suggestions, in: &snapshot)
         }
     }
 
@@ -433,8 +419,9 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
 
     func clearSuggestionCache() async throws {
         try mutate { snapshot in
+            // 只清建议。保留／稍后／忽略是用户的意图，不是缓存；
+            // 之前一并删除，会让用户「始终忽略」的文件在下一次自动整理时被移走。
             snapshot.suggestions.removeAll()
-            snapshot.decisions.removeAll()
         }
     }
 
@@ -458,6 +445,104 @@ enum PersistenceError: Error, Equatable {
 /// 抽成一处是为了保证 FileBackedRepository 与 InMemoryRepository 行为一致：
 /// 否则测试通过的规则可能在真实仓储里不同。
 enum RepositoryRules {
+    /// 合并一次扫描结果。两个仓储实现共用，避免行为分叉。
+    ///
+    /// 关键语义：**同一路径但文件身份不同，是另一个文件**（例如整理走 `invoice.pdf` 之后
+    /// 又下载了一份同名文件），新记录不能继承旧记录的 ID、首次发现时间和「已归档」标记。
+    /// 之前继承了「已归档」标记，导致这份新文件既不出现在整理窗口、也不会被自动整理。
+    /// 身份相同则是同一个文件：它回到了原位（比如被用户从分类目录拿了回来），不再算已归档。
+    static func applyScan(
+        grantID: UUID,
+        discovered: [FileRecord],
+        vanishedFileIDs: [UUID],
+        in snapshot: inout RepositorySnapshot
+    ) {
+        // 不用 Dictionary(uniqueKeysWithValues:)：状态里万一出现同路径的重复记录，那会直接崩溃。
+        var byPath: [String: FileRecord] = [:]
+        for file in snapshot.files where file.grantID == grantID {
+            byPath[file.relativePath] = file
+        }
+
+        var replacedIDs: Set<UUID> = []
+        for record in discovered {
+            if let existing = byPath[record.relativePath],
+               existing.version.identity == record.version.identity {
+                var merged = existing
+                merged.version = record.version
+                merged.byteCount = record.byteCount
+                merged.contentTypeIdentifier = record.contentTypeIdentifier
+                merged.displayName = record.displayName
+                merged.lastSeenAt = record.lastSeenAt
+                merged.isPresentAtSource = true
+                // firstSeenAt 保留原值，刷新不得覆盖。
+                merged.archivedRelativePath = nil
+                byPath[record.relativePath] = merged
+            } else {
+                if let existing = byPath[record.relativePath] {
+                    replacedIDs.insert(existing.id)
+                }
+                byPath[record.relativePath] = record
+            }
+        }
+
+        let vanished = Set(vanishedFileIDs)
+        if !vanished.isEmpty {
+            for (key, record) in byPath where vanished.contains(record.id) {
+                var gone = record
+                gone.isPresentAtSource = false
+                byPath[key] = gone
+            }
+        }
+
+        let others = snapshot.files.filter { $0.grantID != grantID }
+        snapshot.files = others + byPath.values.sorted { $0.relativePath < $1.relativePath }
+
+        if !replacedIDs.isEmpty {
+            snapshot.suggestions.removeAll { replacedIDs.contains($0.fileID) }
+        }
+        // 已经不在原位的文件（被整理走、被删除）留着建议没有任何用途：界面只展示在原位且未归档的文件。
+        // 不清的话，每个出现过的文件都会永久留下一条，状态文件随文件总数线性增长。
+        let present = Set(snapshot.files.lazy.filter { $0.isPresentAtSource && !$0.isArchived }.map(\.id))
+        snapshot.suggestions.removeAll { !present.contains($0.fileID) }
+        compact(&snapshot, now: Date())
+    }
+
+    /// 清理不再有用的旧数据，让状态文件不随使用时间无限变大。
+    ///
+    /// 每次变更都要把整个状态文件重写并 fsync；自动整理一年下来会有上万条记录，
+    /// 每个被移动的文件至少落盘 3 次，状态文件一大，整理就会越来越慢。
+    ///
+    /// 只清理「已完全成功、且早已结束」的计划：它们的每个条目在 `records` 里都有对应记录，
+    /// 历史查询与恢复入口都读 `records`，不读计划。仍在运行、待核对、或带问题结束的计划一律保留，
+    /// 启动核对与「需要核对」的提示依赖它们。
+    static func compact(_ snapshot: inout RepositorySnapshot, now: Date, planRetention: TimeInterval = 30 * 86_400) {
+        let cutoff = now.addingTimeInterval(-planRetention)
+        snapshot.plans.removeAll { plan in
+            guard plan.status == .completed, let finished = plan.finishedAt else { return false }
+            return finished < cutoff
+        }
+    }
+
+    /// 保存新建议：同文件的旧活动建议先作废，再清掉所有已作废的。
+    ///
+    /// 界面只读取 active 的建议，作废的没有任何用途。以前从不清理，每次扫描给每个文件
+    /// 多追加一条（实测 96 个文件对应 1,264 条建议，92% 已作废），而每次落盘都要整文件重写。
+    static func applySuggestions(_ suggestions: [Suggestion], in snapshot: inout RepositorySnapshot) {
+        guard !suggestions.isEmpty else { return }
+        let newIDs = Set(suggestions.map(\.id))
+        let affectedFileIDs = Set(suggestions.map(\.fileID))
+        for index in snapshot.suggestions.indices {
+            let existing = snapshot.suggestions[index]
+            guard affectedFileIDs.contains(existing.fileID),
+                  !newIDs.contains(existing.id),
+                  existing.status == .active
+            else { continue }
+            snapshot.suggestions[index].status = .superseded
+        }
+        snapshot.suggestions.append(contentsOf: suggestions)
+        snapshot.suggestions.removeAll { $0.status == .superseded }
+    }
+
     /// 条件提交模型增强建议。
     ///
     /// 全部检查在同一次事务中进行，中间没有 await 窗口。
@@ -549,50 +634,19 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
 
     func applyScanResult(grantID: UUID, discovered: [FileRecord], vanishedFileIDs: [UUID]) async throws {
         try mutate { snapshot in
-            var byPath = Dictionary(
-                uniqueKeysWithValues: snapshot.files
-                    .filter { $0.grantID == grantID }
-                    .map { ($0.relativePath, $0) }
+            RepositoryRules.applyScan(
+                grantID: grantID,
+                discovered: discovered,
+                vanishedFileIDs: vanishedFileIDs,
+                in: &snapshot
             )
-            for record in discovered {
-                if let existing = byPath[record.relativePath] {
-                    var merged = existing
-                    merged.version = record.version
-                    merged.byteCount = record.byteCount
-                    merged.contentTypeIdentifier = record.contentTypeIdentifier
-                    merged.displayName = record.displayName
-                    merged.lastSeenAt = record.lastSeenAt
-                    merged.isPresentAtSource = true
-                    byPath[record.relativePath] = merged
-                } else {
-                    byPath[record.relativePath] = record
-                }
-            }
-            for id in vanishedFileIDs {
-                if let key = byPath.first(where: { $0.value.id == id })?.key, var record = byPath[key] {
-                    record.isPresentAtSource = false
-                    byPath[key] = record
-                }
-            }
-            let others = snapshot.files.filter { $0.grantID != grantID }
-            snapshot.files = others + byPath.values.sorted { $0.relativePath < $1.relativePath }
         }
     }
 
     func saveSuggestions(_ suggestions: [Suggestion]) async throws {
         guard !suggestions.isEmpty else { return }
         try mutate { snapshot in
-            let newIDs = Set(suggestions.map(\.id))
-            let affectedFileIDs = Set(suggestions.map(\.fileID))
-            for index in snapshot.suggestions.indices {
-                let existing = snapshot.suggestions[index]
-                guard affectedFileIDs.contains(existing.fileID),
-                      !newIDs.contains(existing.id),
-                      existing.status == .active
-                else { continue }
-                snapshot.suggestions[index].status = .superseded
-            }
-            snapshot.suggestions.append(contentsOf: suggestions)
+            RepositoryRules.applySuggestions(suggestions, in: &snapshot)
         }
     }
 
@@ -690,7 +744,6 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
     func clearSuggestionCache() async throws {
         try mutate { snapshot in
             snapshot.suggestions.removeAll()
-            snapshot.decisions.removeAll()
         }
     }
 

@@ -106,12 +106,12 @@ struct AutoSorterTests {
         let clock = MutableDateProvider(start)
         let sorter = AutoSorter(clock: clock)
         let grantID = UUID()
-        // 1 小时前修改，未过 24 小时缓冲。
+        // 10 分钟前修改并发现，未过默认的 60 分钟等待。
         let file = makeFile(
             name: "just-downloaded.pdf",
             grantID: grantID,
-            firstSeenAt: start.addingTimeInterval(-3600),
-            modifiedAt: start.addingTimeInterval(-3600)
+            firstSeenAt: start.addingTimeInterval(-600),
+            modifiedAt: start.addingTimeInterval(-600)
         )
 
         let decisions = sorter.evaluate(
@@ -394,18 +394,10 @@ struct AutoSortIntegrationTests {
         )
     }
 
+    /// 等到启动完成、所有扫描（含扫描后的自动整理）都结束。
+    /// 不再靠「观察到 isScanning 变 true」：扫描很快时轮询根本看不到它，会白等到超时。
     private func waitForScan(_ model: AppModel, timeout: TimeInterval = 10) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        // 先等启动流程结束：它会自行触发一次扫描，不等就会与显式扫描交错。
-        while !model.isBootstrapped, Date() < deadline {
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        while !model.isScanning, Date() < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        while model.isScanning, Date() < deadline {
-            try await Task.sleep(for: .milliseconds(30))
-        }
+        await model.waitUntilIdle(timeout: timeout)
     }
 
     @Test("开启自动整理后，旧文件按类型移入分类目录")
@@ -536,7 +528,7 @@ struct AutoSortIntegrationTests {
         #expect(directory.exists("文档/already.pdf"))
     }
 
-    @Test("目标同名时不覆盖，文件留在原处")
+    @Test("目标同名时不覆盖，新文件加后缀归位，两份内容都在")
     func nameConflictDoesNotOverwrite() async throws {
         let directory = try TestDirectory(name: "conflict-\(UUID().uuidString)")
         defer { directory.cleanup() }
@@ -560,8 +552,9 @@ struct AutoSortIntegrationTests {
 
         // 已有文件内容不被覆盖。
         #expect(directory.contents(of: "文档/report.pdf") == "existing")
-        // 新文件仍在顶层，等内容被跳过。
-        #expect(directory.exists("report.pdf"))
+        // 新文件不再因为重名永远卡在顶层：加「 (2)」后归位，两份内容都在。
+        #expect(!directory.exists("report.pdf"))
+        #expect(directory.contents(of: "文档/report (2).pdf") == "new-content")
     }
 
     @Test("敏感文件被移入安全箱目录")

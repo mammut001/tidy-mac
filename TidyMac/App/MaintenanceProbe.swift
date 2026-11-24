@@ -1,3 +1,5 @@
+#if DEV_TOOLS
+// 开发／验收探针：只在定义了 DEV_TOOLS 的构建（Debug）里编译，用户用的试用包不含这些代码。
 import Foundation
 import AppKit
 
@@ -107,3 +109,5 @@ enum MaintenanceProbe {
         print("    说明：这里只读取，不替用户注册登录项")
     }
 }
+
+#endif

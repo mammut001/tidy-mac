@@ -1,0 +1,125 @@
+import AppKit
+import Foundation
+import SwiftUI
+import Testing
+@testable import TidyMac
+
+/// 把界面渲染成 PNG，供人工查看版式。
+///
+/// 只在设置了环境变量 `TIDYMAC_SNAPSHOT_DIR` 时输出（xcodebuild 用 `TEST_RUNNER_` 前缀传入）；
+/// 平时这些测试什么也不做，不影响速度。它不是像素比对，只是「亲眼看一下」的工具。
+@MainActor
+@Suite("界面快照（需设置 TIDYMAC_SNAPSHOT_DIR 才输出）")
+struct SnapshotTests {
+    private var outputDirectory: URL? {
+        ProcessInfo.processInfo.environment["TIDYMAC_SNAPSHOT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
+
+    private func render<Content: View>(_ view: Content, name: String, width: CGFloat, height: CGFloat? = nil, dark: Bool = false) {
+        guard let directory = outputDirectory else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let wrapped = view
+            .background(Color(nsColor: .windowBackgroundColor))
+            .environment(\.colorScheme, dark ? .dark : .light)
+        let hosting = NSHostingView(rootView: wrapped)
+        hosting.frame = NSRect(x: 0, y: 0, width: width, height: height ?? 10)
+        let fitted = height ?? max(hosting.fittingSize.height, 40)
+        let size = NSSize(width: width, height: fitted)
+
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentView = hosting
+        hosting.frame = NSRect(origin: .zero, size: size)
+        hosting.layoutSubtreeIfNeeded()
+
+        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return }
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        if let png = rep.representation(using: .png, properties: [:]) {
+            try? png.write(to: directory.appendingPathComponent("\(name).png"))
+        }
+    }
+
+    private func makeModel(_ settings: AppSettings) -> AppModel {
+        AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: UnavailableClassifier(),
+            extractor: DocumentTextExtractor(),
+            settingsStore: InMemorySettingsStore(settings),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+    }
+
+    private func populatedDirectory() throws -> TestDirectory {
+        let directory = try TestDirectory(name: "snapshot-\(UUID().uuidString)")
+        for name in ["Project_presentation_final_version.pptx", "Project_presentation_final_version 1.pptx",
+                     "obs-studio-33.0.2-macos-apple.dmg", "batch3-all-files.zip", "lecture-recording.mp4",
+                     "photo.png", "invoice_oct.pdf"] {
+            try directory.writeFile(name, daysAgo: 30)
+        }
+        // 刚下载的：还要等。认不出类型的：不会动。
+        try directory.writeFile("report-draft.pdf", daysAgo: 0)
+        try directory.writeFile("subtitles.srt", daysAgo: 30)
+        return directory
+    }
+
+    @Test("菜单栏面板：未授权")
+    func panelWithoutGrant() {
+        let model = makeModel(.default)
+        render(MenuBarPanel().environment(model), name: "panel-1-no-grant", width: 360)
+    }
+
+    @Test("菜单栏面板：授权后、还没选择是否自动整理")
+    func panelAwaitingChoice() async throws {
+        let directory = try populatedDirectory()
+        defer { directory.cleanup() }
+        let model = makeModel(.default)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await model.waitUntilIdle()
+        render(MenuBarPanel().environment(model), name: "panel-2-choice-card", width: 360)
+        render(MenuBarPanel().environment(model), name: "panel-2-choice-card-dark", width: 360, dark: true)
+    }
+
+    @Test("菜单栏面板、设置、整理窗口：自动整理已开启")
+    func enabledState() async throws {
+        let directory = try populatedDirectory()
+        defer { directory.cleanup() }
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        let model = makeModel(settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await model.waitUntilIdle()
+        render(MenuBarPanel().environment(model), name: "panel-3-enabled", width: 360)
+        render(MenuBarPanel().environment(model), name: "panel-3-enabled-dark", width: 360, dark: true)
+        render(SettingsWindow().environment(model), name: "settings-general", width: 560, height: 560)
+        render(ReviewWindow().environment(model), name: "review-window", width: 1_000, height: 640)
+        render(HistoryWindow().environment(model), name: "history-window", width: 720, height: 420)
+    }
+
+    @Test("菜单栏面板：已暂停")
+    func pausedState() async throws {
+        let directory = try populatedDirectory()
+        defer { directory.cleanup() }
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        let model = makeModel(settings)
+        await model.authorize(url: directory.root)
+        await model.setPaused(true)
+        render(MenuBarPanel().environment(model), name: "panel-4-paused", width: 360)
+    }
+
+    @Test("使用说明")
+    func gettingStarted() {
+        render(GettingStartedView(), name: "help", width: 580, height: 900)
+    }
+}

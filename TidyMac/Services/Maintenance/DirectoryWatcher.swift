@@ -50,10 +50,11 @@ final class FSEventsDirectoryWatcher: DirectoryWatching, @unchecked Sendable {
     func start(root: URL, handler: @escaping @Sendable (WatchEvent) -> Void) {
         stop()
 
-        // 必须解析符号链接：/var → /private/var、/tmp → /private/tmp。
+        // 必须取真实路径：/var → /private/var、/tmp → /private/tmp。
         // FSEvents 回调返回的是真实路径，若用未解析的路径构造相对路径会全部不匹配。
-        let resolved = root.resolvingSymlinksInPath().standardizedFileURL
-        let path = resolved.path
+        // 注意不能用 `URL.resolvingSymlinksInPath()`：它会把 /private/var 反过来「缩短」成 /var，
+        // 与 FSEvents 返回的路径正好对不上（以前在沙盒容器路径下测过所以没发现）。
+        let path = Self.canonicalPath(of: root)
         let context = WatchContext(rootPath: path, handler: handler)
 
         // 通过 Unmanaged 传递上下文，由 stream 持有；stop() 时释放。
@@ -94,6 +95,16 @@ final class FSEventsDirectoryWatcher: DirectoryWatching, @unchecked Sendable {
             stream = created
             rootPath = path
         }
+    }
+
+    /// 真实（规范化）路径，与 FSEvents 回调给出的路径一致。
+    static func canonicalPath(of url: URL) -> String {
+        let standardized = url.standardizedFileURL.path
+        if let resolved = realpath(standardized, nil) {
+            defer { free(resolved) }
+            return String(cString: resolved)
+        }
+        return standardized
     }
 
     func stop() {
@@ -175,7 +186,20 @@ final class WatchContext: @unchecked Sendable {
             return String(absolute.dropFirst(normalizedRoot.count))
         }
         if absolute == root { return "" }
+
+        // /var 与 /private/var 是同一个位置（/tmp、/etc 同理），不同来源给出的路径可能一个带一个不带。
+        // 对不上时结果会是一条绝对路径，上层会把它当成「深层路径」忽略，文件就不会被整理。
+        let strippedAbsolute = withoutPrivatePrefix(absolute)
+        let strippedRoot = withoutPrivatePrefix(normalizedRoot)
+        if strippedAbsolute.hasPrefix(strippedRoot) {
+            return String(strippedAbsolute.dropFirst(strippedRoot.count))
+        }
+        if strippedAbsolute == withoutPrivatePrefix(root) { return "" }
         return absolute
+    }
+
+    private static func withoutPrivatePrefix(_ path: String) -> String {
+        path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : path
     }
 }
 

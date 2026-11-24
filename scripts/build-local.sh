@@ -9,23 +9,35 @@ bundle_id="com.example.TidyMac.dev"
 derived="build/RunDerivedData"
 app_name="Tidy Mac.app"
 manifest_name="LOCAL-BUILD.json"
-if [[ "${1:-}" == "--validation" ]]; then
-    bundle_id="com.example.TidyMac.m6validation"
-    derived="build/M6ValidationDerivedData"
-    app_name="Tidy Mac Validation.app"
-    manifest_name="VALIDATION-BUILD.json"
-    shift
-fi
-if [[ $# -ne 0 ]]; then
-    echo 'Usage: bash scripts/build-local.sh [--validation]' >&2
-    exit 2
-fi
+# 试用包默认不含开发探针（--tech-spike / --dev-flow / --autosort-demo …）：
+# 它们会读写指定目录，不该出现在用户日常运行的应用里。需要时加 --dev。
+compilation_conditions="DEBUG"
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --validation)
+            bundle_id="com.example.TidyMac.m6validation"
+            derived="build/M6ValidationDerivedData"
+            app_name="Tidy Mac Validation.app"
+            manifest_name="VALIDATION-BUILD.json"
+            shift
+            ;;
+        --dev)
+            compilation_conditions="DEBUG DEV_TOOLS"
+            shift
+            ;;
+        *)
+            echo 'Usage: bash scripts/build-local.sh [--validation] [--dev]' >&2
+            exit 2
+            ;;
+    esac
+done
 
 mkdir -p build
 build_log="build/${manifest_name%.json}.log"
 if ! xcodebuild -project TidyMac.xcodeproj -scheme TidyMac -configuration Debug \
     -destination 'platform=macOS' -derivedDataPath "$derived" \
-    "PRODUCT_BUNDLE_IDENTIFIER=$bundle_id" build > "$build_log" 2>&1; then
+    "PRODUCT_BUNDLE_IDENTIFIER=$bundle_id" \
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS=$compilation_conditions" build > "$build_log" 2>&1; then
     tail -60 "$build_log"
     exit 1
 fi

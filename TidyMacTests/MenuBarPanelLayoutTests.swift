@@ -76,11 +76,9 @@ struct MenuBarPanelLayoutTests {
         await model.authorize(url: directory.root)
         model.startScan()
 
-        let deadline = Date().addingTimeInterval(10)
-        while !model.isBootstrapped, Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
-        while !model.isScanning, Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
-        while model.isScanning, Date() < deadline { try? await Task.sleep(for: .milliseconds(30)) }
-        try? await Task.sleep(for: .milliseconds(500))
+        // 这个模型不会自动启动（automaticallyBootstrap: false），以前这里的
+        // `while !model.isBootstrapped` 永远等不到，白白空等满 10 秒。
+        await model.waitUntilIdle(timeout: 10)
 
         let size = measure(model)
         print("[面板尺寸] 已授权+记录：\(Int(size.width)) × \(Int(size.height)) pt，记录 \(model.records.count) 条")

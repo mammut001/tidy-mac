@@ -3,11 +3,21 @@ import Foundation
 /// 敏感文件检测（不依赖本地模型）。
 ///
 /// 为什么先做这一层：本地模型在当前机器上不可用（`modelNotReady`），
-/// 但"识别 SSH 私钥、护照、签证、身份证"这类判断有很强的确定性特征，
-/// 用文件头、扩展名和少量关键词就能可靠识别，且**永远不会误判成普通文档**。
+/// 但"识别 SSH 私钥、护照、签证、密码导出"这类判断有很强的确定性特征，
+/// 用扩展名、文件头和少量关键词就能可靠识别。
 ///
 /// 这一层优先于模型：即使模型可用，命中敏感特征的内容也不送给模型，
 /// 避免把私钥正文写进推理上下文。
+///
+/// ## 匹配原则（吸取了一次误判教训）
+///
+/// 早期版本用「文件名包含子串」判断，`t4`、`w2`、`i20`、`coe`、`visa` 这类短词会误伤
+/// `Report4.pdf`、`view2.png`、`wifi2023.pdf`，`.key` 扩展名还会把 Keynote 演示文稿当成私钥。
+/// 现在的规则：
+/// - 英文关键词按「词」匹配（以非字母数字分隔），`report4` 不会命中 `t4`；
+/// - 凭证类（密码导出、云凭证）还要求扩展名像数据文件，`Password Guide.pdf` 不算；
+/// - 证件／签证／财务类要求扩展名像扫描件或文档，且文件名不含「指南／模板」等参考资料标记；
+/// - 只宁可漏判、不要误判：被误送进「安全箱」的普通文件，用户会再也找不到它。
 enum SensitiveContentDetector {
 
     enum Signal: String, Sendable, Equatable {
@@ -19,6 +29,7 @@ enum SensitiveContentDetector {
         case identityDocument
         case financialRecord
         case visaOrImmigration
+        case medicalRecord
 
         /// 给用户看的一句话依据。不含原文片段。
         var description: String {
@@ -31,6 +42,17 @@ enum SensitiveContentDetector {
             case .identityDocument: "看起来是身份或证件文件"
             case .financialRecord: "包含银行或支付记录"
             case .visaOrImmigration: "看起来是签证或出入境材料"
+            case .medicalRecord: "看起来是医疗记录"
+            }
+        }
+
+        /// 高置信度：私钥、证书、凭证、密码导出。拿到就能登录或冒充，且几乎不会是普通文档。
+        var isHighConfidence: Bool {
+            switch self {
+            case .sshPrivateKey, .pgpPrivateKey, .certificateBundle, .cloudCredential, .passwordExport:
+                true
+            case .identityDocument, .financialRecord, .visaOrImmigration, .medicalRecord:
+                false
             }
         }
     }
@@ -42,37 +64,79 @@ enum SensitiveContentDetector {
         var score: Int
 
         var isSensitive: Bool { !signals.isEmpty }
+        /// 是否包含高置信度信号。对已经归好类的文件做「纠正」时只采信高置信度信号。
+        var isHighConfidence: Bool { signals.contains { $0.isHighConfidence } }
     }
 
-    // MARK: 文件名特征
+    // MARK: 规则表
 
-    /// 文件名中直接暴露敏感用途的关键词（中英文）。
-    static let sensitiveNameKeywords: [String] = [
-        // 凭证类
-        "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "privatekey", "private-key",
-        "private_key", "ssh key", "sshkey", "keystore", "truststore", ".p12", ".pfx",
-        "credentials", "credential", "secret", "secrets", ".env", "accesskey",
-        // 密码导出：浏览器与密码管理器的导出文件名几乎都带这个。
-        "password", "passwords", "密码", "keychain", "1password", "lastpass", "bitwarden",
-        // 身份证件
-        "passport", "护照", "身份证", "idcard", "id-card", "id_card",
-        "驾照", "driverlicense", "driver-license", "驾照",
-        // 签证移民
-        "visa", "签证", "i20", "i-20", "ds160", "ds-160", "出入境", "行程单",
-        "study permit", "学签", "work permit", "工签", "coe", "cas letter",
-        "admission", "录取", "在职证明", "employment letter",
-        // 财务
-        "bank statement", "对账单", "流水", "支付交易", "payment record",
-        "tax return", "报税", "w2", "t4", "工资单", "payslip",
-        // 其他
-        "出生证明", "birth certificate", "结婚证", "marriage certificate",
-        "medical record", "病历", "诊断",
-    ]
-
-    /// 密钥类扩展名：几乎必然是敏感文件。
+    /// 私钥、证书、凭证库的扩展名：几乎必然敏感。
+    ///
+    /// 刻意不含 `key`（Keynote 演示文稿也用 .key）和 `asc`（AsciiDoc、公开签名也用）。
     static let sensitiveExtensions: Set<String> = [
-        "pem", "key", "p12", "pfx", "jks", "keystore", "ppk", "asc", "gpg", "pgp",
+        "pem", "p12", "pfx", "jks", "keystore", "ppk", "kdbx", "gpg", "pgp",
     ]
+
+    /// 像"扫描件或文档"的扩展名。证件／签证／财务类关键词只在这些扩展名上生效，
+    /// `passport.js`、`visa.py` 这类代码文件不算。
+    private static let documentExtensions: Set<String> = [
+        "pdf", "jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "webp",
+        "doc", "docx", "pages",
+    ]
+
+    /// 像"数据文件"的扩展名。密码导出、云凭证关键词只在这些扩展名上生效。
+    private static let dataExtensions: Set<String> = [
+        "csv", "json", "txt", "xml", "1pux", "1pif", "xlsx", "xls", "numbers",
+        "kdbx", "ini", "yaml", "yml", "cfg", "conf", "env",
+    ]
+
+    /// 文件名里出现这些词，说明是参考资料或模板，而不是本人的材料。
+    private static let referenceTokens: Set<String> = [
+        "guide", "template", "sample", "example", "tutorial", "demo", "howto",
+    ]
+    private static let referenceSubstrings: [String] = ["攻略", "指南", "模板", "示例", "教程", "说明书"]
+
+    // 以下关键词都以小写、已分词的形式给出。
+
+    private static let keyFilePhrases: [[String]] = [
+        ["id", "rsa"], ["id", "ed25519"], ["id", "ecdsa"], ["id", "dsa"],
+        ["private", "key"], ["ssh", "key"],
+    ]
+    private static let keyFileTokens: Set<String> = ["privatekey", "sshkey"]
+    private static let keystoreTokens: Set<String> = ["keystore", "truststore"]
+
+    private static let passwordTokens: Set<String> = [
+        "password", "passwords", "1password", "lastpass", "bitwarden", "keychain",
+    ]
+    private static let passwordSubstrings: [String] = ["密码"]
+    private static let passwordFalseFriends: [String] = ["密码学"]
+
+    private static let credentialTokens: Set<String> = ["credentials", "credential", "accesskey", "secrets"]
+
+    private static let identityTokens: Set<String> = ["passport", "idcard"]
+    private static let identityPhrases: [[String]] = [
+        ["id", "card"], ["driver", "license"], ["driving", "licence"],
+        ["birth", "certificate"], ["marriage", "certificate"],
+    ]
+    private static let identitySubstrings: [String] = ["护照", "身份证", "驾照", "出生证明", "结婚证"]
+
+    private static let immigrationTokens: Set<String> = ["visa", "ds160", "sevis"]
+    private static let immigrationPhrases: [[String]] = [
+        ["ds", "160"], ["i", "20"], ["study", "permit"], ["work", "permit"],
+        ["cas", "letter"], ["employment", "letter"],
+    ]
+    private static let immigrationSubstrings: [String] = [
+        "签证", "出入境", "行程单", "学签", "工签", "在职证明", "录取通知",
+    ]
+
+    private static let financialTokens: Set<String> = ["w2", "t4", "payslip", "paystub"]
+    private static let financialPhrases: [[String]] = [
+        ["w", "2"], ["bank", "statement"], ["tax", "return"], ["payment", "record"],
+    ]
+    private static let financialSubstrings: [String] = ["对账单", "银行流水", "支付交易", "工资单", "报税"]
+
+    private static let medicalPhrases: [[String]] = [["medical", "record"]]
+    private static let medicalSubstrings: [String] = ["病历", "诊断证明"]
 
     // MARK: 内容特征
 
@@ -104,82 +168,86 @@ enum SensitiveContentDetector {
     static func detect(fileName: String, content: String?) -> Detection {
         var signals: Set<Signal> = []
         var score = 0
+        func add(_ signal: Signal, _ points: Int) {
+            signals.insert(signal)
+            score += points
+        }
 
         let lowerName = fileName.lowercased()
         let ext = (fileName as NSString).pathExtension.lowercased()
+        let words = tokens(of: lowerName)
+        let isReference = !referenceTokens.isDisjoint(with: words)
+            || referenceSubstrings.contains { lowerName.contains($0) }
 
-        // 1. 扩展名强信号
+        // 1. 扩展名：私钥、证书、密码库。
         if sensitiveExtensions.contains(ext) {
             switch ext {
-            case "pem", "key", "ppk":
-                signals.insert(.sshPrivateKey)
-                score += 6
-            case "p12", "pfx", "jks", "keystore":
-                signals.insert(.certificateBundle)
-                score += 6
-            case "asc", "gpg", "pgp":
-                signals.insert(.pgpPrivateKey)
-                score += 6
-            default:
-                break
+            case "pem", "ppk": add(.sshPrivateKey, 10)
+            case "p12", "pfx", "jks", "keystore": add(.certificateBundle, 10)
+            case "gpg", "pgp": add(.pgpPrivateKey, 10)
+            case "kdbx": add(.passwordExport, 10)
+            default: break
             }
         }
 
-        // 2. 文件名关键词
-        for keyword in sensitiveNameKeywords {
-            guard lowerName.contains(keyword) else { continue }
-            if isKeyFileKeyword(keyword) {
-                score += 3
-                signals.insert(.sshPrivateKey)
-            } else if isPasswordExportKeyword(keyword) {
-                // 密码清单是最直接的一类凭证：拿到就能登录，权重按强信号算。
-                score += 8
-                signals.insert(.passwordExport)
-            } else if isCredentialKeyword(keyword) {
-                score += 3
-                signals.insert(.cloudCredential)
-            } else if isImmigrationKeyword(keyword) {
-                // 证件类材料本身敏感，权重高于普通关键词。
-                score += 5
-                signals.insert(.visaOrImmigration)
-            } else if isFinancialKeyword(keyword) {
-                score += 5
-                signals.insert(.financialRecord)
-            } else {
-                score += 5
-                signals.insert(.identityDocument)
+        // 2. 私钥文件名（id_rsa、private_key…）。`.pub` 是公钥，不敏感。
+        if ext != "pub" {
+            if keyFilePhrases.contains(where: { hasPhrase(words, $0) })
+                || !keyFileTokens.isDisjoint(with: words) {
+                add(.sshPrivateKey, 10)
+            }
+            if !keystoreTokens.isDisjoint(with: words) {
+                add(.certificateBundle, 10)
             }
         }
 
-        // 明确是"参考/模板"类文档的，降低敏感度：
-        // 「签证攻略」「护照模板」是资料，不是本人的证件。
-        let referenceMarkers = ["攻略", "指南", "模板", "template", "guide", "sample", "示例", "教程"]
-        if referenceMarkers.contains(where: { lowerName.contains($0) }) {
-            score = max(0, score - 4)
+        // 3. 密码导出：关键词 + 数据文件扩展名。
+        if dataExtensions.contains(ext), !isReference {
+            let englishHit = !passwordTokens.isDisjoint(with: words)
+            let chineseHit = passwordSubstrings.contains { lowerName.contains($0) }
+                && !passwordFalseFriends.contains { lowerName.contains($0) }
+            if englishHit || chineseHit { add(.passwordExport, 10) }
+
+            if !credentialTokens.isDisjoint(with: words) || ext == "env" {
+                add(.cloudCredential, 8)
+            }
         }
 
-        // 3. 内容强特征
+        // 4. 证件、签证、财务、医疗：关键词 + 文档扩展名，且不是参考资料。
+        if documentExtensions.contains(ext), !isReference {
+            if hit(words, lowerName, tokens: identityTokens, phrases: identityPhrases, substrings: identitySubstrings) {
+                add(.identityDocument, 5)
+            }
+            if hit(words, lowerName, tokens: immigrationTokens, phrases: immigrationPhrases, substrings: immigrationSubstrings) {
+                add(.visaOrImmigration, 5)
+            }
+            if hit(words, lowerName, tokens: financialTokens, phrases: financialPhrases, substrings: financialSubstrings) {
+                add(.financialRecord, 5)
+            }
+            if hit(words, lowerName, tokens: [], phrases: medicalPhrases, substrings: medicalSubstrings) {
+                add(.medicalRecord, 5)
+            }
+        }
+
+        // 5. 内容强特征（调用方已提取到文本时才有）。
         if let content, !content.isEmpty {
             // 只看开头一段：私钥头、证书头都在文件起始处。
             let head = String(content.prefix(2_048))
 
             for (marker, signal) in strongContentMarkers where head.contains(marker) {
-                signals.insert(signal)
-                score += 10
+                add(signal, 10)
             }
 
             let lowerContent = head.lowercased()
             for marker in credentialMarkers where lowerContent.contains(marker) {
-                signals.insert(.cloudCredential)
-                score += 4
+                add(.cloudCredential, 4)
                 break
             }
 
             // 密码导出 CSV 的表头特征。
             if lowerContent.contains("\"url\",\"username\",\"password\"")
                 || lowerContent.contains("url,username,password") {
-                signals.insert(.passwordExport)
-                score += 10
+                add(.passwordExport, 10)
             }
         }
 
@@ -189,49 +257,51 @@ enum SensitiveContentDetector {
         )
     }
 
-    /// 是否应归入安全箱。
-    ///
-    /// 阈值：任意强信号（私钥、证书、密码导出）单独即命中；
-    /// 单独一个弱关键词（如文件名里有 "visa"）不够，避免误判。
+    /// 是否应归入安全箱。命中任意信号即归入（弱关键词已在 `detect` 里用词边界与扩展名收紧）。
     static func shouldRouteToSafeBox(_ detection: Detection, fileName: String) -> Bool {
-        guard detection.isSensitive else { return false }
-
-        // 强信号直接命中。
-        let strong: Set<Signal> = [
-            .sshPrivateKey, .pgpPrivateKey, .certificateBundle, .passwordExport,
-        ]
-        if !strong.isDisjoint(with: Set(detection.signals)) { return true }
-
-        // 扩展名本身就是密钥类。
-        let ext = (fileName as NSString).pathExtension.lowercased()
-        if sensitiveExtensions.contains(ext) { return true }
-
-        // 其余需要足够分数：单个强证件关键词（签证、行程单等）即视为敏感，
-        // 因为它们几乎只出现在本人的出入境材料里。
-        return detection.score >= 5
+        detection.isSensitive
     }
 
-    private static func isKeyFileKeyword(_ keyword: String) -> Bool {
-        ["id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "privatekey", "private-key",
-         "private_key", "ssh key", "sshkey", "keystore", "truststore", ".p12", ".pfx"].contains(keyword)
+    // MARK: 分词
+
+    /// 按非字母数字切词（只认 ASCII 字母数字；中文关键词另用子串匹配，天然没有词边界问题）。
+    /// `Report4.pdf` → ["report4", "pdf"]，`id_rsa` → ["id", "rsa"]。
+    static func tokens(of lowerName: String) -> [String] {
+        var result: [String] = []
+        var current = ""
+        for scalar in lowerName.unicodeScalars {
+            let value = scalar.value
+            let isWordCharacter = (value >= 97 && value <= 122) || (value >= 48 && value <= 57)
+            if isWordCharacter {
+                current.unicodeScalars.append(scalar)
+            } else if !current.isEmpty {
+                result.append(current)
+                current = ""
+            }
+        }
+        if !current.isEmpty { result.append(current) }
+        return result
     }
 
-    private static func isCredentialKeyword(_ keyword: String) -> Bool {
-        ["credential", "secret", ".env", "accesskey", "credentials"].contains(keyword)
+    /// 词序列里是否连续出现了某个短语。
+    private static func hasPhrase(_ words: [String], _ phrase: [String]) -> Bool {
+        guard !phrase.isEmpty, words.count >= phrase.count else { return false }
+        for start in 0...(words.count - phrase.count)
+        where Array(words[start..<(start + phrase.count)]) == phrase {
+            return true
+        }
+        return false
     }
 
-    /// 密码导出类文件名关键词。
-    private static func isPasswordExportKeyword(_ keyword: String) -> Bool {
-        ["password", "passwords", "密码", "keychain", "1password", "lastpass", "bitwarden"].contains(keyword)
-    }
-
-    private static func isImmigrationKeyword(_ keyword: String) -> Bool {
-        ["visa", "签证", "i20", "i-20", "ds160", "ds-160", "出入境", "行程单",
-         "study permit", "学签", "work permit", "工签", "coe", "cas letter"].contains(keyword)
-    }
-
-    private static func isFinancialKeyword(_ keyword: String) -> Bool {
-        ["bank statement", "对账单", "流水", "支付交易", "payment record",
-         "tax return", "报税", "w2", "t4", "工资单", "payslip"].contains(keyword)
+    private static func hit(
+        _ words: [String],
+        _ lowerName: String,
+        tokens: Set<String>,
+        phrases: [[String]],
+        substrings: [String]
+    ) -> Bool {
+        !tokens.isDisjoint(with: words)
+            || phrases.contains { hasPhrase(words, $0) }
+            || substrings.contains { lowerName.contains($0) }
     }
 }

@@ -59,14 +59,26 @@ struct ReclassificationTests {
         #expect(decision?.kind == .safeBox)
     }
 
-    @Test("证件材料卡在「文档」时会被改判到安全箱")
-    func misplacedIdentityDocumentIsCorrected() {
+    @Test("靠文件名判断的证件材料，不拿来搬动已经归好类的文件")
+    func identityDocumentByNameIsNotMovedOutOfFiledFolder() {
         let sorter = AutoSorter(clock: MutableDateProvider(start))
         let filed = makeFiled(name: "加拿大签证材料.pdf", currentKind: .documents)
 
-        let decision = sorter.reclassification(for: filed, preferenceRules: [])
+        // 新文件入库时这类名字会进安全箱；但已经在「文档」里的，万一名字判错，
+        // 用户会找不到它，所以重评估只采信高置信度信号（私钥、证书、密码导出）。
+        #expect(sorter.reclassification(for: filed, preferenceRules: []) == nil)
+    }
 
-        #expect(decision?.kind == .safeBox)
+    @Test("高置信度的敏感文件卡在「文档」时仍会被改判到安全箱")
+    func misplacedHighConfidenceFileIsCorrected() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        for name in ["server.pem", "chrome-passwords.csv", "id_ed25519"] {
+            let decision = sorter.reclassification(
+                for: makeFiled(name: name, currentKind: .documents),
+                preferenceRules: []
+            )
+            #expect(decision?.kind == .safeBox, "\(name) 应当被改判到安全箱")
+        }
     }
 
     // MARK: 不重复搬动
@@ -155,28 +167,11 @@ struct ReclassificationIntegrationTests {
     /// 完成过一轮扫描，此时再等就只会空等到超时（表现为每个用例固定 15 秒）。
     /// 改成"等到扫描静止"：不再扫描即可认为这一轮结束。
     private func waitForScan(_ model: AppModel, timeout: TimeInterval = 15) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-
-        while !model.isBootstrapped, Date() < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        await model.waitUntilIdle(timeout: timeout)
         model.startScan()
-
-        // 等它真正开始（给一点启动时间），然后等静止。
-        var sawScanning = false
-        while Date() < deadline {
-            if model.isScanning {
-                sawScanning = true
-            } else if sawScanning {
-                break
-            } else if model.settings.isPaused {
-                // 暂停状态下扫描根本不会启动，直接结束等待。
-                break
-            }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        // 重评估在扫描之后执行，给它一点时间落盘。
-        try await Task.sleep(for: .milliseconds(400))
+        // 「空闲」包含扫描后的自动整理与重评估，不需要再靠固定睡眠等它落盘。
+        // 暂停状态下 startScan 不会启动任何扫描，此时直接就是空闲。
+        await model.waitUntilIdle(timeout: timeout)
     }
 
     @Test("误放在「文档」的密码导出会被搬到安全箱")

@@ -50,11 +50,18 @@ struct ScanOptions: Sendable {
     var stabilityInterval: Duration
     /// 判定为"下载中"的文件，保留在跳过列表。
     var detectTemporaryDownloads: Bool
+    /// 只有最近这么多秒内改动过、且与上次扫描不同的文件才做两次观察。
+    ///
+    /// 早就没有变化的文件不可能还在下载。以前对每个文件都固定等待一个间隔（350ms），
+    /// 1,000 个文件要扫 6 分钟，扫描期间到来的目录事件还会被丢弃。
+    /// 设为 `.infinity` 表示每个文件都观察。
+    var quietPeriod: TimeInterval = AppThresholds.default.stabilityQuietPeriodSeconds
 
     static func defaultOptions(_ thresholds: AppThresholds = .default) -> ScanOptions {
         ScanOptions(
             stabilityInterval: thresholds.stabilityObservationInterval,
-            detectTemporaryDownloads: true
+            detectTemporaryDownloads: true,
+            quietPeriod: thresholds.stabilityQuietPeriodSeconds
         )
     }
 }
@@ -117,9 +124,11 @@ final class DirectoryScanner: Sendable {
             throw DirectoryAccessError.denied
         }
 
-        var existingByPath = Dictionary(
-            uniqueKeysWithValues: existing.filter { $0.grantID == grantID }.map { ($0.relativePath, $0) }
-        )
+        // 不用 Dictionary(uniqueKeysWithValues:)：已有记录里万一有同路径重复，那会直接崩溃。
+        var existingByPath: [String: FileRecord] = [:]
+        for record in existing where record.grantID == grantID {
+            existingByPath[record.relativePath] = record
+        }
 
         var records: [FileRecord] = []
         var skipped: [SkippedItem] = []
@@ -192,28 +201,39 @@ final class DirectoryScanner: Sendable {
                 continue
             }
 
-            // 稳定性检查：间隔后再观察一次，大小与修改时间必须一致。
-            Thread.sleep(forTimeInterval: max(0, options.stabilityInterval.seconds))
-            if isCancelled() {
-                return ScanOutput(records: [], skipped: skipped, listedFiles: listed, wasCancelled: true)
-            }
+            // 稳定性检查：只对「最近刚改动过」且「与上次扫描不同」的文件做两次观察。
+            // 修改时间在未来（时钟异常）时 age 为负，同样会被观察。
+            let unchangedSinceLastScan = existingByPath[name]
+                .map { $0.version.matches(firstVersion) } ?? false
+            let age = clock.now.timeIntervalSince(firstVersion.modifiedAt)
+            // 与上次扫描相比变了（比如拷贝中的大文件在变大，哪怕它保留了很旧的修改时间）也要观察。
+            let changedSinceLastScan = existingByPath[name] != nil && !unchangedSinceLastScan
+            let needsObservation = !unchangedSinceLastScan && (age < options.quietPeriod || changedSinceLastScan)
 
             let secondVersion: FileVersion
-            do {
-                secondVersion = try FileInspection.version(at: url)
-            } catch {
-                skipped.append(SkippedItem(relativePath: name, reason: .unreadable))
-                continue
-            }
+            if needsObservation {
+                Thread.sleep(forTimeInterval: max(0, options.stabilityInterval.seconds))
+                if isCancelled() {
+                    return ScanOutput(records: [], skipped: skipped, listedFiles: listed, wasCancelled: true)
+                }
+                do {
+                    secondVersion = try FileInspection.version(at: url)
+                } catch {
+                    skipped.append(SkippedItem(relativePath: name, reason: .unreadable))
+                    continue
+                }
 
-            let isStable = firstVersion.size == secondVersion.size
-                && firstVersion.modifiedAt == secondVersion.modifiedAt
-                && firstVersion.identity == secondVersion.identity
+                let isStable = firstVersion.size == secondVersion.size
+                    && firstVersion.modifiedAt == secondVersion.modifiedAt
+                    && firstVersion.identity == secondVersion.identity
 
-            guard isStable else {
-                // 仍在写入或正在被替换，本次不建档，下次再检查。
-                skipped.append(SkippedItem(relativePath: name, reason: .unstable))
-                continue
+                guard isStable else {
+                    // 仍在写入或正在被替换，本次不建档，下次再检查。
+                    skipped.append(SkippedItem(relativePath: name, reason: .unstable))
+                    continue
+                }
+            } else {
+                secondVersion = firstVersion
             }
 
             if options.detectTemporaryDownloads, FileInspection.isTemporaryDownload(at: url) {
@@ -224,9 +244,13 @@ final class DirectoryScanner: Sendable {
             listed += 1
             progress?(listed)
 
-            let existingRecord = existingByPath[name]
+            // 同一路径上的文件身份没变，才是同一个文件，沿用 ID 与首次发现时间；
+            // 身份变了（整理走后又下载的同名文件、被替换的文件）是另一个文件，不继承旧记录。
+            let sameFile = existingByPath[name].flatMap {
+                $0.version.identity == secondVersion.identity ? $0 : nil
+            }
             let record = FileRecord(
-                id: existingRecord?.id ?? UUID(),
+                id: sameFile?.id ?? UUID(),
                 grantID: grantID,
                 relativePath: name,
                 displayName: name,
@@ -234,9 +258,10 @@ final class DirectoryScanner: Sendable {
                 contentTypeIdentifier: FileInspection.contentType(at: url)?.identifier,
                 byteCount: secondVersion.size,
                 // firstSeenAt 必须保留原值，刷新不能改成当前时间。
-                firstSeenAt: existingRecord?.firstSeenAt ?? clock.now,
+                firstSeenAt: sameFile?.firstSeenAt ?? clock.now,
                 lastSeenAt: clock.now,
-                archivedRelativePath: existingRecord?.archivedRelativePath,
+                // 文件此刻就在原位，不是「已归档」。
+                archivedRelativePath: nil,
                 isPresentAtSource: true
             )
             records.append(record)

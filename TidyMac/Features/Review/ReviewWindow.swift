@@ -300,7 +300,7 @@ struct ReviewWindow: View {
             Text(model.grant == nil ? "先选择一个整理目录" : model.isScanning ? "正在检查目录" : "暂时没有需要处理的项目")
                 .font(.title3)
             if model.grant == nil {
-                Text("可以先选测试目录。只检查顶层文件，归档放入目录内的“已归档”文件夹，每次移动前由你确认。")
+                Text("可以先选测试目录。只检查顶层文件；手动整理每次移动前由你确认，自动整理需要你另外开启（开启前会先预览）。")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -422,9 +422,30 @@ struct ReviewWindow: View {
                let utType = UTType(type) {
                 detailRow("类型", utType.localizedDescription ?? type)
             }
-            if !model.isBeyondBuffer(item) {
+            // 开着自动整理时，直接说清楚这个文件什么时候会被整理、或为什么不会。
+            // 旧的「缓冲期」是 7 天的概念，与现在设置里的等待时间（默认 1 小时）互相矛盾，
+            // 看到只会更困惑，所以只在没开自动整理时才显示。
+            if let line = autoSortStatusLine(for: item) {
+                detailRow("自动整理", line)
+            } else if !model.isBeyondBuffer(item) {
                 detailRow("状态", "刚发现，仍在缓冲期内")
             }
+        }
+    }
+
+    private func autoSortStatusLine(for item: ReviewItem) -> String? {
+        guard model.settings.autoSortEnabled,
+              let status = model.autoSortPreview.fileStatus[item.file.id] else { return nil }
+        switch status {
+        case let .movesNow(kind):
+            return "马上会移入「\(kind.displayName)」"
+        case let .waiting(until):
+            let time = Calendar.current.isDateInToday(until)
+                ? until.formatted(date: .omitted, time: .shortened)
+                : until.formatted(date: .abbreviated, time: .shortened)
+            return "将在 \(time) 自动整理"
+        case let .heldBack(reason):
+            return "不会自动整理：\(reason)"
         }
     }
 

@@ -83,12 +83,12 @@ struct MenuBarPanel: View {
 
     private var needsAuthorization: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("先选一个目录，之后下载的东西会自动归位。")
+            Text("先选一个目录。授权后会问你要不要开启自动整理。")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("只检查顶层文件；移动前会先判断类型，认不出的留在原地。")
+            Text("只检查顶层文件；手动整理会先请你确认，自动整理需要你另外开启。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -193,10 +193,21 @@ struct MenuBarPanel: View {
 
     private var autoSortSection: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if model.needsAutoSortChoice {
+                autoSortChoiceCard
+            }
+
             Toggle(isOn: Binding(
                 get: { model.settings.autoSortEnabled },
-                // 走 async 入口：开启后立即补做一次整理，不需要等下一次扫描。
-                set: { value in Task { await model.setAutoSortEnabled(value) } }
+                // 开启要先过确认（会预览「现在会移动什么」）；关闭立即生效。
+                // 取消确认时开关自动回到关闭：它读的是模型里的真实状态。
+                set: { value in
+                    if value {
+                        Task { await AutoSortConsent.requestEnable(for: model) }
+                    } else {
+                        Task { await model.setAutoSortEnabled(false) }
+                    }
+                }
             )) {
                 HStack(spacing: 4) {
                     Text("自动整理")
@@ -210,14 +221,10 @@ struct MenuBarPanel: View {
             .toggleStyle(.switch)
             .controlSize(.small)
 
-            Text(
-                model.settings.isPaused
-                    ? "暂停期间不整理；继续后会自动补做。"
-                    : "新下载的文件过 \(model.settings.autoSortDelayHours) 小时后按类型归位，只移动不删除。"
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            Text(autoSortStatusText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             if let summary = model.lastAutoSortSummary {
                 Text("上次整理：\(summary.movedCount) 个文件\(summaryDetail(summary))")
@@ -228,6 +235,52 @@ struct MenuBarPanel: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+
+    /// 首次授权目录后问一次：选择之前不会移动任何文件。
+    private var autoSortChoiceCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("要自动整理新下载的文件吗？")
+                .font(.callout)
+                .fontWeight(.medium)
+            Text("按类型移入「文档」「软件」「图片」等文件夹，只移动不删除。开启前会先预览会移动什么；你选择之前不会动任何文件。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button("开启…") {
+                    Task { await AutoSortConsent.requestEnable(for: model) }
+                }
+                .buttonStyle(.borderedProminent)
+                Button("只手动整理") {
+                    Task { await model.chooseAutoSort(false) }
+                }
+            }
+            .controlSize(.small)
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.bottom, 4)
+    }
+
+    /// 回答「为什么这些文件还没动」：开没开、什么时候整理、哪些不会整理。
+    private var autoSortStatusText: String {
+        if model.settings.isPaused {
+            return "暂停期间不整理；继续后会自动补做。"
+        }
+        guard model.settings.autoSortEnabled else {
+            return "未开启。开启后，新下载的文件过一段时间会按类型自动归位。"
+        }
+        let delay = AppSettings.delayText(minutes: model.settings.autoSortDelayMinutes)
+        var text = "文件最后修改、且进入目录都超过 \(delay)后按类型归位，只移动不删除。"
+        let preview = model.autoSortPreview
+        if preview.waitingCount > 0, let next = preview.nextEligibleAt {
+            text += "还有 \(preview.waitingCount) 个在等，最早 \(next.formatted(date: .omitted, time: .shortened)) 到点。"
+        }
+        if preview.heldBackCount > 0 {
+            text += "\(preview.heldBackCount) 个认不出类型或已保留，不会自动整理。"
+        }
+        return text
     }
 
     private func summaryDetail(_ summary: AppModel.AutoSortSummary) -> String {

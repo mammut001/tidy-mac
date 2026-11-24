@@ -47,8 +47,13 @@ struct ReviewComposer: Sendable {
 
     /// 某个文件当前是否应被抑制。
     func suppression(for file: FileRecord, decisions: [UserDecision]) -> DecisionKind? {
+        suppression(for: file, fileDecisions: decisions.filter { $0.fileID == file.id })
+    }
+
+    /// 已按文件筛好决策的版本。`compose` 先按文件分组一次，避免对每个文件都扫一遍全部决策。
+    private func suppression(for file: FileRecord, fileDecisions: [UserDecision]) -> DecisionKind? {
         let now = clock.now
-        for decision in decisions where decision.fileID == file.id {
+        for decision in fileDecisions {
             switch decision.kind {
             case .ignore:
                 // ignore 绑定文件身份，身份变化即失效。
@@ -56,10 +61,11 @@ struct ReviewComposer: Sendable {
                 return .ignore
             case .keep:
                 // keep 只抑制同一版本；文件改变后旧决策不生效。
-                guard decision.fileVersion == file.version else { continue }
+                // 用 matches 而不是 ==：旧状态文件的时间有 1 毫秒量级的往返误差。
+                guard decision.fileVersion.matches(file.version) else { continue }
                 if decision.isActive(at: now) { return .keep }
             case .snooze:
-                guard decision.fileVersion == file.version else { continue }
+                guard decision.fileVersion.matches(file.version) else { continue }
                 if decision.isActive(at: now) { return .snooze }
             }
         }
@@ -77,14 +83,20 @@ struct ReviewComposer: Sendable {
         decisions: [UserDecision],
         grantID: UUID
     ) -> [ReviewItem] {
-        let activeSuggestions = suggestions.filter { $0.status == .active }
+        // 按文件分组一次。以前对每个文件都线性扫描全部建议与决策，几千个文件时是 O(n²)，
+        // 而界面每次刷新都要重算一遍。
+        var suggestionsByFile: [UUID: [Suggestion]] = [:]
+        for suggestion in suggestions where suggestion.status == .active {
+            suggestionsByFile[suggestion.fileID, default: []].append(suggestion)
+        }
+        let decisionsByFile = Dictionary(grouping: decisions, by: \.fileID)
 
         return files
             .filter { $0.grantID == grantID && $0.isPresentAtSource && !$0.isArchived }
             .compactMap { file -> ReviewItem? in
                 // 建议必须匹配当前文件版本，否则视为失效。
-                guard let suggestion = activeSuggestions.first(where: {
-                    $0.fileID == file.id && $0.fileVersion == file.version
+                guard let suggestion = suggestionsByFile[file.id]?.first(where: {
+                    $0.fileVersion.matches(file.version)
                 }) else { return nil }
 
                 return ReviewItem(
@@ -92,7 +104,7 @@ struct ReviewComposer: Sendable {
                     suggestion: suggestion,
                     isSelected: false,
                     overriddenCategoryID: nil,
-                    suppression: suppression(for: file, decisions: decisions)
+                    suppression: suppression(for: file, fileDecisions: decisionsByFile[file.id] ?? [])
                 )
             }
             .sorted { lhs, rhs in

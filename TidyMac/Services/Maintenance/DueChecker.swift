@@ -54,11 +54,11 @@ struct DueChecker: Sendable {
         grantID: UUID
     ) -> [DueItem] {
         let now = clock.now
-        let filesByID = Dictionary(
-            uniqueKeysWithValues: files
-                .filter { $0.grantID == grantID && $0.isPresentAtSource && !$0.isArchived }
-                .map { ($0.id, $0) }
-        )
+        // 不用 uniqueKeysWithValues：重复 ID 会直接崩溃。
+        var filesByID: [UUID: FileRecord] = [:]
+        for file in files where file.grantID == grantID && file.isPresentAtSource && !file.isArchived {
+            filesByID[file.id] = file
+        }
 
         var result: [DueItem] = []
         for decision in decisions {
@@ -67,7 +67,7 @@ struct DueChecker: Sendable {
 
             guard let file = filesByID[decision.fileID] else { continue }
             // 版本必须一致：否则这是旧决策，不该以它为由打扰用户。
-            guard decision.fileVersion == file.version else { continue }
+            guard decision.fileVersion.matches(file.version) else { continue }
 
             let kind: DueKind
             switch decision.kind {
@@ -101,7 +101,7 @@ struct DueChecker: Sendable {
             guard expiresAt <= now else { continue }
             guard decision.kind != .ignore else { continue }
             // 只有同版本的过期决策代表"该重新看一次"。
-            if decision.fileVersion == file.version { return true }
+            if decision.fileVersion.matches(file.version) { return true }
         }
         return false
     }

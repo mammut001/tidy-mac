@@ -43,6 +43,11 @@ targets:
         SWIFT_EMIT_LOC_STRINGS: YES
         COMBINE_HIDPI_IMAGES: YES
         LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/../Frameworks"]
+      configs:
+        Debug:
+          # DEV_TOOLS 才会编译 --tech-spike / --dev-flow / --autosort-demo 等开发探针（约 1,950 行）。
+          # 用户用的试用包由 scripts/build-local.sh 构建，默认去掉它；需要探针时加 --dev。
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "DEBUG DEV_TOOLS"
 
   TidyMacTests:
     type: bundle.unit-test

@@ -11,16 +11,42 @@ struct TidyMacApp: App {
     @FocusedValue(\.reviewCommands) private var reviewCommands
 
     init() {
+        if RuntimeEnvironment.isIsolated {
+            // 测试宿主：绝不读取真实状态文件、真实授权目录或真实设置，也不启动扫描与监视。
+            _model = State(initialValue: AppModel(
+                repository: InMemoryRepository(),
+                settingsStore: InMemorySettingsStore(),
+                watcher: ManualDirectoryWatcher(),
+                loginItems: NoopLoginItems(),
+                notifications: SilentNotifications(),
+                automaticallyBootstrap: false
+            ))
+            return
+        }
+
         let repository: any Repository
         let storageIssue: String?
+        var startupNotice: String?
         do {
-            repository = try FileBackedRepository()
+            let fileBacked = try FileBackedRepository()
+            repository = fileBacked
+            // 状态文件无法读取时会从空白状态开始；必须告诉用户，不能悄悄丢掉历史。
+            startupNotice = fileBacked.loadNotice
             storageIssue = nil
         } catch {
             repository = InMemoryRepository()
             storageIssue = "无法保存整理记录，文件操作暂不可用。请检查可用空间和应用数据目录，重启后再试。"
         }
-        _model = State(initialValue: AppModel(repository: repository, storageIssue: storageIssue, automaticallyBootstrap: !AppDelegate.isProbe))
+        let appModel = AppModel(
+            repository: repository,
+            storageIssue: storageIssue,
+            startupNotice: startupNotice,
+            automaticallyBootstrap: !AppDelegate.isProbe
+        )
+        _model = State(initialValue: appModel)
+        if !AppDelegate.isProbe {
+            BackgroundWake.start(for: appModel)
+        }
     }
 
     var body: some Scene {
@@ -48,7 +74,11 @@ struct TidyMacApp: App {
                     Task { await model.resumeAfterActivation() }
                 }
                 .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { _ in
-                    Task { await model.checkDuePrompts() }
+                    Task {
+                        await model.checkDuePrompts()
+                        // 到点重检：文件的「等待时间」到了就重新扫描并整理，不必等下一个文件事件。
+                        model.runScheduledScanIfNeeded()
+                    }
                 }
         }
         .menuBarExtraStyle(.window)
@@ -128,11 +158,19 @@ extension Notification.Name {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     static var isProbe: Bool {
+        #if DEV_TOOLS
         CommandLine.arguments.contains { argument in
-            ["--tech-spike", "--dev-flow", "--model-probe", "--maintenance-probe", "--maintenance-flow"].contains(argument)
+            ["--tech-spike", "--dev-flow", "--model-probe", "--maintenance-probe", "--maintenance-flow",
+             "--autosort-demo", "--fm-spike"].contains(argument)
         }
+        #else
+        false
+        #endif
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 开发／验收探针只存在于定义了 DEV_TOOLS 的构建里（Debug）。
+        // 用户用的试用包不含这些代码，也不认这些命令行开关。
+        #if DEV_TOOLS
         // M0 技术验证：在真实沙盒进程里跑一遍。
         // 注意：--model-probe 与 --maintenance-probe 是异步的，自行负责退出进程，
         // 不能在这里 terminate，否则会杀掉还没跑完的探测。
@@ -145,6 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if DevDriver.runIfRequested() {
             return
         }
+        #endif
 
         // 菜单栏应用不显示 Dock 图标（Info.plist 已设 LSUIElement）。
         NSApp.setActivationPolicy(.accessory)
@@ -183,7 +222,7 @@ enum DirectoryPicker {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = false
-        panel.message = "选择要整理的目录。只检查顶层文件，移动前会请你确认。"
+        panel.message = "选择要整理的目录。只检查顶层文件。手动整理会先请你确认；「自动整理」需要你另外开启，开启前会先给你看预览。"
         panel.prompt = "选择并扫描"
         panel.directoryURL = model.grant.map { URL(fileURLWithPath: $0.displayPath) }
             ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
@@ -197,18 +236,87 @@ enum DirectoryPicker {
     }
 }
 
+/// 无人使用时的后台唤醒。
+///
+/// 菜单栏应用没有可见窗口时，macOS 的 App Nap 会合并、拖延进程内的定时器，
+/// 「到点重检」只靠 60 秒的 Timer 在你离开电脑期间可能被拖得很晚。
+/// `NSBackgroundActivityScheduler` 是系统认可的做法：由系统挑省电的时机唤醒、对 App Nap 友好。
+/// 它与菜单栏的 60 秒定时器互为补充，调用的是同一个幂等的检查（没到点就什么也不做）。
+///
+/// 局限：Mac 睡眠（合盖、系统休眠）期间任何进程内机制都无法运行；醒来后会立刻补上。
+@MainActor
+enum BackgroundWake {
+    private static var scheduler: NSBackgroundActivityScheduler?
+
+    static func start(for model: AppModel) {
+        guard scheduler == nil else { return }
+        let scheduler = NSBackgroundActivityScheduler(identifier: "com.example.TidyMac.scheduled-scan")
+        scheduler.repeats = true
+        scheduler.interval = 5 * 60
+        scheduler.tolerance = 3 * 60
+        scheduler.qualityOfService = .utility
+        scheduler.schedule { completion in
+            Task { @MainActor in
+                model.runScheduledScanIfNeeded()
+                completion(.finished)
+            }
+        }
+        Self.scheduler = scheduler
+    }
+}
+
+/// 开启自动整理前的确认。
+///
+/// 自动整理会在没有逐次确认的情况下移动文件，所以必须由用户明确开启，
+/// 并且开启前先看到「会立刻移动什么」。用系统警告框：菜单栏面板里的 sheet 不稳定。
+@MainActor
+enum AutoSortConsent {
+    /// 询问并在用户同意后开启。返回是否已开启。
+    @discardableResult
+    static func requestEnable(for model: AppModel) async -> Bool {
+        await model.refreshAutoSortPreview()
+        let preview = model.autoSortPreview
+        let delay = AppSettings.delayText(minutes: model.settings.autoSortDelayMinutes)
+
+        var lines: [String] = [
+            "开启后，下载的文件在最后修改、且进入目录都超过 \(delay)后，会按类型移入「文档」「软件」「图片」「音视频」「压缩包」。"
+                + "疑似私钥、证件、密码导出的移入「安全箱」（只是单独的文件夹，没有加密）。认不出类型的留在原地。",
+            "只移动、不删除；重名时在文件名后加「 (2)」，不会覆盖。每一步都能在「整理记录」里找回。",
+        ]
+        if preview.movableNowCount > 0 {
+            lines.append("现在就有 \(preview.movableNowCount) 个文件符合条件，开启后会立刻移动：\(preview.movableSummary)。")
+        } else {
+            lines.append("现在没有符合条件的文件，不会立刻移动任何东西。")
+        }
+        if preview.waitingCount > 0 {
+            lines.append("另有 \(preview.waitingCount) 个文件还在等待时间，到点后自动整理。")
+        }
+
+        let alert = NSAlert()
+        alert.messageText = "开启自动整理？"
+        alert.informativeText = lines.joined(separator: "\n\n")
+        alert.addButton(withTitle: "开启自动整理")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        await model.chooseAutoSort(true)
+        return true
+    }
+}
+
 struct GettingStartedView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text("开始使用 Tidy Mac").font(.title2).accessibilityAddTraits(.isHeader)
-                Text("下载后照常使用文件；需要收尾时，再确认归档或清理。")
+                Text("下载后照常使用文件。可以手动勾选整理，也可以开启「自动整理」，让新下载的文件过一会儿自动归位。")
                 section("1. 选择目录", "按 ⌘O 选择下载目录，也可以先选专用测试目录。应用只检查顶层普通文件；文件夹、应用包和下载中的文件会跳过。")
                 section("2. 查看并勾选", "点击文件查看详情，再点击左侧复选框勾选。方向键浏览列表，⌘⇧Return 切换当前文件勾选，⌘⇧A 勾选可见文件，⌘⇧D 清除勾选。搜索没有结果时可清除搜索或切换分类；切换搜索条件会清除勾选。")
                 section("3. 确定去向", "用底部“归档类别”统一选择去向，再点“归档所选”。归档放入当前目录的“已归档”子目录，不释放磁盘空间。不同类别分批处理，重名不覆盖。")
                 section("4. 查找与恢复", "按 ⌘2 打开整理记录，可查看实际位置并尝试恢复。文件已被外部修改、原位置重名或废纸篓清空后，可能无法恢复。")
                 section("本地 AI", "在设置的数据与隐私中开启。系统模型未就绪时继续使用规则和手动分类；应用不会自动切换云端。可以稍后重新检查。")
-                section("持续维护", "应用运行并获得目录授权后会在后台检查新文件。开启「自动整理」时，过了缓冲期的文件会按类型移入「文档」「软件」「图片」「音视频」「压缩包」，含私钥、证件、签证等敏感特征的移入「安全箱」。认不出的留在原地。用 ⌘⇧P 暂停或恢复；关闭窗口后仍在菜单栏运行，⌘Q 才会退出。通知和登录时启动默认关闭。")
+                section("自动整理", "默认关闭，授权目录后会问你一次；开启前会先预览「现在会移动什么」。开启后，文件在最后修改、且进入目录都超过设定的等待时间（默认 1 小时，可在设置里改）后，按类型移入「文档」「软件」「图片」「音视频」「压缩包」；疑似私钥、证件、签证、密码导出的移入「安全箱」——它只是单独的文件夹，没有加密。认不出的留在原地，重名时加「 (2)」，只移动不删除。你把某个文件从分类文件夹拿回来，或在记录里恢复它，之后就不会再自动整理它。")
+                section("什么时候会整理", "应用在菜单栏运行、Mac 没有睡眠时，每分钟检查一次有没有文件「到点」，到点就整理；Mac 睡眠或应用没在运行时无法整理，醒来或启动后会马上补上。想让它整夜工作，需要保持 Mac 唤醒，并开启「登录时启动」。")
+                section("持续维护", "应用运行并获得目录授权后会在后台检查新文件。用 ⌘⇧P 暂停或恢复；关闭窗口后仍在菜单栏运行，⌘Q 才会退出。通知和登录时启动默认关闭。")
                 section("快捷键", "⌘O 选择目录　⌘R 扫描\n⌘1 整理建议　⌘2 整理记录\n⌘⇧A 勾选可见项　⌘⇧D 清除勾选\n⌘⇧Return 切换当前勾选\n⌘, 设置　⌘⇧P 暂停／恢复\n⌘Q 退出；使用说明位于帮助菜单")
                 Text("当前为本机试用构建。登录项、通知投递、macOS 26 真机和正式分发仍需单独验证。")
                     .font(.caption).foregroundStyle(.secondary)

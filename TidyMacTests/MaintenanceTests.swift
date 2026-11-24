@@ -391,10 +391,7 @@ struct MaintenanceRoutingTests {
 
         await model.authorize(url: directory.root)
         model.startScan()
-        let deadline = Date().addingTimeInterval(8)
-        while !model.isBootstrapped, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
-        while !model.isScanning, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
-        while model.isScanning, Date() < deadline { try await Task.sleep(for: .milliseconds(30)) }
+        await model.waitUntilIdle(timeout: 8)
 
         await model.checkDuePrompts()
         #expect(notifications.deliveries.isEmpty)

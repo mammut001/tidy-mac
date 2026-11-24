@@ -30,6 +30,26 @@ enum OperationAction: String, Sendable, Codable {
     var isDestructiveToLocation: Bool { !isRestore }
 }
 
+// MARK: - 计划来源与冲突策略
+
+/// 计划的发起方式。
+///
+/// ROADMAP 要求 `confirmed` 代表用户在应用内确认了明确列表。自动整理没有逐次确认，
+/// 它依赖用户事先开启「自动整理」并看过预览的长期同意，因此在数据里单独标记，
+/// 历史记录与审计都能区分「你点了确认」与「按你的长期设置自动执行」。
+enum PlanOrigin: String, Sendable, Codable {
+    case manual
+    case autoSort
+}
+
+/// 目标已存在同名文件时的处理。
+enum CollisionPolicy: String, Sendable, Codable {
+    /// 跳过并说明（手动整理的默认行为）。
+    case skip
+    /// 在文件名后加「 (2)」「 (3)」…，仍然不覆盖（自动整理使用：重复下载同名文件很常见）。
+    case appendSuffix
+}
+
 // MARK: - 计划状态
 
 enum PlanStatus: String, Sendable, Codable {
@@ -159,6 +179,9 @@ struct OperationPlan: Identifiable, Hashable, Sendable, Codable {
     let createdAt: Date
     var confirmedAt: Date?
     var finishedAt: Date?
+    /// 发起方式。旧数据没有该字段，按手动处理。
+    let origin: PlanOrigin
+    let collisionPolicy: CollisionPolicy
 
     init(
         id: UUID = UUID(),
@@ -170,7 +193,9 @@ struct OperationPlan: Identifiable, Hashable, Sendable, Codable {
         status: PlanStatus = .draft,
         createdAt: Date,
         confirmedAt: Date? = nil,
-        finishedAt: Date? = nil
+        finishedAt: Date? = nil,
+        origin: PlanOrigin = .manual,
+        collisionPolicy: CollisionPolicy = .skip
     ) {
         self.id = id
         self.grantID = grantID
@@ -182,6 +207,25 @@ struct OperationPlan: Identifiable, Hashable, Sendable, Codable {
         self.createdAt = createdAt
         self.confirmedAt = confirmedAt
         self.finishedAt = finishedAt
+        self.origin = origin
+        self.collisionPolicy = collisionPolicy
+    }
+
+    /// 兼容旧状态文件：新增字段缺失时取默认值，不因解码失败丢掉全部历史。
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        grantID = try c.decode(UUID.self, forKey: .grantID)
+        action = try c.decode(OperationAction.self, forKey: .action)
+        targetCategoryID = try c.decodeIfPresent(String.self, forKey: .targetCategoryID)
+        restoresRecordID = try c.decodeIfPresent(UUID.self, forKey: .restoresRecordID)
+        items = try c.decode([OperationItem].self, forKey: .items)
+        status = try c.decode(PlanStatus.self, forKey: .status)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        confirmedAt = try c.decodeIfPresent(Date.self, forKey: .confirmedAt)
+        finishedAt = try c.decodeIfPresent(Date.self, forKey: .finishedAt)
+        origin = try c.decodeIfPresent(PlanOrigin.self, forKey: .origin) ?? .manual
+        collisionPolicy = try c.decodeIfPresent(CollisionPolicy.self, forKey: .collisionPolicy) ?? .skip
     }
 
     var succeededCount: Int { items.filter { $0.status == .succeeded }.count }
@@ -228,6 +272,8 @@ struct OperationRecord: Identifiable, Hashable, Sendable, Codable {
     let recordedAt: Date
     /// 恢复记录指回原始操作。
     let restoresRecordID: UUID?
+    /// 手动确认还是自动整理。旧数据没有该字段，按手动处理。
+    let origin: PlanOrigin
 
     init(
         id: UUID = UUID(),
@@ -247,8 +293,10 @@ struct OperationRecord: Identifiable, Hashable, Sendable, Codable {
         status: ItemStatus,
         issue: OperationIssue?,
         recordedAt: Date,
-        restoresRecordID: UUID? = nil
+        restoresRecordID: UUID? = nil,
+        origin: PlanOrigin = .manual
     ) {
+        self.origin = origin
         self.id = id
         self.planID = planID
         self.itemID = itemID
@@ -267,6 +315,30 @@ struct OperationRecord: Identifiable, Hashable, Sendable, Codable {
         self.issue = issue
         self.recordedAt = recordedAt
         self.restoresRecordID = restoresRecordID
+    }
+
+    /// 兼容旧状态文件：新增字段缺失时取默认值。
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        planID = try c.decode(UUID.self, forKey: .planID)
+        itemID = try c.decode(UUID.self, forKey: .itemID)
+        fileID = try c.decode(UUID.self, forKey: .fileID)
+        grantID = try c.decode(UUID.self, forKey: .grantID)
+        action = try c.decode(OperationAction.self, forKey: .action)
+        originalRelativePath = try c.decode(String.self, forKey: .originalRelativePath)
+        originalDisplayName = try c.decode(String.self, forKey: .originalDisplayName)
+        resultingRelativePath = try c.decodeIfPresent(String.self, forKey: .resultingRelativePath)
+        resultingTrashPath = try c.decodeIfPresent(String.self, forKey: .resultingTrashPath)
+        trashBookmark = try c.decodeIfPresent(Data.self, forKey: .trashBookmark)
+        versionBefore = try c.decode(FileVersion.self, forKey: .versionBefore)
+        versionAfter = try c.decodeIfPresent(FileVersion.self, forKey: .versionAfter)
+        categoryID = try c.decodeIfPresent(String.self, forKey: .categoryID)
+        status = try c.decode(ItemStatus.self, forKey: .status)
+        issue = try c.decodeIfPresent(OperationIssue.self, forKey: .issue)
+        recordedAt = try c.decode(Date.self, forKey: .recordedAt)
+        restoresRecordID = try c.decodeIfPresent(UUID.self, forKey: .restoresRecordID)
+        origin = try c.decodeIfPresent(PlanOrigin.self, forKey: .origin) ?? .manual
     }
 
     var isRestorable: Bool {

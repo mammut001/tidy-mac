@@ -20,11 +20,13 @@ struct HistoryWindow: View {
                     description: Text("归档或清理文件后，可以在这里按原名查找去向。")
                 )
             } else {
+                // 候选按记录 ID 建一次索引。以前每一行都对全部候选做线性查找，历史记录上千条时是 O(n²)。
+                let lookup = candidateLookup
                 List {
                     ForEach(filteredRecords) { record in
                         HistoryRow(
                             record: record,
-                            candidate: restoreCandidate(for: record),
+                            candidate: lookup[record.id],
                             onRestore: { candidate in
                                 Task { await model.restore(candidate) }
                             },
@@ -72,8 +74,8 @@ struct HistoryWindow: View {
         }
     }
 
-    private func restoreCandidate(for record: OperationRecord) -> RestoreCandidate? {
-        model.restoreCandidates.first { $0.record.id == record.id }
+    private var candidateLookup: [UUID: RestoreCandidate] {
+        Dictionary(model.restoreCandidates.map { ($0.record.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     private func reveal(_ record: OperationRecord) {
@@ -114,6 +116,10 @@ private struct HistoryRow: View {
 
                 HStack(spacing: 8) {
                     Text(AppModel.relativeDateText(record.recordedAt))
+                    // 区分「你点了确认」与「按你的长期设置自动执行」。
+                    if record.origin == .autoSort {
+                        Text("自动整理")
+                    }
                     if let issue = record.issue {
                         Text(issue.localizedDescription)
                             .foregroundStyle(.orange)

@@ -132,11 +132,6 @@ struct UserDecision: Identifiable, Hashable, Sendable, Codable {
         guard let expiresAt else { return true }
         return date < expiresAt
     }
-
-    var isExpired: Bool {
-        guard let expiresAt else { return false }
-        return false
-    }
 }
 
 // MARK: - 偏好规则

@@ -1,3 +1,5 @@
+#if DEV_TOOLS
+// 开发／验收探针：只在定义了 DEV_TOOLS 的构建（Debug）里编译，用户用的试用包不含这些代码。
 import Foundation
 import AppKit
 
@@ -27,8 +29,8 @@ enum DevDriver {
 
         // 安全检查：拒绝在真实个人目录上跑写入流程。
         guard isSafeDemoTarget(url) else {
-            print("[dev-flow] 拒绝执行：\(url.path) 看起来是真实个人目录。")
-            print("           请传入自建的演示目录（例如 ~/Documents/TidyMacDemo）。")
+            print("[dev-flow] 拒绝执行：\(url.path) 不在临时目录内。")
+            print("           请传入临时目录下的演示目录（例如 $TMPDIR/TidyMacDemo）。")
             NSApp.terminate(nil)
             return true
         }
@@ -39,23 +41,17 @@ enum DevDriver {
         return true
     }
 
-    /// 只允许运行在明显是测试用途的目录上。
+    /// 只允许运行在临时目录里（沙盒内就是应用容器的 tmp）。
     ///
     /// 这条检查存在的原因：开发验收不应把真实 Downloads 当作故障注入目标。
-    private static func isSafeDemoTarget(_ url: URL) -> Bool {
-        let name = url.lastPathComponent
-        let path = url.standardizedFileURL.path
-
-        let forbidden = ["Downloads", "Documents", "Desktop", "Library", "Movies", "Music", "Pictures", "Public"]
-        if forbidden.contains(name) { return false }
-        if path == FileManager.default.homeDirectoryForCurrentUser.path { return false }
-
-        if path.hasPrefix(NSTemporaryDirectory()) { return true }
-        if path.contains("/Library/Containers/") { return true }
-        let lowered = name.lowercased()
-        if lowered.contains("demo") || lowered.contains("test") { return true }
-
-        return false
+    /// 以前除了临时目录，还接受「目录名含 demo 或 test」的任意路径——而 `latest`、`contest`、
+    /// `attestation` 都含 "test"，一个真实的个人目录只要名字凑巧带这几个字母就会被当成演示目录。
+    static func isSafeDemoTarget(_ url: URL) -> Bool {
+        let resolved = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let temp = URL(fileURLWithPath: NSTemporaryDirectory())
+            .resolvingSymlinksInPath().standardizedFileURL.path
+        let prefix = temp.hasSuffix("/") ? temp : temp + "/"
+        return resolved.hasPrefix(prefix) && resolved != temp
     }
 
     @MainActor
@@ -262,3 +258,5 @@ enum DevDriver {
         }
     }
 }
+
+#endif

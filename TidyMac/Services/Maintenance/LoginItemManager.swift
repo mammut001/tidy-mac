@@ -35,6 +35,12 @@ struct SystemLoginItemManager: LoginItemManaging {
     }
 }
 
+/// 隔离环境与演示用：不修改登录项。
+struct NoopLoginItems: LoginItemManaging {
+    var isEnabled: Bool { false }
+    func setEnabled(_ enabled: Bool) -> String? { "流程验证不修改登录项" }
+}
+
 /// 测试用。
 final class FakeLoginItemManager: LoginItemManaging, @unchecked Sendable {
     private let lock = NSLock()

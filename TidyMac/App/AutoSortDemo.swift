@@ -1,3 +1,5 @@
+#if DEV_TOOLS
+// 开发／验收探针：只在定义了 DEV_TOOLS 的构建（Debug）里编译，用户用的试用包不含这些代码。
 import Foundation
 import AppKit
 
@@ -21,11 +23,8 @@ enum AutoSortDemo {
             NSApp.terminate(nil)
             return true
         }
-        let name = url.lastPathComponent.lowercased()
-        let isSafe = url.path.hasPrefix(NSTemporaryDirectory())
-            || name.contains("demo") || name.contains("test")
-        guard isSafe else {
-            print("[autosort-demo] 拒绝在真实个人目录上运行：\(url.path)")
+        guard DevDriver.isSafeDemoTarget(url) else {
+            print("[autosort-demo] 拒绝运行：\(url.path) 不在临时目录内")
             NSApp.terminate(nil)
             return true
         }
@@ -258,11 +257,13 @@ enum AutoSortDemo {
         print("[9] 已有错误分类的纠正（重评估）")
         var reclassifyMismatches: [String] = []
 
+        // 只纠正高置信度的敏感文件（私钥、证书、凭证、密码导出）。
         let misplaced: [(String, String)] = [
             ("误放-密码导出.csv", "文档"),
-            ("误放-旧版护照.pdf", "文档"),
             ("误放-id_ed25519", "音视频"),
         ]
+        // 靠文件名判断的证件材料，不拿来搬动已经归好类的文件：万一名字判错，用户会找不到它。
+        let staysPutName = "误放-旧版护照.pdf"
         for (name, folder) in misplaced {
             let directory = root.appendingPathComponent(folder, isDirectory: true)
             try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -270,7 +271,14 @@ enum AutoSortDemo {
             try? "sample-\(name)".data(using: .utf8)?.write(to: fileURL)
             try? fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: fileURL.path)
         }
-        print("    已把 \(misplaced.count) 个敏感文件放进错误目录")
+        do {
+            let directory = root.appendingPathComponent("文档", isDirectory: true)
+            try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+            let fileURL = directory.appendingPathComponent(staysPutName)
+            try? "sample-\(staysPutName)".data(using: .utf8)?.write(to: fileURL)
+            try? fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: fileURL.path)
+        }
+        print("    已把 \(misplaced.count) 个高置信度敏感文件放进错误目录（另有 1 个证件材料，应保持不动）")
 
         let reclassifyModel = await MainActor.run {
             AppModel(
@@ -323,6 +331,12 @@ enum AutoSortDemo {
         }
         print("    第二次扫描后位置稳定：\(reclassifyMismatches.isEmpty ? "是" : "否")")
 
+        // 证件材料（靠文件名判断）必须原样留在「文档」里。
+        let passportStayed = fm.fileExists(atPath: root.appendingPathComponent("文档/\(staysPutName)").path)
+            && !fm.fileExists(atPath: root.appendingPathComponent("安全箱/\(staysPutName)").path)
+        print("    \(passportStayed ? "√" : "×") \(staysPutName) 留在「文档」，没有被擅自搬走")
+        if !passportStayed { reclassifyMismatches.append("\(staysPutName) 被擅自搬走") }
+
         print("")
         if mismatches.isEmpty, watchMismatches.isEmpty, reclassifyMismatches.isEmpty {
             print("    结果：通过 —— 所有样本都落在预期目录，安全箱已生效；目录监视可独立触发整理；已有错误分类可被纠正")
@@ -336,3 +350,5 @@ enum AutoSortDemo {
         try? fm.removeItem(at: repositoryFileURL)
     }
 }
+
+#endif

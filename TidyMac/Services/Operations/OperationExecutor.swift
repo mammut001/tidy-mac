@@ -162,7 +162,13 @@ actor OperationExecutor {
             onItemUpdate?(item)
 
             // 步骤 4：执行文件操作。
-            let result = perform(item: item, action: running.action, root: root, categoryID: running.targetCategoryID)
+            let result = perform(
+                item: item,
+                action: running.action,
+                root: root,
+                categoryID: running.targetCategoryID,
+                policy: running.collisionPolicy
+            )
 
             switch result {
             case let .success(actualRelative, actualTrash, bookmark):
@@ -249,7 +255,8 @@ actor OperationExecutor {
             status: item.status,
             issue: item.issue,
             recordedAt: clock.now,
-            restoresRecordID: plan.restoresRecordID
+            restoresRecordID: plan.restoresRecordID,
+            origin: plan.origin
         )
 
         do {
@@ -316,8 +323,10 @@ actor OperationExecutor {
         guard current.identity == item.expectedVersion.identity else {
             return .invalid(.sourceChanged)
         }
+        // 时间允许 1 毫秒容差：旧版本状态文件以毫秒保存时间，往返后约 2.4% 的文件会差一个
+        // 浮点最后一位。精确相等会把没改过的文件判成「已变化」，导致重启后无法恢复。
         guard current.size == item.expectedVersion.size,
-              current.modifiedAt == item.expectedVersion.modifiedAt
+              abs(current.modifiedAt.timeIntervalSince(item.expectedVersion.modifiedAt)) < 0.001
         else {
             return .invalid(.sourceChanged)
         }
@@ -354,11 +363,12 @@ actor OperationExecutor {
         item: OperationItem,
         action: OperationAction,
         root: URL,
-        categoryID: String?
+        categoryID: String?,
+        policy: CollisionPolicy
     ) -> PerformResult {
         switch action {
         case .archive:
-            return performArchive(item: item, root: root, categoryID: categoryID)
+            return performArchive(item: item, root: root, categoryID: categoryID, policy: policy)
         case .trash:
             return performTrash(item: item, root: root)
         case .restore:
@@ -367,7 +377,12 @@ actor OperationExecutor {
             return performRestoreFromTrash(item: item, root: root)
         }
     }
-    private func performArchive(item: OperationItem, root: URL, categoryID: String?) -> PerformResult {
+    private func performArchive(
+        item: OperationItem,
+        root: URL,
+        categoryID: String?,
+        policy: CollisionPolicy
+    ) -> PerformResult {
         guard let categoryID else {
             return .skipped(.targetDirectoryUnavailable)
         }
@@ -422,17 +437,42 @@ actor OperationExecutor {
             return .skipped(.symbolicLinkChain)
         }
 
+        var finalFileName = fileName
         do {
             try mutator.moveWithoutOverwrite(from: sourceURL, to: targetURL)
         } catch FileSystemMutationError.targetExists {
-            return .skipped(.targetExists)
+            // 手动整理：同名跳过，让用户自己处理。
+            guard policy == .appendSuffix else { return .skipped(.targetExists) }
+
+            // 自动整理：重复下载同名文件很常见（整理走原文件后，浏览器会直接沿用原名）。
+            // 依次尝试「名称 (2).扩展名」…，每一次仍是原子的 RENAME_EXCL，绝不覆盖。
+            let stem = (fileName as NSString).deletingPathExtension
+            let ext = (fileName as NSString).pathExtension
+            var placed: String?
+            for number in 2...99 {
+                let candidate = ext.isEmpty ? "\(stem) (\(number))" : "\(stem) (\(number)).\(ext)"
+                let candidateURL = targetDirectory.appendingPathComponent(candidate, isDirectory: false)
+                do {
+                    try mutator.moveWithoutOverwrite(from: sourceURL, to: candidateURL)
+                    placed = candidate
+                    break
+                } catch FileSystemMutationError.targetExists {
+                    continue
+                } catch let FileSystemMutationError.operationRejected(code) {
+                    return .failed(code == EACCES ? .permissionDenied : .unknown)
+                } catch {
+                    return .failed(.unknown)
+                }
+            }
+            guard let placed else { return .skipped(.targetExists) }
+            finalFileName = placed
         } catch let FileSystemMutationError.operationRejected(code) {
             return .failed(code == EACCES ? .permissionDenied : .unknown)
         } catch {
             return .failed(.unknown)
         }
 
-        let relative = [relativeDirectory, fileName].joined(separator: "/")
+        let relative = [relativeDirectory, finalFileName].joined(separator: "/")
         return .success(actualRelative: relative, actualTrash: nil, trashBookmark: nil)
     }
 

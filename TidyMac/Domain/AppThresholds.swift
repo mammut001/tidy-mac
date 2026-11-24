@@ -22,8 +22,12 @@ struct AppThresholds: Sendable, Equatable {
     var inferenceTimeoutSeconds: Double
     /// 判定"下载中"时要求大小在两次观察之间保持不变。
     var stabilityObservationInterval: Duration
-    /// 自动整理只处理修改时间超过该小时数的文件，避免移动正在使用的内容。
-    var autoSortDelayHours: Int
+    /// 自动整理的默认等待分钟数：文件最后修改、且进入目录都超过这个时间才会被整理，
+    /// 避免移动正在使用的内容。用户可以在设置里改，这里只是默认值。
+    var autoSortDelayMinutes: Int
+    /// 只有最近这么多秒内改动过的文件才需要做「两次观察」的稳定性检查。
+    /// 早就没有变化的文件不可能还在下载，逐个等待只会让扫描慢到数分钟。
+    var stabilityQuietPeriodSeconds: Double
 
     static let `default` = AppThresholds(
         keepSuppressionDays: 7,
@@ -35,7 +39,8 @@ struct AppThresholds: Sendable, Equatable {
         maxPromptCharacters: 2_000,
         inferenceTimeoutSeconds: 20,
         stabilityObservationInterval: .milliseconds(350),
-        autoSortDelayHours: 24
+        autoSortDelayMinutes: 60,
+        stabilityQuietPeriodSeconds: 30
     )
 
     var keepSuppressionInterval: TimeInterval {
@@ -59,23 +64,42 @@ extension AppSettings {
         notificationsEnabled = try container.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? false
         launchAtLoginEnabled = try container.decodeIfPresent(Bool.self, forKey: .launchAtLoginEnabled) ?? false
         isPaused = try container.decodeIfPresent(Bool.self, forKey: .isPaused) ?? false
-        autoSortEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoSortEnabled) ?? true
-        autoSortDelayHours = try container.decodeIfPresent(Int.self, forKey: .autoSortDelayHours) ?? 24
+        // 旧设置里没有这个字段时按「关闭」处理：自动整理会移动文件，必须由用户明确开启。
+        // 之前版本把缺失解码成「开启」，等于更新时替用户打开了它。
+        autoSortEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoSortEnabled) ?? false
+        autoSortDecided = try container.decodeIfPresent(Bool.self, forKey: .autoSortDecided)
+            ?? autoSortEnabled
+        // 兼容旧字段（小时）：旧设置里存过小时数就换算成分钟，没有则用默认值。
+        if let minutes = try container.decodeIfPresent(Int.self, forKey: .autoSortDelayMinutes) {
+            autoSortDelayMinutes = minutes
+        } else if let legacy = try? decoder.container(keyedBy: LegacyKeys.self),
+                  let hours = try legacy.decodeIfPresent(Int.self, forKey: .autoSortDelayHours) {
+            autoSortDelayMinutes = hours * 60
+        } else {
+            autoSortDelayMinutes = AppThresholds.default.autoSortDelayMinutes
+        }
         lastDigestAt = try container.decodeIfPresent(Date.self, forKey: .lastDigestAt)
         notifiedFileIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .notifiedFileIDs) ?? []
     }
+
+    private enum LegacyKeys: String, CodingKey {
+        case autoSortDelayHours
+    }
 }
 
-/// 应用设置。存 UserDefaults；内容分析与模型默认关闭。
+/// 应用设置。存 UserDefaults；内容分析、模型与自动整理默认关闭。
 struct AppSettings: Sendable, Equatable, Codable {
     var contentAnalysisEnabled: Bool
     var notificationsEnabled: Bool
     var launchAtLoginEnabled: Bool
     var isPaused: Bool
-    /// 自动整理：新下载的文件按类型自动移动到分类目录。
+    /// 自动整理：新下载的文件按类型自动移动到分类目录。默认关闭，需用户明确开启。
     var autoSortEnabled: Bool
-    /// 自动整理只处理「首次发现」超过该小时数的文件，避免干扰正在使用的内容。
-    var autoSortDelayHours: Int
+    /// 用户是否已经就「自动整理」做出过明确选择（开启或明确选择只手动）。
+    /// 为 false 时界面会询问一次，询问之前不会移动任何文件。
+    var autoSortDecided: Bool
+    /// 自动整理的等待分钟数：文件最后修改、且进入目录都超过该时间才处理。
+    var autoSortDelayMinutes: Int
     /// 上次发送摘要的时间。用于每周最多一次的节流。
     var lastDigestAt: Date?
     /// 上次摘要已通知过的文件。旧建议未处理时不重复提醒。
@@ -86,9 +110,22 @@ struct AppSettings: Sendable, Equatable, Codable {
         notificationsEnabled: false,
         launchAtLoginEnabled: false,
         isPaused: false,
-        autoSortEnabled: true,
-        autoSortDelayHours: 24,
+        autoSortEnabled: false,
+        autoSortDecided: false,
+        autoSortDelayMinutes: AppThresholds.default.autoSortDelayMinutes,
         lastDigestAt: nil,
         notifiedFileIDs: []
     )
+
+    /// 设置里可选的等待时间（分钟）。
+    static let delayChoices: [Int] = [10, 60, 360, 1_440]
+
+    static func delayText(minutes: Int) -> String {
+        switch minutes {
+        case ..<60: "\(minutes) 分钟"
+        case 60..<1_440 where minutes % 60 == 0: "\(minutes / 60) 小时"
+        case 1_440...: minutes % 1_440 == 0 ? "\(minutes / 1_440) 天" : "\(minutes / 60) 小时"
+        default: "\(minutes) 分钟"
+        }
+    }
 }
