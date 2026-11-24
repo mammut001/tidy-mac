@@ -72,6 +72,8 @@ struct ScanOptions: Sendable {
 /// - 只做元数据枚举，不读取正文，不展开压缩包，不触发云端下载。
 /// - 只列出顶层普通文件；文件夹、包、符号链接明确跳过并给出原因。
 /// - 对每个候选文件做两次元数据观察，两次之间发生变化则跳过，留待下次检查。
+/// - 隐藏项（「.」开头、UF_HIDDEN、Office「~$」文件）、下载中的文件（含旁边还有中间文件的同名文件）、
+///   0 字节文件都不建档，建议与自动整理都看不到它们。
 final class DirectoryScanner: Sendable {
     private let thresholds: AppThresholds
     private let clock: any DateProviding
@@ -130,6 +132,9 @@ final class DirectoryScanner: Sendable {
             existingByPath[record.relativePath] = record
         }
 
+        // 同一次列举里的全部名字：用来认出旁边还有「.part」「.aria2」等下载中间文件的同名文件。
+        let listedNames = Set(contents.map(\.lastPathComponent))
+
         var records: [FileRecord] = []
         var skipped: [SkippedItem] = []
         var listed = 0
@@ -154,7 +159,10 @@ final class DirectoryScanner: Sendable {
                 skipped.append(SkippedItem(relativePath: name, reason: .archiveFolder))
                 continue
             }
-            if options.detectTemporaryDownloads, FileInspection.isTemporaryDownload(at: url) {
+            // 中间文件本身，以及已占用最终名、旁边还有中间文件的数据文件／占位文件（Firefox、aria2／Motrix）。
+            if options.detectTemporaryDownloads,
+               FileInspection.isTemporaryDownload(at: url)
+                || FileInspection.hasInProgressDownloadSibling(name: name, siblingNames: listedNames) {
                 skipped.append(SkippedItem(relativePath: name, reason: .temporaryDownload))
                 continue
             }
@@ -198,6 +206,14 @@ final class DirectoryScanner: Sendable {
                 firstVersion = try FileInspection.version(at: url)
             } catch {
                 skipped.append(SkippedItem(relativePath: name, reason: .unreadable))
+                continue
+            }
+
+            // 0 字节的文件还没有内容，不算下载完成：Firefox 的占位文件（哪怕这次列举没赶上它的 .part）、
+            // 还没收到数据的 curl／wget、失败的下载都是这样。不建档，建议和自动整理就都不会碰它；
+            // 有了内容（修改时间随之更新）之后，下一次扫描照常处理。不必再做第二次观察。
+            if firstVersion.size == 0 {
+                skipped.append(SkippedItem(relativePath: name, reason: .unstable))
                 continue
             }
 
