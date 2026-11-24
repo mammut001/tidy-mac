@@ -118,11 +118,19 @@ enum FileInspection {
     /// - Firefox 先在最终名处放一个 0 字节占位文件，数据写进「<名字>.part」，下完才改名覆盖占位文件。
     /// - aria2／Motrix 把数据直接写进最终名（常常预先分配好完整大小），旁边放「<名字>.aria2」控制文件；
     ///   暂停时数据文件既不变大也不变时间，两次元数据观察拦不住。
-    /// - Chrome「.crdownload」、Safari「.download」一并检查，规则一致。
+    /// - 非空文件旁边的 `.part`／`.crdownload`／`.download` 只可能是以前中断下载留下的残余
+    ///   （Chrome／Safari 下完前不会创建最终名，Firefox 占位文件是 0 字节），不能因为残留把已下完的同名文件永久藏起来。
     ///
     /// `siblingNames` 来自同一次目录列举：不额外读目录，也不逐个 stat。
-    static func hasInProgressDownloadSibling(name: String, siblingNames: Set<String>) -> Bool {
-        inProgressDownloadSuffixes.contains { siblingNames.contains(name + $0) }
+    static func hasInProgressDownloadSibling(
+        name: String,
+        size: Int64 = 0,
+        siblingNames: Set<String>
+    ) -> Bool {
+        if size == 0 {
+            return inProgressDownloadSuffixes.contains { siblingNames.contains(name + $0) }
+        }
+        return siblingNames.contains(name + ".aria2")
     }
 
     /// 体积单位格式化，界面与日志共用。

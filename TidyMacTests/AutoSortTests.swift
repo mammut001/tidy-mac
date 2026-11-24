@@ -13,11 +13,12 @@ struct AutoSorterTests {
         firstSeenAt: Date,
         id: UUID = UUID(),
         seed: UInt64 = 1,
+        size: Int64 = 100,
         modifiedAt: Date? = nil
     ) -> FileRecord {
         let version = FileVersion(
             identity: FileIdentity(deviceID: 1, fileID: seed),
-            size: 100,
+            size: size,
             // 默认按"30 天前修改"，表示文件已经落定。
             modifiedAt: modifiedAt ?? start.addingTimeInterval(-30 * 86_400),
             statusChangedAt: start
@@ -29,7 +30,7 @@ struct AutoSorterTests {
             displayName: name,
             version: version,
             contentTypeIdentifier: nil,
-            byteCount: 100,
+            byteCount: size,
             firstSeenAt: firstSeenAt,
             lastSeenAt: start,
             archivedRelativePath: nil,
@@ -471,6 +472,121 @@ struct AutoSorterTests {
             #expect(FileKindClassifier.kind(forFileName: name) == .media, "\(name) 应归入音视频")
         }
     }
+
+    @Test("0 字节的旧文件不会自动移动，并给出空文件原因")
+    func zeroByteOldFileIsNotMoved() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        let grantID = UUID()
+        let empty = makeFile(
+            name: "empty.pdf",
+            grantID: grantID,
+            firstSeenAt: start.addingTimeInterval(-10 * 86_400),
+            size: 0
+        )
+
+        let decisions = sorter.evaluate(
+            files: [empty],
+            decisions: [],
+            preferenceRules: [],
+            autoSortEnabled: true
+        )
+
+        #expect(decisions.count == 1)
+        #expect(!decisions[0].shouldMove)
+        #expect(decisions[0].reason == "空文件，不自动整理")
+        #expect(decisions[0].waitUntil == nil)
+    }
+
+    @Test("字幕跟随对应视频移动：带语言标签的字幕、认不出的容器、被保留／忽略的视频以及已在音视频目录中的视频")
+    func subtitleFollowsItsVideoDecision() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        let grantID = UUID()
+        let old = start.addingTimeInterval(-10 * 86_400)
+
+        // 1. movie.mkv + movie.en.srt 都已过等待期 → 两个一起移动
+        let mkv = makeFile(name: "movie.mkv", grantID: grantID, firstSeenAt: old, seed: 1)
+        let enSrt = makeFile(name: "movie.en.srt", grantID: grantID, firstSeenAt: old, seed: 2)
+        let bothMove = sorter.evaluate(
+            files: [mkv, enSrt],
+            decisions: [],
+            preferenceRules: [],
+            autoSortEnabled: true
+        )
+        #expect(bothMove.count == 2)
+        #expect(bothMove[0].shouldMove)
+        #expect(bothMove[1].shouldMove)
+
+        // 2. Episode 01.rmvb + Episode 01.ass → .rmvb 认不出留在原地，.ass 也留在原地
+        let rmvb = makeFile(name: "Episode 01.rmvb", grantID: grantID, firstSeenAt: old, seed: 3)
+        let ass = makeFile(name: "Episode 01.ass", grantID: grantID, firstSeenAt: old, seed: 4)
+        let unrecognizedVideo = sorter.evaluate(
+            files: [rmvb, ass],
+            decisions: [],
+            preferenceRules: [],
+            autoSortEnabled: true
+        )
+        #expect(!unrecognizedVideo[0].shouldMove)
+        #expect(unrecognizedVideo[0].kind == .unsorted)
+        #expect(!unrecognizedVideo[1].shouldMove)
+        #expect(unrecognizedVideo[1].reason == "等对应的视频一起整理")
+
+        // 3. movie.mkv 被用户保留或忽略 + movie.srt → 字幕不单独移走
+        let plainSrt = makeFile(name: "movie.srt", grantID: grantID, firstSeenAt: old, seed: 5)
+        let keepDecision = UserDecision(
+            fileID: mkv.id,
+            fileVersion: mkv.version,
+            kind: .keep,
+            expiresAt: start.addingTimeInterval(7 * 86_400),
+            createdAt: start
+        )
+        let keptVideo = sorter.evaluate(
+            files: [mkv, plainSrt],
+            decisions: [keepDecision],
+            preferenceRules: [],
+            autoSortEnabled: true
+        )
+        #expect(!keptVideo[0].shouldMove)
+        #expect(!keptVideo[1].shouldMove)
+        #expect(keptVideo[1].reason == "等对应的视频一起整理")
+
+        let ignoreDecision = UserDecision(
+            fileID: mkv.id,
+            fileVersion: mkv.version,
+            kind: .ignore,
+            expiresAt: nil,
+            createdAt: start
+        )
+        let ignoredVideo = sorter.evaluate(
+            files: [mkv, plainSrt],
+            decisions: [ignoreDecision],
+            preferenceRules: [],
+            autoSortEnabled: true
+        )
+        #expect(!ignoredVideo[0].shouldMove)
+        #expect(!ignoredVideo[1].shouldMove)
+        #expect(ignoredVideo[1].reason == "等对应的视频一起整理")
+
+        // 4. film.srt 单独在顶层，但 sortedMediaStems 包含 film → 可以移进音视频
+        let filmSrt = makeFile(name: "film.srt", grantID: grantID, firstSeenAt: old, seed: 6)
+        let aloneWithoutSortedMedia = sorter.evaluate(
+            files: [filmSrt],
+            decisions: [],
+            preferenceRules: [],
+            autoSortEnabled: true
+        )
+        #expect(!aloneWithoutSortedMedia[0].shouldMove)
+        #expect(aloneWithoutSortedMedia[0].reason == "等对应的视频一起整理")
+
+        let aloneWithSortedMedia = sorter.evaluate(
+            files: [filmSrt],
+            decisions: [],
+            preferenceRules: [],
+            autoSortEnabled: true,
+            sortedMediaStems: ["film"]
+        )
+        #expect(aloneWithSortedMedia[0].shouldMove)
+        #expect(aloneWithSortedMedia[0].kind == .media)
+    }
 }
 
 @MainActor
@@ -761,5 +877,34 @@ struct AutoSortIntegrationTests {
         #expect(directory.exists("文档/SSH Key Setup Guide.pdf"))
         #expect(directory.exists("文档/Lecture 5 - Public and Private Key Cryptography.pptx"))
         #expect(!directory.exists("安全箱"))
+    }
+
+    @Test("视频已在音视频目录时后到的同名字幕自动跟进；视频留在顶层时字幕不单独搬走")
+    func lateSubtitleJoinsSortedVideoWhileUnmovedVideoKeepsSubtitle() async throws {
+        let directory = try TestDirectory(name: "subtitles-e2e-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        try FileManager.default.createDirectory(at: directory.url("音视频"), withIntermediateDirectories: true)
+        try directory.writeFile("音视频/film.mp4", daysAgo: 30)
+        try directory.writeFile("film.srt", daysAgo: 30)
+        try directory.writeFile("Episode 01.rmvb", daysAgo: 30)
+        try directory.writeFile("Episode 01.ass", daysAgo: 30)
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+
+        let model = makeModel(in: directory, settings: settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        #expect(directory.exists("音视频/film.mp4"))
+        #expect(directory.exists("音视频/film.srt"))
+        #expect(!directory.exists("film.srt"))
+        #expect(directory.exists("Episode 01.rmvb"))
+        #expect(directory.exists("Episode 01.ass"))
+        #expect(!directory.exists("音视频/Episode 01.ass"))
     }
 }
