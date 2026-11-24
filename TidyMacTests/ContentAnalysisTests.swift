@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModels
 import Testing
 @testable import TidyMac
 
@@ -73,11 +74,17 @@ final class FakeClassifier: DocumentClassifying, @unchecked Sendable {
 final class FakeExtractor: ContentExtracting, @unchecked Sendable {
     private let lock = NSLock()
     private(set) var extractCallCount = 0
+    private var extractedFileNames: [String] = []
     var errorToThrow: ClassificationFailure?
     var text = "invoice total amount 1280 paid"
+    /// 按文件名覆盖返回的正文。
+    var textByFileName: [String: String] = [:]
+    /// 模拟慢提取（如大 PDF 逐页解析）：期间每 10 ms 检查一次取消，与真实 PDF 循环一致。
+    var busyDuration: TimeInterval = 0
     var supportedExtensions: Set<String> = ["txt", "md", "pdf"]
 
     var callCount: Int { lock.withLock { extractCallCount } }
+    var extractedNames: [String] { lock.withLock { extractedFileNames } }
 
     func supports(relativePath: String) -> Bool {
         let ext = (relativePath as NSString).pathExtension.lowercased()
@@ -91,11 +98,25 @@ final class FakeExtractor: ContentExtracting, @unchecked Sendable {
         limits: ExtractionLimits,
         isCancelled: @Sendable () -> Bool
     ) throws -> ExtractedContent {
-        lock.withLock { extractCallCount += 1 }
+        let name = (relativePath as NSString).lastPathComponent
+        lock.withLock {
+            extractCallCount += 1
+            extractedFileNames.append(name)
+        }
+        if busyDuration > 0 {
+            let end = Date().addingTimeInterval(busyDuration)
+            while Date() < end {
+                if isCancelled() { throw ClassificationFailure.cancelled }
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+        }
         if let errorToThrow {
             throw errorToThrow
         }
-        let normalized = DocumentTextExtractor.normalize(text, limit: limits.maxPromptCharacters)
+        let normalized = DocumentTextExtractor.normalize(
+            textByFileName[name] ?? text,
+            limit: limits.maxPromptCharacters
+        )
         return ExtractedContent(
             text: normalized.text,
             wasTruncated: normalized.didTruncate,
@@ -732,6 +753,76 @@ struct ContentAnalysisTests {
         #expect(classifier.callCount == 0)
         #expect(model.reviewItems.first?.suggestion.source == .rule)
         #expect(directory.exists(name))
+    }
+
+    @Test("FM10 确定性失败按文件版本记住：重新扫描不再重复提取，单项原因仍显示")
+    func fm10_repeatableFailureIsNotRedoneOnRescan() async throws {
+        let directory = try TestDirectory(name: "fm10c-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("scan.pdf", daysAgo: 20)
+
+        let classifier = FakeClassifier()
+        let extractor = FakeExtractor()
+        // 扫描件：没有文字层，每次提取结论都一样。
+        extractor.errorToThrow = .extractionFailed(.noText)
+        let model = makeModel(in: directory, classifier: classifier, extractor: extractor)
+
+        await model.authorize(url: directory.root)
+        try await seedScan(model)
+        await model.setContentAnalysisEnabled(true)
+        try await waitForAnalysis(model)
+        #expect(extractor.callCount == 1)
+        let id = try #require(model.reviewItems.first?.file.id)
+
+        // 新扫描会作废分析并重新排队同一个文件（版本没变）。
+        model.startScan()
+        await model.waitUntilIdle(timeout: 8)
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline, model.analysisState != .idle || model.analysisIssues[id] == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(extractor.callCount == 1, "同一版本的扫描件不应每次扫描都重新解析")
+        #expect(classifier.callCount == 0)
+        // 原因仍然显示，失败不是静默的。
+        #expect(model.analysisIssues[id] == .extractionFailed(.noText))
+    }
+
+    @Test("SDK 错误按类型归一：拒答算 guardrail、限流整批回退，不再一律落入未知错误")
+    func sdkErrorsAreNormalizedByType() {
+        typealias GenerationError = LanguageModelSession.GenerationError
+        let context = GenerationError.Context(debugDescription: "x")
+        let rateLimited = ClassificationFailure.modelUnavailable(.unknown(FoundationModelClassifier.rateLimitedDetail))
+
+        #expect(FoundationModelClassifier.normalize(GenerationError.guardrailViolation(context)) == .guardrailViolation)
+        #expect(FoundationModelClassifier.normalize(GenerationError.unsupportedLanguageOrLocale(context)) == .unsupportedLanguage)
+        #expect(FoundationModelClassifier.normalize(GenerationError.exceededContextWindowSize(context)) == .contextWindowExceeded)
+        #expect(FoundationModelClassifier.normalize(GenerationError.decodingFailure(context)) == .invalidOutput)
+        #expect(FoundationModelClassifier.normalize(GenerationError.assetsUnavailable(context)) == .modelUnavailable(.modelNotReady))
+        #expect(FoundationModelClassifier.normalize(GenerationError.rateLimited(context)) == rateLimited)
+        #expect(FoundationModelClassifier.normalize(GenerationError.concurrentRequests(context)) == rateLimited)
+
+        if #available(macOS 27.0, *) {
+            #expect(FoundationModelClassifier.normalize(
+                LanguageModelError.refusal(.init(explanation: "no", debugDescription: "x"))
+            ) == .guardrailViolation)
+            #expect(FoundationModelClassifier.normalize(
+                LanguageModelError.guardrailViolation(.init(debugDescription: "x"))
+            ) == .guardrailViolation)
+            #expect(FoundationModelClassifier.normalize(
+                LanguageModelError.rateLimited(.init(resetDate: nil, debugDescription: "x"))
+            ) == rateLimited)
+            #expect(FoundationModelClassifier.normalize(
+                LanguageModelError.contextSizeExceeded(.init(contextSize: 4096, tokenCount: 5000, debugDescription: "x"))
+            ) == .contextWindowExceeded)
+            #expect(FoundationModelClassifier.normalize(
+                LanguageModelError.timeout(.init(debugDescription: "x"))
+            ) == .timedOut)
+        }
+
+        struct SomethingElse: Error {}
+        #expect(FoundationModelClassifier.normalize(SomethingElse()) == .unknown)
     }
 
     // MARK: FM11

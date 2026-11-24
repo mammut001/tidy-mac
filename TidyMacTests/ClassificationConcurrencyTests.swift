@@ -37,20 +37,37 @@ struct ClassificationConcurrencyTests {
 
             // 故意不理会 isCancelled：模拟不配合的模型。
             if delayPerCall > 0 {
-                try? await Task.sleep(for: .milliseconds(Int(delayPerCall * 1000)))
+                if ignoresCancellation {
+                    // 连任务取消也不理会：被作废或超时后仍要跑满。
+                    await uncancellableSleep(delayPerCall)
+                } else {
+                    try? await Task.sleep(for: .milliseconds(Int(delayPerCall * 1000)))
+                }
             }
-            _ = ignoresCancellation
             return ModelClassification(category: .receipts)
         }
     }
 
     private func makeScenario(
         fileCount: Int,
-        classifier: ConcurrencyTrackingClassifier
+        classifier: any DocumentClassifying,
+        thresholds: AppThresholds = .default
+    ) async throws -> (TestDirectory, InMemoryRepository, DirectoryGrant, [ReviewItem], ClassificationCoordinator, FakeExtractor) {
+        try await makeScenario(
+            fileNames: (0..<fileCount).map { "doc\($0).pdf" },
+            classifier: classifier,
+            thresholds: thresholds
+        )
+    }
+
+    private func makeScenario(
+        fileNames: [String],
+        classifier: any DocumentClassifying,
+        thresholds: AppThresholds = .default
     ) async throws -> (TestDirectory, InMemoryRepository, DirectoryGrant, [ReviewItem], ClassificationCoordinator, FakeExtractor) {
         let directory = try TestDirectory(name: "conc-\(UUID().uuidString)")
-        for index in 0..<fileCount {
-            try directory.writeFile("doc\(index).pdf", daysAgo: 20)
+        for name in fileNames {
+            try directory.writeFile(name, daysAgo: 20)
         }
 
         let repository = InMemoryRepository()
@@ -96,9 +113,26 @@ struct ClassificationConcurrencyTests {
             classifier: classifier,
             extractor: extractor,
             access: TemporaryDirectoryAccess(),
-            thresholds: .default
+            thresholds: thresholds
         )
         return (directory, repository, grant, items, coordinator, extractor)
+    }
+
+    /// 跑一批，结果记到 recorder。
+    private func run(
+        _ coordinator: ClassificationCoordinator,
+        _ items: [ReviewItem],
+        _ grant: DirectoryGrant,
+        recorder: OutcomeRecorder
+    ) async -> AnalysisState {
+        await coordinator.analyze(
+            candidates: items,
+            grant: grant,
+            settingsRevision: 0,
+            preferenceRevision: 0,
+            onResult: { recorder.record($0) },
+            isCancelled: { false }
+        )
     }
 
     // MARK: FM08
@@ -130,12 +164,13 @@ struct ClassificationConcurrencyTests {
         #expect(classifier.callCount == 4)
     }
 
-    @Test("FM08 已有 worker 在跑时不启动第二个推理")
-    func fm08_secondRunIsRejectedWhileBusy() async throws {
+    @Test("FM08 忙时新的一批排队等旧 worker 退出：不误报模型未就绪、不丢批次、不叠加推理")
+    func fm08_newRunWaitsForBusyWorker() async throws {
         let classifier = ConcurrencyTrackingClassifier()
+        // 不理会取消：旧推理被作废后仍要跑满 0.3 秒。
         classifier.delayPerCall = 0.3
 
-        let (directory, _, grant, items, coordinator, _) = try await makeScenario(
+        let (directory, repository, grant, items, coordinator, _) = try await makeScenario(
             fileCount: 2,
             classifier: classifier
         )
@@ -155,25 +190,209 @@ struct ClassificationConcurrencyTests {
 
         try await Task.sleep(for: .milliseconds(80))
 
-        // 第二次并发调用必须被拒绝，而不是叠加推理。
-        let second = await coordinator.analyze(
-            candidates: items,
-            grant: grant,
-            settingsRevision: 0,
-            preferenceRevision: 0,
-            onResult: { _ in },
-            isCancelled: { false }
-        )
-        if case let .blocked(reason) = second {
-            #expect(reason.localizedDescription.contains("尚未就绪"))
+        // 第二次调用（例如扫描结束、偏好变更后重新排队）取代第一次：
+        // 它等旧推理真正退出再跑，而不是被报成"模型尚未就绪"后丢掉。
+        let recorder = OutcomeRecorder()
+        let second = await run(coordinator, items, grant, recorder: recorder)
+        let first = await firstRun.value
+
+        #expect(second == .idle, "新的一批应在旧 worker 退出后照常跑完，实际为 \(second)")
+        if case .cancelling = first {
+            // 预期：被取代的旧批次让位。
         } else {
-            Issue.record("忙时第二次分析应被阻断，实际为 \(second)")
+            Issue.record("被取代的旧批次应返回 cancelling，实际为 \(first)")
         }
-
-        _ = await firstRun.value
-
-        // 全程峰值仍为 1。
+        #expect(recorder.successCount == 2)
+        // 全程峰值仍为 1：旧批次 1 次 + 新批次 2 次。
         #expect(classifier.peak == 1)
+        #expect(classifier.callCount == 3)
+
+        let snapshot = await repository.snapshot()
+        let activeModel = snapshot.suggestions.filter { $0.source == .model && $0.status == .active }
+        #expect(activeModel.count == 2)
+    }
+
+    // MARK: 超时
+
+    @Test("超时：模型不理会取消时到点即回退并报超时，迟到结果不落库，worker 退出前不叠加推理")
+    func timeoutFallsBackAtDeadlineWithoutWaitingForModel() async throws {
+        let classifier = ConcurrencyTrackingClassifier()
+        classifier.delayPerCall = 1.0
+        var thresholds = AppThresholds.default
+        thresholds.inferenceTimeoutSeconds = 0.15
+
+        let (directory, repository, grant, items, coordinator, _) = try await makeScenario(
+            fileCount: 1,
+            classifier: classifier,
+            thresholds: thresholds
+        )
+        defer { directory.cleanup() }
+
+        let recorder = OutcomeRecorder()
+        let start = Date()
+        let state = await run(coordinator, items, grant, recorder: recorder)
+        let elapsed = Date().timeIntervalSince(start)
+
+        #expect(state == .idle)
+        #expect(recorder.failures == [.timedOut], "实际为 \(recorder.failures)")
+        // 到截止时间就不再等，不是等模型 1 秒后返回。
+        #expect(elapsed < 0.7, "超时后仍在等模型：\(elapsed) 秒")
+
+        // 模型还在跑：同一文件版本的下一次扫描排队等它退出，然后直接给出记住的超时，不再重跑推理。
+        let again = await run(coordinator, items, grant, recorder: recorder)
+        #expect(again == .idle)
+        #expect(classifier.callCount == 1)
+        #expect(classifier.peak == 1)
+        #expect(recorder.failures == [.timedOut, .timedOut])
+
+        // 迟到结果不落库。
+        let snapshot = await repository.snapshot()
+        #expect(snapshot.suggestions.filter { $0.source == .model }.isEmpty)
+    }
+
+    @Test("超时：配合取消检查的模型到点后报超时，而不是\"分析已取消\"")
+    func cooperativeTimeoutIsReportedAsTimedOut() async throws {
+        let classifier = FakeClassifier()
+        classifier.delayPerCall = 0.5
+        classifier.ignoresCancellation = false
+        var thresholds = AppThresholds.default
+        thresholds.inferenceTimeoutSeconds = 0.1
+
+        let (directory, _, grant, items, coordinator, _) = try await makeScenario(
+            fileCount: 1,
+            classifier: classifier,
+            thresholds: thresholds
+        )
+        defer { directory.cleanup() }
+
+        let recorder = OutcomeRecorder()
+        _ = await run(coordinator, items, grant, recorder: recorder)
+
+        #expect(recorder.failures == [.timedOut], "实际为 \(recorder.failures)")
+    }
+
+    @Test("超时：慢提取（PDF 逐页解析）也受截止时间约束，不再送给模型")
+    func slowExtractionHonoursDeadline() async throws {
+        let classifier = ConcurrencyTrackingClassifier()
+        classifier.delayPerCall = 0
+        var thresholds = AppThresholds.default
+        thresholds.inferenceTimeoutSeconds = 0.1
+
+        let (directory, _, grant, items, coordinator, extractor) = try await makeScenario(
+            fileCount: 1,
+            classifier: classifier,
+            thresholds: thresholds
+        )
+        defer { directory.cleanup() }
+        extractor.busyDuration = 2
+
+        let recorder = OutcomeRecorder()
+        let start = Date()
+        _ = await run(coordinator, items, grant, recorder: recorder)
+        let elapsed = Date().timeIntervalSince(start)
+
+        #expect(recorder.failures == [.timedOut], "实际为 \(recorder.failures)")
+        #expect(elapsed < 1.0, "提取没有在截止时间停下：\(elapsed) 秒")
+        #expect(classifier.callCount == 0)
+    }
+
+    // MARK: 失败缓存
+
+    @Test("确定性提取失败按文件版本记住：重扫不再提取，文件变化后重新分析")
+    func repeatableExtractionFailureIsCachedPerFileVersion() async throws {
+        let classifier = FakeClassifier()
+        let (directory, _, grant, items, coordinator, extractor) = try await makeScenario(
+            fileCount: 1,
+            classifier: classifier
+        )
+        defer { directory.cleanup() }
+        extractor.errorToThrow = .extractionFailed(.noText)
+
+        let recorder = OutcomeRecorder()
+        _ = await run(coordinator, items, grant, recorder: recorder)
+        _ = await run(coordinator, items, grant, recorder: recorder)
+
+        #expect(extractor.callCount == 1)
+        #expect(classifier.callCount == 0)
+        // 第二次仍报告原因（界面照样显示），只是不再重新解析。
+        #expect(recorder.failures == [.extractionFailed(.noText), .extractionFailed(.noText)])
+
+        // 文件内容变了（版本变化）：重新提取并分析。
+        let name = try #require(items.first?.file.relativePath)
+        try directory.writeFile(name, contents: "now with a text layer", daysAgo: 20)
+        var changed = try #require(items.first)
+        changed.file.version = try FileInspection.version(at: directory.url(name))
+        #expect(changed.file.version != items.first?.file.version)
+        extractor.errorToThrow = nil
+
+        _ = await run(coordinator, [changed], grant, recorder: recorder)
+        #expect(extractor.callCount == 2)
+        #expect(classifier.callCount == 1)
+        #expect(recorder.successCount == 1)
+    }
+
+    @Test("拒答等确定性推理失败只推理一次；未知错误仍会重试；清除缓存后重新分析")
+    func repeatableModelFailureIsCached() async throws {
+        let classifier = FakeClassifier()
+        classifier.errorToThrow = .guardrailViolation
+        let (directory, _, grant, items, coordinator, _) = try await makeScenario(
+            fileCount: 1,
+            classifier: classifier
+        )
+        defer { directory.cleanup() }
+
+        let recorder = OutcomeRecorder()
+        _ = await run(coordinator, items, grant, recorder: recorder)
+        _ = await run(coordinator, items, grant, recorder: recorder)
+        #expect(classifier.callCount == 1)
+        #expect(recorder.failures == [.guardrailViolation, .guardrailViolation])
+
+        // 用户清除缓存：记住的失败一并清除。
+        await coordinator.clearCache()
+        _ = await run(coordinator, items, grant, recorder: recorder)
+        #expect(classifier.callCount == 2)
+
+        // 未知错误可能是暂时的，不记住。
+        classifier.errorToThrow = .unknown
+        await coordinator.clearCache()
+        _ = await run(coordinator, items, grant, recorder: recorder)
+        _ = await run(coordinator, items, grant, recorder: recorder)
+        #expect(classifier.callCount == 4)
+    }
+
+    // MARK: 敏感文件
+
+    @Test("L12 文件名或正文命中敏感特征的文件不读取或不送给模型")
+    func sensitiveFilesAreNeverSentToModel() async throws {
+        let classifier = FakeClassifier()
+        let (directory, _, grant, items, coordinator, extractor) = try await makeScenario(
+            fileNames: ["passwords.txt", "passport.pdf", "notes.txt", "report.pdf"],
+            classifier: classifier
+        )
+        defer { directory.cleanup() }
+        #expect(items.count == 4)
+        extractor.textByFileName["notes.txt"] = """
+        -----BEGIN OPENSSH PRIVATE KEY-----
+        b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+        -----END OPENSSH PRIVATE KEY-----
+        """
+
+        let recorder = OutcomeRecorder()
+        _ = await run(coordinator, items, grant, recorder: recorder)
+
+        // 只有普通文件进入推理上下文。
+        #expect(classifier.names == ["report.pdf"], "实际送给模型：\(classifier.names)")
+        // 文件名已命中的连正文都不读。
+        #expect(!extractor.extractedNames.contains("passwords.txt"))
+        #expect(!extractor.extractedNames.contains("passport.pdf"))
+        #expect(recorder.failure(forName: "passwords.txt") == .sensitiveContent)
+        #expect(recorder.failure(forName: "passport.pdf") == .sensitiveContent)
+        #expect(recorder.failure(forName: "notes.txt") == .sensitiveContent)
+
+        // 正文命中的结论按版本记住：下次扫描不再读取私钥正文。
+        _ = await run(coordinator, items, grant, recorder: recorder)
+        #expect(extractor.extractedNames.filter { $0 == "notes.txt" }.count == 1)
+        #expect(classifier.names == ["report.pdf"])
     }
 
     @Test("FM08 取消后不再处理剩余文件")
@@ -291,6 +510,54 @@ struct ClassificationConcurrencyTests {
         )
         // 空候选直接 idle，不发请求。
         #expect(state == .idle)
+    }
+}
+
+/// 不响应任务取消的等待：模拟取消后仍要跑完的系统推理。
+func uncancellableSleep(_ seconds: TimeInterval) async {
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+            continuation.resume()
+        }
+    }
+}
+
+/// 记录协调器逐个回调的结果。
+final class OutcomeRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var outcomes: [ClassificationOutcome] = []
+
+    func record(_ outcome: ClassificationOutcome) {
+        lock.withLock { outcomes.append(outcome) }
+    }
+
+    var failures: [ClassificationFailure] {
+        lock.withLock {
+            outcomes.compactMap { outcome in
+                if case let .failure(failure) = outcome.result { return failure }
+                return nil
+            }
+        }
+    }
+
+    var successCount: Int {
+        lock.withLock {
+            outcomes.filter { outcome in
+                if case .success = outcome.result { return true }
+                return false
+            }.count
+        }
+    }
+
+    /// 某个文件最近一次的失败原因。
+    func failure(forName name: String) -> ClassificationFailure? {
+        lock.withLock {
+            for outcome in outcomes.reversed() where outcome.request.displayName == name {
+                if case let .failure(failure) = outcome.result { return failure }
+                return nil
+            }
+            return nil
+        }
     }
 }
 
