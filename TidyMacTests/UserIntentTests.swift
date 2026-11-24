@@ -378,6 +378,29 @@ struct UserIntentTests {
         #expect(model.topLevelFolderNames.contains("page_files"))
     }
 
+    @Test("分类文件夹的名字被普通文件占着：这一类跳过并提示，不会每次扫描都记一堆「跳过」")
+    func occupiedCategoryNameIsSkippedQuietly() async throws {
+        let directory = try TestDirectory(name: "occupied-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("文档", contents: "a plain file", daysAgo: 30)
+        try directory.writeFile("report.pdf", daysAgo: 30)
+        try directory.writeFile("photo.png", daysAgo: 30)
+        let model = makeModel(settings: .default)
+
+        await model.authorize(url: directory.root)
+        await scan(model)
+        await model.chooseAutoSort(true)
+        await model.waitUntilIdle()
+        await scan(model)
+        await scan(model)
+
+        #expect(directory.contents(of: "文档") == "a plain file")
+        #expect(directory.exists("report.pdf"))
+        #expect(directory.exists("图片/photo.png"))
+        #expect(model.unusableCategoryFolders == ["文档"])
+        #expect(model.records.filter { $0.status == .skipped }.isEmpty)
+    }
+
     @Test("把等待时间调短：已经到点的文件立刻整理，不用等半小时一次的补扫")
     func shorterDelayAppliesImmediately() async throws {
         let directory = try TestDirectory(name: "delay-\(UUID().uuidString)")

@@ -1026,10 +1026,20 @@ final class AppModel {
         var finished = 0
         executionProgress = (0, total)
 
+        // 分类文件夹的名字被一个普通文件或符号链接占着时，这一类根本放不进去。
+        // 以前每次扫描都照样提交一批、每个文件记一条「跳过」，记录越积越多。现在跳过这一类并提示一次。
+        let root = accessibleRootURL
+        var unusable: Set<String> = []
+
         // 固定顺序（按类别名），每次运行的批次顺序一致，便于核对记录。
         for (kind, group) in groups.sorted(by: { $0.key.directoryName < $1.key.directoryName }) {
             // 每一批开始前看一眼：用户暂停了、关掉了自动整理、换了目录、按了停止，就不再开始新的一批。
             guard shouldContinueAutoSort(grantID: grant.id) else { break }
+            if let root, Self.categoryFolderIsUnusable(root.appendingPathComponent(kind.directoryName)) {
+                unusable.insert(kind.directoryName)
+                finished += group.count
+                continue
+            }
             let items = group.compactMap { decision -> OperationItem? in
                 // 找不到对应记录就不动它，不凑一个假版本去碰运气。
                 guard let file = filesByID[decision.fileID] else { return nil }
@@ -1072,6 +1082,17 @@ final class AppModel {
             } catch {
                 // 自动整理失败不打断用户：保留原文件，下次扫描再试。
                 continue
+            }
+        }
+
+        if unusable != unusableCategoryFolders {
+            unusableCategoryFolders = unusable
+            if !unusable.isEmpty {
+                let names = unusable.sorted().map { "「\($0)」" }.joined(separator: "、")
+                banner = Banner(
+                    level: .warning,
+                    text: "\(names)被同名的文件或替身占着，不是文件夹，这几类文件暂不自动整理。把那个文件改个名即可恢复。"
+                )
             }
         }
 
@@ -1118,6 +1139,16 @@ final class AppModel {
             let key = "\(file.relativePath)\u{0}\(identity.deviceID):\(identity.fileID)"
             return !presentBefore.contains(key)
         }
+    }
+
+    /// 名字被占用、放不进文件的分类文件夹（上一次自动整理时发现的）。
+    private(set) var unusableCategoryFolders: Set<String> = []
+
+    /// 路径存在、却不是一个真正的文件夹（是普通文件，或是指向别处的符号链接）。
+    static func categoryFolderIsUnusable(_ url: URL) -> Bool {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return false }   // 不存在：执行器会创建
+        return (info.st_mode & S_IFMT) != S_IFDIR
     }
 
     /// 用户在记录里恢复过的文件身份。自动整理不再搬它们（不管恢复时自动整理开没开）。
@@ -1574,6 +1605,15 @@ final class AppModel {
             analysisState = .cancelling(done: done, total: total)
         }
         Task { await classifierCoordinator.invalidate() }
+        // 模型可能卡在一次推理里迟迟不返回：结果已经作废，界面不必一直显示「正在停止」。
+        // 几秒后仍未退出就直接回到空闲；迟到的结果会被协调器按修订号丢弃。
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, case .cancelling = self.analysisState else { return }
+            self.analysisTask?.cancel()
+            self.analysisTask = nil
+            self.analysisState = .idle
+        }
     }
 
     /// 作废分析结果（新扫描、换目录、暂停、清缓存、改偏好、开始执行时调用）。
@@ -1634,6 +1674,15 @@ final class AppModel {
                         guard let self else { return }
                         if case let .failure(failure) = outcome.result {
                             self.analysisIssues[outcome.request.fileID] = failure
+                        }
+                        // 进度随每个结果前进。以前一直显示「0/N」，像是卡住了。
+                        switch self.analysisState {
+                        case let .running(done, total):
+                            self.analysisState = .running(done: min(done + 1, total), total: total)
+                        case let .cancelling(done, total):
+                            self.analysisState = .cancelling(done: min(done + 1, total), total: total)
+                        default:
+                            break
                         }
                     }
                 },
