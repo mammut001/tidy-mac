@@ -47,6 +47,7 @@ struct GeneratedClassification {
 /// - 每个文件一个独立会话，不把上一文件的对话带入下一文件。
 /// - 只返回有限类别。永不返回路径、动作或脚本。
 /// - SDK 错误统一归一成应用枚举，UI 不直接接触 SDK 错误类型。
+///   macOS 27 新增的错误类型只在 `#available` 分支里识别。
 struct FoundationModelClassifier: DocumentClassifying {
 
     /// 提示词中的指令段。
@@ -151,10 +152,37 @@ struct FoundationModelClassifier: DocumentClassifying {
         }
     }
 
+    /// 限流时给用户看的原因。整批回退（按模型暂不可用处理），不逐个文件继续请求。
+    static let rateLimitedDetail = "系统暂时限制了分析频率，稍后可重新检查"
+
     /// 把 SDK 错误归一成应用枚举。
     ///
+    /// 先按类型匹配：SDK 错误的 `String(describing:)` 只有 debugDescription，不含 case 名，
+    /// 只靠字符串匹配会把拒答、限流都当成未知错误。字符串匹配只作最后兜底。
     /// 不把完整错误描述写入日志：其中可能包含正文片段。
     static func normalize(_ error: Error) -> ClassificationFailure {
+        if #available(macOS 27.0, *), let mapped = normalizeModern(error) {
+            return mapped
+        }
+        if let generation = error as? LanguageModelSession.GenerationError {
+            switch generation {
+            case .guardrailViolation, .refusal:
+                return .guardrailViolation
+            case .unsupportedLanguageOrLocale:
+                return .unsupportedLanguage
+            case .exceededContextWindowSize:
+                return .contextWindowExceeded
+            case .assetsUnavailable:
+                return .modelUnavailable(.modelNotReady)
+            case .rateLimited, .concurrentRequests:
+                return .modelUnavailable(.unknown(rateLimitedDetail))
+            case .decodingFailure, .unsupportedGuide:
+                return .invalidOutput
+            @unknown default:
+                break
+            }
+        }
+
         let description = String(describing: error)
 
         if description.contains("guardrail") || description.contains("Guardrail") {
@@ -170,6 +198,36 @@ struct FoundationModelClassifier: DocumentClassifying {
             return .modelUnavailable(.modelNotReady)
         }
         return .unknown
+    }
+
+    /// macOS 27 起的错误类型（`LanguageModelError` 等）。不是这些类型时返回 nil。
+    @available(macOS 27.0, *)
+    private static func normalizeModern(_ error: Error) -> ClassificationFailure? {
+        if let modelError = error as? LanguageModelError {
+            switch modelError {
+            case .guardrailViolation, .refusal:
+                return .guardrailViolation
+            case .unsupportedLanguageOrLocale:
+                return .unsupportedLanguage
+            case .contextSizeExceeded:
+                return .contextWindowExceeded
+            case .rateLimited:
+                return .modelUnavailable(.unknown(rateLimitedDetail))
+            case .timeout:
+                return .timedOut
+            case .unsupportedGenerationGuide:
+                return .invalidOutput
+            default:
+                return .unknown
+            }
+        }
+        if error is SystemLanguageModel.Error {
+            return .modelUnavailable(.modelNotReady)
+        }
+        if let sessionError = error as? LanguageModelSession.Error, sessionError == .concurrentRequests {
+            return .modelUnavailable(.unknown(rateLimitedDetail))
+        }
+        return nil
     }
 }
 

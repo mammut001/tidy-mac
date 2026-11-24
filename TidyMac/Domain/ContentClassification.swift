@@ -113,6 +113,8 @@ enum ClassificationFailure: Error, Equatable, Sendable {
     case cancelled
     case extractionFailed(ExtractionFailure)
     case invalidOutput
+    /// 文件名或正文命中敏感特征（私钥、凭证、证件等）：不读取或不送给模型。
+    case sensitiveContent
     case unknown
 
     var localizedDescription: String {
@@ -125,7 +127,31 @@ enum ClassificationFailure: Error, Equatable, Sendable {
         case .cancelled: "分析已取消"
         case let .extractionFailed(failure): failure.localizedDescription
         case .invalidOutput: "分析结果无效，已回退到人工判断"
+        case .sensitiveContent: "疑似敏感文件，未交给本地模型分析"
         case .unknown: "分析失败，已回退到人工判断"
+        }
+    }
+
+    /// 同一文件版本再试一次大概率得到同样结论的失败。
+    ///
+    /// 协调器按文件版本（缓存键含 `FileVersion`）在会话内记住它们，后续扫描不再重复提取或推理；
+    /// 文件一变就重新分析，清除建议缓存或重启应用后也会重试。
+    /// 超时也记住：否则一份总要 20 秒以上的文件每次扫描都会白跑一遍推理。
+    /// 模型不可用、取消、读不到、文件变化与未知错误可能是暂时的，不记。
+    var isRepeatableForSameFileVersion: Bool {
+        switch self {
+        case .guardrailViolation, .unsupportedLanguage, .contextWindowExceeded,
+             .timedOut, .invalidOutput, .sensitiveContent:
+            true
+        case let .extractionFailed(failure):
+            switch failure {
+            case .unsupportedType, .notRegularFile, .tooLarge, .encrypted, .noText, .undecodable:
+                true
+            case .unreadable, .fileChanged:
+                false
+            }
+        case .modelUnavailable, .cancelled, .unknown:
+            false
         }
     }
 }
