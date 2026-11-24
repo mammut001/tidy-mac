@@ -159,7 +159,9 @@ struct SettingsWindow: View {
 
     private var preferencesTab: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("偏好只用来生成待确认的建议，不会自动移动文件。")
+            // 以前写「不会自动移动文件」，但开着自动整理时，指向「文档」「图片」等类别的偏好
+            // 确实决定了自动整理的去向（用户说了算，优先于扩展名）。如实说明。
+            Text("偏好决定整理建议的类别；开着自动整理时，指向「文档」「软件」「图片」「音视频」「压缩包」的偏好也决定自动整理把文件放到哪里。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
