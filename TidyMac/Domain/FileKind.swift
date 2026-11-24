@@ -57,10 +57,13 @@ enum FileKind: String, CaseIterable, Sendable, Codable {
 /// 纯查表，不读文件内容：确定性、可解释、不会把文件送到意外的位置。
 /// 判断不了的返回 `unsorted`，不猜。
 enum FileKindClassifier {
+    /// 刻意不含 `ts`：它既是 TypeScript 源码，也是 MPEG 传输流视频（m3u8／直播下载器的产物），
+    /// 系统按扩展名给出的类型同样一律是 `public.mpeg-2-transport-stream`，这一层又拿不到大小和内容，
+    /// 分不清就不猜，留在原地等用户判断。明确是传输流视频的 `.m2ts`／`.mts` 归入音视频。
     static let documents: Set<String> = [
         "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key",
         "txt", "md", "markdown", "rtf", "csv", "tsv", "json", "xml", "yaml", "yml",
-        "r", "rmd", "ipynb", "py", "js", "ts", "swift", "java", "c", "cpp", "h",
+        "r", "rmd", "ipynb", "py", "js", "swift", "java", "c", "cpp", "h",
         "html", "htm", "tex", "bib", "log", "epub",
     ]
 
@@ -73,9 +76,14 @@ enum FileKindClassifier {
         "svg", "ico", "raw", "psd", "sketch", "fig",
     ]
 
+    /// 字幕、歌词也归在这里：播放器（IINA、VLC、QuickTime）只在视频**同一目录**里找同名字幕，
+    /// 视频被移进「音视频」而字幕留在顶层，字幕就再也加载不出来了。
+    /// `.idx` 与 VobSub 的 `.sub` 成对出现，要一起走。
     static let media: Set<String> = [
         "mp4", "mov", "m4v", "avi", "mkv", "webm", "flv", "wmv",
-        "mp3", "m4a", "wav", "aiff", "aac", "flac", "ogg", "opus",
+        "mpg", "mpeg", "m2ts", "mts", "3gp",
+        "mp3", "m4a", "wav", "aiff", "aac", "flac", "ogg", "opus", "wma",
+        "srt", "vtt", "ass", "ssa", "sub", "idx", "sup", "lrc",
     ]
 
     static let archives: Set<String> = [

@@ -369,6 +369,108 @@ struct AutoSorterTests {
         #expect(decision?.kind == .safeBox)
         #expect(decision?.shouldMove == true)
     }
+
+    // MARK: 私钥文件名要求扩展名像密钥文件
+
+    @Test("讲私钥的教程、课件、截图不是私钥：不进安全箱", arguments: [
+        "SSH Key Setup Guide.pdf", "How to generate an SSH key tutorial.pdf",
+        "Lecture 5 - Public and Private Key Cryptography.pptx",
+        "Public and Private Key Cryptography.key", "Private Key Basics.key",
+        "Android keystore explained.pdf", "ssh-key-cheatsheet.png", "id_rsa_explained.pdf",
+        "private-key-management-whitepaper.docx", "SSH Key Primer.html", "Private Key Handbook.epub",
+        "ssh key notes.md", "ssh key notes.txt",
+    ])
+    func keyTutorialsAreNotSensitive(_ name: String) {
+        // 以前文件名里出现 ssh key／private key／keystore 就算高置信度私钥，不看扩展名。
+        #expect(!SensitiveContentDetector.detect(fileName: name, content: nil).isSensitive, "\(name) 不是私钥")
+
+        let file = makeFile(name: name, grantID: UUID(), firstSeenAt: start.addingTimeInterval(-10 * 86_400))
+        let decision = AutoSorter(clock: MutableDateProvider(start)).evaluate(
+            files: [file], decisions: [], preferenceRules: [], autoSortEnabled: true
+        )[0]
+        #expect(decision.kind != .safeBox, "\(name) 不该进安全箱")
+    }
+
+    @Test("已归进「文档」的私钥教程和课件不会被拉进安全箱")
+    func filedKeyTutorialsStayPut() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        for name in [
+            "SSH Key Setup Guide.pdf",
+            "Lecture 5 - Public and Private Key Cryptography.pptx",
+            "Android keystore explained.pdf",
+        ] {
+            let filed = FiledFile(
+                fileID: UUID(),
+                relativePath: "文档/\(name)",
+                displayName: name,
+                currentKind: .documents,
+                version: FileVersion(
+                    identity: FileIdentity(deviceID: 1, fileID: 1),
+                    size: 100,
+                    modifiedAt: start.addingTimeInterval(-30 * 86_400),
+                    statusChangedAt: start
+                )
+            )
+            #expect(sorter.reclassification(for: filed, preferenceRules: []) == nil, "\(name) 应留在文档")
+        }
+    }
+
+    @Test("真正的私钥、密钥库文件名仍是高置信度", arguments: [
+        "id_rsa", "id_ed25519", "id_rsa (1)", "private_key", "ssh_key", "my_private_key",
+        "private_key.key", "id_rsa.key", "private.key", "id_rsa.txt", "private_key.txt", "id_rsa.bak",
+        "server.pem", "keystore", "release.keystore", "keystore.properties",
+    ])
+    func realKeyNamesAreStillCaught(_ name: String) {
+        #expect(SensitiveContentDetector.detect(fileName: name, content: nil).isHighConfidence, "\(name) 应当进安全箱")
+    }
+
+    // MARK: 字幕与有歧义的扩展名
+
+    @Test("字幕、歌词归入音视频，和视频放在一起")
+    func subtitlesAreMedia() {
+        for name in [
+            "lecture.srt", "lecture.en.vtt", "lecture.ass", "lecture.ssa",
+            "lecture.sub", "lecture.idx", "lecture.sup", "song.lrc", "LECTURE.SRT",
+        ] {
+            #expect(FileKindClassifier.kind(forFileName: name) == .media, "\(name) 应归入音视频")
+        }
+    }
+
+    @Test("视频和同名字幕都会被整理进音视频")
+    func subtitleMovesWithItsVideo() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        let grantID = UUID()
+        let video = makeFile(name: "group-16.mp4", grantID: grantID,
+                             firstSeenAt: start.addingTimeInterval(-10 * 86_400), seed: 1)
+        let subtitle = makeFile(name: "group-16.srt", grantID: grantID,
+                                firstSeenAt: start.addingTimeInterval(-10 * 86_400), seed: 2)
+
+        let results = sorter.evaluate(files: [video, subtitle], decisions: [], preferenceRules: [], autoSortEnabled: true)
+
+        #expect(results.map(\.kind) == [.media, .media])
+        #expect(results[0].shouldMove)
+        #expect(results[1].shouldMove)
+    }
+
+    @Test(".ts 分不清是 TypeScript 还是视频：不送进文档，留在原地")
+    func dotTSIsNotGuessed() {
+        #expect(FileKindClassifier.kind(forFileName: "stream.ts") == .unsorted)
+        #expect(FileKindClassifier.kind(forFileName: "index.TS") == .unsorted)
+
+        let file = makeFile(name: "stream.ts", grantID: UUID(), firstSeenAt: start.addingTimeInterval(-10 * 86_400))
+        let decision = AutoSorter(clock: MutableDateProvider(start)).evaluate(
+            files: [file], decisions: [], preferenceRules: [], autoSortEnabled: true
+        )[0]
+        #expect(!decision.shouldMove)
+        #expect(decision.kind == .unsorted)
+    }
+
+    @Test("没有歧义的视频、音频扩展名归入音视频")
+    func unambiguousMediaExtensions() {
+        for name in ["show.m2ts", "camera.mts", "old.mpg", "old.mpeg", "phone.3gp", "song.wma"] {
+            #expect(FileKindClassifier.kind(forFileName: name) == .media, "\(name) 应归入音视频")
+        }
+    }
 }
 
 @MainActor
@@ -625,5 +727,38 @@ struct AutoSortIntegrationTests {
         #expect(!model.reviewItems.contains { $0.file.displayName == "安全箱" })
         #expect(directory.exists("安全箱/already-id_rsa"))
         #expect(directory.exists("文档/report.pdf"))
+    }
+
+    @Test("字幕跟视频进音视频；.ts 留在原地；私钥教程和已归档的课件留在文档")
+    func subtitlesAmbiguousTSAndKeyTutorials() async throws {
+        let directory = try TestDirectory(name: "classify-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
+        // 早就归进「文档」的课件：以前每次扫描后的重评估都会把它当私钥拉进安全箱。
+        try directory.writeFile("文档/Lecture 5 - Public and Private Key Cryptography.pptx", daysAgo: 30)
+        try directory.writeFile("clip.mp4", daysAgo: 30)
+        try directory.writeFile("clip.srt", daysAgo: 30)
+        try directory.writeFile("stream.ts", daysAgo: 30)
+        try directory.writeFile("SSH Key Setup Guide.pdf", daysAgo: 30)
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+
+        let model = makeModel(in: directory, settings: settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+        // 再扫一次：重评估在每次扫描之后都会跑，确认不会来回搬。
+        model.startScan()
+        try await waitForScan(model)
+
+        #expect(directory.exists("音视频/clip.mp4"))
+        #expect(directory.exists("音视频/clip.srt"))
+        #expect(directory.exists("stream.ts"))
+        #expect(!directory.exists("文档/stream.ts"))
+        #expect(directory.exists("文档/SSH Key Setup Guide.pdf"))
+        #expect(directory.exists("文档/Lecture 5 - Public and Private Key Cryptography.pptx"))
+        #expect(!directory.exists("安全箱"))
     }
 }
