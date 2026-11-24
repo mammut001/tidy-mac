@@ -78,6 +78,7 @@ struct AutoSorter: Sendable {
         let decisionsByFile = Dictionary(grouping: decisions, by: \.fileID)
         // 「始终忽略」跟着文件身份走：改名、拿回顶层、恢复后文件有了新的索引记录，仍然不动。
         let ignoredIdentities = ReviewComposer.ignoredIdentities(in: decisions)
+        let noAutoSortIdentities = ReviewComposer.noAutoSortIdentities(in: decisions)
 
         return files.map { file in
             let resolved = resolveKind(file: file, preferenceRules: preferenceRules)
@@ -105,6 +106,7 @@ struct AutoSorter: Sendable {
                 case .keep: text = "你选择了这次保留"
                 case .snooze: text = "你选择了稍后提醒"
                 case .ignore: text = "你选择了始终忽略"
+                case .noAutoSort: text = "你恢复过或拿回过这个文件，不再自动整理"
                 }
                 return AutoSortDecision(
                     fileID: file.id,
@@ -142,16 +144,17 @@ struct AutoSorter: Sendable {
                 )
             }
 
-            // 用户在记录里恢复过的文件：不再自动整理（不管恢复时自动整理开没开）。
+            // 用户在记录里恢复过或拿回过的文件：不再自动整理（不管当时自动整理开没开）。
             // 这不是「始终忽略」，用户仍可以亲手归档它。
-            if restoredIdentities.contains(file.version.identity) {
+            if noAutoSortIdentities.contains(file.version.identity)
+                || restoredIdentities.contains(file.version.identity) {
                 return AutoSortDecision(
                     fileID: file.id,
                     relativePath: file.relativePath,
                     displayName: displayName,
                     kind: kind,
                     shouldMove: false,
-                    reason: "你恢复过这个文件，不再自动整理"
+                    reason: "你恢复过或拿回过这个文件，不再自动整理"
                 )
             }
 
@@ -337,6 +340,8 @@ struct AutoSorter: Sendable {
                 // 用 matches 而不是 ==：旧状态文件的时间有 1 毫秒量级的往返误差。
                 guard decision.fileVersion.matches(file.version) else { continue }
                 if decision.isActive(at: now) { return decision.kind }
+            case .noAutoSort:
+                continue
             }
         }
         return nil

@@ -92,6 +92,8 @@ protocol Repository: Sendable {
     func removeDecision(id: UUID) async throws
     /// 撤销「始终忽略」：这条索引记录上的，以及跟着同一文件身份记下的（改名、拿回、恢复后记的）。
     func removeIgnoreDecisions(fileID: UUID, identity: FileIdentity) async throws
+    /// 按类型撤销决定：这条索引记录上的，以及跟着同一文件身份记下的（改名、拿回、恢复后记的）。
+    func removeDecisions(kind: DecisionKind, fileID: UUID, identity: FileIdentity) async throws
 
     func savePlan(_ plan: OperationPlan) async throws
     func updatePlan(_ plan: OperationPlan) async throws
@@ -398,9 +400,13 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
     }
 
     func removeIgnoreDecisions(fileID: UUID, identity: FileIdentity) async throws {
+        try await removeDecisions(kind: .ignore, fileID: fileID, identity: identity)
+    }
+
+    func removeDecisions(kind: DecisionKind, fileID: UUID, identity: FileIdentity) async throws {
         try mutate { snapshot in
             snapshot.decisions.removeAll {
-                $0.kind == .ignore && ($0.fileID == fileID || $0.fileVersion.identity == identity)
+                $0.kind == kind && ($0.fileID == fileID || $0.fileVersion.identity == identity)
             }
         }
     }
@@ -617,6 +623,7 @@ enum RepositoryRules {
 
         // 期间若用户已做出决策（保留/稍后/忽略），人工选择优先。
         let hasActiveDecision = snapshot.decisions.contains { decision in
+            guard decision.kind != .noAutoSort else { return false }
             guard decision.fileID == file.id else { return false }
             guard decision.fileVersion.identity == file.version.identity else { return false }
             return decision.isActive(at: date)
@@ -738,9 +745,13 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
     }
 
     func removeIgnoreDecisions(fileID: UUID, identity: FileIdentity) async throws {
+        try await removeDecisions(kind: .ignore, fileID: fileID, identity: identity)
+    }
+
+    func removeDecisions(kind: DecisionKind, fileID: UUID, identity: FileIdentity) async throws {
         try mutate { snapshot in
             snapshot.decisions.removeAll {
-                $0.kind == .ignore && ($0.fileID == fileID || $0.fileVersion.identity == identity)
+                $0.kind == kind && ($0.fileID == fileID || $0.fileVersion.identity == identity)
             }
         }
     }

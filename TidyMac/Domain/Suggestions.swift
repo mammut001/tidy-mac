@@ -99,15 +99,17 @@ enum DecisionKind: String, Sendable, Codable {
     case snooze
     /// 始终忽略：作用于文件身份，直到用户撤销或文件身份失效。
     case ignore
+    /// 不自动整理：跟着文件身份走，不过期；不影响整理建议和手动归档，只让自动整理和安全箱纠正跳过它。
+    case noAutoSort
 }
 
 struct UserDecision: Identifiable, Hashable, Sendable, Codable {
     let id: UUID
     let fileID: UUID
-    /// keep／snooze 作用于此版本；ignore 只使用其中的 identity。
+    /// keep／snooze 作用于此版本；ignore／noAutoSort 只使用其中的 identity。
     let fileVersion: FileVersion
     let kind: DecisionKind
-    /// ignore 为 nil（不自动到期）；keep／snooze 为到期时间。
+    /// ignore／noAutoSort 为 nil（不自动到期）；keep／snooze 为到期时间。
     let expiresAt: Date?
     let createdAt: Date
 

@@ -539,7 +539,7 @@ final class AppModel {
         }
 
         // 用户把文件从分类目录手动拿回了顶层（同一个文件，身份相同）：这是明确的意图，
-        // 记为「始终忽略」，否则一过等待时间自动整理又会把它搬走。可在「已忽略」里撤销。
+        // 记为「不自动整理」，否则一过等待时间自动整理又会把它搬走；不影响手动归档。
         //
         // 按文件身份认，不按路径：以前只有「放回原名、原位置」才认得出，拿回来时改了名、
         // 或者那条索引记录已被别的同名文件替换，文件就又会被搬走。
@@ -549,11 +549,13 @@ final class AppModel {
             records: snapshot.records.filter { $0.grantID == grant.id },
             decisions: snapshot.decisions
         )
-        for record in returned {
+        var heldIdentities = ReviewComposer.noAutoSortIdentities(in: snapshot.decisions)
+        for record in returned where heldIdentities.insert(record.version.identity).inserted {
+            allowedAutoSortIdentities.remove(record.version.identity)
             try? await repository.saveDecision(UserDecision(
                 fileID: record.id,
                 fileVersion: record.version,
-                kind: .ignore,
+                kind: .noAutoSort,
                 expiresAt: nil,
                 createdAt: Date()
             ))
@@ -697,7 +699,7 @@ final class AppModel {
             expiresAt = now.addingTimeInterval(thresholds.keepSuppressionInterval)
         case .snooze:
             expiresAt = now.addingTimeInterval(thresholds.snoozeInterval(days: snoozeDays ?? 7))
-        case .ignore:
+        case .ignore, .noAutoSort:
             expiresAt = nil
         }
 
@@ -726,6 +728,10 @@ final class AppModel {
             await undoIgnore(fileID: item.file.id)
             return
         }
+        if item.suppression == .noAutoSort || (item.suppression == nil && item.isNoAutoSort) {
+            await allowAutoSort(for: item)
+            return
+        }
         do {
             try await repository.removeDecisions(forFileID: item.file.id)
             await refreshFromRepository()
@@ -752,6 +758,27 @@ final class AppModel {
             await refreshAutoSortPreview()
         } catch {
             banner = Banner(level: .error, text: "没能撤销忽略。")
+        }
+    }
+
+    /// 用户明确点过「允许自动整理」的文件身份。清除历史记录时不再按旧恢复记录重新拦住它们。
+    private var allowedAutoSortIdentities: Set<FileIdentity> = []
+
+    /// 允许自动整理之前恢复过或拿回过的文件。
+    func allowAutoSort(for item: ReviewItem) async {
+        let identity = item.file.version.identity
+        allowedAutoSortIdentities.insert(identity)
+        do {
+            try await repository.removeDecisions(
+                kind: .noAutoSort,
+                fileID: item.file.id,
+                identity: identity
+            )
+            await refreshFromRepository()
+            await runAutoSortIfNeeded()
+            await refreshAutoSortPreview()
+        } catch {
+            banner = Banner(level: .error, text: "没能更新这个文件的自动整理设置。")
         }
     }
 
@@ -1009,8 +1036,7 @@ final class AppModel {
             // 等待时间来自设置。以前 AutoSorter 读的是另一份默认值，设置里改了也不生效。
             delayMinutes: settings.autoSortDelayMinutes,
             backlogCutoff: backlogCutoff(for: grant),
-            topLevelFolders: topLevelFolderNames,
-            restoredIdentities: Self.restoredIdentities(in: snapshot.records, grantID: grant.id)
+            topLevelFolders: topLevelFolderNames
         )
 
         // 按类别分组：一批只能有一个目标类别（执行器的既有约束）。
@@ -1128,16 +1154,16 @@ final class AppModel {
             archived.insert((record.versionAfter ?? record.versionBefore).identity)
         }
         guard !archived.isEmpty else { return [] }
-        let ignored = ReviewComposer.ignoredIdentities(in: decisions)
-        // 一直待在顶层、从未离开的同一文件，只是普通的重扫，不是「拿回来」。
+        let alreadyHeld = ReviewComposer.noAutoSortIdentities(in: decisions)
+            .union(ReviewComposer.ignoredIdentities(in: decisions))
+        // 一直待在顶层、从未离开的同一文件（包括在顶层改名），只是普通的重扫，不是「拿回来」。
         let presentBefore = Set(existing.lazy
             .filter { $0.isPresentAtSource && !$0.isArchived }
-            .map { "\($0.relativePath)\u{0}\($0.version.identity.deviceID):\($0.version.identity.fileID)" })
+            .map(\.version.identity))
         return discovered.filter { file in
             let identity = file.version.identity
-            guard archived.contains(identity), !ignored.contains(identity) else { return false }
-            let key = "\(file.relativePath)\u{0}\(identity.deviceID):\(identity.fileID)"
-            return !presentBefore.contains(key)
+            guard archived.contains(identity), !alreadyHeld.contains(identity) else { return false }
+            return !presentBefore.contains(identity)
         }
     }
 
@@ -1171,7 +1197,8 @@ final class AppModel {
         now: Date
     ) -> Set<FileIdentity> {
         var result = ReviewComposer.ignoredIdentities(in: decisions)
-        for decision in decisions where decision.kind != .ignore && decision.isActive(at: now) {
+            .union(ReviewComposer.noAutoSortIdentities(in: decisions))
+        for decision in decisions where decision.kind != .ignore && decision.kind != .noAutoSort && decision.isActive(at: now) {
             result.insert(decision.fileVersion.identity)
         }
         // 每个文件身份最近一次被本应用移动后所在的位置。
@@ -1488,8 +1515,7 @@ final class AppModel {
             autoSortEnabled: true,
             delayMinutes: settings.autoSortDelayMinutes,
             backlogCutoff: backlogCutoff(for: grant),
-            topLevelFolders: topLevelFolderNames,
-            restoredIdentities: Self.restoredIdentities(in: snapshot.records, grantID: grant.id)
+            topLevelFolders: topLevelFolderNames
         )
 
         var movable: [FileKind: Int] = [:]
@@ -1927,38 +1953,34 @@ final class AppModel {
             banner = Banner(level: .warning, text: "这项记录当前无法恢复。")
             return
         }
-        // 先记下「始终忽略」再执行：execute() 结束时会立刻启动一次重扫，
+        // 先记下「不自动整理」再执行：execute() 结束时会立刻启动一次重扫，
         // 若决策在那之后才落盘，自动整理可能先读到旧状态，又把刚恢复的文件搬走。
-        //
-        // 只在自动整理开着时记「始终忽略」（界面上能撤销）。关着时恢复的文件不记忽略，
-        // 免得挡住用户之后亲手再归档它；自动整理另外按「恢复记录」认出这些文件，打开后也不会搬走它们。
+        // 不管恢复时自动整理开没开都记下，既不阻挡之后手动归档，也不会在清除历史后被自动搬走。
         let record = candidate.record
-        guard isAutoSortActive else {
-            _ = await execute(plan)
-            return
-        }
-        let ignore = UserDecision(
+        let hold = UserDecision(
             fileID: record.fileID,
             fileVersion: record.versionAfter ?? record.versionBefore,
-            kind: .ignore,
+            kind: .noAutoSort,
             expiresAt: nil,
             createdAt: Date()
         )
-        // 已经被忽略（同一文件身份）就不重复记，也不会在失败回滚时误删原有的那条。
-        let alreadyIgnored = ReviewComposer.ignoredIdentities(in: await repository.snapshot().decisions)
-            .contains(ignore.fileVersion.identity)
-        let savedIgnore = alreadyIgnored ? false : (try? await repository.saveDecision(ignore)) != nil
+        let identity = hold.fileVersion.identity
+        allowedAutoSortIdentities.remove(identity)
+        // 已经记过（同一文件身份）就不重复记，也不会在失败回滚时误删原有的那条。
+        let alreadyHeld = ReviewComposer.noAutoSortIdentities(in: await repository.snapshot().decisions)
+            .contains(identity)
+        let savedHold = alreadyHeld ? false : (try? await repository.saveDecision(hold)) != nil
         guard let outcome = await execute(plan), outcome.plan.succeededCount > 0 else {
-            // 没恢复成功就不该留下这条忽略。只撤这一条，不碰这个文件原有的其他决定。
-            if savedIgnore { try? await repository.removeDecision(id: ignore.id) }
+            // 没恢复成功就不该留下这条决定。只撤这一条，不碰这个文件原有的其他决定。
+            if savedHold { try? await repository.removeDecision(id: hold.id) }
             return
         }
 
-        if savedIgnore || alreadyIgnored {
+        if savedHold || alreadyHeld {
             await refreshFromRepository()
             banner = Banner(
                 level: .info,
-                text: "已恢复。这个文件之后不会再被自动整理，可在整理窗口的「已忽略」里撤销。"
+                text: "已恢复。之后不会再自动整理这个文件，你仍可以手动归档；在整理窗口里可以「允许自动整理」。"
             )
         }
     }
@@ -2031,7 +2053,51 @@ final class AppModel {
 
     func clearOperationHistory() async {
         do {
+            let snapshot = await repository.snapshot()
+            let now = clock.now
+            var existingNoAutoSort = ReviewComposer.noAutoSortIdentities(in: snapshot.decisions)
+            var knownByIdentity: [FileIdentity: (fileID: UUID, version: FileVersion)] = [:]
+            for file in snapshot.files {
+                knownByIdentity[file.version.identity] = (file.id, file.version)
+            }
+            for record in snapshot.records.sorted(by: { $0.recordedAt < $1.recordedAt }) where record.status == .succeeded {
+                let version = record.versionAfter ?? record.versionBefore
+                knownByIdentity[version.identity] = (record.fileID, version)
+            }
+            var toProtect: Set<FileIdentity> = []
+            for grant in snapshot.grants {
+                let grantRecords = snapshot.records.filter { $0.grantID == grant.id }
+                var filed: [FiledFile] = []
+                if grant.status != .removed, let grantAccess = try? access.beginAccess(grant: grant) {
+                    filed = collectFiledFiles(root: grantAccess.rootURL, records: grantRecords)
+                    grantAccess.end()
+                }
+                for item in filed {
+                    knownByIdentity[item.version.identity] = (item.fileID, item.version)
+                }
+                let userPlaced = Self.identitiesUserPlaced(
+                    filed: filed,
+                    records: grantRecords,
+                    decisions: [],
+                    now: now
+                )
+                let restored = Self.restoredIdentities(in: grantRecords, grantID: grant.id)
+                toProtect.formUnion(userPlaced)
+                toProtect.formUnion(restored)
+            }
+            toProtect.subtract(allowedAutoSortIdentities)
+            for identity in toProtect where existingNoAutoSort.insert(identity).inserted {
+                guard let info = knownByIdentity[identity] else { continue }
+                try await repository.saveDecision(UserDecision(
+                    fileID: info.fileID,
+                    fileVersion: info.version,
+                    kind: .noAutoSort,
+                    expiresAt: nil,
+                    createdAt: now
+                ))
+            }
             try await repository.clearOperationHistory()
+            allowedAutoSortIdentities.removeAll()
             await refreshFromRepository()
             banner = Banner(level: .info, text: "已清除操作记录，找回入口也随之移除。")
         } catch {

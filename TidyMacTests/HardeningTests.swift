@@ -706,7 +706,8 @@ struct AppModelHardeningTests {
         #expect(directory.contents(of: "a.pdf") == "mine")
         #expect(!directory.exists("文档/a.pdf"))
         let item = model.reviewItems.first { $0.file.relativePath == "a.pdf" }
-        #expect(item?.suppression == .ignore)
+        #expect(item?.suppression == nil)
+        #expect(item?.isNoAutoSort == true)
     }
 
     @Test("在记录里恢复的文件，不会过一会儿又被自动整理搬走")
@@ -1184,7 +1185,7 @@ struct ReviewFindingsTests {
         await model.restore(candidate)
         // 恢复一返回，决策就必须已经在库里（以前是在重扫启动之后才写）。
         let decisions = await repo.snapshot().decisions
-        #expect(decisions.contains { $0.kind == .ignore && $0.fileID == candidate.record.fileID })
+        #expect(decisions.contains { $0.kind == .noAutoSort && $0.fileID == candidate.record.fileID })
         await model.waitUntilIdle()
         #expect(directory.exists("a.pdf"))
     }

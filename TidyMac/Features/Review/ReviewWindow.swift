@@ -383,7 +383,7 @@ struct ReviewWindow: View {
 
                         categoryPicker(for: item)
 
-                        if item.suppression != nil {
+                        if item.suppression != nil || item.isNoAutoSort {
                             suppressionNotice(for: item)
                         }
 
@@ -506,16 +506,26 @@ struct ReviewWindow: View {
             case .keep: Text("这次保留，7 天内不再提示")
             case .snooze: Text("已稍后提醒，到期后会重新出现")
             case .ignore: Text("始终忽略这个文件")
-            case .none: EmptyView()
+            case .noAutoSort: Text("不自动整理（你恢复过或拿回过它）")
+            case .none:
+                if item.isNoAutoSort {
+                    Text("不自动整理（你恢复过或拿回过它）")
+                }
             }
             Spacer(minLength: 8)
             // 说明里承诺过「可在已忽略里撤销」，以前却没有任何入口。
-            if item.suppression != nil {
-                Button(item.suppression == .ignore ? "撤销忽略" : "撤销") {
+            if let suppression = item.suppression, suppression != .noAutoSort {
+                Button(suppression == .ignore ? "撤销忽略" : "撤销") {
                     Task { await model.clearDecision(for: item) }
                 }
                 .buttonStyle(.borderless)
                 .help("撤销后这个文件重新出现在建议里；开着自动整理时会按规则处理它。")
+            } else if item.isNoAutoSort || item.suppression == .noAutoSort {
+                Button("允许自动整理") {
+                    Task { await model.allowAutoSort(for: item) }
+                }
+                .buttonStyle(.borderless)
+                .help("允许后，开着自动整理时会按规则处理这个文件。")
             }
         }
         .font(.caption)
@@ -858,7 +868,7 @@ private struct ReviewRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
 
-                if item.suppression != nil {
+                if item.suppression != nil || item.isNoAutoSort {
                     Text(suppressionText)
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
@@ -902,7 +912,8 @@ private struct ReviewRow: View {
         case .keep: "7 天内不再提示"
         case .snooze: "稍后提醒"
         case .ignore: "已忽略"
-        case .none: ""
+        case .noAutoSort: "不自动整理（你恢复过或拿回过它）"
+        case .none: item.isNoAutoSort ? "不自动整理（你恢复过或拿回过它）" : ""
         }
     }
 }

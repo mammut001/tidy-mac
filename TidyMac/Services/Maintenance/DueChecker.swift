@@ -73,7 +73,7 @@ struct DueChecker: Sendable {
             switch decision.kind {
             case .keep: kind = .keepExpired(since: expiresAt)
             case .snooze: kind = .snoozeExpired(since: expiresAt)
-            case .ignore: continue
+            case .ignore, .noAutoSort: continue
             }
 
             result.append(DueItem(
@@ -99,7 +99,7 @@ struct DueChecker: Sendable {
         for decision in decisions where decision.fileID == file.id {
             guard let expiresAt = decision.expiresAt else { continue }
             guard expiresAt <= now else { continue }
-            guard decision.kind != .ignore else { continue }
+            guard decision.kind != .ignore, decision.kind != .noAutoSort else { continue }
             // 只有同版本的过期决策代表"该重新看一次"。
             if decision.fileVersion.matches(file.version) { return true }
         }
