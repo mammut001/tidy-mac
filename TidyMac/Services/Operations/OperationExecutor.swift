@@ -45,6 +45,12 @@ enum FileIdentityCheck {
         guard current.identity == expected.identity else { return .sourceChanged }
         return nil
     }
+
+    /// 判断路径是否仍位于废纸篓目录（路径段包含 `.Trash` 或 `.Trashes`）内。
+    static func isInsideTrash(_ url: URL) -> Bool {
+        let components = url.standardizedFileURL.pathComponents.dropLast()
+        return components.contains { $0 == ".Trash" || $0 == ".Trashes" }
+    }
 }
 
 /// 文件操作执行器。
@@ -592,6 +598,12 @@ actor OperationExecutor {
             return .skipped(issue)
         }
 
+        // 书签也会跟随同一个 inode 解析到新位置：如果用户已经把文件从废纸篓移走（如 Finder「放回原处」
+        // 或拖到其他文件夹），解析出的路径已不在废纸篓内，绝不能再把它从用户放的地方搬回来。
+        guard Self.isInsideTrash(trashURL) else {
+            return .skipped(.sourceMissing)
+        }
+
         guard let targetURL = try? PathSafety.resolve(relative: targetRelative, under: root) else {
             return .skipped(.pathEscapesGrant)
         }
@@ -607,6 +619,10 @@ actor OperationExecutor {
             return .failed(.permissionDenied)
         }
         return .success(actualRelative: targetRelative, actualTrash: nil, trashBookmark: nil)
+    }
+
+    static func isInsideTrash(_ url: URL) -> Bool {
+        FileIdentityCheck.isInsideTrash(url)
     }
 }
 
