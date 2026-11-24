@@ -744,6 +744,7 @@ struct AutoSortIntegrationTests {
 
         var settings = AppSettings.default
         settings.autoSortEnabled = true
+        settings.autoSortDecided = true
 
         let model = makeModel(in: directory, settings: settings)
         await model.authorize(url: directory.root)

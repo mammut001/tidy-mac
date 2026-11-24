@@ -65,7 +65,7 @@ struct SnapshotTests {
         }
         // 刚下载的：还要等。认不出类型的：不会动。
         try directory.writeFile("report-draft.pdf", daysAgo: 0)
-        try directory.writeFile("subtitles.srt", daysAgo: 30)
+        try directory.writeFile("notes.xyz123", daysAgo: 30)
         return directory
     }
 

@@ -367,6 +367,7 @@ struct NotReadyFilesIntegrationTests {
 
         var settings = AppSettings.default
         settings.autoSortEnabled = true
+        settings.autoSortDecided = true
         let model = AppModel(
             repository: InMemoryRepository(),
             access: TemporaryDirectoryAccess(),
