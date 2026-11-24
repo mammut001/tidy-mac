@@ -509,4 +509,98 @@ struct OperationExecutorTests {
         #expect(directory.exists("已归档/票据/\(name)"))
         #expect(!directory.exists(name))
     }
+
+    // MARK: 审查发现 13（废纸篓恢复边界）
+
+    @Test("F13 废纸篓书签解析到 .Trash 之外时，不提供恢复且执行器不移动文件")
+    func trashRestoreRejectsBookmarkResolvedOutsideTrash() async throws {
+        let root = try TestDirectory()
+        defer { root.cleanup() }
+        let outside = try TestDirectory()
+        defer { outside.cleanup() }
+
+        // 先在 .Trash 目录内创建文件并生成书签，模拟真实移入废纸篓。
+        let trashDir = outside.url(".Trash")
+        try FileManager.default.createDirectory(at: trashDir, withIntermediateDirectories: true)
+        let trashURL = trashDir.appendingPathComponent("invoice.pdf")
+        try "tax-return".data(using: .utf8)?.write(to: trashURL)
+        let originalVersion = try FileInspection.version(at: trashURL)
+        let bookmark = try trashURL.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        )
+
+        // 模拟用户已经把文件从废纸篓拖到别的目录（同一 inode，书签会跟随到新位置）。
+        let userPlacedDir = outside.url("Documents/Taxes")
+        try FileManager.default.createDirectory(at: userPlacedDir, withIntermediateDirectories: true)
+        let userPlacedURL = userPlacedDir.appendingPathComponent("invoice.pdf")
+        try FileManager.default.moveItem(at: trashURL, to: userPlacedURL)
+
+        let repository = InMemoryRepository()
+        let grant = makeGrant(for: root)
+        try await repository.upsertGrant(grant)
+        let record = OperationRecord(
+            planID: UUID(),
+            itemID: UUID(),
+            fileID: UUID(),
+            grantID: grant.id,
+            action: .trash,
+            originalRelativePath: "invoice.pdf",
+            originalDisplayName: "invoice.pdf",
+            resultingRelativePath: nil,
+            resultingTrashPath: trashURL.path,
+            trashBookmark: bookmark,
+            versionBefore: originalVersion,
+            versionAfter: originalVersion,
+            categoryID: nil,
+            status: .succeeded,
+            issue: nil,
+            recordedAt: Date()
+        )
+        try await repository.appendRecord(record)
+
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let service = RestoreService(repository: repository, access: TemporaryDirectoryAccess(), executor: executor)
+
+        let candidate = try #require(await service.restoreCandidates().first)
+        #expect(candidate.availability == .unavailable(reason: "文件已不在废纸篓中"))
+
+        // 即使直接向执行器提交恢复计划，也必须跳过，不能把用户放好的文件搬回授权目录。
+        let restorePlan = OperationPlan(
+            grantID: grant.id,
+            action: .restoreFromTrash,
+            targetCategoryID: nil,
+            restoresRecordID: record.id,
+            items: [OperationItem(
+                fileID: record.fileID,
+                sourceRelativePath: trashURL.path,
+                targetRelativePath: "invoice.pdf",
+                expectedVersion: originalVersion,
+                trashBookmark: bookmark
+            )],
+            status: .confirmed,
+            createdAt: Date(),
+            confirmedAt: Date()
+        )
+        let outcome = try await executor.execute(plan: restorePlan, grant: grant)
+        #expect(outcome.plan.items.first?.status == .skipped)
+        #expect(outcome.plan.items.first?.issue == .sourceMissing)
+        #expect(!root.exists("invoice.pdf"))
+        #expect(FileManager.default.fileExists(atPath: userPlacedURL.path))
+    }
+
+    @Test("F13 isInsideTrash 判断路径是否位于 .Trash 或 .Trashes 目录内")
+    func isInsideTrashChecksPathComponents() {
+        #expect(RestoreService.isInsideTrash(URL(fileURLWithPath: "/Users/alice/.Trash/report.pdf")))
+        #expect(RestoreService.isInsideTrash(URL(fileURLWithPath: "/Users/alice/.Trash/subfolder/report.pdf")))
+        #expect(RestoreService.isInsideTrash(URL(fileURLWithPath: "/Volumes/External/.Trashes/501/report.pdf")))
+        #expect(FileIdentityCheck.isInsideTrash(URL(fileURLWithPath: "/private/tmp/test/.Trash/a.txt")))
+
+        #expect(!RestoreService.isInsideTrash(URL(fileURLWithPath: "/Users/alice/Downloads/report.pdf")))
+        #expect(!RestoreService.isInsideTrash(URL(fileURLWithPath: "/Users/alice/Documents/Taxes/invoice.pdf")))
+        #expect(!RestoreService.isInsideTrash(URL(fileURLWithPath: "/Users/alice/.Trash")))
+        #expect(!RestoreService.isInsideTrash(URL(fileURLWithPath: "/Users/alice/.Trash/../Documents/report.pdf")))
+        #expect(!RestoreService.isInsideTrash(URL(fileURLWithPath: "/Users/alice/.TrashCan/report.pdf")))
+    }
 }

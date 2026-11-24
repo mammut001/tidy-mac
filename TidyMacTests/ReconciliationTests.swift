@@ -778,4 +778,175 @@ struct ReconciliationTests {
             Issue.record("原记录应显示为已恢复过")
         }
     }
+
+    // MARK: 审查发现 11／12／13
+
+    @Test("F12 归档已落到 actualRelativePath、源位置又出现同名新文件时，核对仍按身份补记成功")
+    func reconcileArchiveWithActualRelativePathAndRedownloadedSource() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let grant = makeGrant(for: directory)
+
+        try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
+        try directory.writeFile("文档/a.pdf", contents: "earlier-file")
+
+        // 原文件被自动整理移到 文档/a (2).pdf，但记账失败；随后浏览器在源位置又下载了一个新的 a.pdf。
+        try directory.writeFile("a.pdf", contents: "archived-original")
+        let originalVersion = try FileInspection.version(at: directory.url("a.pdf"))
+        try FileManager.default.moveItem(at: directory.url("a.pdf"), to: directory.url("文档/a (2).pdf"))
+        try directory.writeFile("a.pdf", contents: "new-download")
+        #expect(try FileInspection.version(at: directory.url("a.pdf")).identity != originalVersion.identity)
+
+        let item = OperationItem(
+            fileID: UUID(),
+            sourceRelativePath: "a.pdf",
+            targetRelativePath: "文档/a.pdf",
+            expectedVersion: originalVersion,
+            status: .needsReconciliation,
+            actualRelativePath: "文档/a (2).pdf"
+        )
+        let plan = OperationPlan(
+            grantID: grant.id,
+            action: .archive,
+            targetCategoryID: "documents",
+            items: [item],
+            status: .completedWithIssues,
+            createdAt: Date(),
+            confirmedAt: Date(),
+            finishedAt: Date(),
+            origin: .autoSort,
+            collisionPolicy: .appendSuffix
+        )
+
+        var seed = RepositorySnapshot()
+        seed.grants = [grant]
+        seed.plans = [plan]
+        let repository = InMemoryRepository(seed)
+
+        let report = await ReconciliationService(repository: repository, access: TemporaryDirectoryAccess())
+            .reconcilePendingWork()
+
+        #expect(report.completedRecords == 1)
+        #expect(report.markedUnperformed == 0)
+        #expect(report.needsAttention == 0)
+
+        let snapshot = await repository.snapshot()
+        #expect(snapshot.plans.first?.items.first?.status == .succeeded)
+        #expect(snapshot.plans.first?.status == .completed)
+        let record = try #require(snapshot.records.first)
+        #expect(record.resultingRelativePath == "文档/a (2).pdf")
+        #expect(record.origin == .autoSort)
+    }
+
+    @Test("F11 废纸篓条目源位置出现另一个同名新文件时，不会误判为未执行或跳过")
+    func reconcileTrashWithDifferentSameNameFileAtSourceStaysAmbiguous() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let grant = makeGrant(for: directory)
+
+        // 原文件已离开源位置（保存在别处防止 inode 被复用），源位置落入同名新下载。
+        try directory.writeFile("report.pdf", contents: "trashed-original")
+        let originalVersion = try FileInspection.version(at: directory.url("report.pdf"))
+        try FileManager.default.moveItem(at: directory.url("report.pdf"), to: directory.url("kept-original.pdf"))
+        try directory.writeFile("report.pdf", contents: "new-download")
+        #expect(try FileInspection.version(at: directory.url("report.pdf")).identity != originalVersion.identity)
+
+        let item = OperationItem(
+            fileID: UUID(),
+            sourceRelativePath: "report.pdf",
+            targetRelativePath: nil,
+            expectedVersion: originalVersion,
+            status: .needsReconciliation
+        )
+        let plan = OperationPlan(
+            grantID: grant.id,
+            action: .trash,
+            targetCategoryID: nil,
+            items: [item],
+            status: .completedWithIssues,
+            createdAt: Date(),
+            confirmedAt: Date(),
+            finishedAt: Date()
+        )
+
+        var seed = RepositorySnapshot()
+        seed.grants = [grant]
+        seed.plans = [plan]
+        let repository = InMemoryRepository(seed)
+
+        let report = await ReconciliationService(repository: repository, access: TemporaryDirectoryAccess())
+            .reconcilePendingWork()
+
+        #expect(report.markedUnperformed == 0)
+        #expect(report.completedRecords == 0)
+        #expect(report.needsAttention == 1)
+
+        let snapshot = await repository.snapshot()
+        #expect(snapshot.plans.first?.items.first?.status == .needsReconciliation)
+        #expect(snapshot.records.isEmpty)
+    }
+
+    @Test("F11 废纸篓条目已记录 .Trash 位置且文件身份一致时，核对补记成功并保留恢复书签")
+    func reconcileTrashRecordsKnownTrashLocationWithMatchingIdentity() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let fakeTrashContainer = try TestDirectory()
+        defer { fakeTrashContainer.cleanup() }
+        let grant = makeGrant(for: directory)
+
+        try directory.writeFile("report.pdf", contents: "in-trash-now")
+        let originalVersion = try FileInspection.version(at: directory.url("report.pdf"))
+
+        // 模拟移入带 .Trash 路径段的废纸篓目录并生成书签，同时源位置又下载了同名新文件。
+        let trashDir = fakeTrashContainer.url(".Trash")
+        try FileManager.default.createDirectory(at: trashDir, withIntermediateDirectories: true)
+        let trashFileURL = trashDir.appendingPathComponent("report.pdf")
+        try FileManager.default.moveItem(at: directory.url("report.pdf"), to: trashFileURL)
+        let bookmark = try trashFileURL.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        )
+        try directory.writeFile("report.pdf", contents: "new-download")
+
+        let item = OperationItem(
+            fileID: UUID(),
+            sourceRelativePath: "report.pdf",
+            targetRelativePath: nil,
+            expectedVersion: originalVersion,
+            status: .needsReconciliation,
+            actualTrashPath: trashFileURL.path,
+            trashBookmark: bookmark
+        )
+        let plan = OperationPlan(
+            grantID: grant.id,
+            action: .trash,
+            targetCategoryID: nil,
+            items: [item],
+            status: .completedWithIssues,
+            createdAt: Date(),
+            confirmedAt: Date(),
+            finishedAt: Date()
+        )
+
+        var seed = RepositorySnapshot()
+        seed.grants = [grant]
+        seed.plans = [plan]
+        let repository = InMemoryRepository(seed)
+
+        let report = await ReconciliationService(repository: repository, access: TemporaryDirectoryAccess())
+            .reconcilePendingWork()
+
+        #expect(report.completedRecords == 1)
+        #expect(report.markedUnperformed == 0)
+        #expect(report.needsAttention == 0)
+
+        let snapshot = await repository.snapshot()
+        #expect(snapshot.plans.first?.items.first?.status == .succeeded)
+        #expect(snapshot.plans.first?.status == .completed)
+        let record = try #require(snapshot.records.first)
+        #expect(record.action == .trash)
+        #expect(record.resultingTrashPath == trashFileURL.path)
+        #expect(record.trashBookmark == bookmark)
+    }
 }

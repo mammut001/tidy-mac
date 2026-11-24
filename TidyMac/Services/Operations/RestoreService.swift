@@ -273,6 +273,18 @@ actor RestoreService {
             )
         }
 
+        // 用户已把文件从废纸篓拿出来（如 Finder「放回原处」或拖到别的目录）时，书签会按 inode 解析到新位置。
+        // 此时文件已不在废纸篓中，必须尊重用户放置的位置，不再提供恢复。
+        guard Self.isInsideTrash(trashURL) else {
+            return RestoreCandidate(
+                record: record,
+                displayName: record.originalDisplayName,
+                currentRelativePath: record.resultingTrashPath ?? record.originalRelativePath,
+                originalRelativePath: record.originalRelativePath,
+                availability: .unavailable(reason: "文件已不在废纸篓中")
+            )
+        }
+
         guard let grantAccess = sessions.access(for: grant) else {
             return RestoreCandidate(
                 record: record,
@@ -307,6 +319,10 @@ actor RestoreService {
         }
 
         return base
+    }
+
+    static func isInsideTrash(_ url: URL) -> Bool {
+        FileIdentityCheck.isInsideTrash(url)
     }
 
     private static func resolveBookmark(_ data: Data?) -> URL? {
