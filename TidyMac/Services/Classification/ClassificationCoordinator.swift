@@ -200,12 +200,6 @@ actor ClassificationCoordinator {
                 return .cancelling(done: done, total: total)
             }
 
-            // 只有支持的文件才提取。
-            guard extractor.supports(relativePath: item.file.relativePath) else {
-                done += 1
-                continue
-            }
-
             let request = ClassificationRequest(
                 grantID: grant.id,
                 fileID: item.file.id,
@@ -219,10 +213,16 @@ actor ClassificationCoordinator {
                 promptVersion: ClassificationVersions.prompt
             )
 
-            // 文件名已命中敏感特征（私钥、密码导出、证件等）：不读取正文，更不送给模型。
-            if SensitiveContentDetector.detect(fileName: item.file.displayName, content: nil).isSensitive {
+            // 文件名已命中敏感特征（私钥、密码导出、证件等）或包含私钥词组：不读取正文，更不送给模型。
+            if SensitiveContentDetector.shouldBlockModelSubmission(fileName: item.file.displayName) {
                 done += 1
                 await onResult(ClassificationOutcome(request: request, result: .failure(.sensitiveContent)))
+                continue
+            }
+
+            // 只有支持的文件才提取。
+            guard extractor.supports(relativePath: item.file.relativePath) else {
+                done += 1
                 continue
             }
 

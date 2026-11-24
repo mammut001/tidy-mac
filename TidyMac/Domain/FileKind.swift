@@ -98,6 +98,12 @@ enum FileKindClassifier {
         let ext = (name as NSString).pathExtension.lowercased()
         guard !ext.isEmpty else { return .unsorted }
 
+        // 文件名命中私钥词组但扩展名不足以直接确认时（如 my_private_key.txt、private_key.json）：
+        // 与有歧义的 .key 一样留在原地（unsorted），不按扩展名落入「文档」；明确命中的私钥由上层归入「安全箱」。
+        if SensitiveContentDetector.hasPrivateKeyName(name) {
+            return .unsorted
+        }
+
         // 优先级：软件 > 压缩包 > 文档 > 图片 > 音视频。
         // 顺序有意义：.pkg 归软件而不是其他。
         if apps.contains(ext) { return .apps }

@@ -167,16 +167,20 @@ enum SensitiveContentDetector {
         ("-----BEGIN DSA PRIVATE KEY-----", .sshPrivateKey),
         ("-----BEGIN EC PRIVATE KEY-----", .sshPrivateKey),
         ("-----BEGIN PRIVATE KEY-----", .sshPrivateKey),
+        ("-----BEGIN ENCRYPTED PRIVATE KEY-----", .sshPrivateKey),
+        ("PuTTY-User-Key-File-", .sshPrivateKey),
         ("-----BEGIN PGP PRIVATE KEY BLOCK-----", .pgpPrivateKey),
         ("-----BEGIN CERTIFICATE-----", .certificateBundle),
     ]
 
-    /// 凭证文件的特征键名。
-    static let credentialMarkers: [String] = [
-        "aws_access_key_id", "aws_secret_access_key", "private_key_id",
-        "client_secret", "refresh_token", "access_token", "bearer ",
-        "ghp_", "github_pat_", "sk-", "xoxb-",
-    ]
+    /// 凭证正文的锚定特征：要求词边界与密钥形态的尾部，避免普通文档里的 `task-`、`risk-`、`bearer bonds` 误命中。
+    private static let credentialPatterns: [NSRegularExpression] = [
+        #"(^|[^a-z0-9_-])sk-[A-Za-z0-9_-]{20,}"#,
+        #"(^|[^a-z0-9_-])bearer\s+[A-Za-z0-9._~+/=-]{20,}"#,
+        #"(^|[^a-z0-9_])(access_token|refresh_token|api[_-]?key|secret[_-]?key|client_secret|aws_access_key_id|aws_secret_access_key|private_key_id)\s*["']?\s*[:=]\s*["']?[A-Za-z0-9._~+/=-]{12,}"#,
+        #"(^|[^a-z0-9_-])AKIA[0-9A-Z]{16}([^a-z0-9_-]|$)"#,
+        #"(^|[^a-z0-9_-])(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})"#,
+    ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
 
     // MARK: 判定
 
@@ -264,12 +268,12 @@ enum SensitiveContentDetector {
                 add(signal, 10)
             }
 
-            let lowerContent = head.lowercased()
-            for marker in credentialMarkers where lowerContent.contains(marker) {
+            let headRange = NSRange(head.startIndex..<head.endIndex, in: head)
+            if credentialPatterns.contains(where: { $0.firstMatch(in: head, range: headRange) != nil }) {
                 add(.cloudCredential, 4)
-                break
             }
 
+            let lowerContent = head.lowercased()
             // 密码导出 CSV 的表头特征。
             if lowerContent.contains("\"url\",\"username\",\"password\"")
                 || lowerContent.contains("url,username,password") {
@@ -281,6 +285,27 @@ enum SensitiveContentDetector {
             signals: signals.sorted { $0.rawValue < $1.rawValue },
             score: score
         )
+    }
+
+    /// 文件名是否带有私钥词组（`id_rsa`、`private_key`、`ssh_key` 等，排除 `.pub` 公钥与参考资料）。
+    ///
+    /// 即使扩展名未满足直接归入「安全箱」的严格条件（例如 `my_private_key.txt`、`private_key.json`），
+    /// 也不能把这类文件按扩展名当成普通文档移动，也不应读取正文送给本地模型。
+    static func hasPrivateKeyName(_ fileName: String) -> Bool {
+        let lowerName = fileName.lowercased()
+        let ext = (fileName as NSString).pathExtension.lowercased()
+        guard ext != "pub" else { return false }
+        let words = tokens(of: lowerName)
+        let isReference = !referenceTokens.isDisjoint(with: words)
+            || referenceSubstrings.contains { lowerName.contains($0) }
+        guard !isReference else { return false }
+        return keyFilePhrases.contains(where: { hasPhrase(words, $0) })
+            || !keyFileTokens.isDisjoint(with: words)
+    }
+
+    /// 文件名是否应拦截本地模型分析（已判定为敏感，或带有私钥词组）。
+    static func shouldBlockModelSubmission(fileName: String) -> Bool {
+        detect(fileName: fileName, content: nil).isSensitive || hasPrivateKeyName(fileName)
     }
 
     /// 是否应归入安全箱。命中任意信号即归入（弱关键词已在 `detect` 里用词边界与扩展名收紧）。
