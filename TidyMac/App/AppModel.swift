@@ -56,9 +56,12 @@ final class AppModel {
     /// 设置与偏好修订号，用于判定分析结果是否已失效。
     private var settingsRevision = 0
     private var preferenceRevision = 0
+    /// 分析批次代次：新批次启动或旧批次作废时自增，过期批次不得改写界面状态。
+    private var analysisGeneration = 0
     private var analysisTask: Task<Void, Never>?
     /// 外部取消标志：协调器在推理中读取，按钮可立即生效。
     nonisolated let analysisCancelFlag = StopFlag()
+    private var currentBatchCancelFlag = StopFlag()
 
     private let classifierCoordinator: ClassificationCoordinator
     private let settingsStore: any SettingsStoring
@@ -1731,15 +1734,22 @@ final class AppModel {
     /// 取消正在进行的分析。立即让结果失效，不等待模型退出。
     func cancelAnalysis() {
         analysisCancelFlag.set()
+        currentBatchCancelFlag.set()
         if case let .running(done, total) = analysisState {
             analysisState = .cancelling(done: done, total: total)
         }
+        let cancelledGeneration = analysisGeneration
         Task { await classifierCoordinator.invalidate() }
         // 模型可能卡在一次推理里迟迟不返回：结果已经作废，界面不必一直显示「正在停止」。
         // 几秒后仍未退出就直接回到空闲；迟到的结果会被协调器按修订号丢弃。
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
-            guard let self, case .cancelling = self.analysisState else { return }
+            guard let self,
+                  self.analysisGeneration == cancelledGeneration,
+                  case .cancelling = self.analysisState else { return }
+            self.analysisGeneration += 1
+            self.analysisCancelFlag.set()
+            self.currentBatchCancelFlag.set()
             self.analysisTask?.cancel()
             self.analysisTask = nil
             self.analysisState = .idle
@@ -1748,9 +1758,11 @@ final class AppModel {
 
     /// 作废分析结果（新扫描、换目录、暂停、清缓存、改偏好、开始执行时调用）。
     private func invalidateAnalysis() {
+        analysisGeneration += 1
         analysisTask?.cancel()
         analysisTask = nil
         analysisCancelFlag.set()
+        currentBatchCancelFlag.set()
         analysisState = .idle
         analysisIssues.removeAll()
         Task { await classifierCoordinator.invalidate() }
@@ -1760,8 +1772,19 @@ final class AppModel {
     ///
     /// 不阻塞界面：扫描完成后立即返回，分析在后台串行进行。
     private func startContentAnalysisIfNeeded() {
+        let hadRunningTask = analysisTask != nil
+        analysisTask?.cancel()
+        analysisTask = nil
+        currentBatchCancelFlag.set()
+        analysisGeneration += 1
+
         guard settings.contentAnalysisEnabled, !settings.isPaused, let grant else {
+            analysisCancelFlag.set()
             analysisState = .idle
+            if hadRunningTask {
+                analysisIssues.removeAll()
+                Task { await classifierCoordinator.invalidate() }
+            }
             return
         }
 
@@ -1769,10 +1792,18 @@ final class AppModel {
             ClassificationValidator.isCandidate(item: $0, isBeyondBuffer: composer.isBeyondBuffer($0.file))
         }
         guard !candidates.isEmpty else {
+            analysisCancelFlag.set()
             analysisState = .idle
+            if hadRunningTask {
+                analysisIssues.removeAll()
+                Task { await classifierCoordinator.invalidate() }
+            }
             return
         }
 
+        let generation = analysisGeneration
+        let batchCancelFlag = StopFlag()
+        currentBatchCancelFlag = batchCancelFlag
         analysisCancelFlag.reset()
         analysisIssues.removeAll()
         analysisState = .running(done: 0, total: candidates.count)
@@ -1784,7 +1815,9 @@ final class AppModel {
         analysisTask = Task { [weak self] in
             // 先确认模型可用，避免让界面显示"分析中"却什么都不做。
             let availability = await coordinator.availability()
-            guard let self, !Task.isCancelled else { return }
+            guard let self,
+                  !Task.isCancelled,
+                  self.analysisGeneration == generation else { return }
 
             guard availability.isAvailable else {
                 self.analysisState = .blocked(reason: .modelUnavailable(availability))
@@ -1801,7 +1834,7 @@ final class AppModel {
                 preferenceRevision: preferenceRev,
                 onResult: { [weak self] outcome in
                     await MainActor.run {
-                        guard let self else { return }
+                        guard let self, self.analysisGeneration == generation else { return }
                         if case let .failure(failure) = outcome.result {
                             self.analysisIssues[outcome.request.fileID] = failure
                         }
@@ -1816,10 +1849,10 @@ final class AppModel {
                         }
                     }
                 },
-                isCancelled: { cancelFlag.isSet }
+                isCancelled: { cancelFlag.isSet || batchCancelFlag.isSet }
             )
 
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, self.analysisGeneration == generation else { return }
             self.analysisState = finalState
             // 注意：不清空 analysisIssues。分析结束后用户仍需看到单项失败原因，
             // 否则失败会变成静默回退。
