@@ -570,11 +570,12 @@ struct ExecutorHardeningTests {
 @MainActor
 @Suite("应用模型：同意、重复下载、恢复与调度")
 struct AppModelHardeningTests {
-    private func settings(enabled: Bool, decided: Bool = true, delay: Int = 60) -> AppSettings {
+    private func settings(enabled: Bool, decided: Bool = true, delay: Int = 60, consentPath: String? = nil) -> AppSettings {
         var value = AppSettings.default
         value.autoSortEnabled = enabled
         value.autoSortDecided = decided
         value.autoSortDelayMinutes = delay
+        value.autoSortConsentPath = consentPath
         return value
     }
 
@@ -668,7 +669,7 @@ struct AppModelHardeningTests {
         let directory = try TestDirectory(name: "redownload-\(UUID().uuidString)")
         defer { directory.cleanup() }
         try directory.writeFile("a.pdf", contents: "first", daysAgo: 30)
-        let model = makeModel(settings: settings(enabled: true))
+        let model = makeModel(settings: settings(enabled: true, consentPath: directory.root.path))
 
         await model.authorize(url: directory.root)
         model.startScan()
@@ -690,7 +691,7 @@ struct AppModelHardeningTests {
         let directory = try TestDirectory(name: "moveback-\(UUID().uuidString)")
         defer { directory.cleanup() }
         try directory.writeFile("a.pdf", contents: "mine", daysAgo: 30)
-        let model = makeModel(settings: settings(enabled: true))
+        let model = makeModel(settings: settings(enabled: true, consentPath: directory.root.path))
 
         await model.authorize(url: directory.root)
         model.startScan()
@@ -715,7 +716,7 @@ struct AppModelHardeningTests {
         let directory = try TestDirectory(name: "restore-\(UUID().uuidString)")
         defer { directory.cleanup() }
         try directory.writeFile("a.pdf", contents: "mine", daysAgo: 30)
-        let model = makeModel(settings: settings(enabled: true))
+        let model = makeModel(settings: settings(enabled: true, consentPath: directory.root.path))
 
         await model.authorize(url: directory.root)
         model.startScan()
@@ -778,7 +779,7 @@ struct AppModelHardeningTests {
         let directory = try TestDirectory(name: "storage-\(UUID().uuidString)")
         defer { directory.cleanup() }
         try directory.writeFile("report.pdf", daysAgo: 30)
-        let model = makeModel(settings: settings(enabled: true), storageIssue: "无法保存记录")
+        let model = makeModel(settings: settings(enabled: true, consentPath: directory.root.path), storageIssue: "无法保存记录")
 
         await model.authorize(url: directory.root)
         model.startScan()
@@ -823,7 +824,7 @@ struct AppModelHardeningTests {
             [.modificationDate: Date().addingTimeInterval(-300)], ofItemAtPath: directory.url("late.pdf").path
         )
         let clock = MutableDateProvider(Date())
-        let model = makeModel(settings: settings(enabled: true, delay: 10), clock: clock)
+        let model = makeModel(settings: settings(enabled: true, delay: 10, consentPath: directory.root.path), clock: clock)
 
         await model.authorize(url: directory.root)
         await model.bootstrap()
@@ -969,10 +970,11 @@ struct ScaleHardeningTests {
 @MainActor
 @Suite("真实 FSEvents 驱动自动整理")
 struct RealWatcherTests {
-    private func makeModel(watcher: FSEventsDirectoryWatcher) -> AppModel {
+    private func makeModel(watcher: FSEventsDirectoryWatcher, consentPath: String? = nil) -> AppModel {
         var settings = AppSettings.default
         settings.autoSortEnabled = true
         settings.autoSortDecided = true
+        settings.autoSortConsentPath = consentPath
         return AppModel(
             repository: InMemoryRepository(),
             access: TemporaryDirectoryAccess(),
@@ -1014,7 +1016,7 @@ struct RealWatcherTests {
     func fileDroppedIntoFolderIsSortedByTheWatcherAlone() async throws {
         let directory = try TestDirectory(name: "realwatch-\(UUID().uuidString)")
         defer { directory.cleanup() }
-        let model = makeModel(watcher: FSEventsDirectoryWatcher(latency: 0.2))
+        let model = makeModel(watcher: FSEventsDirectoryWatcher(latency: 0.2), consentPath: directory.root.path)
 
         await model.authorize(url: directory.root)
         try await Task.sleep(for: .milliseconds(800))      // 等监视真正建立
@@ -1039,7 +1041,7 @@ extension AppModelHardeningTests {
         let directory = try TestDirectory(name: "soak-\(UUID().uuidString)")
         defer { directory.cleanup() }
         let repository = InMemoryRepository()
-        let model = makeModel(settings: settings(enabled: true), repository: repository)
+        let model = makeModel(settings: settings(enabled: true, consentPath: directory.root.path), repository: repository)
         await model.authorize(url: directory.root)
 
         var expected: Set<String> = []
@@ -1172,6 +1174,7 @@ struct ReviewFindingsTests {
         var settings = AppSettings.default
         settings.autoSortEnabled = true
         settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
         let repo = InMemoryRepository()
         let model = AppModel(repository: repo, access: TemporaryDirectoryAccess(),
                              settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),

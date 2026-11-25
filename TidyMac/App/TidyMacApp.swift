@@ -301,19 +301,43 @@ enum BackgroundWake {
 /// 并且开启前先看到「会立刻移动什么」。用系统警告框：菜单栏面板里的 sheet 不稳定。
 @MainActor
 enum AutoSortConsent {
+    private static func presentMissingGrantAlert() {
+        let alert = NSAlert()
+        alert.messageText = "先选择要整理的目录"
+        alert.informativeText = "自动整理只对你选定的目录生效。按 ⌘O 选择目录后，会先给你看预览，再决定是否开启。"
+        alert.addButton(withTitle: "好")
+        alert.runModal()
+    }
+
     /// 询问并在用户同意后开启。返回是否已开启。
     @discardableResult
     static func requestEnable(for model: AppModel) async -> Bool {
         guard let grant = model.grant, grant.status == .active else {
+            presentMissingGrantAlert()
+            return false
+        }
+        // 预览必须基于当前目录一次已完成的扫描，否则可能说「不会移动任何东西」，确认后却搬走整批积压。
+        switch await model.prepareAutoSortPreview() {
+        case .ready:
+            break
+        case .paused:
             let alert = NSAlert()
-            alert.messageText = "先选择要整理的目录"
-            alert.informativeText = "自动整理只对你选定的目录生效。按 ⌘O 选择目录后，会先给你看预览，再决定是否开启。"
+            alert.messageText = "维护已暂停"
+            alert.informativeText = "请先恢复维护（⌘⇧P），再开启自动整理。"
             alert.addButton(withTitle: "好")
             alert.runModal()
             return false
+        case .scanIncomplete:
+            let alert = NSAlert()
+            alert.messageText = "还没扫描完"
+            alert.informativeText = "这个目录还没有完成一次扫描，暂时无法预览会移动什么。请稍后再试。"
+            alert.addButton(withTitle: "好")
+            alert.runModal()
+            return false
+        case .noActiveGrant:
+            presentMissingGrantAlert()
+            return false
         }
-        // 预览必须基于一次已完成的扫描，否则可能说「不会移动任何东西」，确认后却搬走整批积压。
-        await model.prepareAutoSortPreview()
         let preview = model.autoSortPreview
         let delay = AppSettings.delayText(minutes: model.settings.autoSortDelayMinutes)
 
