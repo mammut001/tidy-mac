@@ -127,7 +127,7 @@ struct AppSettings: Sendable, Equatable, Codable {
     )
 
     /// 设置里可选的等待时间（分钟）。
-    static let delayChoices: [Int] = [10, 60, 360, 1_440]
+    static let delayChoices: [Int] = [10, 30, 60, 360, 1_440]
 
     static func delayText(minutes: Int) -> String {
         switch minutes {

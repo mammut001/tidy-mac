@@ -3,6 +3,88 @@ import QuickLookUI
 import AppKit
 import UniformTypeIdentifiers
 
+/// 整理窗口的排序方式。
+enum ReviewSortOrder: String, CaseIterable, Identifiable, Sendable {
+    case grouped
+    case sizeDescending
+    case newestFirst
+    case nameAscending
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .grouped: "默认分组"
+        case .sizeDescending: "按大小从大到小"
+        case .newestFirst: "按发现时间从新到旧"
+        case .nameAscending: "按名称"
+        }
+    }
+
+    static func sort(_ items: [ReviewItem], by order: ReviewSortOrder) -> [ReviewItem] {
+        switch order {
+        case .grouped:
+            return items
+        case .sizeDescending:
+            return items.sorted { lhs, rhs in
+                if lhs.file.byteCount != rhs.file.byteCount {
+                    return lhs.file.byteCount > rhs.file.byteCount
+                }
+                return lhs.file.displayName.localizedStandardCompare(rhs.file.displayName) == .orderedAscending
+            }
+        case .newestFirst:
+            return items.sorted { lhs, rhs in
+                if lhs.file.firstSeenAt != rhs.file.firstSeenAt {
+                    return lhs.file.firstSeenAt > rhs.file.firstSeenAt
+                }
+                return lhs.file.displayName.localizedStandardCompare(rhs.file.displayName) == .orderedAscending
+            }
+        case .nameAscending:
+            return items.sorted { lhs, rhs in
+                lhs.file.displayName.localizedStandardCompare(rhs.file.displayName) == .orderedAscending
+            }
+        }
+    }
+
+    static func sortFolders(_ folders: [TopLevelFolder], by order: ReviewSortOrder) -> [TopLevelFolder] {
+        switch order {
+        case .grouped, .nameAscending:
+            return folders.sorted {
+                $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+            }
+        case .sizeDescending:
+            return folders.sorted { lhs, rhs in
+                if lhs.directItemCount != rhs.directItemCount {
+                    return lhs.directItemCount > rhs.directItemCount
+                }
+                return lhs.displayName.localizedStandardCompare(rhs.displayName) == .orderedAscending
+            }
+        case .newestFirst:
+            return folders.sorted { lhs, rhs in
+                if lhs.version.modifiedAt != rhs.version.modifiedAt {
+                    return lhs.version.modifiedAt > rhs.version.modifiedAt
+                }
+                return lhs.displayName.localizedStandardCompare(rhs.displayName) == .orderedAscending
+            }
+        }
+    }
+}
+
+/// 友好的文件类型展示文案：过滤系统生成的动态 UTI（如 `dyn.ah62d4rv4...`）。
+enum FileTypeDisplay {
+    static func description(for file: FileRecord) -> String {
+        if let identifier = file.contentTypeIdentifier,
+           let utType = UTType(identifier),
+           !utType.isDynamic,
+           let localized = utType.localizedDescription,
+           !localized.isEmpty {
+            return localized
+        }
+        let ext = (file.displayName as NSString).pathExtension.lowercased()
+        return ext.isEmpty ? "普通文件" : ".\(ext.uppercased()) 文件"
+    }
+}
+
 /// 整理窗口：建议分类、文件列表与预览详情。
 struct ReviewWindow: View {
     @Environment(AppModel.self) private var model
@@ -12,7 +94,8 @@ struct ReviewWindow: View {
     @State private var selectedFolderIDs: Set<String> = []
     @State private var focusedFolderID: String?
     @State private var categoryOverrides: [UUID: String] = [:]
-    @State private var filter: Filter = .all
+    @State private var filter: Filter
+    @State private var sortOrder: ReviewSortOrder = .grouped
     @State private var searchText = ""
     @State private var showingArchiveConfirmation = false
     @State private var showingTrashConfirmation = false
@@ -20,6 +103,10 @@ struct ReviewWindow: View {
     @State private var showingResult = false
     @State private var lastOutcome: ExecutionOutcome?
     @State private var previewURL: URL?
+
+    init(initialFilter: Filter = .all) {
+        _filter = State(initialValue: initialFilter)
+    }
 
     enum Filter: String, CaseIterable, Identifiable {
         case all, temporary, archivable, needsDecision, suppressed, folders
@@ -402,29 +489,44 @@ struct ReviewWindow: View {
 
     private var itemList: some View {
         List(selection: $focusedItemID) {
-            ForEach(groupedItems, id: \.title) { group in
+            if sortOrder == .grouped {
+                ForEach(groupedItems, id: \.title) { group in
+                    Section {
+                        ForEach(group.items) { item in
+                            reviewRow(for: item)
+                        }
+                    } header: {
+                        Text("\(group.title) · \(group.items.count) 项")
+                    }
+                }
+            } else {
                 Section {
-                    ForEach(group.items) { item in
-                        ReviewRow(
-                            item: item,
-                            categoryOverride: categoryOverrides[item.id],
-                            isSelected: selection.contains(item.id),
-                            isFocused: focusedItemID == item.id,
-                            onToggleSelection: { toggleSelection(item) },
-                            onFocus: {
-                                focusedItemID = item.id
-                                refreshPreview()
-                            }
-                        )
-                        .tag(item.id)
+                    ForEach(sortedItems) { item in
+                        reviewRow(for: item)
                     }
                 } header: {
-                    Text("\(group.title) · \(group.items.count) 项")
+                    Text("\(sortOrder.title) · \(sortedItems.count) 项 · 共 \(FileInspection.formatBytes(totalVisibleBytes))")
                 }
             }
         }
         .listStyle(.inset)
         .onChange(of: focusedItemID) { _, _ in refreshPreview() }
+    }
+
+    private func reviewRow(for item: ReviewItem) -> some View {
+        ReviewRow(
+            item: item,
+            categoryOverride: categoryOverrides[item.id],
+            autoSortStatus: model.isAutoSortActive ? model.autoSortPreview.fileStatus[item.file.id] : nil,
+            isSelected: selection.contains(item.id),
+            isFocused: focusedItemID == item.id,
+            onToggleSelection: { toggleSelection(item) },
+            onFocus: {
+                focusedItemID = item.id
+                refreshPreview()
+            }
+        )
+        .tag(item.id)
     }
 
     // MARK: 预览
@@ -492,10 +594,7 @@ struct ReviewWindow: View {
             // 只有存在可靠来源时才写"下载于"；第一版一律使用首次发现时间。
             detailRow("首次发现", AppModel.relativeDateText(item.file.firstSeenAt))
             detailRow("大小", FileInspection.formatBytes(item.file.byteCount))
-            if let type = item.file.contentTypeIdentifier,
-               let utType = UTType(type) {
-                detailRow("类型", utType.localizedDescription ?? type)
-            }
+            detailRow("类型", FileTypeDisplay.description(for: item.file))
             // 开着自动整理时，直接说清楚这个文件什么时候会被整理、或为什么不会。
             // 旧的「缓冲期」是 7 天的概念，与现在设置里的等待时间（默认 1 小时）互相矛盾，
             // 看到只会更困惑，所以只在没开自动整理时才显示。
@@ -577,6 +676,36 @@ struct ReviewWindow: View {
             .labelsHidden()
             .pickerStyle(.menu)
             .disabled(item.suppression != nil)
+
+            let ext = (item.file.displayName as NSString).pathExtension.lowercased()
+            let effectiveID = categoryOverrides[item.id] ?? item.suggestion.kind.categoryID
+            if !ext.isEmpty,
+               let effectiveID,
+               ArchiveCategories.isValidTargetCategory(effectiveID),
+               item.suppression == nil,
+               !hasEnabledExtensionRule(ext: ext, categoryID: effectiveID) {
+                Button("记住：.\(ext) 总是归入「\(ArchiveCategories.displayName(for: effectiveID))」") {
+                    Task {
+                        await model.addPreferenceRule(
+                            condition: .fileExtension(ext),
+                            categoryID: effectiveID
+                        )
+                    }
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .help("保存为偏好规则，之后相同扩展名也会按此分类")
+            }
+        }
+    }
+
+    private func hasEnabledExtensionRule(ext: String, categoryID: String) -> Bool {
+        model.preferenceRules.contains { rule in
+            guard rule.isEnabled, rule.targetCategoryID == categoryID else { return false }
+            if case let .fileExtension(ruleExt) = rule.condition {
+                return ruleExt.lowercased() == ext.lowercased()
+            }
+            return false
         }
     }
 
@@ -676,7 +805,7 @@ struct ReviewWindow: View {
                 .controlSize(.small)
             } else {
                 HStack {
-                    Text(selection.isEmpty ? "未选择文件" : "已选择 \(selection.count) 项")
+                    Text(selectionSummaryText)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -707,9 +836,15 @@ struct ReviewWindow: View {
                 HStack(spacing: 8) {
                     Button("这次保留") { apply(.keep) }
                         .disabled(selection.isEmpty)
-                    Button("稍后提醒") { apply(.snooze) }
-                        .disabled(selection.isEmpty)
-                        .help("默认 7 天后重新检查，不执行当前建议")
+                    Menu("稍后提醒") {
+                        ForEach(model.thresholds.snoozePresets, id: \.self) { days in
+                            Button("\(days) 天后") {
+                                apply(.snooze, snoozeDays: days)
+                            }
+                        }
+                    }
+                    .disabled(selection.isEmpty)
+                    .help("到期后重新检查，不执行当前建议")
                     Button("始终忽略") { apply(.ignore) }
                         .disabled(selection.isEmpty)
                     Spacer(minLength: 8)
@@ -737,6 +872,19 @@ struct ReviewWindow: View {
                 Label("扫描", systemImage: "arrow.clockwise")
             }
             .disabled(model.isScanning || model.isExecuting || model.settings.isPaused || model.grant == nil)
+        }
+
+        ToolbarItem(placement: .primaryAction) {
+            Menu {
+                Picker("排序方式", selection: $sortOrder) {
+                    ForEach(ReviewSortOrder.allCases) { order in
+                        Text(order.title).tag(order)
+                    }
+                }
+            } label: {
+                Label("排序", systemImage: "arrow.up.arrow.down")
+            }
+            .help("调整列表排序方式")
         }
 
         ToolbarItem(placement: .primaryAction) {
@@ -820,11 +968,26 @@ struct ReviewWindow: View {
         }.count
     }
 
+    private var sortedItems: [ReviewItem] {
+        ReviewSortOrder.sort(visibleItems, by: sortOrder)
+    }
+
+    private var totalVisibleBytes: Int64 {
+        visibleItems.reduce(0) { $0 + $1.file.byteCount }
+    }
+
+    private var selectionSummaryText: String {
+        guard !selection.isEmpty else { return "未选择文件" }
+        let totalBytes = selectedItems.reduce(Int64(0)) { $0 + $1.file.byteCount }
+        return "已选择 \(selection.count) 项（共 \(FileInspection.formatBytes(totalBytes))）"
+    }
+
     private var visibleFolders: [TopLevelFolder] {
-        model.topLevelFolders.filter { folder in
+        let filtered = model.topLevelFolders.filter { folder in
             guard !searchText.isEmpty else { return true }
             return folder.displayName.localizedCaseInsensitiveContains(searchText)
         }
+        return ReviewSortOrder.sortFolders(filtered, by: sortOrder)
     }
 
     private var focusedFolder: TopLevelFolder? {
@@ -932,8 +1095,9 @@ struct ReviewWindow: View {
     }
 
     private var focusedItem: ReviewItem? {
-        guard let focusedItemID else { return visibleItems.first }
-        return visibleItems.first { $0.id == focusedItemID } ?? visibleItems.first
+        let ordered = sortedItems
+        guard let focusedItemID else { return ordered.first }
+        return ordered.first { $0.id == focusedItemID } ?? ordered.first
     }
 
     private var canArchiveNow: Bool {
@@ -1021,12 +1185,12 @@ struct ReviewWindow: View {
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
-    private func apply(_ kind: DecisionKind) {
+    private func apply(_ kind: DecisionKind, snoozeDays: Int? = nil) {
         let targets = selectedItems.filter { $0.suppression == nil }
         guard !targets.isEmpty else { return }
         Task {
             for item in targets {
-                await model.applyDecision(kind, to: item)
+                await model.applyDecision(kind, to: item, snoozeDays: snoozeDays)
             }
             selection.removeAll()
         }
@@ -1126,6 +1290,7 @@ extension SuggestionKind {
 private struct ReviewRow: View {
     let item: ReviewItem
     let categoryOverride: String?
+    let autoSortStatus: AutoSortPreview.FileStatus?
     let isSelected: Bool
     let isFocused: Bool
     let onToggleSelection: () -> Void
@@ -1157,6 +1322,10 @@ private struct ReviewRow: View {
                     Text(suppressionText)
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
+                } else if let autoSortNote {
+                    Text(autoSortNote)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
                 }
             }
 
@@ -1174,6 +1343,21 @@ private struct ReviewRow: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "查看详情") { onFocus() }
+    }
+
+    private var autoSortNote: String? {
+        guard let autoSortStatus else { return nil }
+        switch autoSortStatus {
+        case let .movesNow(kind):
+            return "待自动归入「\(kind.displayName)」"
+        case let .waiting(until):
+            let time = Calendar.current.isDateInToday(until)
+                ? until.formatted(date: .omitted, time: .shortened)
+                : until.formatted(date: .abbreviated, time: .shortened)
+            return "将在 \(time) 自动整理"
+        case .heldBack:
+            return "不会自动整理"
+        }
     }
 
     private var actionText: String {

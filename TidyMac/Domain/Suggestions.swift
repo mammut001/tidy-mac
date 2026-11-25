@@ -35,6 +35,14 @@ enum ArchiveCategories {
         all.filter { $0.id != FileKind.images.categoryID }
     }
 
+    /// 是否可作为偏好规则与手动归档的有效目标类别。
+    static func isValidTargetCategory(_ categoryID: String) -> Bool {
+        if let kind = FileKind.from(categoryID: categoryID), kind.isAutoMovable {
+            return true
+        }
+        return category(id: categoryID) != nil
+    }
+
     /// 统一解析各类别 ID（自动整理分类、文件夹归档、旧手动归档分类）对应的中文显示名。
     static func displayName(for categoryID: String) -> String {
         if let kind = FileKind.from(categoryID: categoryID), kind != .unsorted {

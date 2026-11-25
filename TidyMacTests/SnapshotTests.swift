@@ -66,6 +66,12 @@ struct SnapshotTests {
         // 刚下载的：还要等。认不出类型的：不会动。
         try directory.writeFile("report-draft.pdf", daysAgo: 0)
         try directory.writeFile("notes.xyz123", daysAgo: 30)
+        // 顶层文件夹与配套网页文件夹
+        try FileManager.default.createDirectory(at: directory.url("SYS5170_peer_reviews"), withIntermediateDirectories: true)
+        try directory.writeFile("SYS5170_peer_reviews/group1.docx", daysAgo: 2)
+        try directory.writeFile("saved.html", contents: "<html>", daysAgo: 5)
+        try FileManager.default.createDirectory(at: directory.url("saved_files"), withIntermediateDirectories: true)
+        try directory.writeFile("saved_files/style.css", daysAgo: 5)
         return directory
     }
 
@@ -99,10 +105,14 @@ struct SnapshotTests {
         await model.authorize(url: directory.root)
         model.startScan()
         await model.waitUntilIdle()
+        await model.addPreferenceRule(condition: .fileExtension("aar"), categoryID: FileKind.archives.categoryID)
+        model.banner = nil
         render(MenuBarPanel().environment(model), name: "panel-3-enabled", width: 360)
         render(MenuBarPanel().environment(model), name: "panel-3-enabled-dark", width: 360, dark: true)
-        render(SettingsWindow().environment(model), name: "settings-general", width: 560, height: 560)
+        render(SettingsWindow().environment(model), name: "settings-general", width: 580, height: 600)
+        render(SettingsWindow(initialTab: .preferences).environment(model), name: "settings-preferences", width: 580, height: 600)
         render(ReviewWindow().environment(model), name: "review-window", width: 1_000, height: 640)
+        render(ReviewWindow(initialFilter: .folders).environment(model), name: "review-window-folders", width: 1_000, height: 640)
         render(HistoryWindow().environment(model), name: "history-window", width: 720, height: 420)
     }
 

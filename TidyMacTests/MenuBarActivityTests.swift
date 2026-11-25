@@ -188,4 +188,134 @@ struct MenuBarActivityTests {
             isPaused: false, isScanning: false, isExecuting: false, isAutoSortActive: false
         ) == .manualOnly)
     }
+
+    @Test("整理窗口排序方式：大小降序、发现时间降序、名称升序及文件夹排序")
+    func reviewSortOrderSortsFilesAndFolders() {
+        let makeItem: (String, Int64, TimeInterval) -> ReviewItem = { name, bytes, age in
+            let date = now.addingTimeInterval(age)
+            let version = FileVersion(
+                identity: FileIdentity(deviceID: 1, fileID: UInt64(abs(name.hashValue))),
+                size: bytes,
+                modifiedAt: date,
+                statusChangedAt: date
+            )
+            let file = FileRecord(
+                id: UUID(),
+                grantID: UUID(),
+                relativePath: name,
+                displayName: name,
+                version: version,
+                contentTypeIdentifier: nil,
+                byteCount: bytes,
+                firstSeenAt: date,
+                lastSeenAt: date,
+                archivedRelativePath: nil,
+                isPresentAtSource: true
+            )
+            let suggestion = Suggestion(
+                fileID: file.id,
+                fileVersion: version,
+                kind: .needsReview,
+                source: .rule,
+                rationale: "测试",
+                createdAt: date
+            )
+            return ReviewItem(file: file, suggestion: suggestion, isSelected: false, overriddenCategoryID: nil, suppression: nil)
+        }
+
+        let smallNew = makeItem("beta.pdf", 100, 100)
+        let largeOld = makeItem("alpha.pdf", 5_000, -100)
+        let mediumMid = makeItem("gamma.pdf", 1_000, 0)
+        let items = [smallNew, largeOld, mediumMid]
+
+        #expect(ReviewSortOrder.sort(items, by: .sizeDescending).map(\.file.displayName) == ["alpha.pdf", "gamma.pdf", "beta.pdf"])
+        #expect(ReviewSortOrder.sort(items, by: .newestFirst).map(\.file.displayName) == ["beta.pdf", "gamma.pdf", "alpha.pdf"])
+        #expect(ReviewSortOrder.sort(items, by: .nameAscending).map(\.file.displayName) == ["alpha.pdf", "beta.pdf", "gamma.pdf"])
+
+        let folderA = TopLevelFolder(
+            id: "A", relativePath: "A", displayName: "A",
+            version: FileVersion(identity: FileIdentity(deviceID: 1, fileID: 10), size: 0, modifiedAt: now.addingTimeInterval(-50), statusChangedAt: now),
+            directItemCount: 2, sampleChildren: [], isCompanionWebFolder: false
+        )
+        let folderB = TopLevelFolder(
+            id: "B", relativePath: "B", displayName: "B",
+            version: FileVersion(identity: FileIdentity(deviceID: 1, fileID: 11), size: 0, modifiedAt: now.addingTimeInterval(50), statusChangedAt: now),
+            directItemCount: 8, sampleChildren: [], isCompanionWebFolder: false
+        )
+        #expect(ReviewSortOrder.sortFolders([folderA, folderB], by: .sizeDescending).map(\.displayName) == ["B", "A"])
+        #expect(ReviewSortOrder.sortFolders([folderA, folderB], by: .newestFirst).map(\.displayName) == ["B", "A"])
+        #expect(ReviewSortOrder.sortFolders([folderB, folderA], by: .nameAscending).map(\.displayName) == ["A", "B"])
+    }
+
+    @Test("文件类型展示过滤动态 UTI（dyn.*）并给出可读扩展名描述")
+    func fileTypeDisplayHidesDynamicUTI() {
+        let dynRecord = FileRecord(
+            id: UUID(),
+            grantID: UUID(),
+            relativePath: "notes.xyz123",
+            displayName: "notes.xyz123",
+            version: FileVersion(identity: FileIdentity(deviceID: 1, fileID: 1), size: 12, modifiedAt: now, statusChangedAt: now),
+            contentTypeIdentifier: "dyn.ah62d4rv4ge81u8p4ge3dg",
+            byteCount: 12,
+            firstSeenAt: now,
+            lastSeenAt: now,
+            archivedRelativePath: nil,
+            isPresentAtSource: true
+        )
+        let desc = FileTypeDisplay.description(for: dynRecord)
+        #expect(!desc.contains("dyn."))
+        #expect(desc == ".XYZ123 文件")
+
+        let noExt = FileRecord(
+            id: UUID(),
+            grantID: UUID(),
+            relativePath: "README",
+            displayName: "README",
+            version: FileVersion(identity: FileIdentity(deviceID: 1, fileID: 2), size: 12, modifiedAt: now, statusChangedAt: now),
+            contentTypeIdentifier: nil,
+            byteCount: 12,
+            firstSeenAt: now,
+            lastSeenAt: now,
+            archivedRelativePath: nil,
+            isPresentAtSource: true
+        )
+        #expect(FileTypeDisplay.description(for: noExt) == "普通文件")
+    }
+
+    @Test("历史记录筛选与定位：覆盖自动整理、手动、废纸篓与可恢复")
+    func historyFilterAndRevealResolveArchiveURL() throws {
+        var autoRecord = makeRecord(name: "auto.pdf", kind: .documents)
+        autoRecord = OperationRecord(
+            planID: autoRecord.planID, itemID: autoRecord.itemID, fileID: autoRecord.fileID,
+            grantID: autoRecord.grantID, action: .archive, originalRelativePath: "auto.pdf",
+            originalDisplayName: "auto.pdf", resultingRelativePath: "文档/auto.pdf",
+            resultingTrashPath: nil, versionBefore: autoRecord.versionBefore,
+            versionAfter: nil, categoryID: "documents", status: .succeeded, issue: nil,
+            recordedAt: now, origin: .autoSort
+        )
+        let manualRecord = makeRecord(name: "manual.png", kind: .images)
+        let trashRecord = makeRecord(name: "old.dmg", kind: nil, action: .trash)
+        let restorableIDs: Set<UUID> = [manualRecord.id]
+
+        #expect(HistoryFilter.matches(record: autoRecord, filter: .autoSort, restorableIDs: restorableIDs))
+        #expect(!HistoryFilter.matches(record: manualRecord, filter: .autoSort, restorableIDs: restorableIDs))
+        #expect(HistoryFilter.matches(record: manualRecord, filter: .manual, restorableIDs: restorableIDs))
+        #expect(HistoryFilter.matches(record: trashRecord, filter: .trash, restorableIDs: restorableIDs))
+        #expect(HistoryFilter.matches(record: manualRecord, filter: .restorable, restorableIDs: restorableIDs))
+        #expect(!HistoryFilter.matches(record: autoRecord, filter: .restorable, restorableIDs: restorableIDs))
+
+        let directory = try TestDirectory(name: "history-reveal-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
+        try directory.writeFile("文档/auto.pdf", contents: "ok")
+
+        let exact = HistoryReveal.resolveArchiveURL(for: autoRecord, under: directory.root)
+        #expect(exact.exactMatch)
+        #expect(exact.url.lastPathComponent == "auto.pdf")
+
+        try FileManager.default.removeItem(at: directory.url("文档/auto.pdf"))
+        let fallbackParent = HistoryReveal.resolveArchiveURL(for: autoRecord, under: directory.root)
+        #expect(!fallbackParent.exactMatch)
+        #expect(fallbackParent.url.lastPathComponent == "文档")
+    }
 }

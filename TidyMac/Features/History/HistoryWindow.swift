@@ -1,10 +1,62 @@
 import SwiftUI
 import AppKit
 
+/// 历史记录筛选。
+enum HistoryFilter: String, CaseIterable, Identifiable, Sendable {
+    case all
+    case autoSort
+    case manual
+    case trash
+    case restorable
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: "全部"
+        case .autoSort: "自动整理"
+        case .manual: "手动操作"
+        case .trash: "废纸篓"
+        case .restorable: "可恢复"
+        }
+    }
+
+    static func matches(
+        record: OperationRecord,
+        filter: HistoryFilter,
+        restorableIDs: Set<UUID>
+    ) -> Bool {
+        switch filter {
+        case .all: true
+        case .autoSort: record.origin == .autoSort
+        case .manual: record.origin == .manual
+        case .trash: record.action == .trash
+        case .restorable: restorableIDs.contains(record.id)
+        }
+    }
+}
+
+/// 历史记录「在 Finder 中显示」的目标解析。
+enum HistoryReveal {
+    static func resolveArchiveURL(for record: OperationRecord, under root: URL) -> (url: URL, exactMatch: Bool) {
+        let relative = record.currentRelativePath ?? record.originalRelativePath
+        let target = root.appendingPathComponent(relative)
+        if FileManager.default.fileExists(atPath: target.path) {
+            return (target, true)
+        }
+        let parent = target.deletingLastPathComponent()
+        if FileManager.default.fileExists(atPath: parent.path) {
+            return (parent, false)
+        }
+        return (root, false)
+    }
+}
+
 /// 历史记录：按原文件名、实际去向与时间查询，并提供恢复入口。
 struct HistoryWindow: View {
     @Environment(AppModel.self) private var model
     @State private var searchText = ""
+    @State private var filter: HistoryFilter = .all
     @State private var showingClearConfirmation = false
 
     var body: some View {
@@ -20,21 +72,37 @@ struct HistoryWindow: View {
                     description: Text("归档或清理文件后，可以在这里按原名查找去向。")
                 )
             } else {
-                // 候选按记录 ID 建一次索引。以前每一行都对全部候选做线性查找，历史记录上千条时是 O(n²)。
+                filterBar
+                Divider()
+
                 let lookup = candidateLookup
-                List {
-                    ForEach(filteredRecords) { record in
-                        HistoryRow(
-                            record: record,
-                            candidate: lookup[record.id],
-                            onRestore: { candidate in
-                                Task { await model.restore(candidate) }
-                            },
-                            onReveal: { reveal(record) }
-                        )
+                if filteredRecords.isEmpty {
+                    ContentUnavailableView {
+                        Label("没有匹配的记录", systemImage: "magnifyingglass")
+                    } description: {
+                        Text("试试切换筛选条件或清除搜索关键词。")
+                    } actions: {
+                        Button("显示全部") {
+                            filter = .all
+                            searchText = ""
+                        }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List {
+                        ForEach(filteredRecords) { record in
+                            HistoryRow(
+                                record: record,
+                                candidate: lookup[record.id],
+                                onRestore: { candidate in
+                                    Task { await model.restore(candidate) }
+                                },
+                                onReveal: { reveal(record) }
+                            )
+                        }
+                    }
+                    .listStyle(.inset)
                 }
-                .listStyle(.inset)
             }
         }
         .navigationTitle("整理记录")
@@ -65,12 +133,41 @@ struct HistoryWindow: View {
         .frame(minWidth: 640, minHeight: 420)
     }
 
+    private var filterBar: some View {
+        HStack(spacing: 8) {
+            Picker("筛选", selection: $filter) {
+                ForEach(HistoryFilter.allCases) { item in
+                    Text(item.title).tag(item)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+
+            Spacer()
+
+            Text("\(filteredRecords.count) 条")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+    }
+
+    private var restorableIDs: Set<UUID> {
+        Set(model.restoreCandidates.lazy.filter { $0.availability.isAvailable }.map(\.record.id))
+    }
+
     private var filteredRecords: [OperationRecord] {
-        guard !searchText.isEmpty else { return model.records }
-        return model.records.filter {
-            $0.originalDisplayName.localizedCaseInsensitiveContains(searchText)
-                || ($0.resultingRelativePath?.localizedCaseInsensitiveContains(searchText) ?? false)
-                || ($0.resultingTrashPath?.localizedCaseInsensitiveContains(searchText) ?? false)
+        let restorable = restorableIDs
+        return model.records.filter { record in
+            guard HistoryFilter.matches(record: record, filter: filter, restorableIDs: restorable) else {
+                return false
+            }
+            guard !searchText.isEmpty else { return true }
+            return record.originalDisplayName.localizedCaseInsensitiveContains(searchText)
+                || (record.resultingRelativePath?.localizedCaseInsensitiveContains(searchText) ?? false)
+                || (record.resultingTrashPath?.localizedCaseInsensitiveContains(searchText) ?? false)
         }
     }
 
@@ -79,14 +176,46 @@ struct HistoryWindow: View {
     }
 
     private func reveal(_ record: OperationRecord) {
-        guard let root = model.accessibleRootURL else { return }
-        let relative = record.currentRelativePath ?? record.originalRelativePath
-        let url = root.appendingPathComponent(relative)
-        if FileManager.default.fileExists(atPath: url.path) {
-            NSWorkspace.shared.activateFileViewerSelecting([url])
-        } else {
-            NSWorkspace.shared.activateFileViewerSelecting([root])
+        if record.action == .trash {
+            revealTrashRecord(record)
+            return
         }
+        guard let root = model.accessibleRootURL else { return }
+        let resolved = HistoryReveal.resolveArchiveURL(for: record, under: root)
+        NSWorkspace.shared.activateFileViewerSelecting([resolved.url])
+        if !resolved.exactMatch {
+            model.banner = AppModel.Banner(
+                level: .info,
+                text: "「\(record.originalDisplayName)」已不在原记录位置，已为你打开所在目录。"
+            )
+        }
+    }
+
+    private func revealTrashRecord(_ record: OperationRecord) {
+        guard let bookmark = record.trashBookmark else {
+            model.banner = AppModel.Banner(level: .info, text: "没有记录到废纸篓位置，请在 Finder 废纸篓中查找。")
+            return
+        }
+        var isStale = false
+        guard let trashURL = try? URL(
+            resolvingBookmarkData: bookmark,
+            options: [.withSecurityScope],
+            relativeTo: nil,
+            bookmarkDataIsStale: &isStale
+        ) else {
+            model.banner = AppModel.Banner(level: .info, text: "废纸篓中已找不到这个文件（可能已清空）。")
+            return
+        }
+        let started = trashURL.startAccessingSecurityScopedResource()
+        defer { if started { trashURL.stopAccessingSecurityScopedResource() } }
+
+        guard FileManager.default.fileExists(atPath: trashURL.path),
+              FileIdentityCheck.isInsideTrash(trashURL)
+        else {
+            model.banner = AppModel.Banner(level: .info, text: "废纸篓中已找不到这个文件（可能已清空或被移走）。")
+            return
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([trashURL])
     }
 }
 
@@ -116,6 +245,9 @@ private struct HistoryRow: View {
 
                 HStack(spacing: 8) {
                     Text(AppModel.relativeDateText(record.recordedAt))
+                    if record.isDirectory {
+                        Text("文件夹")
+                    }
                     // 区分「你点了确认」与「按你的长期设置自动执行」。
                     if record.origin == .autoSort {
                         Text("自动整理")
@@ -158,9 +290,17 @@ private struct HistoryRow: View {
 
     private var icon: String {
         switch record.action {
-        case .archive: "archivebox"
-        case .trash: "trash"
-        case .restore, .restoreFromTrash: "arrow.uturn.backward"
+        case .archive:
+            if record.isDirectory { return "folder" }
+            if let categoryID = record.categoryID,
+               let kind = FileKind.from(categoryID: categoryID) {
+                return kind.systemImage
+            }
+            return "archivebox"
+        case .trash:
+            return "trash"
+        case .restore, .restoreFromTrash:
+            return "arrow.uturn.backward"
         }
     }
 

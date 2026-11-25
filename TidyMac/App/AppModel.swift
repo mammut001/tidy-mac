@@ -510,6 +510,9 @@ final class AppModel {
                 if !result.cancelled {
                     self.lastScanFinishedAt = self.clock.now
                     self.lastCompletedScanGrantID = grant.id
+                    if self.banner?.level == .info, self.banner?.text.hasPrefix("已授权：") == true {
+                        self.banner = nil
+                    }
                 }
                 await self.refreshAutoSortPreview()
                 // 扫描或整理期间到来的目录事件不再丢弃：结束后补扫一次。
@@ -2220,10 +2223,15 @@ final class AppModel {
     // MARK: 偏好
 
     func addPreferenceRule(condition: PreferenceCondition, categoryID: String) async {
+        let existing = await repository.snapshot().preferenceRules.first {
+            Self.preferenceConditionsMatch($0.condition, condition)
+        }
         let rule = PreferenceRule(
+            id: existing?.id ?? UUID(),
             condition: condition,
             targetCategoryID: categoryID,
-            createdAt: Date()
+            isEnabled: true,
+            createdAt: existing?.createdAt ?? Date()
         )
         do {
             try await repository.savePreferenceRule(rule)
@@ -2234,8 +2242,23 @@ final class AppModel {
             await regenerateRulesOnly(supersedeExistingRules: true)
             await refreshAutoSortPreview()
             startContentAnalysisIfNeeded()
+            banner = Banner(
+                level: .info,
+                text: "已记住偏好：\(condition.localizedDescription) → 「\(ArchiveCategories.displayName(for: categoryID))」"
+            )
         } catch {
             banner = Banner(level: .error, text: "没能保存偏好规则。")
+        }
+    }
+
+    private static func preferenceConditionsMatch(_ lhs: PreferenceCondition, _ rhs: PreferenceCondition) -> Bool {
+        switch (lhs, rhs) {
+        case let (.fileExtension(a), .fileExtension(b)):
+            return a.lowercased() == b.lowercased()
+        case let (.uniformType(a), .uniformType(b)):
+            return a == b
+        default:
+            return false
         }
     }
 

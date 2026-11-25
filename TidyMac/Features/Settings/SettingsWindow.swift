@@ -1,11 +1,21 @@
 import SwiftUI
+import AppKit
 import UniformTypeIdentifiers
 
 struct SettingsWindow: View {
+    enum Tab: Hashable {
+        case general, preferences, privacy
+    }
+
     @Environment(AppModel.self) private var model
+    @State private var selectedTab: Tab
     @State private var newExtension = ""
     @State private var newCategoryID = FileKind.documents.categoryID
     @State private var showingClearCacheConfirmation = false
+
+    init(initialTab: Tab = .general) {
+        _selectedTab = State(initialValue: initialTab)
+    }
 
     /// 等待时间的可选项；如果当前值（例如旧设置里的 12 小时）不在预设里，也要显示出来。
     private var delayChoices: [Int] {
@@ -16,19 +26,23 @@ struct SettingsWindow: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            TabView(selection: $selectedTab) {
+                generalTab
+                    .tag(Tab.general)
+                    .tabItem { Label("通用", systemImage: "gearshape") }
+                preferencesTab
+                    .tag(Tab.preferences)
+                    .tabItem { Label("偏好规则", systemImage: "list.bullet.rectangle") }
+                privacyTab
+                    .tag(Tab.privacy)
+                    .tabItem { Label("数据与隐私", systemImage: "lock.shield") }
+            }
             if let banner = model.banner {
+                Divider()
                 BannerView(banner: banner) { model.banner = nil }
             }
-            TabView {
-            generalTab
-                .tabItem { Label("通用", systemImage: "gearshape") }
-            preferencesTab
-                .tabItem { Label("偏好规则", systemImage: "list.bullet.rectangle") }
-            privacyTab
-                .tabItem { Label("数据与隐私", systemImage: "lock.shield") }
-            }
         }
-        .frame(width: 560, height: 560)
+        .frame(minWidth: 560, idealWidth: 580, minHeight: 540, idealHeight: 620)
         .task { await model.refreshClassifierAvailability() }
     }
 
@@ -108,8 +122,15 @@ struct SettingsWindow: View {
                             .foregroundStyle(.orange)
                             .font(.caption)
                     }
-                    Button("更换整理目录…") { DirectoryPicker.present(for: model) }
-                        .disabled(model.isScanning || model.isExecuting)
+                    HStack(spacing: 12) {
+                        Button("更换整理目录…") { DirectoryPicker.present(for: model) }
+                            .disabled(model.isScanning || model.isExecuting)
+                        Button("在 Finder 中显示") {
+                            NSWorkspace.shared.activateFileViewerSelecting([
+                                URL(fileURLWithPath: grant.displayPath)
+                            ])
+                        }
+                    }
                     Button("移除这个目录的授权", role: .destructive) {
                         Task { await model.removeGrant() }
                     }
@@ -194,6 +215,7 @@ struct SettingsWindow: View {
                 TextField("扩展名，例如 pdf", text: $newExtension)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 130)
+                    .onSubmit { submitNewRule() }
 
                 Picker("归档到", selection: $newCategoryID) {
                     Section("自动整理分类") {
@@ -211,23 +233,29 @@ struct SettingsWindow: View {
                 .accessibilityLabel("新偏好规则的归档类别")
                 .frame(width: 120)
 
-                Button("添加规则") {
-                    let ext = newExtension
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                        .trimmingCharacters(in: CharacterSet(charactersIn: "."))
-                        .lowercased()
-                    guard !ext.isEmpty else { return }
-                    Task {
-                        await model.addPreferenceRule(
-                            condition: .fileExtension(ext),
-                            categoryID: newCategoryID
-                        )
-                        newExtension = ""
-                    }
-                }
-                .disabled(newExtension.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("添加规则") { submitNewRule() }
+                    .disabled(normalizedExtensionInput.isEmpty)
             }
             .padding(12)
+        }
+    }
+
+    private var normalizedExtensionInput: String {
+        newExtension
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            .lowercased()
+    }
+
+    private func submitNewRule() {
+        let ext = normalizedExtensionInput
+        guard !ext.isEmpty else { return }
+        Task {
+            await model.addPreferenceRule(
+                condition: .fileExtension(ext),
+                categoryID: newCategoryID
+            )
+            newExtension = ""
         }
     }
 

@@ -67,7 +67,8 @@ struct MenuBarPanel: View {
                     .font(.caption)
             }
             .buttonStyle(.borderless)
-            .help(model.settings.isPaused ? "恢复扫描、监视与提醒" : "停止扫描、监视与提醒")
+            .disabled(model.grant == nil)
+            .help(model.grant == nil ? "先选择要整理的目录" : (model.settings.isPaused ? "恢复扫描、监视与提醒" : "停止扫描、监视与提醒"))
 
             Button {
                 openSettings()
@@ -198,51 +199,52 @@ struct MenuBarPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             if model.needsAutoSortChoice {
                 autoSortChoiceCard
-            }
-
-            HStack(spacing: 8) {
-                Toggle(isOn: Binding(
-                    get: { model.isAutoSortActive },
-                    // 开启要先过确认（会预览「现在会移动什么」）；关闭立即生效。
-                    // 取消确认时开关自动回到关闭：它读的是模型里的真实状态。
-                    set: { value in
-                        if value {
-                            Task { await AutoSortConsent.requestEnable(for: model) }
-                        } else {
-                            Task { await model.setAutoSortEnabled(false) }
+            } else {
+                HStack(spacing: 8) {
+                    Toggle(isOn: Binding(
+                        get: { model.isAutoSortActive },
+                        // 开启要先过确认（会预览「现在会移动什么」）；关闭立即生效。
+                        // 取消确认时开关自动回到关闭：它读的是模型里的真实状态。
+                        set: { value in
+                            if value {
+                                Task { await AutoSortConsent.requestEnable(for: model) }
+                            } else {
+                                Task { await model.setAutoSortEnabled(false) }
+                            }
+                        }
+                    )) {
+                        HStack(spacing: 4) {
+                            Text("自动整理")
+                                .font(.callout)
+                                .fontWeight(.medium)
+                            Text(model.isAutoSortActive ? "已开启" : "已关闭")
+                                .font(.caption)
+                                .foregroundStyle(model.isAutoSortActive ? .secondary : .tertiary)
                         }
                     }
-                )) {
-                    HStack(spacing: 4) {
-                        Text("自动整理")
-                            .font(.callout)
-                            .fontWeight(.medium)
-                        Text(model.isAutoSortActive ? "已开启" : "已关闭")
-                            .font(.caption)
-                            .foregroundStyle(model.isAutoSortActive ? .secondary : .tertiary)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .disabled(model.grant == nil)
+
+                    Spacer(minLength: 4)
+
+                    let pendingSortCount = model.autoSortPreview.movableNowCount + model.autoSortPreview.waitingCount
+                    if model.isAutoSortActive, !model.settings.isPaused, pendingSortCount > 0 {
+                        Button("立即整理 \(pendingSortCount) 项") {
+                            Task { await model.sortNowSkippingDelay() }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .disabled(model.isScanning || model.isExecuting || model.storageIssue != nil)
+                        .help("跳过等待时间，立即检查并归位符合条件的新文件")
                     }
                 }
-                .toggleStyle(.switch)
-                .controlSize(.small)
 
-                Spacer(minLength: 4)
-
-                let pendingSortCount = model.autoSortPreview.movableNowCount + model.autoSortPreview.waitingCount
-                if model.isAutoSortActive, !model.settings.isPaused, pendingSortCount > 0 {
-                    Button("立即整理 \(pendingSortCount) 项") {
-                        Task { await model.sortNowSkippingDelay() }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                    .disabled(model.isScanning || model.isExecuting || model.storageIssue != nil)
-                    .help("跳过等待时间，立即检查并归位符合条件的新文件")
-                }
+                Text(autoSortStatusText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-
-            Text(autoSortStatusText)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
 
             if let summary = model.lastAutoSortSummary {
                 Text("上次整理：\(summary.movedCount) 个文件\(summaryDetail(summary))")
@@ -283,6 +285,9 @@ struct MenuBarPanel: View {
 
     /// 回答「为什么这些文件还没动」：开没开、什么时候整理、哪些不会整理。
     private var autoSortStatusText: String {
+        guard model.grant != nil else {
+            return "先选择目录，之后可随时开启自动整理。"
+        }
         if model.settings.isPaused {
             return "暂停期间不整理；继续后会自动补做。"
         }
@@ -368,32 +373,50 @@ struct MenuBarPanel: View {
     }
 
     private func recentRow(_ row: MenuBarActivityRow) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: row.systemImage)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .frame(width: 12)
+        Button {
+            revealRecent(row)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: row.systemImage)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 12)
 
-            Text(row.displayName)
-                .font(.caption)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .layoutPriority(1)
+                Text(row.displayName)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .layoutPriority(1)
 
-            Spacer(minLength: 2)
+                Spacer(minLength: 2)
 
-            Text(row.destinationName)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize()
+                Text(row.destinationName)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
 
-            Text(MenuBarActivity.compactTimeText(row.at))
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .monospacedDigit()
-                .fixedSize()
+                Text(MenuBarActivity.compactTimeText(row.at))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .monospacedDigit()
+                    .fixedSize()
+            }
+            .contentShape(Rectangle())
         }
-        .help(row.relativePath)
+        .buttonStyle(.plain)
+        .help("在 Finder 中显示：\(row.relativePath)")
+    }
+
+    private func revealRecent(_ row: MenuBarActivityRow) {
+        guard let root = model.accessibleRootURL
+                ?? model.grant.map({ URL(fileURLWithPath: $0.displayPath) })
+        else { return }
+        let target = root.appendingPathComponent(row.relativePath)
+        if FileManager.default.fileExists(atPath: target.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([target])
+        } else {
+            NSWorkspace.shared.activateFileViewerSelecting([root])
+        }
     }
 
     // MARK: 底部
@@ -440,6 +463,17 @@ struct MenuBarPanel: View {
                 }
                 .buttonStyle(.borderless)
                 .font(.caption)
+
+                Text("·")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+
+                Button("退出") {
+                    NSApp.terminate(nil)
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .help("退出 Tidy Mac (⌘Q)")
             }
         }
         .padding(.horizontal, 14)

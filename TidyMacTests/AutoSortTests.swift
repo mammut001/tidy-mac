@@ -1020,4 +1020,25 @@ struct AutoSortIntegrationTests {
         #expect(directory.exists("keepme.png"))
         #expect(model.topLevelFolders.map(\.displayName).sorted() == ["SomeFolder", "page_files"])
     }
+
+    @Test("相同条件的偏好规则原地更新目标且不重复建行；首次扫描后自动收敛授权提示")
+    func addPreferenceRuleUpdatesExistingAndScanClearsAuthorizationBanner() async throws {
+        let directory = try TestDirectory(name: "pref-dedup-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("item.xyz99", contents: "x", daysAgo: 0)
+
+        let model = makeModel(in: directory, settings: .default)
+        await model.authorize(url: directory.root)
+        #expect(model.banner?.text.hasPrefix("已授权：") == true)
+
+        model.startScan()
+        try await waitForScan(model)
+        #expect(model.banner == nil)
+
+        await model.addPreferenceRule(condition: .fileExtension("xyz99"), categoryID: FileKind.documents.categoryID)
+        await model.addPreferenceRule(condition: .fileExtension("XYZ99"), categoryID: FileKind.archives.categoryID)
+        #expect(model.preferenceRules.count == 1)
+        #expect(model.preferenceRules.first?.targetCategoryID == FileKind.archives.categoryID)
+        #expect(model.reviewItems.first?.suggestion.kind == .archive(categoryID: FileKind.archives.categoryID))
+    }
 }
