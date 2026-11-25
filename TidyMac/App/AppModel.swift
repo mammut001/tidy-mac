@@ -1009,6 +1009,7 @@ final class AppModel {
             // 等待时间来自设置。以前 AutoSorter 读的是另一份默认值，设置里改了也不生效。
             delayMinutes: settings.autoSortDelayMinutes,
             backlogCutoff: backlogCutoff(for: grant),
+            sortedMediaStems: Self.mediaStems(inFolder: accessibleRootURL ?? URL(fileURLWithPath: grant.displayPath)),
             topLevelFolders: topLevelFolderNames,
             restoredIdentities: Self.restoredIdentities(in: snapshot.records, grantID: grant.id)
         )
@@ -1149,6 +1150,21 @@ final class AppModel {
         var info = stat()
         guard lstat(url.path, &info) == 0 else { return false }   // 不存在：执行器会创建
         return (info.st_mode & S_IFMT) != S_IFDIR
+    }
+
+    /// 「音视频」分类目录里已有媒体文件的主干名（不递归；目录不存在时返回空集）。
+    static func mediaStems(inFolder url: URL) -> Set<String> {
+        let folder = url.lastPathComponent == FileKind.media.directoryName
+            ? url
+            : url.appendingPathComponent(FileKind.media.directoryName, isDirectory: true)
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else {
+            return []
+        }
+        return Set(names.compactMap { name -> String? in
+            guard !name.hasPrefix("."), !AutoSorter.isSubtitle(fileName: name) else { return nil }
+            let stem = AutoSorter.mediaStem(forFileName: name)
+            return stem.isEmpty ? nil : stem
+        })
     }
 
     /// 用户在记录里恢复过的文件身份。自动整理不再搬它们（不管恢复时自动整理开没开）。
@@ -1488,6 +1504,7 @@ final class AppModel {
             autoSortEnabled: true,
             delayMinutes: settings.autoSortDelayMinutes,
             backlogCutoff: backlogCutoff(for: grant),
+            sortedMediaStems: Self.mediaStems(inFolder: accessibleRootURL ?? URL(fileURLWithPath: grant.displayPath)),
             topLevelFolders: topLevelFolderNames,
             restoredIdentities: Self.restoredIdentities(in: snapshot.records, grantID: grant.id)
         )

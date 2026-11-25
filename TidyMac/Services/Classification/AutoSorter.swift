@@ -69,6 +69,7 @@ struct AutoSorter: Sendable {
         autoSortEnabled: Bool,
         delayMinutes: Int? = nil,
         backlogCutoff: Date? = nil,
+        sortedMediaStems: Set<String> = [],
         topLevelFolders: Set<String> = [],
         restoredIdentities: Set<FileIdentity> = []
     ) -> [AutoSortDecision] {
@@ -167,6 +168,18 @@ struct AutoSorter: Sendable {
                 )
             }
 
+            // 0 字节文件在整理清单中展示供用户手动处理，但不自动移动。
+            if file.version.size == 0 || file.byteCount == 0 {
+                return AutoSortDecision(
+                    fileID: file.id,
+                    relativePath: file.relativePath,
+                    displayName: displayName,
+                    kind: kind,
+                    shouldMove: false,
+                    reason: "空文件，不自动整理"
+                )
+            }
+
             // 刚出现不久的文件先不动：可能还在下载或正在使用。
             let readyAt = settleTime(for: file, delayMinutes: delay, backlogCutoff: backlogCutoff)
             if now < readyAt {
@@ -190,7 +203,7 @@ struct AutoSorter: Sendable {
                 // 敏感命中时用检测器给出的具体依据，而不是泛泛的"归入某类"。
                 reason: resolved.sensitiveReason ?? reasonText(for: kind)
             )
-        }
+        }.holdingOrphanSubtitles(sortedMediaStems: sortedMediaStems)
     }
 
     /// 判断已归档文件是否被放错了目录。
@@ -370,6 +383,58 @@ struct AutoSorter: Sendable {
         case .archives: "压缩包，归入「压缩包」"
         case .safeBox: "包含敏感内容，归入「安全箱」"
         case .unsorted: "认不出类型"
+        }
+    }
+
+    /// 字幕／歌词扩展名（与 `FileKindClassifier.media` 里的字幕列表一致）。
+    static let subtitleExtensions: Set<String> = [
+        "srt", "vtt", "ass", "ssa", "sub", "idx", "sup", "lrc",
+    ]
+
+    static func isSubtitle(fileName: String) -> Bool {
+        let ext = (fileName as NSString).pathExtension.lowercased()
+        return subtitleExtensions.contains(ext)
+    }
+
+    /// 配对字幕与音视频的主干名：取文件名第一个「.」之前的部分（忽略大小写），
+    /// 让 `movie.en.srt` 与 `movie.mkv`、`Episode 01.ass` 与 `Episode 01.rmvb` 对齐。
+    static func mediaStem(forFileName name: String) -> String {
+        String(name.prefix(while: { $0 != "." })).lowercased()
+    }
+}
+
+private extension Array where Element == AutoSortDecision {
+    /// 字幕和对应的视频／音频绑定：只有同主干名的顶层音视频在同一次评估里一起移走，
+    /// 或者该主干名已经在「音视频」目录里时才移动字幕；否则留在原地等视频。
+    func holdingOrphanSubtitles(sortedMediaStems: Set<String>) -> [AutoSortDecision] {
+        var eligibleStems = Set(
+            sortedMediaStems
+                .map(AutoSorter.mediaStem(forFileName:))
+                .filter { !$0.isEmpty }
+        )
+        for decision in self
+        where decision.shouldMove && decision.kind == .media && !AutoSorter.isSubtitle(fileName: decision.displayName) {
+            let stem = AutoSorter.mediaStem(forFileName: decision.displayName)
+            if !stem.isEmpty {
+                eligibleStems.insert(stem)
+            }
+        }
+        return map { decision in
+            guard decision.shouldMove,
+                  decision.kind == .media,
+                  AutoSorter.isSubtitle(fileName: decision.displayName)
+            else {
+                return decision
+            }
+            let stem = AutoSorter.mediaStem(forFileName: decision.displayName)
+            if !stem.isEmpty, eligibleStems.contains(stem) {
+                return decision
+            }
+            var held = decision
+            held.shouldMove = false
+            held.reason = "等对应的视频一起整理"
+            held.waitUntil = nil
+            return held
         }
     }
 }

@@ -224,7 +224,7 @@ struct DirectoryScannerTests {
         }
     }
 
-    @Test("已占用最终文件名但仍在下载的文件被跳过：旁边有同名 .part／.aria2／.crdownload／.download")
+    @Test("已占用最终文件名但仍在下载的文件被跳过：0 字节占位文件配任何下载中兄弟项，或非空文件配 .aria2")
     func filesWithInProgressDownloadSiblingAreSkipped() throws {
         let directory = try TestDirectory()
         defer { directory.cleanup() }
@@ -235,10 +235,10 @@ struct DirectoryScannerTests {
         // aria2／Motrix：数据直接写在最终名里（已预分配、暂停中不再变化）+ 控制文件
         try directory.writeFile("movie.mkv", contents: "preallocated", daysAgo: 1)
         try directory.writeFile("movie.mkv.aria2", contents: "ctl", daysAgo: 1)
-        // Chrome 的 .crdownload 与 Safari 的 .download 包按同一规则处理
-        try directory.writeFile("report.pdf", daysAgo: 1)
+        // 0 字节占位文件旁边的 .crdownload 与 .download 包同样按下载中跳过
+        try directory.writeFile("report.pdf", contents: "", daysAgo: 1)
         try directory.writeFile("report.pdf.crdownload", daysAgo: 1)
-        try directory.writeFile("song.mp3", daysAgo: 1)
+        try directory.writeFile("song.mp3", contents: "", daysAgo: 1)
         try FileManager.default.createDirectory(
             at: directory.url("song.mp3.download"),
             withIntermediateDirectories: true
@@ -261,6 +261,40 @@ struct DirectoryScannerTests {
         #expect(reasons["done.part"] == .temporaryDownload)
     }
 
+    @Test("残留的 .part 不隐藏已下完的非空文件；.aria2 与 0 字节占位文件按规则跳过；单独的 0 字节文件照常建档")
+    func leftoverSiblingAndZeroByteIndexingRules() throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+
+        // 非空 a.zip + 残留 a.zip.part → a.zip 照常建档
+        try directory.writeFile("a.zip", contents: "finished archive", daysAgo: 1)
+        try directory.writeFile("a.zip.part", contents: "old leftover", daysAgo: 1)
+        // 非空 b.zip + b.zip.aria2 → 仍在由 aria2 下载，跳过
+        try directory.writeFile("b.zip", contents: "preallocated", daysAgo: 1)
+        try directory.writeFile("b.zip.aria2", contents: "ctl", daysAgo: 1)
+        // 0 字节 c.pdf + c.pdf.part → Firefox 占位文件，跳过
+        try directory.writeFile("c.pdf", contents: "", daysAgo: 1)
+        try directory.writeFile("c.pdf.part", contents: "partial", daysAgo: 1)
+        // 单独的 0 字节 d.txt → 建档，供用户手动处理
+        try directory.writeFile("d.txt", contents: "", daysAgo: 1)
+
+        let output = try scan(directory)
+
+        let indexed = Dictionary(uniqueKeysWithValues: output.records.map { ($0.relativePath, $0) })
+        #expect(Set(indexed.keys) == ["a.zip", "d.txt"])
+        #expect(indexed["a.zip"]?.byteCount ?? 0 > 0)
+        #expect(indexed["d.txt"]?.byteCount == 0)
+
+        let reasons = Dictionary(uniqueKeysWithValues: output.skipped.map { ($0.relativePath, $0.reason) })
+        #expect(reasons["a.zip"] == nil)
+        #expect(reasons["a.zip.part"] == .temporaryDownload)
+        #expect(reasons["b.zip"] == .temporaryDownload)
+        #expect(reasons["b.zip.aria2"] == .temporaryDownload)
+        #expect(reasons["c.pdf"] == .temporaryDownload)
+        #expect(reasons["c.pdf.part"] == .temporaryDownload)
+        #expect(reasons["d.txt"] == nil)
+    }
+
     @Test("中间文件消失（下载完成）后，同名文件照常建档")
     func fileIsRecordedOnceDownloadSiblingIsGone() throws {
         let directory = try TestDirectory()
@@ -277,21 +311,21 @@ struct DirectoryScannerTests {
         #expect(after.records.map(\.relativePath) == ["movie.mkv"])
     }
 
-    @Test("0 字节文件不建档，有了内容之后下一次扫描照常记录")
-    func zeroByteFilesAreNotRecorded() throws {
+    @Test("单独的 0 字节文件照常建档，有了内容之后下一次扫描更新记录")
+    func zeroByteFilesAreRecordedAndUpdatedWhenFilled() throws {
         let directory = try TestDirectory()
         defer { directory.cleanup() }
         try directory.writeFile("empty.pdf", contents: "", daysAgo: 30)
         try directory.writeFile("full.pdf", daysAgo: 30)
 
         let first = try scan(directory)
-        #expect(first.records.map(\.relativePath) == ["full.pdf"])
-        let reasons = Dictionary(uniqueKeysWithValues: first.skipped.map { ($0.relativePath, $0.reason) })
-        #expect(reasons["empty.pdf"] == .unstable)
+        #expect(Set(first.records.map(\.relativePath)) == ["empty.pdf", "full.pdf"])
+        #expect(first.records.first { $0.relativePath == "empty.pdf" }?.byteCount == 0)
 
         try directory.writeFile("empty.pdf", contents: "now has content", daysAgo: 0)
         let second = try scan(directory, existing: first.records)
         #expect(Set(second.records.map(\.relativePath)) == ["empty.pdf", "full.pdf"])
+        #expect((second.records.first { $0.relativePath == "empty.pdf" }?.byteCount ?? 0) > 0)
     }
 
     @Test("带 UF_HIDDEN 标志的文件与 Office「~$」所有者文件按隐藏项跳过")
@@ -368,6 +402,7 @@ struct NotReadyFilesIntegrationTests {
         var settings = AppSettings.default
         settings.autoSortEnabled = true
         settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
         let model = AppModel(
             repository: InMemoryRepository(),
             access: TemporaryDirectoryAccess(),
@@ -395,6 +430,9 @@ struct NotReadyFilesIntegrationTests {
         #expect(!directory.exists("音视频/movie.mkv"))
         #expect(!directory.exists("文档/empty.pdf"))
         #expect(!directory.exists("文档/~$Deck.pptx"))
-        #expect(Set(model.reviewItems.map(\.file.relativePath)).isDisjoint(with: notReady))
+
+        let reviewPaths = Set(model.reviewItems.map(\.file.relativePath))
+        #expect(reviewPaths.isDisjoint(with: ["obs-studio.dmg", "movie.mkv", "~$Deck.pptx"]))
+        #expect(reviewPaths.contains("empty.pdf"))
     }
 }

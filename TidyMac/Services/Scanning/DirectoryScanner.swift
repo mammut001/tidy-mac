@@ -159,10 +159,10 @@ final class DirectoryScanner: Sendable {
                 skipped.append(SkippedItem(relativePath: name, reason: .archiveFolder))
                 continue
             }
-            // 中间文件本身，以及已占用最终名、旁边还有中间文件的数据文件／占位文件（Firefox、aria2／Motrix）。
+            // 中间文件本身（.download、.crdownload、.part、.aria2）。
+            // 放在 fileType 之前：Safari 的 .download 是包目录，在前面判断才能统一记为 temporaryDownload。
             if options.detectTemporaryDownloads,
-               FileInspection.isTemporaryDownload(at: url)
-                || FileInspection.hasInProgressDownloadSibling(name: name, siblingNames: listedNames) {
+               FileInspection.isTemporaryDownload(at: url) {
                 skipped.append(SkippedItem(relativePath: name, reason: .temporaryDownload))
                 continue
             }
@@ -209,11 +209,17 @@ final class DirectoryScanner: Sendable {
                 continue
             }
 
-            // 0 字节的文件还没有内容，不算下载完成：Firefox 的占位文件（哪怕这次列举没赶上它的 .part）、
-            // 还没收到数据的 curl／wget、失败的下载都是这样。不建档，建议和自动整理就都不会碰它；
-            // 有了内容（修改时间随之更新）之后，下一次扫描照常处理。不必再做第二次观察。
-            if firstVersion.size == 0 {
-                skipped.append(SkippedItem(relativePath: name, reason: .unstable))
+            // 已占用最终名、旁边还有下载中间文件的文件：
+            // 0 字节文件只要旁边有任何下载中兄弟项（如 Firefox 的 .part）就按下载中跳过；
+            // 非空文件只在旁边有 .aria2 控制文件时跳过，残留的 .part／.crdownload／.download 不会把已完成文件藏起来。
+            // 单独存在的 0 字节文件照常建档，让用户能在整理清单里手动处理（自动整理不会移动它）。
+            if options.detectTemporaryDownloads,
+               FileInspection.hasInProgressDownloadSibling(
+                   name: name,
+                   size: firstVersion.size,
+                   siblingNames: listedNames
+               ) {
+                skipped.append(SkippedItem(relativePath: name, reason: .temporaryDownload))
                 continue
             }
 
