@@ -378,6 +378,43 @@ struct DirectoryScannerTests {
         #expect(output.skipped.isEmpty)
         print("M1 性能：1,000 个文件元数据扫描耗时 \(String(format: "%.3f", elapsed)) 秒")
     }
+
+    @Test("扫描器收集顶层普通文件夹并标记配套网页文件夹，同时排除应用包、符号链接和「文件夹」归档目录")
+    func collectsTopLevelFoldersWithoutTreatingThemAsFiles() throws {
+        let directory = try TestDirectory(name: "folders-scan-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        try directory.writeFile("saved.html", contents: "<html>")
+        try FileManager.default.createDirectory(at: directory.url("saved_files"), withIntermediateDirectories: true)
+        try directory.writeFile("saved_files/img.png", contents: "img")
+
+        try FileManager.default.createDirectory(at: directory.url("SYS5170_peer_reviews"), withIntermediateDirectories: true)
+        try directory.writeFile("SYS5170_peer_reviews/g1.docx", contents: "1")
+        try directory.writeFile("SYS5170_peer_reviews/g2.docx", contents: "2")
+
+        // 「文件夹」自身、应用包、符号链接不应出现在 folders 列表里
+        try FileManager.default.createDirectory(at: directory.url(FolderArchive.directoryName), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: directory.url("Demo.app"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: directory.url("LinkDir"),
+            withDestinationURL: directory.url("SYS5170_peer_reviews")
+        )
+
+        let output = try scan(directory)
+        #expect(output.records.map(\.relativePath) == ["saved.html"])
+        #expect(output.skipped.contains { $0.relativePath == "SYS5170_peer_reviews" && $0.reason == .directory })
+        #expect(output.skipped.contains { $0.relativePath == FolderArchive.directoryName && $0.reason == .archiveFolder })
+
+        let folderNames = output.folders.map(\.displayName)
+        #expect(folderNames == ["SYS5170_peer_reviews", "saved_files"])
+        let peer = try #require(output.folders.first { $0.displayName == "SYS5170_peer_reviews" })
+        #expect(peer.directItemCount == 2)
+        #expect(peer.sampleChildren == ["g1.docx", "g2.docx"])
+        #expect(!peer.isCompanionWebFolder)
+
+        let companion = try #require(output.folders.first { $0.displayName == "saved_files" })
+        #expect(companion.isCompanionWebFolder)
+    }
 }
 
 @MainActor

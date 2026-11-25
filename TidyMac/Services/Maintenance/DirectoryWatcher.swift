@@ -167,6 +167,7 @@ final class WatchContext: @unchecked Sendable {
             let first = relative.split(separator: "/").first.map(String.init) ?? ""
             let isArchivePath = first == archiveComponent
                 || FileKindClassifier.allDirectoryNames.contains(first)
+                || first == FolderArchive.directoryName
             if !isArchivePath { allInArchive = false }
         }
 

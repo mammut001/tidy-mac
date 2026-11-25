@@ -691,7 +691,8 @@ struct UserIntentTests {
 
         let selectedIDs = Set(model.reviewItems.map(\.id))
         #expect(selectedIDs.count == 4)
-        let plan = try model.makePlan(action: .archive, selectedIDs: selectedIDs)
+        let overrides = Dictionary(uniqueKeysWithValues: selectedIDs.map { ($0, FileKind.documents.categoryID) })
+        let plan = try model.makePlan(action: .archive, selectedIDs: selectedIDs, categoryOverrides: overrides)
 
         let running = Task { await model.execute(plan) }
         try await Task.sleep(for: .milliseconds(250))
@@ -722,7 +723,8 @@ struct UserIntentTests {
 
         let selectedIDs = Set(model.reviewItems.map(\.id))
         #expect(selectedIDs.count == 4)
-        let plan = try model.makePlan(action: .archive, selectedIDs: selectedIDs)
+        let overrides = Dictionary(uniqueKeysWithValues: selectedIDs.map { ($0, FileKind.documents.categoryID) })
+        let plan = try model.makePlan(action: .archive, selectedIDs: selectedIDs, categoryOverrides: overrides)
 
         let running = Task { await model.execute(plan) }
         try await Task.sleep(for: .milliseconds(250))

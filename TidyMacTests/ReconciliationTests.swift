@@ -949,4 +949,47 @@ struct ReconciliationTests {
         #expect(record.resultingTrashPath == trashFileURL.path)
         #expect(record.trashBookmark == bookmark)
     }
+
+    @Test("崩溃核对支持手动归档的文件夹（isDirectory == true）")
+    func reconcileFolderArchiveMove() async throws {
+        let directory = try TestDirectory(name: "reconcile-folder-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try FileManager.default.createDirectory(at: directory.url("Notes"), withIntermediateDirectories: true)
+        try directory.writeFile("Notes/memo.txt", contents: "memo")
+        let version = try FileInspection.version(at: directory.url("Notes"))
+
+        let targetRoot = directory.url(FolderArchive.directoryName)
+        try FileManager.default.createDirectory(at: targetRoot, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: directory.url("Notes"), to: targetRoot.appendingPathComponent("Notes"))
+
+        let grant = makeGrant(for: directory)
+        let item = OperationItem(
+            fileID: UUID(),
+            sourceRelativePath: "Notes",
+            targetRelativePath: "\(FolderArchive.directoryName)/Notes",
+            expectedVersion: version,
+            status: .executing,
+            isDirectory: true
+        )
+        let plan = OperationPlan(
+            grantID: grant.id,
+            action: .archive,
+            targetCategoryID: FolderArchive.categoryID,
+            items: [item],
+            status: .running,
+            createdAt: Date(),
+            confirmedAt: Date()
+        )
+        let repository = InMemoryRepository()
+        try await repository.upsertGrant(grant)
+        try await repository.savePlan(plan)
+
+        let report = await ReconciliationService(repository: repository, access: TemporaryDirectoryAccess())
+            .reconcilePendingWork()
+        #expect(report.completedRecords == 1)
+        let snapshot = await repository.snapshot()
+        #expect(snapshot.plans.first?.items.first?.status == .succeeded)
+        #expect(snapshot.records.first?.isDirectory == true)
+        #expect(snapshot.records.first?.resultingRelativePath == "\(FolderArchive.directoryName)/Notes")
+    }
 }

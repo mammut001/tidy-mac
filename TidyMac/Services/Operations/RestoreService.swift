@@ -193,7 +193,11 @@ actor RestoreService {
         // 与执行器同一套判断（FileIdentityCheck）：身份一致就是当初归档的那一份，即使之后被原地编辑过
         // 也能移回原处；身份不同说明已被替换，不提供恢复并说明原因。
         // 旧记录可能没有 versionAfter，回退到 versionBefore（重命名不改 inode），与恢复计划的预期版本一致。
-        if let issue = FileIdentityCheck.issue(at: sourceURL, expected: record.versionAfter ?? record.versionBefore) {
+        if let issue = FileIdentityCheck.issue(
+            at: sourceURL,
+            expected: record.versionAfter ?? record.versionBefore,
+            allowDirectory: record.isDirectory
+        ) {
             let reason: String
             switch issue {
             case .sourceChanged:
@@ -249,7 +253,11 @@ actor RestoreService {
         // 书签按路径优先解析：废纸篓清空后又落进一个同名文件，书签会解析到那个文件（isStale 为真）。
         // 与执行器一样，无论 isStale 与否都核对身份。
         let identityIssue = exists
-            ? FileIdentityCheck.issue(at: trashURL, expected: record.versionAfter ?? record.versionBefore)
+            ? FileIdentityCheck.issue(
+                at: trashURL,
+                expected: record.versionAfter ?? record.versionBefore,
+                allowDirectory: record.isDirectory
+            )
             : nil
         if started { trashURL.stopAccessingSecurityScopedResource() }
 
@@ -354,7 +362,8 @@ actor RestoreService {
                 : candidate.currentRelativePath,
             targetRelativePath: record.originalRelativePath,
             expectedVersion: record.versionAfter ?? record.versionBefore,
-            trashBookmark: isTrash ? record.trashBookmark : nil
+            trashBookmark: isTrash ? record.trashBookmark : nil,
+            isDirectory: record.isDirectory
         )
 
         return OperationPlan(

@@ -62,8 +62,9 @@ struct TidyMacApp: App {
             MenuBarPanel()
                 .environment(model)
         } label: {
-            Image(systemName: "tray")
-                .accessibilityLabel("Tidy Mac 下载整理")
+            let iconState = MenuBarIconState.from(model)
+            Image(systemName: iconState.systemImage)
+                .accessibilityLabel(iconState.accessibilityLabel)
                 .onAppear {
                     guard !didPresentInitialWindow,
                           !AppDelegate.isProbe else { return }

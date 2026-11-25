@@ -1,6 +1,6 @@
 # 实施状态
 
-最后更新：2026-11-23（本次变更见下方「2026-11-23 全量评估与修复」；之前的记录保留作历史）
+最后更新：2026-11-25（本次变更见下方「2026-11-25 体验与可用性优化」；之前的记录保留作历史）
 
 ## 总体进度
 
@@ -27,11 +27,11 @@ xcodebuild -project TidyMac.xcodeproj -scheme TidyMac \
   -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test
 ```
 
-最近一次结果（2026-11-23）：
+最近一次结果（2026-11-25）：
 
 ```text
-** TEST BUILD SUCCEEDED **
-✔ Test run with 210 tests in 28 suites passed after 44.510 seconds.
+** TEST SUCCEEDED **
+✔ Test run with 294 tests in 31 suites passed after 59.881 seconds.
 ```
 
 测试宿主就是应用本体，现在由 `RuntimeEnvironment.isIsolated` 自动隔离（见下），跑测试不会碰真实状态与真实目录。要额外保险，可在命令前加 `TEST_RUNNER_TIDYMAC_STATE_DIR=<临时目录>`。
@@ -84,6 +84,14 @@ APP=~/Library/Developer/Xcode/DerivedData/TidyMac-*/Build/Products/Debug/TidyMac
 [5] 跨重启访问废纸篓位置：通过
 [6] 废纸篓恢复端到端：通过
 ```
+
+## 2026-11-25 体验与可用性优化
+
+- **合入剩余 `fix/r4-*` 修复分支：**将 `fix/r4-scan`、`fix/r4-intent`、`fix/r4-autosort`、`fix/r4-analysis` 合并入 `fix/round3`（并修复 `UserIntentTests` 中 2 处缺少 `categoryOverrides` 的测试夹具）。
+- **扩展名覆盖补齐：**在 `FileKindClassifier` 与 `RuleBasedSuggester` 中补齐 `.aar`、`.yaa`、`.xip`、`.cpgz`、`.lz4`、`.txz`（压缩包）、`.iso`/`.apk`/`.appimage`（软件）、`.avif`/`.dng`/`.icns` 等（图片）、`.m4b`/`.caf` 等（音视频）以及常见代码/配置文档后缀；`.ts` 仍刻意保持为 `.unsorted`。
+- **修复偏好规则与自动整理分类脱节：**设置页「偏好规则」与整理窗口分类选择器补充 `FileKind` 自动整理分类（文档／软件／图片／音视频／压缩包／安全箱），修复 `RuleBasedSuggester` 只认旧手动类别 ID 以及 `AppModel.regenerateRulesOnly` 修改偏好后未作废旧 `.rule` 建议的 bug；增删改偏好规则后同步刷新 `autoSortPreview`。
+- **菜单栏状态可见性与「立即整理」：**新增 `MenuBarIconState`（未选目录／需重新授权／待核对／已暂停／整理中／自动中／仅手动）驱动菜单栏图标与面板头部徽标；新增 `AppModel.sortNowSkippingDelay()` 与菜单栏「立即整理 N 项」按钮（先扫一次做稳定性检查，再跳过等待时间归位，仍受所有安全边界约束；面板实测尺寸 360 × 315 pt / 360 × 391 pt）。
+- **整理窗口支持手动整理顶层文件夹：**新增独立「文件夹」分类，支持查看子项预览、提示网页配套 `_files` 文件夹风险，以及手动勾选移入「文件夹/」或移到废纸篓；严格限制 `origin == .manual`，不自动搬动文件夹，支持 `OperationExecutor`、`RestoreService` 与 `ReconciliationService` 完整闭环，且 `OperationItem`/`OperationRecord` 兼容解码不含 `isDirectory` 的旧状态 JSON。
 
 ## 2026-11-23 全量评估与修复
 

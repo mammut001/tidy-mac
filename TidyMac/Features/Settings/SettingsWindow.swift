@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 struct SettingsWindow: View {
     @Environment(AppModel.self) private var model
     @State private var newExtension = ""
-    @State private var newCategoryID = ArchiveCategories.receipts.id
+    @State private var newCategoryID = FileKind.documents.categoryID
     @State private var showingClearCacheConfirmation = false
 
     /// 等待时间的可选项；如果当前值（例如旧设置里的 12 小时）不在预设里，也要显示出来。
@@ -196,13 +196,20 @@ struct SettingsWindow: View {
                     .frame(width: 130)
 
                 Picker("归档到", selection: $newCategoryID) {
-                    ForEach(ArchiveCategories.all) { category in
-                        Text(category.displayName).tag(category.id)
+                    Section("自动整理分类") {
+                        ForEach(FileKind.allCases.filter(\.isAutoMovable), id: \.self) { kind in
+                            Text(kind.displayName).tag(kind.categoryID)
+                        }
+                    }
+                    Section("手动归档分类") {
+                        ForEach(ArchiveCategories.legacyNonAutoCategories) { category in
+                            Text(category.displayName).tag(category.id)
+                        }
                     }
                 }
                 .labelsHidden()
                 .accessibilityLabel("新偏好规则的归档类别")
-                .frame(width: 110)
+                .frame(width: 120)
 
                 Button("添加规则") {
                     let ext = newExtension
@@ -332,7 +339,7 @@ private struct PreferenceRuleRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(rule.condition.localizedDescription)
                     .font(.callout)
-                Text("归档到「\(ArchiveCategories.category(id: rule.targetCategoryID)?.displayName ?? rule.targetCategoryID)」")
+                Text(targetDescription)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -348,5 +355,13 @@ private struct PreferenceRuleRow: View {
             .accessibilityLabel("删除偏好：\(rule.condition.localizedDescription)")
         }
         .padding(.vertical, 2)
+    }
+
+    private var targetDescription: String {
+        let name = ArchiveCategories.displayName(for: rule.targetCategoryID)
+        if FileKind.from(categoryID: rule.targetCategoryID)?.isAutoMovable == true {
+            return "归档到「\(name)」（同时用于自动整理）"
+        }
+        return "归档到「\(name)」"
     }
 }

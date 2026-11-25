@@ -66,3 +66,90 @@ enum MenuBarActivity {
         return formatter.string(from: date)
     }
 }
+
+/// 菜单栏状态图标与头部徽标的纯逻辑映射。
+enum MenuBarIconState: Equatable, Sendable {
+    case needsAttention(badgeText: String)
+    case paused
+    case busy
+    case autoSorting
+    case manualOnly
+
+    var systemImage: String {
+        switch self {
+        case .needsAttention: "exclamationmark.triangle"
+        case .paused: "pause.circle"
+        case .busy: "tray.and.arrow.down.fill"
+        case .autoSorting: "tray.full.fill"
+        case .manualOnly: "tray"
+        }
+    }
+
+    var accessibilityLabel: String {
+        switch self {
+        case .needsAttention: "Tidy Mac 需要处理"
+        case .paused: "Tidy Mac 已暂停"
+        case .busy: "Tidy Mac 正在整理"
+        case .autoSorting: "Tidy Mac 自动整理已开启"
+        case .manualOnly: "Tidy Mac 仅手动整理"
+        }
+    }
+
+    var badgeText: String {
+        switch self {
+        case let .needsAttention(text): text
+        case .paused: "已暂停"
+        case .busy: "整理中"
+        case .autoSorting: "自动中"
+        case .manualOnly: "仅手动"
+        }
+    }
+
+    var isWarning: Bool {
+        if case .needsAttention = self { return true }
+        return false
+    }
+
+    static func resolve(
+        grant: DirectoryGrant?,
+        storageIssue: String?,
+        pendingReconciliationCount: Int,
+        isPaused: Bool,
+        isScanning: Bool,
+        isExecuting: Bool,
+        isAutoSortActive: Bool
+    ) -> MenuBarIconState {
+        if grant == nil {
+            return .needsAttention(badgeText: "未选目录")
+        }
+        if grant?.status != .active {
+            return .needsAttention(badgeText: "需重新授权")
+        }
+        if storageIssue != nil || pendingReconciliationCount > 0 {
+            return .needsAttention(badgeText: "待核对")
+        }
+        if isPaused {
+            return .paused
+        }
+        if isScanning || isExecuting {
+            return .busy
+        }
+        if isAutoSortActive {
+            return .autoSorting
+        }
+        return .manualOnly
+    }
+
+    @MainActor
+    static func from(_ model: AppModel) -> MenuBarIconState {
+        resolve(
+            grant: model.grant,
+            storageIssue: model.storageIssue,
+            pendingReconciliationCount: model.pendingReconciliationCount,
+            isPaused: model.settings.isPaused,
+            isScanning: model.isScanning,
+            isExecuting: model.isExecuting,
+            isAutoSortActive: model.isAutoSortActive
+        )
+    }
+}

@@ -151,7 +151,7 @@ actor ReconciliationService {
         let sourceURL = try? PathSafety.resolve(relative: item.sourceRelativePath, under: root)
         let sourceExists = sourceURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
         let sourceMatchesExpected = sourceURL.map {
-            FileIdentityCheck.issue(at: $0, expected: item.expectedVersion) == nil
+            FileIdentityCheck.issue(at: $0, expected: item.expectedVersion, allowDirectory: item.isDirectory) == nil
         } ?? false
 
         switch action {
@@ -178,7 +178,7 @@ actor ReconciliationService {
             }
             for relative in candidates {
                 guard let url = try? PathSafety.resolve(relative: relative, under: root),
-                      FileIdentityCheck.issue(at: url, expected: item.expectedVersion) == nil,
+                      FileIdentityCheck.issue(at: url, expected: item.expectedVersion, allowDirectory: item.isDirectory) == nil,
                       let version = try? FileInspection.version(at: url)
                 else { continue }
                 return .recorded(makeRecord(
@@ -226,7 +226,7 @@ actor ReconciliationService {
                 // 原位置上必须就是被恢复的那个文件（移回原处保留 inode）。别的同名文件不能补记成功，
                 // 否则会把它的版本写进原文件的索引。
                 guard let targetURL,
-                      FileIdentityCheck.issue(at: targetURL, expected: item.expectedVersion) == nil,
+                      FileIdentityCheck.issue(at: targetURL, expected: item.expectedVersion, allowDirectory: item.isDirectory) == nil,
                       let targetVersion = try? FileInspection.version(at: targetURL)
                 else { return .ambiguous }
                 return .recorded(makeRecord(
@@ -252,7 +252,7 @@ actor ReconciliationService {
 
             if FileManager.default.fileExists(atPath: targetURL.path) {
                 // 同样只认身份一致的文件；原位置上是别的同名文件时无法断定，交给用户。
-                guard FileIdentityCheck.issue(at: targetURL, expected: item.expectedVersion) == nil,
+                guard FileIdentityCheck.issue(at: targetURL, expected: item.expectedVersion, allowDirectory: item.isDirectory) == nil,
                       let targetVersion = try? FileInspection.version(at: targetURL)
                 else { return .ambiguous }
                 return .recorded(makeRecord(
@@ -315,7 +315,7 @@ actor ReconciliationService {
             defer { if started { trashURL.stopAccessingSecurityScopedResource() } }
 
             guard Self.isInsideTrash(trashURL),
-                  FileIdentityCheck.issue(at: trashURL, expected: item.expectedVersion) == nil,
+                  FileIdentityCheck.issue(at: trashURL, expected: item.expectedVersion, allowDirectory: item.isDirectory) == nil,
                   let version = try? FileInspection.version(at: trashURL)
             else { continue }
 
@@ -372,7 +372,8 @@ actor ReconciliationService {
             issue: nil,
             recordedAt: clock.now,
             restoresRecordID: plan.restoresRecordID,
-            origin: plan.origin
+            origin: plan.origin,
+            isDirectory: item.isDirectory
         )
     }
 }

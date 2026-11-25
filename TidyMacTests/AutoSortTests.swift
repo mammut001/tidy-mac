@@ -915,4 +915,109 @@ struct AutoSortIntegrationTests {
         #expect(directory.exists("Episode 01.ass"))
         #expect(!directory.exists("音视频/Episode 01.ass"))
     }
+
+    @Test("扩展名覆盖：.aar/.yaa/.xip/.cpgz 归入压缩包，.iso/.apk 归入软件，.avif/.dng 归入图片，.ts 保持待确认")
+    func extendedFileExtensions() {
+        for ext in ["aar", "yaa", "xip", "cpgz", "lz4", "txz"] {
+            #expect(FileKindClassifier.kind(forFileName: "bundle.\(ext)") == .archives)
+            #expect(RuleBasedSuggester().suggestion(for: RuleBasedSuggester.Context(
+                file: FileRecord(
+                    id: UUID(), grantID: UUID(), relativePath: "bundle.\(ext)", displayName: "bundle.\(ext)",
+                    version: FileVersion(identity: FileIdentity(deviceID: 1, fileID: 1), size: 10, modifiedAt: Date(), statusChangedAt: Date()),
+                    contentTypeIdentifier: nil, byteCount: 10, firstSeenAt: Date(), lastSeenAt: Date(),
+                    archivedRelativePath: nil, isPresentAtSource: true
+                ),
+                preferenceRules: []
+            ))?.kind == .reviewTemporary)
+        }
+        #expect(FileKindClassifier.kind(forFileName: "ubuntu.iso") == .apps)
+        #expect(FileKindClassifier.kind(forFileName: "client.apk") == .apps)
+        #expect(FileKindClassifier.kind(forFileName: "shot.avif") == .images)
+        #expect(FileKindClassifier.kind(forFileName: "raw.dng") == .images)
+        #expect(FileKindClassifier.kind(forFileName: "book.m4b") == .media)
+        #expect(FileKindClassifier.kind(forFileName: "config.toml") == .documents)
+        #expect(FileKindClassifier.kind(forFileName: "stream.ts") == .unsorted)
+    }
+
+    @Test("偏好规则指向 FileKind 分类时，手动建议与自动整理都能正确命中")
+    func preferenceTargetingFileKindWorksInBothManualAndAutoSort() async throws {
+        let directory = try TestDirectory(name: "pref-filekind-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("data.customext", daysAgo: 30)
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+
+        let model = makeModel(in: directory, settings: settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+        #expect(directory.exists("data.customext"))
+
+        await model.addPreferenceRule(
+            condition: .fileExtension("customext"),
+            categoryID: FileKind.archives.categoryID
+        )
+        #expect(ArchiveCategories.displayName(for: FileKind.archives.categoryID) == "压缩包")
+        #expect(model.reviewItems.first { $0.file.displayName == "data.customext" }?.suggestion.kind == .archive(categoryID: FileKind.archives.categoryID))
+
+        model.startScan()
+        try await waitForScan(model)
+        #expect(directory.exists("压缩包/data.customext"))
+    }
+
+    @Test("菜单栏「立即整理」跳过等待时间搬走符合条件的新文件，仍保护忽略/0字节/下载中/配套网页/文件夹")
+    func sortNowSkippingDelayMovesWaitingFilesAndRespectsGuards() async throws {
+        let directory = try TestDirectory(name: "sort-now-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        // 刚下载的文件（仍在 1 小时等待期内）
+        try directory.writeFile("fresh.pdf", contents: "hello", daysAgo: 0)
+        try directory.writeFile("model.aar", contents: "archive", daysAgo: 0)
+        // 受保护项：0 字节、下载中、配套网页、顶层文件夹
+        try directory.writeFile("empty.pdf", contents: "", daysAgo: 0)
+        try directory.writeFile("wip.dmg", contents: "part", daysAgo: 0)
+        try directory.writeFile("wip.dmg.aria2", contents: "ctl", daysAgo: 0)
+        try directory.writeFile("page.html", contents: "<html>", daysAgo: 0)
+        try FileManager.default.createDirectory(at: directory.url("page_files"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: directory.url("SomeFolder"), withIntermediateDirectories: true)
+        try directory.writeFile("SomeFolder/inside.txt", contents: "keep", daysAgo: 0)
+        // 将被用户忽略的新文件
+        try directory.writeFile("keepme.png", contents: "png", daysAgo: 0)
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+
+        let model = makeModel(in: directory, settings: settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        // 先标为始终忽略 keepme.png
+        let keepItem = try #require(model.reviewItems.first { $0.file.displayName == "keepme.png" })
+        await model.applyDecision(.ignore, to: keepItem)
+        await model.refreshAutoSortPreview()
+
+        // 普通扫描后这些文件仍在等待，未移走
+        #expect(directory.exists("fresh.pdf"))
+        #expect(directory.exists("model.aar"))
+        #expect(model.autoSortPreview.waitingCount >= 2)
+
+        await model.sortNowSkippingDelay()
+        await model.waitUntilIdle(timeout: 10)
+
+        #expect(directory.exists("文档/fresh.pdf"))
+        #expect(directory.exists("压缩包/model.aar"))
+        #expect(directory.exists("empty.pdf"))
+        #expect(directory.exists("wip.dmg"))
+        #expect(directory.exists("page.html"))
+        #expect(directory.exists("page_files"))
+        #expect(directory.exists("SomeFolder/inside.txt"))
+        #expect(directory.exists("keepme.png"))
+        #expect(model.topLevelFolders.map(\.displayName).sorted() == ["SomeFolder", "page_files"])
+    }
 }

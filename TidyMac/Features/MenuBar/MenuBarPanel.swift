@@ -41,18 +41,21 @@ struct MenuBarPanel: View {
     // MARK: 头部
 
     private var header: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "tray.full")
-                .foregroundStyle(.secondary)
+        let iconState = MenuBarIconState.from(model)
+        return HStack(spacing: 8) {
+            Image(systemName: iconState.systemImage)
+                .foregroundStyle(iconState.isWarning ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
             Text("Tidy Mac")
                 .font(.headline)
-            if model.settings.isPaused {
-                Text("已暂停")
-                    .font(.caption2)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(.quaternary, in: Capsule())
-            }
+            Text(iconState.badgeText)
+                .font(.caption2)
+                .foregroundStyle(iconState.isWarning ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(
+                    iconState.isWarning ? Color.orange.opacity(0.14) : Color.secondary.opacity(0.12),
+                    in: Capsule()
+                )
             Spacer()
 
             // 暂停同时停止扫描、目录监视与提醒，必须走模型的 async 入口，
@@ -197,29 +200,44 @@ struct MenuBarPanel: View {
                 autoSortChoiceCard
             }
 
-            Toggle(isOn: Binding(
-                get: { model.isAutoSortActive },
-                // 开启要先过确认（会预览「现在会移动什么」）；关闭立即生效。
-                // 取消确认时开关自动回到关闭：它读的是模型里的真实状态。
-                set: { value in
-                    if value {
-                        Task { await AutoSortConsent.requestEnable(for: model) }
-                    } else {
-                        Task { await model.setAutoSortEnabled(false) }
+            HStack(spacing: 8) {
+                Toggle(isOn: Binding(
+                    get: { model.isAutoSortActive },
+                    // 开启要先过确认（会预览「现在会移动什么」）；关闭立即生效。
+                    // 取消确认时开关自动回到关闭：它读的是模型里的真实状态。
+                    set: { value in
+                        if value {
+                            Task { await AutoSortConsent.requestEnable(for: model) }
+                        } else {
+                            Task { await model.setAutoSortEnabled(false) }
+                        }
+                    }
+                )) {
+                    HStack(spacing: 4) {
+                        Text("自动整理")
+                            .font(.callout)
+                            .fontWeight(.medium)
+                        Text(model.isAutoSortActive ? "已开启" : "已关闭")
+                            .font(.caption)
+                            .foregroundStyle(model.isAutoSortActive ? .secondary : .tertiary)
                     }
                 }
-            )) {
-                HStack(spacing: 4) {
-                    Text("自动整理")
-                        .font(.callout)
-                        .fontWeight(.medium)
-                    Text(model.isAutoSortActive ? "已开启" : "已关闭")
-                        .font(.caption)
-                        .foregroundStyle(model.isAutoSortActive ? .secondary : .tertiary)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+
+                Spacer(minLength: 4)
+
+                let pendingSortCount = model.autoSortPreview.movableNowCount + model.autoSortPreview.waitingCount
+                if model.isAutoSortActive, !model.settings.isPaused, pendingSortCount > 0 {
+                    Button("立即整理 \(pendingSortCount) 项") {
+                        Task { await model.sortNowSkippingDelay() }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .disabled(model.isScanning || model.isExecuting || model.storageIssue != nil)
+                    .help("跳过等待时间，立即检查并归位符合条件的新文件")
                 }
             }
-            .toggleStyle(.switch)
-            .controlSize(.small)
 
             Text(autoSortStatusText)
                 .font(.caption)
@@ -283,7 +301,7 @@ struct MenuBarPanel: View {
         // 自动整理只处理顶层文件：顶层文件夹会一直留着，如实说出来，免得以为它坏了。
         let folders = model.topLevelFolderNames.count
         if folders > 0 {
-            text += "顶层另有 \(folders) 个文件夹，自动整理不处理文件夹。"
+            text += "顶层另有 \(folders) 个文件夹，可在整理窗口手动处理。"
         }
         return text
     }

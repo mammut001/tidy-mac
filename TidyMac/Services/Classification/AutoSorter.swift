@@ -71,7 +71,8 @@ struct AutoSorter: Sendable {
         backlogCutoff: Date? = nil,
         sortedMediaStems: Set<String> = [],
         topLevelFolders: Set<String> = [],
-        restoredIdentities: Set<FileIdentity> = []
+        restoredIdentities: Set<FileIdentity> = [],
+        ignoreDelay: Bool = false
     ) -> [AutoSortDecision] {
         let delay = delayMinutes ?? thresholds.autoSortDelayMinutes
         let now = clock.now
@@ -184,8 +185,9 @@ struct AutoSorter: Sendable {
             }
 
             // 刚出现不久的文件先不动：可能还在下载或正在使用。
+            // 用户在菜单栏点「立即整理」时传 ignoreDelay = true 跳过等待时间，仍受前面所有安全边界约束。
             let readyAt = settleTime(for: file, delayMinutes: delay, backlogCutoff: backlogCutoff)
-            if now < readyAt {
+            if !ignoreDelay, now < readyAt {
                 return AutoSortDecision(
                     fileID: file.id,
                     relativePath: file.relativePath,

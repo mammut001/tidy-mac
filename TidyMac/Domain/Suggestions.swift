@@ -29,6 +29,25 @@ enum ArchiveCategories {
     }
 
     static var validIDs: Set<String> { Set(all.map(\.id)) }
+
+    /// 供分类选择器展示的旧手动类别（去重与 `FileKind.images` 同 ID 的 `images`）。
+    static var legacyNonAutoCategories: [ArchiveCategory] {
+        all.filter { $0.id != FileKind.images.categoryID }
+    }
+
+    /// 统一解析各类别 ID（自动整理分类、文件夹归档、旧手动归档分类）对应的中文显示名。
+    static func displayName(for categoryID: String) -> String {
+        if let kind = FileKind.from(categoryID: categoryID), kind != .unsorted {
+            return kind.displayName
+        }
+        if categoryID == FolderArchive.categoryID {
+            return FolderArchive.directoryName
+        }
+        if let legacy = category(id: categoryID) {
+            return legacy.displayName
+        }
+        return categoryID
+    }
 }
 
 // MARK: - 建议

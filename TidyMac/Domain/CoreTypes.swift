@@ -180,6 +180,26 @@ struct SkippedItem: Identifiable, Hashable, Sendable, Codable {
     var id: String { relativePath }
 }
 
+// MARK: - 顶层文件夹（仅手动整理）
+
+enum FolderArchive {
+    static let categoryID = "folders"
+    static let directoryName = "文件夹"
+}
+
+/// 顶层普通文件夹的只读快照。
+///
+/// 不参与自动整理，仅在整理窗口的「文件夹」分类中展示供用户手动移入「文件夹/」或废纸篓。
+struct TopLevelFolder: Identifiable, Hashable, Sendable {
+    let id: String
+    var relativePath: String
+    var displayName: String
+    var version: FileVersion
+    var directItemCount: Int
+    var sampleChildren: [String]
+    var isCompanionWebFolder: Bool
+}
+
 /// 一次扫描的结果摘要。
 struct ScanSummary: Sendable, Hashable {
     var startedAt: Date

@@ -37,10 +37,14 @@ final class StopFlag: @unchecked Sendable {
 /// 身份不同说明已被替换（另存、重新下载、废纸篓被清空后又落进一个同名文件），绝不能当成原文件搬动。
 /// 不比较 ctime：每次重命名都会改变它。
 enum FileIdentityCheck {
-    /// 返回 nil 表示 `url` 上是普通文件且身份与 `expected` 一致；否则返回不能操作的原因。
-    static func issue(at url: URL, expected: FileVersion) -> OperationIssue? {
+    /// 返回 nil 表示 `url` 上是预期类型的条目且身份与 `expected` 一致；否则返回不能操作的原因。
+    static func issue(at url: URL, expected: FileVersion, allowDirectory: Bool = false) -> OperationIssue? {
         guard let fileType = try? FileInspection.fileType(at: url) else { return .sourceMissing }
-        guard fileType == .regular else { return .notRegularFile }
+        if allowDirectory {
+            guard fileType == .directory, !FileInspection.isPackage(at: url) else { return .notRegularFile }
+        } else {
+            guard fileType == .regular else { return .notRegularFile }
+        }
         guard let current = try? FileInspection.version(at: url) else { return .identityUnavailable }
         guard current.identity == expected.identity else { return .sourceChanged }
         return nil
@@ -155,7 +159,13 @@ actor OperationExecutor {
             var item = running.items[index]
 
             // 步骤 2：执行前复核。
-            let validation = validate(item: item, action: running.action, root: root, categoryID: running.targetCategoryID)
+            let validation = validate(
+                item: item,
+                action: running.action,
+                root: root,
+                categoryID: running.targetCategoryID,
+                origin: running.origin
+            )
             if case let .invalid(issue) = validation {
                 item.status = .skipped
                 item.issue = issue
@@ -279,7 +289,8 @@ actor OperationExecutor {
             issue: item.issue,
             recordedAt: clock.now,
             restoresRecordID: plan.restoresRecordID,
-            origin: plan.origin
+            origin: plan.origin,
+            isDirectory: item.isDirectory
         )
 
         do {
@@ -307,7 +318,8 @@ actor OperationExecutor {
         item: OperationItem,
         action: OperationAction,
         root: URL,
-        categoryID: String?
+        categoryID: String?,
+        origin: PlanOrigin
     ) -> Validation {
         // 从废纸篓恢复：源在授权根之外，必须走书签校验，不能套用根目录约束。
         if action == .restoreFromTrash {
@@ -335,8 +347,18 @@ actor OperationExecutor {
         guard let fileType = try? FileInspection.fileType(at: sourceURL) else {
             return .invalid(.sourceMissing)
         }
-        guard fileType == .regular else {
-            return .invalid(.notRegularFile)
+        if item.isDirectory {
+            // 文件夹只允许在手动操作中被移动；自动整理永不触碰文件夹。
+            guard origin == .manual else {
+                return .invalid(.notRegularFile)
+            }
+            guard fileType == .directory, !FileInspection.isPackage(at: sourceURL) else {
+                return .invalid(.notRegularFile)
+            }
+        } else {
+            guard fileType == .regular else {
+                return .invalid(.notRegularFile)
+            }
         }
 
         guard let current = try? FileInspection.version(at: sourceURL) else {
@@ -350,18 +372,25 @@ actor OperationExecutor {
         // 可以移回原处；以前这里也比大小与时间，界面提供「恢复」却每次都以「已变化」失败。
         // 归档／移到废纸篓仍要求版本一致：用户确认的是预览时的那个版本。
         if action != .restore {
-            // 时间允许 1 毫秒容差：旧版本状态文件以毫秒保存时间，往返后约 2.4% 的文件会差一个
-            // 浮点最后一位。精确相等会把没改过的文件判成「已变化」，导致重启后无法恢复。
-            guard current.size == item.expectedVersion.size,
-                  abs(current.modifiedAt.timeIntervalSince(item.expectedVersion.modifiedAt)) < 0.001
-            else {
-                return .invalid(.sourceChanged)
+            if item.isDirectory {
+                guard abs(current.modifiedAt.timeIntervalSince(item.expectedVersion.modifiedAt)) < 0.001 else {
+                    return .invalid(.sourceChanged)
+                }
+            } else {
+                // 时间允许 1 毫秒容差：旧版本状态文件以毫秒保存时间，往返后约 2.4% 的文件会差一个
+                // 浮点最后一位。精确相等会把没改过的文件判成「已变化」，导致重启后无法恢复。
+                guard current.size == item.expectedVersion.size,
+                      abs(current.modifiedAt.timeIntervalSince(item.expectedVersion.modifiedAt)) < 0.001
+                else {
+                    return .invalid(.sourceChanged)
+                }
             }
         }
 
         if action == .archive {
             guard let categoryID,
                   FileKind.from(categoryID: categoryID) != nil
+                    || categoryID == FolderArchive.categoryID
                     || ArchiveCategories.category(id: categoryID) != nil
             else {
                 return .invalid(.targetDirectoryUnavailable)
@@ -422,13 +451,16 @@ actor OperationExecutor {
             return .skipped(.pathEscapesGrant)
         }
 
-        // 目标目录解析：新的直观类别（文档／软件／图片…）直接放在根下；
+        // 目标目录解析：新的直观类别（文档／软件／图片…）和文件夹归档直接放在根下；
         // 旧的手动归档类别保留在「已归档」子目录，避免两套结构混在一起。
         let targetDirectory: URL
         let relativeDirectory: String
         if let kind = FileKind.from(categoryID: categoryID) {
             relativeDirectory = kind.directoryName
             targetDirectory = root.appendingPathComponent(kind.directoryName, isDirectory: true)
+        } else if categoryID == FolderArchive.categoryID {
+            relativeDirectory = FolderArchive.directoryName
+            targetDirectory = root.appendingPathComponent(FolderArchive.directoryName, isDirectory: true)
         } else if let legacy = ArchiveCategories.category(id: categoryID) {
             relativeDirectory = "\(ArchiveCategories.archiveRootName)/\(legacy.directoryName)"
             targetDirectory = root
@@ -436,6 +468,14 @@ actor OperationExecutor {
                 .appendingPathComponent(legacy.directoryName, isDirectory: true)
         } else {
             return .skipped(.targetDirectoryUnavailable)
+        }
+
+        if item.isDirectory {
+            let stdSource = sourceURL.standardizedFileURL.path
+            let stdTarget = targetDirectory.standardizedFileURL.path
+            if stdSource == stdTarget || stdTarget.hasPrefix(stdSource + "/") {
+                return .skipped(.pathEscapesGrant)
+            }
         }
 
         // 目录只在确认含有该目标的操作后才创建。
@@ -525,7 +565,7 @@ actor OperationExecutor {
         } catch FileSystemMutationError.trashUnavailable {
             // 系统报错时文件多半根本没动（被锁定、所在卷没有废纸篓…）。原处仍是同一个文件，
             // 就是明确的失败；以前一律记成「结果不明」，计划带着待核对项结束，提示永远不消失。
-            if FileIdentityCheck.issue(at: sourceURL, expected: item.expectedVersion) == nil {
+            if FileIdentityCheck.issue(at: sourceURL, expected: item.expectedVersion, allowDirectory: item.isDirectory) == nil {
                 return .failed(.unknown)
             }
             // 原处已不见又拿不到新位置：可能已部分完成，不能猜，交给核对。
@@ -594,7 +634,11 @@ actor OperationExecutor {
 
         // 书签按路径优先解析：原文件被清空后，同一路径上另一个同名文件也会解析成功（isStale 为真，
         // 甚至原文件仍在别处时也一样）。所以无论 isStale 与否都必须核对身份，不一致就不动它。
-        if let issue = FileIdentityCheck.issue(at: trashURL, expected: item.expectedVersion) {
+        if let issue = FileIdentityCheck.issue(
+            at: trashURL,
+            expected: item.expectedVersion,
+            allowDirectory: item.isDirectory
+        ) {
             return .skipped(issue)
         }
 

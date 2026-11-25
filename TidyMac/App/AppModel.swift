@@ -148,6 +148,8 @@ final class AppModel {
     var topLevelFolderNames: Set<String> {
         Set(lastScan.skipped.lazy.filter { $0.reason == .directory }.map(\.relativePath))
     }
+    /// 上一次扫描看到的顶层普通文件夹详情，供整理窗口的「文件夹」分类手动操作。
+    private(set) var topLevelFolders: [TopLevelFolder] = []
 
     /// 已开始／已结束的扫描任务数（结束包含扫描后的自动整理与重评估）。
     /// 两者相等才说明没有扫描在途。靠「观察 isScanning 变成 true」判断扫描有没有发生是不可靠的：
@@ -358,6 +360,7 @@ final class AppModel {
             grant = newGrant
             lastCompletedScanGrantID = nil
             autoSortPreview = .empty
+            topLevelFolders = []
             // 换目录后旧访问权必须释放，否则会一直占着上一份授权。
             uiAccess?.end()
             uiAccess = nil
@@ -408,6 +411,7 @@ final class AppModel {
         lastScanFinishedAt = nil
         lastCompletedScanGrantID = nil
         autoSortPreview = .empty
+        topLevelFolders = []
         reviewItems = []
         records = []
         restoreCandidates = []
@@ -469,15 +473,20 @@ final class AppModel {
                 // 过期结果不能覆盖新扫描。
                 guard generation == self.scanGeneration else { return }
 
-                if !result.discarded { self.lastScan = ScanSummary(
-                    startedAt: startedAt,
-                    finishedAt: Date(),
-                    listedFiles: result.listed,
-                    addedRecords: result.added,
-                    updatedRecords: result.updated,
-                    skipped: result.skipped,
-                    wasCancelled: result.cancelled
-                ) }
+                if !result.discarded {
+                    self.lastScan = ScanSummary(
+                        startedAt: startedAt,
+                        finishedAt: Date(),
+                        listedFiles: result.listed,
+                        addedRecords: result.added,
+                        updatedRecords: result.updated,
+                        skipped: result.skipped,
+                        wasCancelled: result.cancelled
+                    )
+                    if !result.cancelled {
+                        self.topLevelFolders = result.folders
+                    }
+                }
                 self.isScanning = false
                 await self.refreshFromRepository()
 
@@ -522,6 +531,7 @@ final class AppModel {
         var added: Int
         var updated: Int
         var skipped: [SkippedItem]
+        var folders: [TopLevelFolder] = []
         var cancelled: Bool
         /// 扫描期间发生了文件移动，结果已作废（不是用户取消）：不应覆盖上一次的扫描摘要。
         var discarded = false
@@ -636,6 +646,7 @@ final class AppModel {
             added: added,
             updated: updated,
             skipped: output.skipped,
+            folders: output.folders,
             cancelled: false
         )
     }
@@ -932,14 +943,57 @@ final class AppModel {
         )
     }
 
+    /// 为选中的顶层文件夹构造手动操作计划（移入「文件夹」或移到废纸篓）。
+    func makeFolderPlan(
+        action: OperationAction,
+        folderIDs: Set<String>
+    ) throws -> OperationPlan {
+        guard storageIssue == nil else { throw PlanError.storageUnavailable }
+        guard let grant else { throw PlanError.notConfirmed }
+        guard !folderIDs.isEmpty else { throw PlanError.nothingSelected }
+        guard action == .archive || action == .trash else { throw PlanError.mixedActions }
+
+        let selected = topLevelFolders.filter { folderIDs.contains($0.id) }
+        guard selected.count == folderIDs.count else {
+            throw PlanError.unavailableSelection
+        }
+
+        let items = selected.map { folder in
+            OperationItem(
+                fileID: UUID(),
+                sourceRelativePath: folder.relativePath,
+                targetRelativePath: action == .archive
+                    ? "\(FolderArchive.directoryName)/\(folder.displayName)"
+                    : nil,
+                expectedVersion: folder.version,
+                isDirectory: true
+            )
+        }
+
+        return OperationPlan(
+            grantID: grant.id,
+            action: action,
+            targetCategoryID: action == .archive ? FolderArchive.categoryID : nil,
+            items: items,
+            status: .confirmed,
+            createdAt: Date(),
+            confirmedAt: Date(),
+            origin: .manual,
+            collisionPolicy: .skip
+        )
+    }
+
     /// 类别 ID → 目标目录相对路径（不含文件名）。
     ///
     /// 与 `OperationExecutor.performArchive` 使用同一套规则：
-    /// 直观类别（文档／软件／图片…）直接放在根下；旧的手动类别保留在「已归档」下。
+    /// 直观类别（文档／软件／图片…）和文件夹归档直接放在根下；旧的手动类别保留在「已归档」下。
     /// 抽成一处避免两处逻辑走偏导致"预览说的位置"与"实际移动到的位置"不一致。
     static func archiveDirectoryName(for categoryID: String) -> String? {
         if let kind = FileKind.from(categoryID: categoryID) {
             return kind.directoryName
+        }
+        if categoryID == FolderArchive.categoryID {
+            return FolderArchive.directoryName
         }
         if let legacy = ArchiveCategories.category(id: categoryID) {
             return "\(ArchiveCategories.archiveRootName)/\(legacy.directoryName)"
@@ -971,7 +1025,7 @@ final class AppModel {
             isExecuting = false
             currentExecutionOrigin = nil
             mutationEpoch += 1
-            if plan.action.isRestore {
+            if plan.action.isRestore || plan.items.contains(where: \.isDirectory) {
                 startScan()
             } else {
                 runPendingRescanIfNeeded()
@@ -1066,6 +1120,40 @@ final class AppModel {
     /// 只移动类型明确、已过缓冲期、用户没有表达过意图的文件。
     /// 认不出的留在原地，不猜。
     private func runAutoSortIfNeeded() async {
+        await runAutoSort(ignoreDelay: false)
+    }
+
+    /// 菜单栏「立即整理」入口：先做一次完整扫描（确保刚写入或下载中的文件先通过稳定性检查），
+    /// 再跳过等待时间把符合条件的文件立即归位。仍严格遵守忽略/保留/恢复保护、0 字节、
+    /// 下载中、配套网页和文件夹不自动移动等所有安全边界。
+    func sortNowSkippingDelay() async {
+        guard !grantTransitionInProgress, isAutoSortActive, !settings.isPaused,
+              let grant, grant.status == .active, storageIssue == nil,
+              !isScanning, !isExecuting
+        else { return }
+
+        startScan()
+        await waitUntilIdle(timeout: 30)
+
+        guard !grantTransitionInProgress, isAutoSortActive, !settings.isPaused,
+              let currentGrant = self.grant, currentGrant.id == grant.id, currentGrant.status == .active,
+              storageIssue == nil, !isExecuting
+        else { return }
+
+        do {
+            inFlightAutoSortChains += 1
+            defer { inFlightAutoSortChains -= 1 }
+            await runAutoSort(ignoreDelay: true)
+            if self.grant?.id == currentGrant.id {
+                await reclassifyFiledFilesIfNeeded(grant: currentGrant)
+            }
+        }
+        guard !grantTransitionInProgress else { return }
+        await refreshAutoSortPreview()
+        runPendingRescanIfNeeded()
+    }
+
+    private func runAutoSort(ignoreDelay: Bool) async {
         guard !grantTransitionInProgress, isAutoSortActive, !settings.isPaused, let grant, grant.status == .active else { return }
         // 与手动整理走同一道闸：存储不可用时不动文件；有别的整理在进行时不叠加。
         guard storageIssue == nil, !isExecuting else { return }
@@ -1098,7 +1186,8 @@ final class AppModel {
             delayMinutes: settings.autoSortDelayMinutes,
             backlogCutoff: backlogCutoff(for: grant),
             sortedMediaStems: Self.mediaStems(inFolder: accessibleRootURL ?? URL(fileURLWithPath: grant.displayPath)),
-            topLevelFolders: topLevelFolderNames
+            topLevelFolders: topLevelFolderNames,
+            ignoreDelay: ignoreDelay
         )
 
         // 按类别分组：一批只能有一个目标类别（执行器的既有约束）。
@@ -1876,14 +1965,14 @@ final class AppModel {
         }
     }
 
-    /// 丢弃模型建议并重建规则建议。保留文件、决策与操作历史。
-    private func regenerateRulesOnly() async {
+    /// 丢弃模型建议（或变更偏好规则时一并丢弃旧规则建议）并重建规则建议。保留文件、决策与操作历史。
+    private func regenerateRulesOnly(supersedeExistingRules: Bool = false) async {
         let before = await repository.snapshot()
-        let modelSuggestionIDs = before.suggestions
-            .filter { $0.source == .model && $0.status == .active }
+        let suggestionIDsToSupersede = before.suggestions
+            .filter { $0.status == .active && (supersedeExistingRules || $0.source == .model) }
             .map(\.id)
-        if !modelSuggestionIDs.isEmpty {
-            try? await repository.updateSuggestionStatus(ids: modelSuggestionIDs, status: .superseded)
+        if !suggestionIDsToSupersede.isEmpty {
+            try? await repository.updateSuggestionStatus(ids: suggestionIDsToSupersede, status: .superseded)
         }
 
         // 必须读作废之后的状态：否则会把刚作废的模型建议仍当成"活动建议"，
@@ -1953,6 +2042,7 @@ final class AppModel {
             let name = String(parts[0])
             if name == ArchiveCategories.archiveRootName { return false }
             if FileKindClassifier.allDirectoryNames.contains(name) { return false }
+            if name == FolderArchive.directoryName { return false }
             if recentlyMovedSources[name] != nil { return false }
             return true
         }
@@ -2090,10 +2180,15 @@ final class AppModel {
             banner = Banner(level: .warning, text: "这项记录当前无法恢复。")
             return
         }
+        let record = candidate.record
+        // 文件夹不参与自动整理，直接恢复回顶层即可，不需要写「不自动整理」文件决策。
+        if record.isDirectory {
+            _ = await execute(plan)
+            return
+        }
         // 先记下「不自动整理」再执行：execute() 结束时会立刻启动一次重扫，
         // 若决策在那之后才落盘，自动整理可能先读到旧状态，又把刚恢复的文件搬走。
         // 不管恢复时自动整理开没开都记下，既不阻挡之后手动归档，也不会在清除历史后被自动搬走。
-        let record = candidate.record
         let hold = UserDecision(
             fileID: record.fileID,
             fileVersion: record.versionAfter ?? record.versionBefore,
@@ -2136,7 +2231,8 @@ final class AppModel {
             preferenceRevision += 1
             invalidateAnalysis()
             await refreshFromRepository()
-            await regenerateRulesOnly()
+            await regenerateRulesOnly(supersedeExistingRules: true)
+            await refreshAutoSortPreview()
             startContentAnalysisIfNeeded()
         } catch {
             banner = Banner(level: .error, text: "没能保存偏好规则。")
@@ -2149,6 +2245,8 @@ final class AppModel {
             preferenceRevision += 1
             invalidateAnalysis()
             await refreshFromRepository()
+            await regenerateRulesOnly(supersedeExistingRules: true)
+            await refreshAutoSortPreview()
             startContentAnalysisIfNeeded()
         } catch {
             banner = Banner(level: .error, text: "没能删除偏好规则。")
@@ -2162,6 +2260,8 @@ final class AppModel {
         preferenceRevision += 1
         invalidateAnalysis()
         await refreshFromRepository()
+        await regenerateRulesOnly(supersedeExistingRules: true)
+        await refreshAutoSortPreview()
         startContentAnalysisIfNeeded()
     }
 

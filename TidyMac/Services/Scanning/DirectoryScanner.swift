@@ -88,6 +88,7 @@ final class DirectoryScanner: Sendable {
         var skipped: [SkippedItem]
         var listedFiles: Int
         var wasCancelled: Bool
+        var folders: [TopLevelFolder] = []
     }
 
     /// 扫描授权根目录的顶层。
@@ -137,6 +138,7 @@ final class DirectoryScanner: Sendable {
 
         var records: [FileRecord] = []
         var skipped: [SkippedItem] = []
+        var folders: [TopLevelFolder] = []
         var listed = 0
 
         for url in contents.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
@@ -154,8 +156,8 @@ final class DirectoryScanner: Sendable {
                 skipped.append(SkippedItem(relativePath: name, reason: .archiveFolder))
                 continue
             }
-            // 自动分类目录同样跳过，否则会把「文档」「软件」当成待整理文件。
-            if FileKindClassifier.allDirectoryNames.contains(name) {
+            // 自动分类目录与手动文件夹归档目录同样跳过，否则会当成待整理项。
+            if FileKindClassifier.allDirectoryNames.contains(name) || name == FolderArchive.directoryName {
                 skipped.append(SkippedItem(relativePath: name, reason: .archiveFolder))
                 continue
             }
@@ -180,8 +182,12 @@ final class DirectoryScanner: Sendable {
                 skipped.append(SkippedItem(relativePath: name, reason: .symbolicLink))
                 continue
             case .directory:
-                let reason: SkipReason = FileInspection.isPackage(at: url) ? .package : .directory
+                let isPackage = FileInspection.isPackage(at: url)
+                let reason: SkipReason = isPackage ? .package : .directory
                 skipped.append(SkippedItem(relativePath: name, reason: reason))
+                if !isPackage, let folder = Self.inspectTopLevelFolder(at: url, name: name, listedNames: listedNames) {
+                    folders.append(folder)
+                }
                 continue
             case .other:
                 skipped.append(SkippedItem(relativePath: name, reason: .other))
@@ -294,7 +300,51 @@ final class DirectoryScanner: Sendable {
             records: records,
             skipped: skipped,
             listedFiles: listed,
-            wasCancelled: false
+            wasCancelled: false,
+            folders: folders
+        )
+    }
+
+    private static func inspectTopLevelFolder(
+        at url: URL,
+        name: String,
+        listedNames: Set<String>
+    ) -> TopLevelFolder? {
+        guard FileInspection.isReadable(at: url),
+              let version = try? FileInspection.version(at: url)
+        else { return nil }
+
+        let childURLs = (try? FileManager.default.contentsOfDirectory(
+            at: url,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]
+        )) ?? []
+        let childNames = childURLs.map(\.lastPathComponent).sorted {
+            $0.localizedStandardCompare($1) == .orderedAscending
+        }
+
+        let companionBase: String?
+        if name.hasSuffix("_files") {
+            companionBase = String(name.dropLast("_files".count))
+        } else if name.hasSuffix(".files") {
+            companionBase = String(name.dropLast(".files".count))
+        } else {
+            companionBase = nil
+        }
+        let isCompanion = companionBase.map { base in
+            !base.isEmpty && ["html", "htm", "xhtml", "shtml"].contains { ext in
+                listedNames.contains("\(base).\(ext)")
+            }
+        } ?? false
+
+        return TopLevelFolder(
+            id: name,
+            relativePath: name,
+            displayName: name,
+            version: version,
+            directItemCount: childNames.count,
+            sampleChildren: Array(childNames.prefix(6)),
+            isCompanionWebFolder: isCompanion
         )
     }
 }

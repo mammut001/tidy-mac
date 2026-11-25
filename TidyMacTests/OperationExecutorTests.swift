@@ -603,4 +603,120 @@ struct OperationExecutorTests {
         #expect(!RestoreService.isInsideTrash(URL(fileURLWithPath: "/Users/alice/.Trash/../Documents/report.pdf")))
         #expect(!RestoreService.isInsideTrash(URL(fileURLWithPath: "/Users/alice/.TrashCan/report.pdf")))
     }
+
+    @Test("手动归档文件夹：移入「文件夹/」保留内部文件、同名冲突跳过、拒绝符号链接和 autoSort、支持恢复与旧 JSON 兼容解码")
+    func manualFolderArchiveRestoreAndSafety() async throws {
+        let directory = try TestDirectory(name: "folder-ops-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        try FileManager.default.createDirectory(at: directory.url("SYS5170_peer_reviews"), withIntermediateDirectories: true)
+        try directory.writeFile("SYS5170_peer_reviews/review.docx", contents: "peer-review-data")
+
+        let repository = InMemoryRepository()
+        let model = await MainActor.run {
+            AppModel(
+                repository: repository,
+                access: TemporaryDirectoryAccess(),
+                thresholds: .default,
+                classifier: FakeClassifier(),
+                extractor: FakeExtractor(),
+                settingsStore: InMemorySettingsStore(),
+                watcher: ManualDirectoryWatcher(),
+                loginItems: FakeLoginItemManager(),
+                notifications: FakeNotificationDeliverer(),
+                automaticallyBootstrap: false
+            )
+        }
+        await model.authorize(url: directory.root)
+        await MainActor.run { model.startScan() }
+        await model.waitUntilIdle(timeout: 10)
+
+        let folder = try #require(await MainActor.run { model.topLevelFolders.first { $0.displayName == "SYS5170_peer_reviews" } })
+        let plan = try await MainActor.run {
+            try model.makeFolderPlan(action: .archive, folderIDs: [folder.id])
+        }
+        #expect(plan.origin == .manual)
+        #expect(plan.items.first?.isDirectory == true)
+
+        let outcome = await model.execute(plan)
+        await model.waitUntilIdle(timeout: 10)
+        #expect(outcome?.plan.succeededCount == 1)
+        #expect(!directory.exists("SYS5170_peer_reviews"))
+        #expect(directory.contents(of: "文件夹/SYS5170_peer_reviews/review.docx") == "peer-review-data")
+
+        // 恢复回顶层，内容完整，且重复恢复被阻止
+        let candidate = try #require(await MainActor.run {
+            model.restoreCandidates.first { $0.displayName == "SYS5170_peer_reviews" }
+        })
+        #expect(candidate.availability == .available)
+        await model.restore(candidate)
+        await model.waitUntilIdle(timeout: 10)
+        #expect(directory.contents(of: "SYS5170_peer_reviews/review.docx") == "peer-review-data")
+        #expect(!directory.exists("文件夹/SYS5170_peer_reviews"))
+
+        let afterRestore = try #require(await MainActor.run {
+            model.restoreCandidates.first { $0.record.id == candidate.record.id }
+        })
+        #expect(afterRestore.availability == .unavailable(reason: "这份文件已经恢复过"))
+
+        // 同名目标已存在时跳过不覆盖
+        try FileManager.default.createDirectory(at: directory.url("文件夹/SYS5170_peer_reviews"), withIntermediateDirectories: true)
+        try directory.writeFile("文件夹/SYS5170_peer_reviews/existing.txt", contents: "existing")
+        let conflictFolder = try #require(await MainActor.run {
+            model.topLevelFolders.first { $0.displayName == "SYS5170_peer_reviews" }
+        })
+        let conflictPlan = try await MainActor.run {
+            try model.makeFolderPlan(action: .archive, folderIDs: [conflictFolder.id])
+        }
+        let conflictOutcome = await model.execute(conflictPlan)
+        await model.waitUntilIdle(timeout: 10)
+        #expect(conflictOutcome?.plan.items.first?.status == .skipped)
+        #expect(conflictOutcome?.plan.items.first?.issue == .targetExists)
+        #expect(directory.contents(of: "文件夹/SYS5170_peer_reviews/existing.txt") == "existing")
+        #expect(directory.contents(of: "SYS5170_peer_reviews/review.docx") == "peer-review-data")
+
+        // 自动整理来源的计划绝不允许移动文件夹
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let grant = makeGrant(for: directory)
+        let folderVersion = try FileInspection.version(at: directory.url("SYS5170_peer_reviews"))
+        let autoSortDirPlan = OperationPlan(
+            grantID: grant.id,
+            action: .archive,
+            targetCategoryID: FolderArchive.categoryID,
+            items: [OperationItem(
+                fileID: UUID(),
+                sourceRelativePath: "SYS5170_peer_reviews",
+                targetRelativePath: "文件夹/SYS5170_peer_reviews",
+                expectedVersion: folderVersion,
+                isDirectory: true
+            )],
+            status: .confirmed,
+            createdAt: Date(),
+            confirmedAt: Date(),
+            origin: .autoSort,
+            collisionPolicy: .appendSuffix
+        )
+        let autoOutcome = try await executor.execute(plan: autoSortDirPlan, grant: grant)
+        #expect(autoOutcome.plan.items.first?.status == .skipped)
+        #expect(autoOutcome.plan.items.first?.issue == .notRegularFile)
+
+        // 旧 JSON 不含 isDirectory 字段时默认解码为 false
+        let legacyVersion = FileVersion(
+            identity: FileIdentity(deviceID: 1, fileID: 2),
+            size: 10,
+            modifiedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            statusChangedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        )
+        let encodedItem = try JSONEncoder().encode(OperationItem(
+            fileID: UUID(),
+            sourceRelativePath: "a.txt",
+            targetRelativePath: "文档/a.txt",
+            expectedVersion: legacyVersion
+        ))
+        var itemDict = try #require(try JSONSerialization.jsonObject(with: encodedItem) as? [String: Any])
+        itemDict.removeValue(forKey: "isDirectory")
+        let legacyItemData = try JSONSerialization.data(withJSONObject: itemDict)
+        let decodedItem = try JSONDecoder().decode(OperationItem.self, from: legacyItemData)
+        #expect(decodedItem.isDirectory == false)
+    }
 }

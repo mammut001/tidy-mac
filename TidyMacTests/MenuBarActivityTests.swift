@@ -137,4 +137,55 @@ struct MenuBarActivityTests {
         let otherDay = now.addingTimeInterval(-3 * 86_400)
         #expect(MenuBarActivity.compactTimeText(otherDay, now: now).contains("月"))
     }
+
+    @Test("菜单栏状态图标覆盖未授权、失效、待核对、暂停、整理中、自动中与仅手动")
+    func menuBarIconStateResolvesAllStates() {
+        let activeGrant = DirectoryGrant(
+            bookmark: Data(),
+            displayPath: "/tmp/Downloads",
+            createdAt: now,
+            status: .active
+        )
+        let staleGrant = DirectoryGrant(
+            bookmark: Data(),
+            displayPath: "/tmp/Downloads",
+            createdAt: now,
+            status: .stale
+        )
+
+        #expect(MenuBarIconState.resolve(
+            grant: nil, storageIssue: nil, pendingReconciliationCount: 0,
+            isPaused: false, isScanning: false, isExecuting: false, isAutoSortActive: false
+        ) == .needsAttention(badgeText: "未选目录"))
+
+        #expect(MenuBarIconState.resolve(
+            grant: staleGrant, storageIssue: nil, pendingReconciliationCount: 0,
+            isPaused: false, isScanning: false, isExecuting: false, isAutoSortActive: true
+        ) == .needsAttention(badgeText: "需重新授权"))
+
+        #expect(MenuBarIconState.resolve(
+            grant: activeGrant, storageIssue: nil, pendingReconciliationCount: 2,
+            isPaused: false, isScanning: false, isExecuting: false, isAutoSortActive: true
+        ) == .needsAttention(badgeText: "待核对"))
+
+        #expect(MenuBarIconState.resolve(
+            grant: activeGrant, storageIssue: nil, pendingReconciliationCount: 0,
+            isPaused: true, isScanning: false, isExecuting: false, isAutoSortActive: true
+        ) == .paused)
+
+        #expect(MenuBarIconState.resolve(
+            grant: activeGrant, storageIssue: nil, pendingReconciliationCount: 0,
+            isPaused: false, isScanning: true, isExecuting: false, isAutoSortActive: true
+        ) == .busy)
+
+        #expect(MenuBarIconState.resolve(
+            grant: activeGrant, storageIssue: nil, pendingReconciliationCount: 0,
+            isPaused: false, isScanning: false, isExecuting: false, isAutoSortActive: true
+        ) == .autoSorting)
+
+        #expect(MenuBarIconState.resolve(
+            grant: activeGrant, storageIssue: nil, pendingReconciliationCount: 0,
+            isPaused: false, isScanning: false, isExecuting: false, isAutoSortActive: false
+        ) == .manualOnly)
+    }
 }
