@@ -224,7 +224,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// 只有系统目录选择器返回用户选择后才创建授权；所有窗口共用同一入口。
 @MainActor
 enum DirectoryPicker {
+    private static var activePanel: NSOpenPanel?
+
     static func present(for model: AppModel) {
+        if let existing = activePanel {
+            NSApp.activate(ignoringOtherApps: true)
+            existing.makeKeyAndOrderFront(nil)
+            existing.orderFrontRegardless()
+            return
+        }
         guard !model.isExecuting, !model.isScanning else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -235,12 +243,26 @@ enum DirectoryPicker {
         panel.prompt = "选择并扫描"
         panel.directoryURL = model.grant.map { URL(fileURLWithPath: $0.displayPath) }
             ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        activePanel = panel
+        NSApp.activate(ignoringOtherApps: true)
         panel.begin { response in
-            guard response == .OK, let url = panel.url else { return }
             Task { @MainActor in
+                if activePanel === panel {
+                    activePanel = nil
+                }
+                guard response == .OK, let url = panel.url else { return }
                 await model.authorize(url: url)
                 model.startScan()
             }
+        }
+        panel.makeKeyAndOrderFront(nil)
+        panel.orderFrontRegardless()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(50))
+            guard activePanel === panel else { return }
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
+            panel.orderFrontRegardless()
         }
     }
 }
@@ -302,17 +324,24 @@ enum BackgroundWake {
 /// 并且开启前先看到「会立刻移动什么」。用系统警告框：菜单栏面板里的 sheet 不稳定。
 @MainActor
 enum AutoSortConsent {
+    private static var isPresenting = false
+
     private static func presentMissingGrantAlert() {
         let alert = NSAlert()
         alert.messageText = "先选择要整理的目录"
         alert.informativeText = "自动整理只对你选定的目录生效。按 ⌘O 选择目录后，会先给你看预览，再决定是否开启。"
         alert.addButton(withTitle: "好")
+        NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
     }
 
     /// 询问并在用户同意后开启。返回是否已开启。
     @discardableResult
     static func requestEnable(for model: AppModel) async -> Bool {
+        guard !isPresenting else { return false }
+        isPresenting = true
+        defer { isPresenting = false }
+
         guard let grant = model.grant, grant.status == .active else {
             presentMissingGrantAlert()
             return false
@@ -326,6 +355,7 @@ enum AutoSortConsent {
             alert.messageText = "维护已暂停"
             alert.informativeText = "请先恢复维护（⌘⇧P），再开启自动整理。"
             alert.addButton(withTitle: "好")
+            NSApp.activate(ignoringOtherApps: true)
             alert.runModal()
             return false
         case .scanIncomplete:
@@ -333,6 +363,7 @@ enum AutoSortConsent {
             alert.messageText = "还没扫描完"
             alert.informativeText = "这个目录还没有完成一次扫描，暂时无法预览会移动什么。请稍后再试。"
             alert.addButton(withTitle: "好")
+            NSApp.activate(ignoringOtherApps: true)
             alert.runModal()
             return false
         case .noActiveGrant:
@@ -365,6 +396,7 @@ enum AutoSortConsent {
         alert.informativeText = lines.joined(separator: "\n\n")
         alert.addButton(withTitle: "开启自动整理")
         alert.addButton(withTitle: "取消")
+        NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return false }
         // 对话框开着的时候用户可能换了目录：同意只对刚才预览的那个目录有效。
         guard model.grant?.id == grant.id else { return false }

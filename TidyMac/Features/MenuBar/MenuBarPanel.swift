@@ -9,6 +9,7 @@ import AppKit
 struct MenuBarPanel: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
 
     /// 面板最多展示的最近整理条数。超出部分去「整理记录」看。
     private static let recentLimit = MenuBarActivity.limit
@@ -98,6 +99,7 @@ struct MenuBarPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             Button {
+                dismiss()
                 DirectoryPicker.present(for: model)
             } label: {
                 Label("选择下载目录", systemImage: "folder.badge.plus")
@@ -187,6 +189,7 @@ struct MenuBarPanel: View {
                 .font(.caption)
                 .foregroundStyle(.orange)
             Button("重新授权") {
+                dismiss()
                 DirectoryPicker.present(for: model)
             }
             .controlSize(.small)
@@ -207,7 +210,9 @@ struct MenuBarPanel: View {
                         // 取消确认时开关自动回到关闭：它读的是模型里的真实状态。
                         set: { value in
                             if value {
-                                Task { await AutoSortConsent.requestEnable(for: model) }
+                                let currentModel = model
+                                dismiss()
+                                Task { await AutoSortConsent.requestEnable(for: currentModel) }
                             } else {
                                 Task { await model.setAutoSortEnabled(false) }
                             }
@@ -269,7 +274,9 @@ struct MenuBarPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Button("开启…") {
-                    Task { await AutoSortConsent.requestEnable(for: model) }
+                    let currentModel = model
+                    dismiss()
+                    Task { await AutoSortConsent.requestEnable(for: currentModel) }
                 }
                 .buttonStyle(.borderedProminent)
                 Button("只手动整理") {
