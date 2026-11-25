@@ -329,7 +329,8 @@ struct UserIntentTests {
         #expect(directory.contents(of: "report-final.pdf") == "mine")
         #expect(!directory.exists("文档/report-final.pdf"))
         let item = model.reviewItems.first { $0.file.displayName == "report-final.pdf" }
-        #expect(item?.suppression == .ignore)
+        #expect(item?.suppression == nil)
+        #expect(item?.isNoAutoSort == true)
     }
 
     @Test("自动整理关着时恢复的文件，之后打开自动整理也不会被搬走")

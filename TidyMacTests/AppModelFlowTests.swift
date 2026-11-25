@@ -413,4 +413,272 @@ struct AppModelFlowTests {
         let secondOutcome = await model.execute(secondPlan)
         #expect(secondOutcome?.plan.succeededCount == 1)
     }
+
+    @Test("自动整理关闭时恢复文件，之后开启自动整理并清除历史：文件不被自动搬走，仍可手动归档")
+    func restoreWithAutoSortOffSurvivesHistoryClearAndAllowsManualArchive() async throws {
+        let directory = try TestDirectory(name: "restore-off-clear-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf", contents: "keep-at-top", daysAgo: 30)
+        try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
+        try directory.writeFile("文档/Chrome Passwords.csv", contents: "url,user,pw", daysAgo: 30)
+
+        let repository = InMemoryRepository()
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+        let model = AppModel(
+            repository: repository,
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await model.bootstrap()
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+        #expect(directory.exists("文档/a.pdf"))
+        #expect(directory.exists("安全箱/Chrome Passwords.csv"))
+
+        // 关闭自动整理后恢复 a.pdf，并把 Chrome Passwords.csv 手动拖回「文档」。
+        await model.setAutoSortEnabled(false)
+        let candidate = try #require(model.restoreCandidates.first {
+            $0.record.originalDisplayName == "a.pdf" && $0.availability.isAvailable
+        })
+        await model.restore(candidate)
+        try await waitForScan(model)
+        #expect(directory.exists("a.pdf"))
+
+        try FileManager.default.moveItem(
+            at: directory.url("安全箱/Chrome Passwords.csv"),
+            to: directory.url("文档/Chrome Passwords.csv")
+        )
+
+        // 重新开启自动整理，然后清除操作历史并重扫。
+        model.updateSettings {
+            $0.autoSortEnabled = true
+            $0.autoSortDecided = true
+            $0.autoSortConsentPath = directory.root.path
+        }
+        await model.clearOperationHistory()
+        #expect(model.records.isEmpty)
+
+        model.startScan()
+        try await waitForScan(model)
+
+        // 恢复过的文件和用户自己挪出安全箱的文件都不会在清除历史后被再次自动搬走。
+        #expect(directory.exists("a.pdf"))
+        #expect(!directory.exists("文档/a.pdf"))
+        #expect(directory.exists("文档/Chrome Passwords.csv"))
+        #expect(!directory.exists("安全箱/Chrome Passwords.csv"))
+
+        // 恢复的文件仍显示在整理建议列表里，且未被抑制，可以手动归档。
+        let item = try #require(model.reviewItems.first { $0.file.displayName == "a.pdf" })
+        #expect(item.suppression == nil)
+        #expect(item.isNoAutoSort)
+        let plan = try model.makePlan(
+            action: .archive,
+            selectedIDs: [item.id],
+            categoryOverrides: [item.id: ArchiveCategories.work.id]
+        )
+        #expect(plan.items.count == 1)
+    }
+
+    @Test("自动整理开启时恢复文件，点击允许自动整理后文件在下一次运行中被自动整理")
+    func restoreThenAllowAutoSortMovesFileOnNextRun() async throws {
+        let directory = try TestDirectory(name: "restore-allow-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("report.pdf", contents: "sortable", daysAgo: 30)
+
+        let repository = InMemoryRepository()
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+        let model = AppModel(
+            repository: repository,
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await model.bootstrap()
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+        #expect(directory.exists("文档/report.pdf"))
+
+        let candidate = try #require(model.restoreCandidates.first { $0.availability.isAvailable })
+        await model.restore(candidate)
+        try await waitForScan(model)
+        #expect(directory.exists("report.pdf"))
+        #expect(!directory.exists("文档/report.pdf"))
+
+        let item = try #require(model.reviewItems.first { $0.file.displayName == "report.pdf" })
+        #expect(item.isNoAutoSort)
+        #expect(item.suppression == nil)
+
+        await model.allowAutoSort(for: item)
+        try await waitForScan(model)
+
+        #expect(!directory.exists("report.pdf"))
+        #expect(directory.exists("文档/report.pdf"))
+        let decisions = await repository.snapshot().decisions
+        #expect(!decisions.contains { $0.kind == .noAutoSort })
+    }
+
+    @Test("从分类目录拿回顶层并在顶层改名：只记一条 noAutoSort、不记 ignore，手动归档不受阻")
+    func returnToTopLevelThenRenameCreatesSingleNoAutoSortAndAllowsManualArchive() async throws {
+        let directory = try TestDirectory(name: "return-rename-manual-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("notes.pdf", contents: "notes-body", daysAgo: 30)
+
+        let repository = InMemoryRepository()
+        let model = AppModel(
+            repository: repository,
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(Self.autoSortOff()),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await model.bootstrap()
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        // 先手动归档 notes.pdf。
+        let initial = try #require(model.reviewItems.first { $0.file.displayName == "notes.pdf" })
+        let archivePlan = try model.makePlan(
+            action: .archive,
+            selectedIDs: [initial.id],
+            categoryOverrides: [initial.id: ArchiveCategories.work.id]
+        )
+        let outcome = await model.execute(archivePlan)
+        #expect(outcome?.plan.succeededCount == 1)
+        let archivedPath = try #require(outcome?.plan.items.first?.actualRelativePath)
+
+        // 用户把文件从归档目录拖回顶层。
+        try FileManager.default.moveItem(
+            at: directory.url(archivedPath),
+            to: directory.url("notes.pdf")
+        )
+        model.startScan()
+        try await waitForScan(model)
+
+        // 在顶层改名后再次扫描。
+        try FileManager.default.moveItem(
+            at: directory.url("notes.pdf"),
+            to: directory.url("notes-final.pdf")
+        )
+        model.startScan()
+        try await waitForScan(model)
+
+        let decisions = await repository.snapshot().decisions
+        #expect(decisions.filter { $0.kind == .noAutoSort }.count == 1)
+        #expect(decisions.filter { $0.kind == .ignore }.isEmpty)
+
+        let returned = try #require(model.reviewItems.first { $0.file.displayName == "notes-final.pdf" })
+        #expect(returned.suppression == nil)
+        #expect(returned.isNoAutoSort)
+
+        let rearchivePlan = try model.makePlan(
+            action: .archive,
+            selectedIDs: [returned.id],
+            categoryOverrides: [returned.id: ArchiveCategories.work.id]
+        )
+        #expect(rearchivePlan.items.count == 1)
+    }
+
+    @Test("noAutoSort 决策不会在 ReviewComposer 输出里表现为被抑制")
+    func noAutoSortIsNotSuppressedInReviewComposer() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let grantID = UUID()
+        let version = FileVersion(
+            identity: FileIdentity(deviceID: 1, fileID: 99),
+            size: 128,
+            modifiedAt: now,
+            statusChangedAt: now
+        )
+        let file = FileRecord(
+            id: UUID(),
+            grantID: grantID,
+            relativePath: "photo.png",
+            displayName: "photo.png",
+            version: version,
+            contentTypeIdentifier: "public.png",
+            byteCount: 128,
+            firstSeenAt: now,
+            lastSeenAt: now,
+            archivedRelativePath: nil,
+            isPresentAtSource: true
+        )
+        let suggestion = Suggestion(
+            fileID: file.id,
+            fileVersion: version,
+            kind: .archive(categoryID: ArchiveCategories.images.id),
+            source: .rule,
+            rationale: "图片",
+            createdAt: now
+        )
+        let decision = UserDecision(
+            fileID: file.id,
+            fileVersion: version,
+            kind: .noAutoSort,
+            expiresAt: nil,
+            createdAt: now
+        )
+
+        let composer = ReviewComposer(clock: MutableDateProvider(now))
+        #expect(composer.suppression(for: file, decisions: [decision]) == nil)
+
+        let items = composer.compose(
+            files: [file],
+            suggestions: [suggestion],
+            decisions: [decision],
+            grantID: grantID
+        )
+        #expect(items.count == 1)
+        #expect(items[0].suppression == nil)
+        #expect(items[0].isNoAutoSort)
+    }
+
+    @Test("UserDecision 的 noAutoSort 支持 Codable 往返序列化")
+    func noAutoSortDecisionCodableRoundTrip() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let version = FileVersion(
+            identity: FileIdentity(deviceID: 7, fileID: 42),
+            size: 512,
+            modifiedAt: now,
+            statusChangedAt: now
+        )
+        let original = UserDecision(
+            fileID: UUID(),
+            fileVersion: version,
+            kind: .noAutoSort,
+            expiresAt: nil,
+            createdAt: now
+        )
+
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(UserDecision.self, from: data)
+        #expect(decoded == original)
+        #expect(decoded.kind == .noAutoSort)
+        #expect(decoded.expiresAt == nil)
+    }
 }
