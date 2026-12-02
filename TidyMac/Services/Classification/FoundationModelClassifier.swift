@@ -153,7 +153,7 @@ struct FoundationModelClassifier: DocumentClassifying {
     }
 
     /// 限流时给用户看的原因。整批回退（按模型暂不可用处理），不逐个文件继续请求。
-    static let rateLimitedDetail = "系统暂时限制了分析频率，稍后可重新检查"
+    static let rateLimitedDetail = String(localized: "系统暂时限制了分析频率，稍后可重新检查")
 
     /// 把 SDK 错误归一成应用枚举。
     ///
@@ -238,7 +238,7 @@ struct FoundationModelClassifier: DocumentClassifying {
 struct UnavailableClassifier: DocumentClassifying {
     var reason: SystemModelAvailability
 
-    init(reason: SystemModelAvailability = .unknown("此系统版本不提供本地模型")) {
+    init(reason: SystemModelAvailability = .unknown(String(localized: "此系统版本不提供本地模型"))) {
         self.reason = reason
     }
 

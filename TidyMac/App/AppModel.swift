@@ -23,7 +23,10 @@ final class AppModel {
 
     // MARK: 可观察状态
 
-    private(set) var grant: DirectoryGrant?
+    private(set) var grant: DirectoryGrant? {
+        // 分类文件夹名跟随当前授权目录（见 FolderNaming）：执行器、扫描、自动整理都从这里取名字。
+        didSet { FolderNaming.current = grant?.folderNaming ?? .legacy }
+    }
     private(set) var reviewItems: [ReviewItem] = []
     private(set) var lastScan: ScanSummary = .empty(at: Date())
     private(set) var records: [OperationRecord] = []
@@ -282,7 +285,7 @@ final class AppModel {
         if pendingReconciliationCount > 0 {
             banner = Banner(
                 level: .warning,
-                text: "有 \(pendingReconciliationCount) 项上次未完成的操作需要核对，请查看记录。"
+                text: String(localized: "有 \(pendingReconciliationCount) 项上次未完成的操作需要核对，请查看记录。")
             )
         }
         if let startupNotice {
@@ -340,10 +343,16 @@ final class AppModel {
                     rootIdentity: fresh.rootIdentity,
                     createdAt: existing.createdAt,
                     lastVerifiedAt: fresh.lastVerifiedAt,
-                    status: .active
+                    status: .active,
+                    folderLanguage: existing.folderLanguage
                 )
             } else {
-                newGrant = fresh
+                var created = fresh
+                created.folderLanguage = FolderNaming.detect(
+                    in: url,
+                    fallback: .forInterfaceLanguage()
+                ).language
+                newGrant = created
             }
 
             // 换目录会作废所有在途分析。
@@ -364,7 +373,7 @@ final class AppModel {
             // 换目录后旧访问权必须释放，否则会一直占着上一份授权。
             uiAccess?.end()
             uiAccess = nil
-            banner = Banner(level: .info, text: "已授权：\(url.path)")
+            banner = Banner(level: .info, text: String(localized: "已授权：\(url.path)"))
 
             // 不再清空建议与决策：整理列表按授权目录过滤，旧目录的文件不会混进来；
             // 而「始终忽略」是用户的意图，清掉它会让自动整理去搬用户明确保护的文件。
@@ -372,7 +381,7 @@ final class AppModel {
             // 新目录：重新建立监视与到期上下文。
             await startMaintenance()
         } catch {
-            banner = Banner(level: .error, text: "无法保存对该目录的访问权限，请重新选择。")
+            banner = Banner(level: .error, text: String(localized: "无法保存对该目录的访问权限，请重新选择。"))
         }
     }
 
@@ -415,7 +424,7 @@ final class AppModel {
         reviewItems = []
         records = []
         restoreCandidates = []
-        banner = Banner(level: .info, text: "已移除目录授权。文件没有移动或删除。")
+        banner = Banner(level: .info, text: String(localized: "已移除目录授权。文件没有移动或删除。"))
     }
 
     // MARK: 扫描
@@ -428,7 +437,7 @@ final class AppModel {
 
     func startScan() {
         guard var grant, grant.status != .removed else {
-            banner = Banner(level: .info, text: "先选择一个下载目录。")
+            banner = Banner(level: .info, text: String(localized: "先选择一个下载目录。"))
             return
         }
         guard !grantTransitionInProgress, !isScanning, !isExecuting, !settings.isPaused else { return }
@@ -510,7 +519,7 @@ final class AppModel {
                 if !result.cancelled {
                     self.lastScanFinishedAt = self.clock.now
                     self.lastCompletedScanGrantID = grant.id
-                    if self.banner?.level == .info, self.banner?.text.hasPrefix("已授权：") == true {
+                    if self.banner?.level == .info, self.banner?.text.hasPrefix(String(localized: "已授权：\("")")) == true {
                         self.banner = nil
                     }
                 }
@@ -524,7 +533,7 @@ final class AppModel {
             } catch {
                 guard generation == self.scanGeneration else { return }
                 self.isScanning = false
-                self.banner = Banner(level: .error, text: "扫描失败：\(error.localizedDescription)")
+                self.banner = Banner(level: .error, text: String(localized: "扫描失败：\(error.localizedDescription)"))
             }
         }
     }
@@ -691,7 +700,7 @@ final class AppModel {
 
         banner = Banner(
             level: .warning,
-            text: "无法访问该目录，请重新授权后再整理。"
+            text: String(localized: "无法访问该目录，请重新授权后再整理。")
         )
     }
 
@@ -775,7 +784,7 @@ final class AppModel {
             analysisIssues.removeValue(forKey: item.file.id)
             await refreshFromRepository()
         } catch {
-            banner = Banner(level: .error, text: "没能保存这次选择，文件没有任何变化。")
+            banner = Banner(level: .error, text: String(localized: "没能保存这次选择，文件没有任何变化。"))
         }
     }
 
@@ -795,7 +804,7 @@ final class AppModel {
             await runAutoSortIfNeeded()
             await refreshAutoSortPreview()
         } catch {
-            banner = Banner(level: .error, text: "没能撤销这个决定。")
+            banner = Banner(level: .error, text: String(localized: "没能撤销这个决定。"))
         }
     }
 
@@ -814,7 +823,7 @@ final class AppModel {
             await runAutoSortIfNeeded()
             await refreshAutoSortPreview()
         } catch {
-            banner = Banner(level: .error, text: "没能撤销忽略。")
+            banner = Banner(level: .error, text: String(localized: "没能撤销忽略。"))
         }
     }
 
@@ -835,7 +844,7 @@ final class AppModel {
             await runAutoSortIfNeeded()
             await refreshAutoSortPreview()
         } catch {
-            banner = Banner(level: .error, text: "没能更新这个文件的自动整理设置。")
+            banner = Banner(level: .error, text: String(localized: "没能更新这个文件的自动整理设置。"))
         }
     }
 
@@ -900,13 +909,13 @@ final class AppModel {
     /// 用户在确认对话框中明确批准后调用。
     func execute(_ plan: OperationPlan) async -> ExecutionOutcome? {
         guard storageIssue == nil else {
-            banner = Banner(level: .error, text: storageIssue ?? "无法保存记录，暂不能执行文件操作。")
+            banner = Banner(level: .error, text: storageIssue ?? String(localized: "无法保存记录，暂不能执行文件操作。"))
             return nil
         }
         guard let grant else { return nil }
         guard !isExecuting else {
             // 以前这里静默返回，用户点了按钮却没有任何反应。
-            banner = Banner(level: .info, text: "正在整理文件，请等这一批完成后再操作。")
+            banner = Banner(level: .info, text: String(localized: "正在整理文件，请等这一批完成后再操作。"))
             return nil
         }
 
@@ -952,26 +961,44 @@ final class AppModel {
             if outcome.abortedByLoggingFailure {
                 banner = Banner(
                     level: .error,
-                    text: "记录写入失败，已停止后续操作。部分文件需要核对，请查看记录。"
+                    text: String(localized: "记录写入失败，已停止后续操作。部分文件需要核对，请查看记录。")
                 )
             } else if skipped > 0 {
                 banner = Banner(
                     level: .warning,
-                    text: "已\(plan.action.localizedName) \(succeeded) 项，\(skipped) 项被跳过或失败。"
+                    text: Self.partialResultText(action: plan.action, succeeded: succeeded, skipped: skipped)
                 )
             } else {
                 banner = Banner(
                     level: .info,
-                    text: "已\(plan.action.localizedName) \(succeeded) 项。"
+                    text: Self.successResultText(action: plan.action, succeeded: succeeded)
                 )
             }
             return outcome
         } catch {
             banner = Banner(
                 level: .error,
-                text: "操作未开始：没能写入执行记录，文件没有任何变化。"
+                text: String(localized: "操作未开始：没能写入执行记录，文件没有任何变化。")
             )
             return nil
+        }
+    }
+
+    private static func successResultText(action: OperationAction, succeeded: Int) -> String {
+        switch action {
+        case .archive: String(localized: "已归档 \(succeeded) 项。")
+        case .trash: String(localized: "已移到废纸篓 \(succeeded) 项。")
+        case .restore: String(localized: "已恢复 \(succeeded) 项。")
+        case .restoreFromTrash: String(localized: "已从废纸篓恢复 \(succeeded) 项。")
+        }
+    }
+
+    private static func partialResultText(action: OperationAction, succeeded: Int, skipped: Int) -> String {
+        switch action {
+        case .archive: String(localized: "已归档 \(succeeded) 项，\(skipped) 项被跳过或失败。")
+        case .trash: String(localized: "已移到废纸篓 \(succeeded) 项，\(skipped) 项被跳过或失败。")
+        case .restore: String(localized: "已恢复 \(succeeded) 项，\(skipped) 项被跳过或失败。")
+        case .restoreFromTrash: String(localized: "已从废纸篓恢复 \(succeeded) 项，\(skipped) 项被跳过或失败。")
         }
     }
 
@@ -989,7 +1016,7 @@ final class AppModel {
             }
             banner = Banner(
                 level: .info,
-                text: "已停止。自动整理已关闭，剩下的文件留在原处；需要时可以重新开启。"
+                text: String(localized: "已停止。自动整理已关闭，剩下的文件留在原处；需要时可以重新开启。")
             )
         }
     }
@@ -1014,7 +1041,7 @@ final class AppModel {
 
     /// 授权目录在 Finder 里显示的名字，例如「下载」。
     var rootDisplayName: String {
-        guard let grant else { return "下载" }
+        guard let grant else { return String(localized: "下载", comment: "Fallback display name of the Downloads folder") }
         let name = FileManager.default.displayName(atPath: grant.displayPath)
         return name.isEmpty ? URL(fileURLWithPath: grant.displayPath).lastPathComponent : name
     }
@@ -1190,10 +1217,12 @@ final class AppModel {
         if unusable != unusableCategoryFolders {
             unusableCategoryFolders = unusable
             if !unusable.isEmpty {
-                let names = unusable.sorted().map { "「\($0)」" }.joined(separator: "、")
+                let names = unusable.sorted()
+                    .map { String(localized: "「\($0)」", comment: "Quotes around a category folder name") }
+                    .formatted(.list(type: .and))
                 banner = Banner(
                     level: .warning,
-                    text: "\(names)被同名的文件或替身占着，不是文件夹，这几类文件暂不自动整理。把那个文件改个名即可恢复。"
+                    text: String(localized: "\(names)被同名的文件或替身占着，不是文件夹，这几类文件暂不自动整理。把那个文件改个名即可恢复。", comment: "%@ is a list of folder names")
                 )
             }
         }
@@ -1938,7 +1967,7 @@ final class AppModel {
     func restore(_ candidate: RestoreCandidate) async {
         guard let grant else { return }
         guard let plan = try? await restoreService.makeRestorePlan(candidate: candidate, grant: grant) else {
-            banner = Banner(level: .warning, text: "这项记录当前无法恢复。")
+            banner = Banner(level: .warning, text: String(localized: "这项记录当前无法恢复。"))
             return
         }
         let record = candidate.record
@@ -1973,7 +2002,7 @@ final class AppModel {
             await refreshFromRepository()
             banner = Banner(
                 level: .info,
-                text: "已恢复。之后不会再自动整理这个文件，你仍可以手动归档；在整理窗口里可以「允许自动整理」。"
+                text: String(localized: "已恢复。之后不会再自动整理这个文件，你仍可以手动归档；在整理窗口里可以「允许自动整理」。")
             )
         }
     }
@@ -2002,10 +2031,10 @@ final class AppModel {
             startContentAnalysisIfNeeded()
             banner = Banner(
                 level: .info,
-                text: "已记住偏好：\(condition.localizedDescription) → 「\(ArchiveCategories.displayName(for: categoryID))」"
+                text: String(localized: "已记住偏好：\(condition.localizedDescription) → 「\(ArchiveCategories.displayName(for: categoryID))」")
             )
         } catch {
-            banner = Banner(level: .error, text: "没能保存偏好规则。")
+            banner = Banner(level: .error, text: String(localized: "没能保存偏好规则。"))
         }
     }
 
@@ -2030,7 +2059,7 @@ final class AppModel {
             await refreshAutoSortPreview()
             startContentAnalysisIfNeeded()
         } catch {
-            banner = Banner(level: .error, text: "没能删除偏好规则。")
+            banner = Banner(level: .error, text: String(localized: "没能删除偏好规则。"))
         }
     }
 
@@ -2063,9 +2092,9 @@ final class AppModel {
             try await repository.clearSuggestionCache()
             await refreshFromRepository()
             await regenerateRulesOnly()
-            banner = Banner(level: .info, text: "已清除建议缓存。你的保留／忽略选择和操作记录仍然保留。")
+            banner = Banner(level: .info, text: String(localized: "已清除建议缓存。你的保留／忽略选择和操作记录仍然保留。"))
         } catch {
-            banner = Banner(level: .error, text: "清除失败。")
+            banner = Banner(level: .error, text: String(localized: "清除失败。"))
         }
     }
 
@@ -2117,10 +2146,66 @@ final class AppModel {
             try await repository.clearOperationHistory()
             allowedAutoSortIdentities.removeAll()
             await refreshFromRepository()
-            banner = Banner(level: .info, text: "已清除操作记录，找回入口也随之移除。")
+            banner = Banner(level: .info, text: String(localized: "已清除操作记录，找回入口也随之移除。"))
         } catch {
-            banner = Banner(level: .error, text: "清除失败。")
+            banner = Banner(level: .error, text: String(localized: "清除失败。"))
         }
+    }
+
+    // MARK: 清理
+
+    /// 最近一次清理扫描的结果。只是候选，任何文件都要用户勾选并确认后才会移到废纸篓。
+    private(set) var cleanupReport: CleanupReport = .empty
+    private(set) var isScanningCleanup = false
+
+    /// 在授权目录顶层找可以清理的文件（只读）。
+    func scanForCleanup() async {
+        guard let grant, !isScanningCleanup else { return }
+        isScanningCleanup = true
+        defer { isScanningCleanup = false }
+        guard let grantAccess = try? access.beginAccess(grant: grant) else {
+            cleanupReport = .empty
+            return
+        }
+        defer { grantAccess.end() }
+        let snapshot = await repository.snapshot()
+        let root = grantAccess.rootURL
+        let now = clock.now
+        let report = await Task.detached(priority: .userInitiated) {
+            CleanupService.scan(
+                root: root,
+                grantID: grant.id,
+                snapshot: snapshot,
+                now: now,
+                installedAppNames: CleanupScanner.installedApplicationNames()
+            )
+        }.value
+        // 扫描期间换了目录：结果作废。
+        guard self.grant?.id == grant.id else { return }
+        cleanupReport = report
+    }
+
+    enum CleanupPlanError: Error, Equatable {
+        case nothingSelected
+        case unavailable
+        /// 核对后没有一个还能移动（都被改过、移走，或「保留的那份」不在了）。
+        case nothingLeftAfterVerification
+    }
+
+    /// 用户确认后：再核对一遍，生成移到废纸篓的计划。`dropped` 是核对时被剔除的候选。
+    func makeCleanupPlan(ids: Set<String>) async throws -> (plan: OperationPlan, dropped: [CleanupCandidate]) {
+        guard !ids.isEmpty else { throw CleanupPlanError.nothingSelected }
+        guard storageIssue == nil, let grant, grant.status == .active else { throw CleanupPlanError.unavailable }
+        let selected = cleanupReport.candidates.filter { ids.contains($0.id) }
+        guard selected.count == ids.count else { throw CleanupPlanError.unavailable }
+        guard let grantAccess = try? access.beginAccess(grant: grant) else { throw CleanupPlanError.unavailable }
+        defer { grantAccess.end() }
+        let root = grantAccess.rootURL
+        let result = await Task.detached(priority: .userInitiated) {
+            CleanupService.verify(selected, root: root)
+        }.value
+        guard !result.kept.isEmpty else { throw CleanupPlanError.nothingLeftAfterVerification }
+        return (CleanupService.trashPlan(for: result.kept, grantID: grant.id, now: clock.now), result.dropped)
     }
 
     // MARK: 概览
@@ -2155,9 +2240,9 @@ final class AppModel {
 
     static func relativeDateText(_ date: Date) -> String {
         // RelativeDateTimeFormatter 对「此刻」会给出「0 秒钟后」，读起来像「0 秒之后」。
-        if abs(date.timeIntervalSinceNow) < 60 { return "刚刚" }
+        if abs(date.timeIntervalSinceNow) < 60 { return String(localized: "刚刚", comment: "Relative time: less than a minute ago") }
         let formatter = RelativeDateTimeFormatter()
-        formatter.locale = Locale(identifier: "zh_Hans_CN")
+        formatter.locale = .autoupdatingCurrent
         formatter.unitsStyle = .full
         return formatter.localizedString(for: date, relativeTo: Date())
     }

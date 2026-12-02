@@ -1,0 +1,139 @@
+import Foundation
+import Testing
+@testable import TidyMac
+
+/// 「移到废纸篓」只移到测试自己的假废纸篓里，绝不碰真实的废纸篓与下载目录。
+final class FakeTrashMutator: FileSystemMutating, @unchecked Sendable {
+    let trash: URL
+    private let base = POSIXFileSystemMutator()
+    private(set) var trashed: [String] = []
+
+    init(trash: URL) { self.trash = trash }
+
+    func moveWithoutOverwrite(from: URL, to: URL) throws { try base.moveWithoutOverwrite(from: from, to: to) }
+    func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+
+    func moveToTrash(_ url: URL) throws -> URL {
+        let target = trash.appendingPathComponent(UUID().uuidString + "-" + url.lastPathComponent)
+        try FileManager.default.moveItem(at: url, to: target)
+        trashed.append(url.lastPathComponent)
+        return target
+    }
+}
+
+/// 清理的完整链路：扫描 → 勾选 → 再核对 → 执行器移到废纸篓 → 记录可恢复。
+@MainActor
+@Suite("清理：完整链路")
+struct CleanupFlowTests {
+    private func write(_ dir: TestDirectory, _ name: String, _ text: String, daysAgo: Double = 30) throws {
+        let url = dir.root.appendingPathComponent(name)
+        try Data(text.utf8).write(to: url)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-daysAgo * 86_400)],
+                                              ofItemAtPath: url.path)
+    }
+
+    private func makeModel(_ dir: TestDirectory, trash: TestDirectory) async -> (AppModel, FakeTrashMutator) {
+        var settings = AppSettings.default
+        settings.autoSortEnabled = false
+        let mutator = FakeTrashMutator(trash: trash.root)
+        var thresholds = AppThresholds.default
+        thresholds.stabilityObservationInterval = .milliseconds(1)
+        let model = AppModel(
+            repository: InMemoryRepository(), access: TemporaryDirectoryAccess(), thresholds: thresholds,
+            classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false, mutator: mutator
+        )
+        await model.bootstrap()
+        await model.authorize(url: dir.root)
+        model.startScan()
+        await model.waitUntilIdle()
+        return (model, mutator)
+    }
+
+    @Test("勾选的副本移到废纸篓、保留的那份不动，并留下可恢复的记录")
+    func trashesSelectedDuplicates() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(dir, "报告.pdf", "same bytes")
+        try write(dir, "报告 (1).pdf", "same bytes")
+        try write(dir, "空.txt", "", daysAgo: 3)
+        let (model, mutator) = await makeModel(dir, trash: trash)
+
+        await model.scanForCleanup()
+        let ids = model.cleanupReport.preselectedIDs
+        #expect(ids == ["报告 (1).pdf", "空.txt"])
+
+        let (plan, dropped) = try await model.makeCleanupPlan(ids: ids)
+        #expect(dropped.isEmpty)
+        #expect(plan.action == .trash)
+        #expect(plan.origin == .manual)
+        let outcome = try #require(await model.execute(plan))
+        #expect(outcome.plan.succeededCount == 2)
+        #expect(Set(mutator.trashed) == ["报告 (1).pdf", "空.txt"])
+        #expect(dir.exists("报告.pdf"))
+        #expect(!dir.exists("报告 (1).pdf"))
+        // 记录里有这两次「移到废纸篓」，可以从记录恢复。
+        #expect(model.records.filter { $0.action == .trash && $0.status == .succeeded }.count == 2)
+    }
+
+    @Test("扫描之后被改过的文件不移动")
+    func changedAfterScanIsDropped() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(dir, "a.txt", "", daysAgo: 3)
+        try write(dir, "b.txt", "", daysAgo: 3)
+        let (model, mutator) = await makeModel(dir, trash: trash)
+        await model.scanForCleanup()
+
+        try write(dir, "a.txt", "now has content", daysAgo: 3)   // 改了内容
+        let (plan, dropped) = try await model.makeCleanupPlan(ids: ["a.txt", "b.txt"])
+        #expect(dropped.map(\.relativePath) == ["a.txt"])
+        #expect(plan.items.map(\.sourceRelativePath) == ["b.txt"])
+        _ = await model.execute(plan)
+        #expect(mutator.trashed == ["b.txt"])
+        #expect(dir.exists("a.txt"))
+    }
+
+    @Test("「保留的那份」不在了或内容变了，副本就不再删")
+    func duplicateWithoutKeeperIsDropped() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(dir, "照片.jpg", "pixels")
+        try write(dir, "照片 (1).jpg", "pixels")
+        let (model, _) = await makeModel(dir, trash: trash)
+        await model.scanForCleanup()
+        #expect(model.cleanupReport.preselectedIDs == ["照片 (1).jpg"])
+
+        try FileManager.default.removeItem(at: dir.root.appendingPathComponent("照片.jpg"))
+        await #expect(throws: AppModel.CleanupPlanError.nothingLeftAfterVerification) {
+            try await model.makeCleanupPlan(ids: ["照片 (1).jpg"])
+        }
+        #expect(dir.exists("照片 (1).jpg"), "唯一剩下的那份绝不能被删")
+    }
+
+    @Test("用户选了「这次保留」的文件不会出现在清理列表里")
+    func keptFilesAreNotOffered() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(dir, "留着.dmg", "installer bytes", daysAgo: 3)
+        let (model, _) = await makeModel(dir, trash: trash)
+        await model.scanForCleanup()
+        #expect(model.cleanupReport.candidates.map(\.relativePath) == ["留着.dmg"], "保留之前会列出")
+        let item = try #require(model.reviewItems.first { $0.file.displayName == "留着.dmg" })
+        await model.applyDecision(.keep, to: item)
+        await model.scanForCleanup()
+        #expect(model.cleanupReport.candidates.isEmpty)
+    }
+
+    @Test("没勾选或勾选了不存在的条目：不生成计划")
+    func invalidSelectionsAreRejected() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let (model, _) = await makeModel(dir, trash: trash)
+        await model.scanForCleanup()
+        await #expect(throws: AppModel.CleanupPlanError.nothingSelected) { try await model.makeCleanupPlan(ids: []) }
+        await #expect(throws: AppModel.CleanupPlanError.unavailable) { try await model.makeCleanupPlan(ids: ["不存在.txt"]) }
+    }
+}

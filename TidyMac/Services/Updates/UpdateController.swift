@@ -4,9 +4,12 @@ import Sparkle
 
 /// 应用内更新（Sparkle 2），做法与 Kanjo 相同。
 ///
-/// Tidy Mac 是菜单栏应用（`LSUIElement`），自动安装是关的：只有你在 Sparkle 的窗口里点了安装才会装。
-/// 定时检查发现的更新如果直接弹窗，会被压在所有窗口后面、永远不抢焦点；所以用 gentle reminder 代理
-/// 把它变成菜单栏面板顶部的一行「Tidy Mac X 可用 — 更新」，点它再把 Sparkle 的窗口带到前台。
+/// 默认自动更新：每 6 小时检查一次，有新版本就在后台下载；下载好后，等 Tidy Mac 空闲
+/// （没有在扫描或移动文件、没有打开的窗口）时安装并重新打开，见 `UpdateInstallPolicy`。
+/// 重新打开后菜单栏面板顶部显示一行「已更新到 X」。
+///
+/// 在设置里关掉「自动下载并安装」后回到提醒模式：定时检查发现的更新如果直接弹窗，会被压在所有窗口后面；
+/// 所以用 gentle reminder 代理把它变成面板顶部的一行「Tidy Mac X 可用 — 更新」，点它再把 Sparkle 的窗口带到前台。
 ///
 /// 沙盒：下载与安装都走 Sparkle 自带的 XPC 服务（Info.plist 的 `SUEnableDownloaderService` /
 /// `SUEnableInstallerLauncherService`），应用本体没有网络权限。
@@ -29,6 +32,25 @@ final class UpdateController: NSObject, ObservableObject {
     @Published private(set) var lastUpdateCheckDate: Date?
     /// 定时检查发现、你还没看过的更新版本号，驱动面板里的提醒行。
     @Published private(set) var pendingUpdateVersion: String?
+    /// 自动下载并安装更新（关掉时只提醒）。
+    @Published var automaticallyDownloadsUpdates = false {
+        didSet {
+            guard let updater = updaterController?.updater,
+                  updater.automaticallyDownloadsUpdates != automaticallyDownloadsUpdates else { return }
+            updater.automaticallyDownloadsUpdates = automaticallyDownloadsUpdates
+        }
+    }
+    /// 已下载好、等空闲时安装的版本号。
+    @Published private(set) var stagedUpdateVersion: String?
+    /// 刚被自动更新到的版本（这次启动前是旧版本）；面板里显示一行，关掉后不再显示。
+    @Published private(set) var justUpdatedVersion: String?
+
+    /// 应用是否正忙（扫描、移动文件）。由 App 在创建模型后设置；静态的，免得提前创建更新器。
+    static var isAppBusy: @MainActor () -> Bool = { false }
+
+    private var immediateInstall: (() -> Void)?
+    private var installTimer: Timer?
+    static let lastLaunchedVersionKey = "TidyMac.LastLaunchedVersion"
 
     private var updaterController: SPUStandardUpdaterController?
     private var cancellables = Set<AnyCancellable>()
@@ -43,9 +65,17 @@ final class UpdateController: NSObject, ObservableObject {
         super.init()
         guard isActive else { return }
 
+        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        let defaults = UserDefaults.standard
+        justUpdatedVersion = UpdateInstallPolicy.justUpdated(
+            previous: defaults.string(forKey: Self.lastLaunchedVersionKey),
+            current: current
+        )
+        defaults.set(current, forKey: Self.lastLaunchedVersionKey)
+
         let controller = SPUStandardUpdaterController(
             startingUpdater: true,
-            updaterDelegate: nil,
+            updaterDelegate: self,
             userDriverDelegate: self
         )
         updaterController = controller
@@ -53,7 +83,16 @@ final class UpdateController: NSObject, ObservableObject {
 
         canCheckForUpdates = updater.canCheckForUpdates
         automaticallyChecksForUpdates = updater.automaticallyChecksForUpdates
+        automaticallyDownloadsUpdates = updater.automaticallyDownloadsUpdates
         lastUpdateCheckDate = updater.lastUpdateCheckDate
+
+        updater.publisher(for: \.automaticallyDownloadsUpdates)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] value in
+                guard let self, self.automaticallyDownloadsUpdates != value else { return }
+                self.automaticallyDownloadsUpdates = value
+            }
+            .store(in: &cancellables)
 
         updater.publisher(for: \.canCheckForUpdates)
             .receive(on: RunLoop.main)
@@ -93,6 +132,34 @@ final class UpdateController: NSObject, ObservableObject {
     func showPendingUpdate() {
         pendingUpdateVersion = nil
         checkForUpdates()
+    }
+
+    /// 面板里「已更新到 X」那一行被关掉。
+    func dismissJustUpdated() {
+        justUpdatedVersion = nil
+    }
+
+    /// 更新已下载好：空闲就立即安装，否则每分钟再看一次。
+    private func scheduleInstallWhenIdle() {
+        installTimer?.invalidate()
+        if tryInstallNow() { return }
+        installTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.tryInstallNow() { self.installTimer?.invalidate() }
+            }
+        }
+    }
+
+    private func tryInstallNow() -> Bool {
+        guard let install = immediateInstall else { return true }
+        let hasVisibleWindow = NSApp.windows.contains { $0.isVisible && $0.canBecomeMain }
+        guard UpdateInstallPolicy.canInstallNow(isBusy: Self.isAppBusy(), hasVisibleWindow: hasVisibleWindow) else {
+            return false
+        }
+        immediateInstall = nil
+        install()   // Sparkle 退出本应用、替换、再重新打开
+        return true
     }
 
     var formattedCurrentVersion: String {
@@ -135,5 +202,24 @@ extension UpdateController: SPUStandardUserDriverDelegate {
 
     nonisolated func standardUserDriverWillFinishUpdateSession() {
         MainActor.assumeIsolated { pendingUpdateVersion = nil }
+    }
+}
+
+extension UpdateController: SPUUpdaterDelegate {
+    /// 自动下载好的更新要在退出时安装：我们接手，空闲时就装（见 `UpdateInstallPolicy`）。
+    nonisolated func updater(
+        _ updater: SPUUpdater,
+        willInstallUpdateOnQuit item: SUAppcastItem,
+        immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
+    ) -> Bool {
+        let version = item.displayVersionString
+        // Sparkle 在主线程回调；这个闭包只会在主线程上被调用一次。
+        nonisolated(unsafe) let install = immediateInstallHandler
+        MainActor.assumeIsolated {
+            stagedUpdateVersion = version
+            immediateInstall = install
+            scheduleInstallWhenIdle()
+        }
+        return true
     }
 }

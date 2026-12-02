@@ -27,6 +27,15 @@ struct TidyMacApp: App {
         // 同一个应用只运行一份。两份进程共用同一个状态文件，各自从启动时的缓存整文件改写，
         // 后写的会悄悄丢掉另一份的操作记录与日志；还会对同一目录重复整理。
         // （例如 Finder 里双击了另一份构建出来的副本，bundle ID 相同。）
+        // 从只有中文的旧版升级：保持中文界面（系统是英文也不突然换语言）。必须在读任何界面文字之前。
+        if !AppDelegate.isProbe {
+            InterfaceLanguage.migrateFromChineseOnlyVersion()
+        }
+
+        // 换界面语言后的重新启动：先等旧的那一份退出，再做「只运行一份」的检查。
+        if ProcessInfo.processInfo.arguments.contains(SingleInstance.relaunchArgument) {
+            SingleInstance.waitForOtherInstancesToExit(timeout: 10)
+        }
         if !AppDelegate.isProbe, SingleInstance.anotherInstanceIsRunning() {
             SingleInstance.activateExistingAndExit()
         }
@@ -43,7 +52,7 @@ struct TidyMacApp: App {
             storageIssue = fileBacked.isReadOnly ? fileBacked.loadNotice : nil
         } catch {
             repository = InMemoryRepository()
-            storageIssue = "无法保存整理记录，文件操作暂不可用。请检查可用空间和应用数据目录，重启后再试。"
+            storageIssue = String(localized: "无法保存整理记录，文件操作暂不可用。请检查可用空间和应用数据目录，重启后再试。")
         }
         let appModel = AppModel(
             repository: repository,
@@ -52,6 +61,11 @@ struct TidyMacApp: App {
             automaticallyBootstrap: !AppDelegate.isProbe
         )
         _model = State(initialValue: appModel)
+        // 自动更新只在空闲时安装：正在扫描、移动文件或清理检查时不打断。
+        UpdateController.isAppBusy = { [weak appModel] in
+            guard let appModel else { return false }
+            return appModel.isScanning || appModel.isExecuting || appModel.isScanningCleanup
+        }
         if !AppDelegate.isProbe {
             BackgroundWake.start(for: appModel)
             // 整理搬动了文件：在屏幕右上角用动画告诉你搬去了哪（设置里可关）。
@@ -126,6 +140,8 @@ struct TidyMacApp: App {
                     .keyboardShortcut("2", modifiers: .command)
                 Button("文件去向") { openWindow(id: WindowID.whereabouts) }
                     .keyboardShortcut("3", modifiers: .command)
+                Button("清理…") { openWindow(id: WindowID.cleanup) }
+                    .keyboardShortcut("4", modifiers: .command)
                 Divider()
                 Button("勾选可见文件") { reviewCommands?.selectAll() }
                     .keyboardShortcut("a", modifiers: [.command, .shift])
@@ -158,6 +174,12 @@ struct TidyMacApp: App {
                 .environment(model)
         }
         .defaultSize(width: 620, height: 680)
+
+        Window("清理", id: WindowID.cleanup) {
+            CleanupWindow()
+                .environment(model)
+        }
+        .defaultSize(width: 760, height: 620)
 
         Window("设置", id: WindowID.settings) {
             SettingsWindow()
@@ -267,8 +289,8 @@ enum DirectoryPicker {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = false
-        panel.message = "选择要整理的目录。只检查顶层文件。手动整理会先请你确认；「自动整理」需要你另外开启，开启前会先给你看预览。"
-        panel.prompt = "选择并扫描"
+        panel.message = String(localized: "选择要整理的目录。只检查顶层文件。手动整理会先请你确认；「自动整理」需要你另外开启，开启前会先给你看预览。")
+        panel.prompt = String(localized: "选择并扫描")
         panel.directoryURL = model.grant.map { URL(fileURLWithPath: $0.displayPath) }
             ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         activePanel = panel
@@ -297,6 +319,16 @@ enum DirectoryPicker {
 
 /// 单实例保护。
 enum SingleInstance {
+    /// 换语言后自己重新启动时带上的参数（见 `InterfaceLanguage.relaunch`）。
+    static let relaunchArgument = "--tidymac-relaunch"
+
+    static func waitForOtherInstancesToExit(timeout: TimeInterval) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while anotherInstanceIsRunning(), Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+    }
+
     static func anotherInstanceIsRunning() -> Bool {
         guard let bundleID = Bundle.main.bundleIdentifier else { return false }
         let me = ProcessInfo.processInfo.processIdentifier
@@ -356,9 +388,9 @@ enum AutoSortConsent {
 
     private static func presentMissingGrantAlert() {
         let alert = NSAlert()
-        alert.messageText = "先选择要整理的目录"
-        alert.informativeText = "自动整理只对你选定的目录生效。按 ⌘O 选择目录后，会先给你看预览，再决定是否开启。"
-        alert.addButton(withTitle: "好")
+        alert.messageText = String(localized: "先选择要整理的目录")
+        alert.informativeText = String(localized: "自动整理只对你选定的目录生效。按 ⌘O 选择目录后，会先给你看预览，再决定是否开启。")
+        alert.addButton(withTitle: String(localized: "好", comment: "Alert button"))
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
     }
@@ -380,17 +412,17 @@ enum AutoSortConsent {
             break
         case .paused:
             let alert = NSAlert()
-            alert.messageText = "维护已暂停"
-            alert.informativeText = "请先恢复维护（⌘⇧P），再开启自动整理。"
-            alert.addButton(withTitle: "好")
+            alert.messageText = String(localized: "维护已暂停")
+            alert.informativeText = String(localized: "请先恢复维护（⌘⇧P），再开启自动整理。")
+            alert.addButton(withTitle: String(localized: "好", comment: "Alert button"))
             NSApp.activate(ignoringOtherApps: true)
             alert.runModal()
             return false
         case .scanIncomplete:
             let alert = NSAlert()
-            alert.messageText = "还没扫描完"
-            alert.informativeText = "这个目录还没有完成一次扫描，暂时无法预览会移动什么。请稍后再试。"
-            alert.addButton(withTitle: "好")
+            alert.messageText = String(localized: "还没扫描完")
+            alert.informativeText = String(localized: "这个目录还没有完成一次扫描，暂时无法预览会移动什么。请稍后再试。")
+            alert.addButton(withTitle: String(localized: "好", comment: "Alert button"))
             NSApp.activate(ignoringOtherApps: true)
             alert.runModal()
             return false
@@ -402,28 +434,27 @@ enum AutoSortConsent {
         let delay = AppSettings.delayText(minutes: model.settings.autoSortDelayMinutes)
 
         var lines: [String] = [
-            "开启后，下载的文件在最后修改、且进入目录都超过 \(delay)后，会按类型移入「文档」「软件」「图片」「音视频」「压缩包」。"
-                + "疑似私钥、证件、密码导出的移入「安全箱」（只是单独的文件夹，没有加密）。认不出类型的留在原地。",
-            "只移动、不删除；重名时在文件名后加「 (2)」，不会覆盖。每一步都能在「整理记录」里找回。",
+            String(localized: "开启后，下载的文件在最后修改、且进入目录都超过 \(delay)后，会按类型移入「文档」「软件」「图片」「音视频」「压缩包」。疑似私钥、证件、密码导出的移入「安全箱」（只是单独的文件夹，没有加密）。认不出类型的留在原地。", comment: "%@ is a wait duration such as 1 hour"),
+            String(localized: "只移动、不删除；重名时在文件名后加「 (2)」，不会覆盖。每一步都能在「整理记录」里找回。"),
         ]
         if preview.movableNowCount > 0 {
-            lines.append("现在就有 \(preview.movableNowCount) 个文件符合条件，开启后会立刻移动：\(preview.movableSummary)。")
+            lines.append(String(localized: "现在就有 \(preview.movableNowCount) 个文件符合条件，开启后会立刻移动：\(preview.movableSummary)。"))
         } else {
-            lines.append("现在没有符合条件的文件，不会立刻移动任何东西。")
+            lines.append(String(localized: "现在没有符合条件的文件，不会立刻移动任何东西。"))
         }
         if preview.waitingCount > 0 {
-            lines.append("另有 \(preview.waitingCount) 个文件还在等待时间，到点后自动整理。")
+            lines.append(String(localized: "另有 \(preview.waitingCount) 个文件还在等待时间，到点后自动整理。"))
         }
 
         if !model.topLevelFolderNames.isEmpty {
-            lines.append("顶层的 \(model.topLevelFolderNames.count) 个文件夹不会被移动：自动整理只处理顶层文件。")
+            lines.append(String(localized: "顶层的 \(model.topLevelFolderNames.count) 个文件夹不会被移动：自动整理只处理顶层文件。"))
         }
 
         let alert = NSAlert()
-        alert.messageText = "为「\((grant.displayPath as NSString).lastPathComponent)」开启自动整理？"
+        alert.messageText = String(localized: "为「\((grant.displayPath as NSString).lastPathComponent)」开启自动整理？")
         alert.informativeText = lines.joined(separator: "\n\n")
-        alert.addButton(withTitle: "开启自动整理")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: String(localized: "开启自动整理"))
+        alert.addButton(withTitle: String(localized: "取消", comment: "Alert button"))
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return false }
         // 对话框开着的时候用户可能换了目录：同意只对刚才预览的那个目录有效。
@@ -457,7 +488,7 @@ struct GettingStartedView: View {
         .frame(minWidth: 480, minHeight: 420)
     }
 
-    private func section(_ title: String, _ body: String) -> some View {
+    private func section(_ title: LocalizedStringKey, _ body: LocalizedStringKey) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             Text(body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

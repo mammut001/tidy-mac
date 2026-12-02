@@ -39,12 +39,14 @@ struct ExtractionLimits: Sendable, Equatable {
 /// - 纯文本用受限读取（最多 `maxTextBytes`），不是 `Data(contentsOf:)` 读全量。
 /// - PDF 逐页读取，最多前 `maxPDFPages` 页，不先取整份 `PDFDocument.string`。
 /// - 全程检查取消；PDFKit 是同步 API，取消只能在页与页之间生效。
+/// - Word／RTF／OpenDocument／Pages 与 PDF 共用文件大小上限（`maxPDFBytes`），见 `RichDocumentText`。
 struct DocumentTextExtractor: ContentExtracting {
     static let supportedExtensions: Set<String> = ["txt", "md"]
 
     func supports(relativePath: String) -> Bool {
         let ext = (relativePath as NSString).pathExtension.lowercased()
         return Self.supportedExtensions.contains(ext) || ext == "pdf"
+            || RichDocumentText.supportedExtensions.contains(ext)
     }
 
     func extract(
@@ -65,6 +67,8 @@ struct DocumentTextExtractor: ContentExtracting {
         let raw: (text: String, truncated: Bool)
         if ext == "pdf" {
             raw = try extractPDF(url: url, version: expectedVersion, limits: limits, isCancelled: isCancelled)
+        } else if RichDocumentText.supportedExtensions.contains(ext) {
+            raw = try extractRichDocument(url: url, ext: ext, version: expectedVersion, limits: limits)
         } else {
             raw = try extractPlainText(url: url, limits: limits)
         }
@@ -188,6 +192,41 @@ struct DocumentTextExtractor: ContentExtracting {
             throw ClassificationFailure.extractionFailed(.noText)
         }
         return (collected, truncated)
+    }
+
+    // MARK: Word／RTF／OpenDocument／Pages
+
+    private func extractRichDocument(
+        url: URL,
+        ext: String,
+        version: FileVersion,
+        limits: ExtractionLimits
+    ) throws -> (String, Bool) {
+        guard version.size <= Int64(limits.maxPDFBytes) else {
+            throw ClassificationFailure.extractionFailed(.tooLarge(limit: Int64(limits.maxPDFBytes)))
+        }
+        let text: String
+        do {
+            if ext == RichDocumentText.pagesExtension {
+                let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                // 解压后的数据量也设上限：压缩包可能「小文件、大内容」。
+                text = try RichDocumentText.pagesText(data: data, maxOutputBytes: limits.maxPDFBytes * 4)
+            } else if let type = RichDocumentText.attributedStringTypes[ext] {
+                text = try RichDocumentText.attributedText(url: url, type: type)
+            } else {
+                throw ClassificationFailure.extractionFailed(.unsupportedType)
+            }
+        } catch let failure as ClassificationFailure {
+            throw failure
+        } catch RichDocumentText.Failure.tooLarge {
+            throw ClassificationFailure.extractionFailed(.tooLarge(limit: Int64(limits.maxPDFBytes)))
+        } catch {
+            throw ClassificationFailure.extractionFailed(.unreadable)
+        }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw ClassificationFailure.extractionFailed(.noText)
+        }
+        return (text, false)
     }
 
     // MARK: 规范化

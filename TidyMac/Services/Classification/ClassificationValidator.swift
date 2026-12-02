@@ -93,7 +93,7 @@ enum ClassificationValidator {
     /// 类别配置摘要。类别集合变化时缓存失效。
     static func categoryDigest() -> String {
         let signature = ArchiveCategories.all
-            .map { "\($0.id)=\($0.displayName)" }
+            .map { "\($0.id)=\($0.directoryName)" }   // 用固定的目录名：界面语言变化不应让缓存失效
             .sorted()
             .joined(separator: "|")
         // 轻量摘要即可：不用于安全用途，只用于缓存失效。

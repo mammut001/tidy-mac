@@ -14,10 +14,10 @@ enum ReviewSortOrder: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .grouped: "默认分组"
-        case .sizeDescending: "按大小从大到小"
-        case .newestFirst: "按发现时间从新到旧"
-        case .nameAscending: "按名称"
+        case .grouped: String(localized: "默认分组", comment: "sort order")
+        case .sizeDescending: String(localized: "按大小从大到小", comment: "sort order")
+        case .newestFirst: String(localized: "按发现时间从新到旧", comment: "sort order")
+        case .nameAscending: String(localized: "按名称", comment: "sort order")
         }
     }
 
@@ -81,7 +81,7 @@ enum FileTypeDisplay {
             return localized
         }
         let ext = (file.displayName as NSString).pathExtension.lowercased()
-        return ext.isEmpty ? "普通文件" : ".\(ext.uppercased()) 文件"
+        return ext.isEmpty ? String(localized: "普通文件", comment: "file type: no extension") : String(localized: ".\(ext.uppercased()) 文件", comment: "file type: %@ is the extension, e.g. .PDF file")
     }
 }
 
@@ -114,12 +114,12 @@ struct ReviewWindow: View {
 
         var title: String {
             switch self {
-            case .all: "全部"
-            case .temporary: "安装包与压缩包"
-            case .archivable: "可归档"
-            case .needsDecision: "需要判断"
-            case .suppressed: "已忽略或稍后"
-            case .folders: "文件夹"
+            case .all: String(localized: "全部", comment: "review filter")
+            case .temporary: String(localized: "安装包与压缩包", comment: "review filter")
+            case .archivable: String(localized: "可归档", comment: "review filter")
+            case .needsDecision: String(localized: "需要判断", comment: "review filter")
+            case .suppressed: String(localized: "已忽略或稍后", comment: "review filter")
+            case .folders: String(localized: "文件夹", comment: "review filter: top-level folders")
             }
         }
     }
@@ -164,12 +164,12 @@ struct ReviewWindow: View {
             hasSelection: filter == .folders ? !selectedFolderIDs.isEmpty : !selection.isEmpty
         ))
         .confirmationDialog(
-            pendingPlan?.targetCategoryID == FolderArchive.categoryID ? "确认移入「文件夹」？" : "确认归档所选文件？",
+            pendingPlan?.targetCategoryID == FolderArchive.categoryID ? String(localized: "确认移入「文件夹」？") : String(localized: "确认归档所选文件？"),
             isPresented: $showingArchiveConfirmation,
             titleVisibility: .visible
         ) {
             if let plan = pendingPlan {
-                Button(plan.targetCategoryID == FolderArchive.categoryID ? "移入 \(plan.items.count) 项" : "归档 \(plan.items.count) 项") {
+                Button(plan.targetCategoryID == FolderArchive.categoryID ? String(localized: "移入 \(plan.items.count) 项") : String(localized: "归档 \(plan.items.count) 项")) {
                     runPlan(plan)
                 }
                 Button("取消", role: .cancel) { pendingPlan = nil }
@@ -177,7 +177,7 @@ struct ReviewWindow: View {
         } message: {
             if let plan = pendingPlan {
                 Text(plan.items.compactMap(\.targetRelativePath).joined(separator: "\n")
-                     + (plan.targetCategoryID == FolderArchive.categoryID ? "\n重名文件夹会被跳过，不会覆盖。" : "\n重名文件会被跳过，不会覆盖。"))
+                     + "\n" + (plan.targetCategoryID == FolderArchive.categoryID ? String(localized: "重名文件夹会被跳过，不会覆盖。") : String(localized: "重名文件会被跳过，不会覆盖。")))
             }
         }
         .confirmationDialog(
@@ -264,7 +264,7 @@ struct ReviewWindow: View {
             .listStyle(.sidebar)
 
             VStack(alignment: .leading, spacing: 7) {
-                Label(model.grant == nil ? "尚未选择目录" : model.rootDisplayName, systemImage: "folder")
+                Label(model.grant == nil ? String(localized: "尚未选择目录") : model.rootDisplayName, systemImage: "folder")
                     .font(.caption.weight(.medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -294,9 +294,9 @@ struct ReviewWindow: View {
         VStack(spacing: 0) {
             TidyPageHeader(
                 title: filter.title,
-                subtitle: model.grant == nil ? "先选择一个目录，整理之前由你确认。" : "\(model.rootDisplayName) · 勾选后选择去向，确认后再移动。",
+                subtitle: model.grant == nil ? String(localized: "先选择一个目录，整理之前由你确认。") : String(localized: "\(model.rootDisplayName) · 勾选后选择去向，确认后再移动。"),
                 systemImage: icon(for: filter),
-                badge: filter == .folders ? "\(visibleFolders.count) 个文件夹" : "\(visibleItems.count) 项 · \(FileInspection.formatBytes(totalVisibleBytes))"
+                badge: filter == .folders ? String(localized: "\(visibleFolders.count) 个文件夹") : String(localized: "\(visibleItems.count) 项 · \(FileInspection.formatBytes(totalVisibleBytes))", comment: "item count · total size")
             )
             Divider()
             if let issue = model.storageIssue {
@@ -350,7 +350,7 @@ struct ReviewWindow: View {
                         ContentUnavailableView {
                             Label("当前条件下没有文件夹", systemImage: "folder")
                         } description: {
-                            Text(searchText.isEmpty ? "当前目录顶层没有可手动整理的文件夹。" : "试试清除搜索条件。")
+                            Text(searchText.isEmpty ? String(localized: "当前目录顶层没有可手动整理的文件夹。") : String(localized: "试试清除搜索条件。"))
                         } actions: {
                             if !searchText.isEmpty {
                                 Button("清除搜索") { searchText = "" }
@@ -491,7 +491,7 @@ struct ReviewWindow: View {
             Image(systemName: model.grant == nil ? "folder.badge.questionmark" : "checkmark.circle")
                 .font(.system(size: 40))
                 .foregroundStyle(.tertiary)
-            Text(model.grant == nil ? "先选择一个整理目录" : model.isScanning ? "正在检查目录" : "暂时没有需要处理的项目")
+            Text(model.grant == nil ? String(localized: "先选择一个整理目录") : model.isScanning ? String(localized: "正在检查目录") : String(localized: "暂时没有需要处理的项目"))
                 .font(.title3)
             if model.grant == nil {
                 Text("可以先选测试目录。只检查顶层文件；手动整理每次移动前由你确认，自动整理需要你另外开启（开启前会先预览）。")
@@ -507,7 +507,7 @@ struct ReviewWindow: View {
                 .controlSize(.large)
                 .padding(.top, 4)
             } else if !model.isScanning {
-                Text(model.settings.isPaused ? "持续维护已暂停，可以恢复后重新扫描。" : "应用运行时会检查新文件，也可按 ⌘R 手动扫描。")
+                Text(model.settings.isPaused ? String(localized: "持续维护已暂停，可以恢复后重新扫描。") : String(localized: "应用运行时会检查新文件，也可按 ⌘R 手动扫描。"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -639,16 +639,16 @@ struct ReviewWindow: View {
     private func metadataGrid(for item: ReviewItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             // 只有存在可靠来源时才写"下载于"；第一版一律使用首次发现时间。
-            detailRow("首次发现", AppModel.relativeDateText(item.file.firstSeenAt))
-            detailRow("大小", FileInspection.formatBytes(item.file.byteCount))
-            detailRow("类型", FileTypeDisplay.description(for: item.file))
+            detailRow(String(localized: "首次发现", comment: "detail label: first seen date"), AppModel.relativeDateText(item.file.firstSeenAt))
+            detailRow(String(localized: "大小", comment: "detail label: file size"), FileInspection.formatBytes(item.file.byteCount))
+            detailRow(String(localized: "类型", comment: "detail label: file type"), FileTypeDisplay.description(for: item.file))
             // 开着自动整理时，直接说清楚这个文件什么时候会被整理、或为什么不会。
             // 旧的「缓冲期」是 7 天的概念，与现在设置里的等待时间（默认 1 小时）互相矛盾，
             // 看到只会更困惑，所以只在没开自动整理时才显示。
             if let line = autoSortStatusLine(for: item) {
-                detailRow("自动整理", line)
+                detailRow(String(localized: "自动整理", comment: "detail label: auto-sort status"), line)
             } else if !model.isBeyondBuffer(item) {
-                detailRow("状态", "刚发现，仍在缓冲期内")
+                detailRow(String(localized: "状态", comment: "detail label: status"), String(localized: "刚发现，仍在缓冲期内"))
             }
         }
     }
@@ -658,14 +658,14 @@ struct ReviewWindow: View {
               let status = model.autoSortPreview.fileStatus[item.file.id] else { return nil }
         switch status {
         case let .movesNow(kind):
-            return "马上会移入「\(kind.displayName)」"
+            return String(localized: "马上会移入「\(kind.displayName)」")
         case let .waiting(until):
             let time = Calendar.current.isDateInToday(until)
                 ? until.formatted(date: .omitted, time: .shortened)
                 : until.formatted(date: .abbreviated, time: .shortened)
-            return "将在 \(time) 自动整理"
+            return String(localized: "将在 \(time) 自动整理")
         case let .heldBack(reason):
-            return "不会自动整理：\(reason)"
+            return String(localized: "不会自动整理：\(reason)", comment: "%@ is the reason")
         }
     }
 
@@ -685,7 +685,7 @@ struct ReviewWindow: View {
         HStack(spacing: 4) {
             Image(systemName: suggestion.source == .model ? "sparkles" : "text.badge.checkmark")
                 .font(.caption2)
-            Text(suggestion.source == .model ? "由本地模型推测" : "来自规则判断")
+            Text(suggestion.source == .model ? String(localized: "由本地模型推测") : String(localized: "来自规则判断"))
                 .font(.caption2)
         }
         .foregroundStyle(.secondary)
@@ -772,7 +772,7 @@ struct ReviewWindow: View {
             Spacer(minLength: 8)
             // 说明里承诺过「可在已忽略里撤销」，以前却没有任何入口。
             if let suppression = item.suppression, suppression != .noAutoSort {
-                Button(suppression == .ignore ? "撤销忽略" : "撤销") {
+                Button(suppression == .ignore ? String(localized: "撤销忽略") : String(localized: "撤销", comment: "button: undo keep/snooze decision")) {
                     Task { await model.clearDecision(for: item) }
                 }
                 .buttonStyle(.borderless)
@@ -823,6 +823,31 @@ struct ReviewWindow: View {
 
     // MARK: 操作栏
 
+    @ViewBuilder private var decisionButtons: some View {
+        Button("这次保留") { apply(.keep) }
+            .disabled(selection.isEmpty)
+        Menu("稍后提醒") {
+            ForEach(model.thresholds.snoozePresets, id: \.self) { days in
+                Button("\(days) 天后") {
+                    apply(.snooze, snoozeDays: days)
+                }
+            }
+        }
+        .fixedSize()
+        .disabled(selection.isEmpty)
+        .help("到期后重新检查，不执行当前建议")
+        Button("始终忽略") { apply(.ignore) }
+            .disabled(selection.isEmpty)
+    }
+
+    @ViewBuilder private var moveButtons: some View {
+        Button("移到废纸篓…", role: .destructive) { prepareTrashPlan() }
+            .disabled(selection.isEmpty || model.storageIssue != nil)
+        Button("归档所选 \(selection.count) 项") { prepareArchivePlan() }
+            .buttonStyle(.borderedProminent)
+            .disabled(!canArchiveNow)
+    }
+
     private var actionBar: some View {
         VStack(alignment: .leading, spacing: 8) {
             if model.isExecuting {
@@ -836,7 +861,7 @@ struct ReviewWindow: View {
                 }
             } else if filter == .folders {
                 HStack {
-                    Text(selectedFolderIDs.isEmpty ? "未选择文件夹" : "已选择 \(selectedFolderIDs.count) 个文件夹")
+                    Text(selectedFolderIDs.isEmpty ? String(localized: "未选择文件夹") : String(localized: "已选择 \(selectedFolderIDs.count) 个文件夹"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -880,26 +905,23 @@ struct ReviewWindow: View {
                     .help("为勾选的文件统一选择归档类别")
                     .accessibilityLabel("为所选 \(selection.count) 项设置归档类别")
                 }
-                HStack(spacing: 8) {
-                    Button("这次保留") { apply(.keep) }
-                        .disabled(selection.isEmpty)
-                    Menu("稍后提醒") {
-                        ForEach(model.thresholds.snoozePresets, id: \.self) { days in
-                            Button("\(days) 天后") {
-                                apply(.snooze, snoozeDays: days)
-                            }
+                // 译文长的语言放不进一行时分成两行：决定类按钮在上，移动类按钮在下，窗口不被撑宽。
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        decisionButtons
+                        Spacer(minLength: 8)
+                        moveButtons
+                    }
+                    VStack(alignment: .trailing, spacing: 8) {
+                        HStack(spacing: 8) {
+                            decisionButtons
+                            Spacer(minLength: 0)
+                        }
+                        HStack(spacing: 8) {
+                            Spacer(minLength: 0)
+                            moveButtons
                         }
                     }
-                    .disabled(selection.isEmpty)
-                    .help("到期后重新检查，不执行当前建议")
-                    Button("始终忽略") { apply(.ignore) }
-                        .disabled(selection.isEmpty)
-                    Spacer(minLength: 8)
-                    Button("移到废纸篓…", role: .destructive) { prepareTrashPlan() }
-                        .disabled(selection.isEmpty || model.storageIssue != nil)
-                    Button("归档所选 \(selection.count) 项") { prepareArchivePlan() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!canArchiveNow)
                 }
                 .controlSize(.small)
             }
@@ -1025,9 +1047,9 @@ struct ReviewWindow: View {
     }
 
     private var selectionSummaryText: String {
-        guard !selection.isEmpty else { return "未选择文件" }
+        guard !selection.isEmpty else { return String(localized: "未选择文件") }
         let totalBytes = selectedItems.reduce(Int64(0)) { $0 + $1.file.byteCount }
-        return "已选择 \(selection.count) 项（共 \(FileInspection.formatBytes(totalBytes))）"
+        return String(localized: "已选择 \(selection.count) 项（共 \(FileInspection.formatBytes(totalBytes))）", comment: "selected count (total size)")
     }
 
     private var visibleFolders: [TopLevelFolder] {
@@ -1076,9 +1098,9 @@ struct ReviewWindow: View {
                         }
 
                         VStack(alignment: .leading, spacing: 6) {
-                            detailRow("直接子项", "\(folder.directItemCount) 项")
-                            detailRow("修改时间", AppModel.relativeDateText(folder.version.modifiedAt))
-                            detailRow("自动整理", "不自动移动文件夹，可手动移入「文件夹」或移到废纸篓")
+                            detailRow(String(localized: "直接子项", comment: "detail label: direct children count"), String(localized: "\(folder.directItemCount) 项"))
+                            detailRow(String(localized: "修改时间", comment: "detail label: modification date"), AppModel.relativeDateText(folder.version.modifiedAt))
+                            detailRow(String(localized: "自动整理", comment: "detail label: auto-sort status"), String(localized: "不自动移动文件夹，可手动移入「文件夹」或移到废纸篓"))
                         }
 
                         if folder.isCompanionWebFolder {
@@ -1206,11 +1228,11 @@ struct ReviewWindow: View {
             showingArchiveConfirmation = true
         } catch AppModel.PlanError.unavailableSelection {
             selectedFolderIDs.removeAll()
-            model.banner = AppModel.Banner(level: .warning, text: "文件夹列表已变化，请重新选择。")
+            model.banner = AppModel.Banner(level: .warning, text: String(localized: "文件夹列表已变化，请重新选择。"))
         } catch AppModel.PlanError.storageUnavailable {
-            model.banner = AppModel.Banner(level: .error, text: model.storageIssue ?? "记录暂不可用，无法整理。")
+            model.banner = AppModel.Banner(level: .error, text: model.storageIssue ?? String(localized: "记录暂不可用，无法整理。"))
         } catch {
-            model.banner = AppModel.Banner(level: .warning, text: "没有可移动的选中文件夹。")
+            model.banner = AppModel.Banner(level: .warning, text: String(localized: "没有可移动的选中文件夹。"))
         }
     }
 
@@ -1220,11 +1242,11 @@ struct ReviewWindow: View {
             showingTrashConfirmation = true
         } catch AppModel.PlanError.unavailableSelection {
             selectedFolderIDs.removeAll()
-            model.banner = AppModel.Banner(level: .warning, text: "文件夹列表已变化，请重新选择。")
+            model.banner = AppModel.Banner(level: .warning, text: String(localized: "文件夹列表已变化，请重新选择。"))
         } catch AppModel.PlanError.storageUnavailable {
-            model.banner = AppModel.Banner(level: .error, text: model.storageIssue ?? "记录暂不可用，无法清理。")
+            model.banner = AppModel.Banner(level: .error, text: model.storageIssue ?? String(localized: "记录暂不可用，无法清理。"))
         } catch {
-            model.banner = AppModel.Banner(level: .warning, text: "没有可清理的选中文件夹。")
+            model.banner = AppModel.Banner(level: .warning, text: String(localized: "没有可清理的选中文件夹。"))
         }
     }
 
@@ -1257,17 +1279,17 @@ struct ReviewWindow: View {
         } catch AppModel.PlanError.mixedActions {
             model.banner = AppModel.Banner(
                 level: .warning,
-                text: "这一批有多个归档类别。请用底部「归档类别」统一选择，或分批归档。"
+                text: String(localized: "这一批有多个归档类别。请用底部「归档类别」统一选择，或分批归档。")
             )
         } catch AppModel.PlanError.missingCategory {
-            model.banner = AppModel.Banner(level: .warning, text: "请先用底部「归档类别」为所选文件选择去向。")
+            model.banner = AppModel.Banner(level: .warning, text: String(localized: "请先用底部「归档类别」为所选文件选择去向。"))
         } catch AppModel.PlanError.unavailableSelection {
             selection.removeAll()
-            model.banner = AppModel.Banner(level: .warning, text: "文件状态已变化，请重新选择。")
+            model.banner = AppModel.Banner(level: .warning, text: String(localized: "文件状态已变化，请重新选择。"))
         } catch AppModel.PlanError.storageUnavailable {
-            model.banner = AppModel.Banner(level: .error, text: model.storageIssue ?? "记录暂不可用，无法归档。")
+            model.banner = AppModel.Banner(level: .error, text: model.storageIssue ?? String(localized: "记录暂不可用，无法归档。"))
         } catch {
-            model.banner = AppModel.Banner(level: .warning, text: "没有可归档的选中项。")
+            model.banner = AppModel.Banner(level: .warning, text: String(localized: "没有可归档的选中项。"))
         }
     }
 
@@ -1280,7 +1302,7 @@ struct ReviewWindow: View {
             pendingPlan = plan
             showingTrashConfirmation = true
         } catch {
-            model.banner = AppModel.Banner(level: .warning, text: "没有可清理的选中项。")
+            model.banner = AppModel.Banner(level: .warning, text: String(localized: "没有可清理的选中项。"))
         }
     }
 
@@ -1318,9 +1340,9 @@ extension SuggestionKind {
 
         var title: String {
             switch self {
-            case .needsReview: "需要你判断"
-            case .reviewTemporary: "安装包与压缩包"
-            case .archive: "建议归档的资料"
+            case .needsReview: String(localized: "需要你判断", comment: "list section")
+            case .reviewTemporary: String(localized: "安装包与压缩包", comment: "list section")
+            case .archive: String(localized: "建议归档的资料", comment: "list section")
             }
         }
     }
@@ -1354,7 +1376,7 @@ private struct ReviewRow: View {
             .labelsHidden()
             .accessibilityIdentifier("review.selection.\(item.file.displayName)")
             .disabled(item.suppression != nil)
-            .help(isSelected ? "取消选择" : "选择这个文件")
+            .help(isSelected ? String(localized: "取消选择") : String(localized: "选择这个文件"))
 
             Image(nsImage: FileIcon.image(forFileName: item.file.displayName))
                 .resizable()
@@ -1405,40 +1427,40 @@ private struct ReviewRow: View {
         guard let autoSortStatus else { return nil }
         switch autoSortStatus {
         case let .movesNow(kind):
-            return "待自动归入「\(kind.displayName)」"
+            return String(localized: "待自动归入「\(kind.displayName)」")
         case let .waiting(until):
             let time = Calendar.current.isDateInToday(until)
                 ? until.formatted(date: .omitted, time: .shortened)
                 : until.formatted(date: .abbreviated, time: .shortened)
-            return "将在 \(time) 自动整理"
+            return String(localized: "将在 \(time) 自动整理")
         case .heldBack:
-            return "不会自动整理"
+            return String(localized: "不会自动整理")
         }
     }
 
     private var actionText: String {
         if let override = categoryOverride {
             let name = ArchiveCategories.displayName(for: override)
-            return "归档到「\(name)」（已修改）"
+            return String(localized: "归档到「\(name)」（已修改）")
         }
         switch item.suggestion.kind {
         case let .archive(categoryID):
             let name = ArchiveCategories.displayName(for: categoryID)
-            return "归档到「\(name)」"
+            return String(localized: "归档到「\(name)」")
         case .reviewTemporary:
-            return "检查是否保留安装包或压缩包"
+            return String(localized: "检查是否保留安装包或压缩包")
         case .needsReview:
-            return "需要你判断用途"
+            return String(localized: "需要你判断用途")
         }
     }
 
     private var suppressionText: String {
         switch item.suppression {
-        case .keep: "7 天内不再提示"
-        case .snooze: "稍后提醒"
-        case .ignore: "已忽略"
-        case .noAutoSort: "不自动整理（你恢复过或拿回过它）"
-        case .none: item.isNoAutoSort ? "不自动整理（你恢复过或拿回过它）" : ""
+        case .keep: String(localized: "7 天内不再提示")
+        case .snooze: String(localized: "稍后提醒", comment: "suppression state")
+        case .ignore: String(localized: "已忽略", comment: "suppression state")
+        case .noAutoSort: String(localized: "不自动整理（你恢复过或拿回过它）")
+        case .none: item.isNoAutoSort ? String(localized: "不自动整理（你恢复过或拿回过它）") : ""
         }
     }
 }
@@ -1494,7 +1516,7 @@ private struct FolderRow: View {
 
 struct ResultSheet: View {
     let outcome: ExecutionOutcome
-    var rootName: String = "下载"
+    var rootName: String = String(localized: "下载", comment: "fallback display name of the Downloads folder")
     let onClose: () -> Void
 
     /// 这次成功搬动的文件：结果页先演一遍「飞去了哪」，再列明细。
@@ -1568,17 +1590,25 @@ struct ResultSheet: View {
 
     private var summary: String {
         var parts: [String] = []
-        if outcome.plan.succeededCount > 0 {
-            parts.append("已\(outcome.plan.action.localizedName) \(outcome.plan.succeededCount) 项")
+        let succeeded = outcome.plan.succeededCount
+        if succeeded > 0 {
+            switch outcome.plan.action {
+            case .archive: parts.append(String(localized: "已归档 \(succeeded) 项"))
+            case .trash: parts.append(String(localized: "已移到废纸篓 \(succeeded) 项"))
+            case .restore: parts.append(String(localized: "已恢复 \(succeeded) 项"))
+            case .restoreFromTrash: parts.append(String(localized: "已从废纸篓恢复 \(succeeded) 项"))
+            }
         }
         let issueCount = outcome.plan.skippedCount + outcome.plan.failedCount
         if issueCount > 0 {
-            parts.append("\(issueCount) 项被跳过或失败")
+            parts.append(String(localized: "\(issueCount) 项被跳过或失败"))
         }
         if outcome.plan.pendingReconciliationCount > 0 {
-            parts.append("\(outcome.plan.pendingReconciliationCount) 项待核对")
+            parts.append(String(localized: "\(outcome.plan.pendingReconciliationCount) 项待核对"))
         }
-        return parts.isEmpty ? "没有执行任何操作" : parts.joined(separator: "，") + "。"
+        guard !parts.isEmpty else { return String(localized: "没有执行任何操作") }
+        let joined = parts.joined(separator: String(localized: "，", comment: "separator between result summary clauses"))
+        return String(localized: "\(joined)。", comment: "result summary sentence; %@ is the joined clauses")
     }
 
     private var headerSymbol: String {

@@ -12,8 +12,8 @@ enum DueKind: Sendable, Hashable {
 
     var localizedDescription: String {
         switch self {
-        case .keepExpired: "保留期结束，建议重新评估"
-        case .snoozeExpired: "提醒到期，需要重新查看"
+        case .keepExpired: String(localized: "保留期结束，建议重新评估")
+        case .snoozeExpired: String(localized: "提醒到期，需要重新查看")
         }
     }
 }

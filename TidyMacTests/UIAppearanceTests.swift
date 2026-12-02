@@ -19,11 +19,12 @@ struct UIAppearanceTests {
         )
     }
 
+    /// 窗口给出 `size` 时，视图实际需要多大。
+    ///
+    /// 用「按建议尺寸求大小」而不是 `fittingSize`：后者是理想尺寸，
+    /// 对 `ViewThatFits` 这类自适应布局永远报最宽的那种排法，看不出窄窗口下能否放得下。
     private func measure<V: View>(_ view: V, size: CGSize) -> CGSize {
-        let host = NSHostingView(rootView: view)
-        host.frame = CGRect(origin: .zero, size: size)
-        host.layoutSubtreeIfNeeded()
-        return host.fittingSize
+        NSHostingController(rootView: view).sizeThatFits(in: size)
     }
 
     @Test("菜单栏在浅色和深色外观下保持 360 pt 宽、520 pt 高以内", arguments: [ColorScheme.light, .dark])
@@ -35,6 +36,19 @@ struct UIAppearanceTests {
         #expect(size.width <= 361)
         #expect(size.height <= 520)
         #expect(size.height > 0)
+    }
+
+    @Test("尺寸测量本身能发现撑破：窗口小到放不下时报出更大的尺寸")
+    func measurementDetectsOverflow() {
+        let size = measure(ReviewWindow().environment(makeModel()), size: CGSize(width: 300, height: 200))
+        #expect(size.width > 300)
+    }
+
+    @Test("清理窗口在最小尺寸内可以布局")
+    func cleanupFits() {
+        let size = measure(CleanupWindow().environment(makeModel()), size: CGSize(width: 640, height: 520))
+        #expect(size.width <= 640)
+        #expect(size.height <= 520)
     }
 
     @Test("整理窗口在最小尺寸内可以布局")

@@ -100,6 +100,12 @@ struct DirectoryGrant: Identifiable, Hashable, Sendable, Codable {
     var createdAt: Date
     var lastVerifiedAt: Date?
     var status: GrantStatus
+    /// 分类文件夹用哪种语言命名（授权时定下，之后不变）。旧版本的授权没有这个字段 → 简体中文。
+    var folderLanguage: FolderNaming.Language?
+
+    var folderNaming: FolderNaming {
+        folderLanguage.map(FolderNaming.init(language:)) ?? .legacy
+    }
 
     init(
         id: UUID = UUID(),
@@ -108,7 +114,8 @@ struct DirectoryGrant: Identifiable, Hashable, Sendable, Codable {
         rootIdentity: FileIdentity? = nil,
         createdAt: Date,
         lastVerifiedAt: Date? = nil,
-        status: GrantStatus = .active
+        status: GrantStatus = .active,
+        folderLanguage: FolderNaming.Language? = nil
     ) {
         self.id = id
         self.bookmark = bookmark
@@ -117,6 +124,7 @@ struct DirectoryGrant: Identifiable, Hashable, Sendable, Codable {
         self.createdAt = createdAt
         self.lastVerifiedAt = lastVerifiedAt
         self.status = status
+        self.folderLanguage = folderLanguage
     }
 }
 
@@ -159,16 +167,16 @@ enum SkipReason: String, Sendable, Codable, CaseIterable {
 
     var localizedDescription: String {
         switch self {
-        case .hidden: "隐藏项目"
-        case .directory: "文件夹"
-        case .package: "应用包或文稿包"
-        case .symbolicLink: "符号链接"
-        case .temporaryDownload: "下载中的临时文件"
-        case .cloudPlaceholder: "云端占位项（不会自动下载）"
-        case .unreadable: "无法读取"
-        case .unstable: "状态仍在变化，下次再检查"
-        case .archiveFolder: "Tidy Mac 归档目录"
-        case .other: "其他不支持的项目"
+        case .hidden: String(localized: "隐藏项目")
+        case .directory: String(localized: "文件夹", comment: "Skip reason: the item is a folder")
+        case .package: String(localized: "应用包或文稿包")
+        case .symbolicLink: String(localized: "符号链接")
+        case .temporaryDownload: String(localized: "下载中的临时文件")
+        case .cloudPlaceholder: String(localized: "云端占位项（不会自动下载）")
+        case .unreadable: String(localized: "无法读取")
+        case .unstable: String(localized: "状态仍在变化，下次再检查")
+        case .archiveFolder: String(localized: "Tidy Mac 归档目录")
+        case .other: String(localized: "其他不支持的项目")
         }
     }
 }
@@ -184,7 +192,10 @@ struct SkippedItem: Identifiable, Hashable, Sendable, Codable {
 
 enum FolderArchive {
     static let categoryID = "folders"
-    static let directoryName = "文件夹"
+    /// 磁盘目录名：随当前授权目录固定的命名语言（见 `FolderNaming`）。
+    static var directoryName: String { FolderNaming.current.folderArchiveDirectoryName }
+    /// 「文件夹」分类的界面显示名（磁盘目录名见 `directoryName`）。
+    static var displayName: String { String(localized: "文件夹", comment: "Category name: top-level folders filed by the user") }
 }
 
 /// 顶层普通文件夹的只读快照。

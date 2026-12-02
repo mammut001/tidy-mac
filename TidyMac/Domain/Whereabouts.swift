@@ -27,10 +27,10 @@ struct MoveEvent: Identifiable, Equatable, Sendable {
     /// 给人看的去处，例如「文档」「废纸篓」「下载（原位置）」。
     func destinationLabel(rootName: String) -> String {
         switch action {
-        case .trash: return "废纸篓"
+        case .trash: return String(localized: "废纸篓", comment: "Destination label: the system Trash")
         case .restore, .restoreFromTrash:
             let folder = destinationFolder
-            return folder.isEmpty ? "\(rootName)（原位置）" : folder
+            return folder.isEmpty ? String(localized: "\(rootName)（原位置）", comment: "Destination label: %@ is the authorized folder name, e.g. Downloads") : folder
         case .archive:
             let folder = destinationFolder
             return folder.isEmpty ? rootName : folder
@@ -39,7 +39,7 @@ struct MoveEvent: Identifiable, Equatable, Sendable {
 
     /// 完整的面包屑，例如「下载 › 文档 › 报告.pdf」。
     func breadcrumb(rootName: String) -> [String] {
-        guard let toRelativePath else { return ["废纸篓", displayName] }
+        guard let toRelativePath else { return [String(localized: "废纸篓", comment: "Destination label: the system Trash"), displayName] }
         return [rootName] + toRelativePath.split(separator: "/").map(String.init)
     }
 
@@ -93,13 +93,26 @@ struct MoveBatch: Identifiable, Equatable, Sendable {
     /// 一句话标题，例如「自动整理了 3 个文件」。
     var title: String {
         let count = moves.count
-        let verb: String
+        let isItems = moves.allSatisfy { $0.kind == nil && $0.action == .archive }
         switch moves.first?.action {
-        case .trash: verb = "移到废纸篓"
-        case .restore, .restoreFromTrash: verb = "放回原位"
-        default: verb = origin == .autoSort ? "自动整理" : "整理"
+        case .trash:
+            return isItems
+                ? String(localized: "移到废纸篓了 \(count) 个项目")
+                : String(localized: "移到废纸篓了 \(count) 个文件")
+        case .restore, .restoreFromTrash:
+            return isItems
+                ? String(localized: "放回原位了 \(count) 个项目")
+                : String(localized: "放回原位了 \(count) 个文件")
+        default:
+            if origin == .autoSort {
+                return isItems
+                    ? String(localized: "自动整理了 \(count) 个项目")
+                    : String(localized: "自动整理了 \(count) 个文件")
+            }
+            return isItems
+                ? String(localized: "整理了 \(count) 个项目")
+                : String(localized: "整理了 \(count) 个文件")
         }
-        return "\(verb)了 \(count) 个\(moves.allSatisfy { $0.kind == nil && $0.action == .archive } ? "项目" : "文件")"
     }
 
     /// 从执行完的计划里取出成功的条目。没有成功的条目时返回 nil（不打扰用户）。
@@ -246,7 +259,7 @@ enum Whereabouts {
         routes.append(Route(
             id: "sensitive",
             source: .sensitive,
-            matches: "文件名像证件、签证、私钥、密码导出",
+            matches: String(localized: "文件名像证件、签证、私钥、密码导出"),
             folder: FileKind.safeBox.directoryName,
             systemImage: FileKind.safeBox.systemImage
         ))
@@ -269,7 +282,7 @@ enum Whereabouts {
         routes.append(Route(
             id: "stays",
             source: .stays,
-            matches: "认不出类型的、文件夹、还在下载的",
+            matches: String(localized: "认不出类型的、文件夹、还在下载的"),
             folder: nil,
             systemImage: FileKind.unsorted.systemImage
         ))
@@ -288,6 +301,6 @@ enum Whereabouts {
     static func examples(for kind: FileKind, all: Set<String>) -> String {
         let featured = (featuredExtensions[kind] ?? []).map { ".\($0)" }
         let head = featured.prefix(5).joined(separator: " ")
-        return all.count > featured.count ? "\(head) 等 \(all.count) 种" : head
+        return all.count > featured.count ? String(localized: "\(head) 等 \(all.count) 种", comment: "%@ is a few example file extensions, %lld the total number of extensions") : head
     }
 }

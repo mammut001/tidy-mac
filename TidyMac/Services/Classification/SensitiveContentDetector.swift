@@ -35,15 +35,15 @@ enum SensitiveContentDetector {
         /// 给用户看的一句话依据。不含原文片段。
         var description: String {
             switch self {
-            case .sshPrivateKey: "包含 SSH 私钥"
-            case .pgpPrivateKey: "包含 PGP 私钥"
-            case .certificateBundle: "包含证书或密钥文件"
-            case .cloudCredential: "包含云服务访问凭证"
-            case .passwordExport: "包含导出的密码或其他登录凭证"
-            case .identityDocument: "看起来是身份或证件文件"
-            case .financialRecord: "包含银行或支付记录"
-            case .visaOrImmigration: "看起来是签证或出入境材料"
-            case .medicalRecord: "看起来是医疗记录"
+            case .sshPrivateKey: String(localized: "包含 SSH 私钥")
+            case .pgpPrivateKey: String(localized: "包含 PGP 私钥")
+            case .certificateBundle: String(localized: "包含证书或密钥文件")
+            case .cloudCredential: String(localized: "包含云服务访问凭证")
+            case .passwordExport: String(localized: "包含导出的密码或其他登录凭证")
+            case .identityDocument: String(localized: "看起来是身份或证件文件")
+            case .financialRecord: String(localized: "包含银行或支付记录")
+            case .visaOrImmigration: String(localized: "看起来是签证或出入境材料")
+            case .medicalRecord: String(localized: "看起来是医疗记录")
             }
         }
 
@@ -95,7 +95,7 @@ enum SensitiveContentDetector {
     private static let referenceTokens: Set<String> = [
         "guide", "template", "sample", "example", "tutorial", "demo", "howto",
     ]
-    private static let referenceSubstrings: [String] = ["攻略", "指南", "模板", "示例", "教程", "说明书"]
+    private static let referenceSubstrings: [String] = ["攻略", "指南", "模板", "示例", "教程", "说明书"] // l10n:data
 
     // 以下关键词都以小写、已分词的形式给出。
 
@@ -128,8 +128,8 @@ enum SensitiveContentDetector {
     private static let passwordTokens: Set<String> = [
         "password", "passwords", "1password", "lastpass", "bitwarden", "keychain",
     ]
-    private static let passwordSubstrings: [String] = ["密码"]
-    private static let passwordFalseFriends: [String] = ["密码学"]
+    private static let passwordSubstrings: [String] = ["密码"] // l10n:data
+    private static let passwordFalseFriends: [String] = ["密码学"] // l10n:data
 
     private static let credentialTokens: Set<String> = ["credentials", "credential", "accesskey", "secrets"]
 
@@ -138,25 +138,27 @@ enum SensitiveContentDetector {
         ["id", "card"], ["driver", "license"], ["driving", "licence"],
         ["birth", "certificate"], ["marriage", "certificate"],
     ]
-    private static let identitySubstrings: [String] = ["护照", "身份证", "驾照", "出生证明", "结婚证"]
+    private static let identitySubstrings: [String] = ["护照", "身份证", "驾照", "出生证明", "结婚证"] // l10n:data
 
     private static let immigrationTokens: Set<String> = ["visa", "ds160", "sevis"]
     private static let immigrationPhrases: [[String]] = [
         ["ds", "160"], ["i", "20"], ["study", "permit"], ["work", "permit"],
         ["cas", "letter"], ["employment", "letter"],
     ]
+    // l10n:data-begin
     private static let immigrationSubstrings: [String] = [
         "签证", "出入境", "行程单", "学签", "工签", "在职证明", "录取通知",
     ]
+    // l10n:data-end
 
     private static let financialTokens: Set<String> = ["w2", "t4", "payslip", "paystub"]
     private static let financialPhrases: [[String]] = [
         ["w", "2"], ["bank", "statement"], ["tax", "return"], ["payment", "record"],
     ]
-    private static let financialSubstrings: [String] = ["对账单", "银行流水", "支付交易", "工资单", "报税"]
+    private static let financialSubstrings: [String] = ["对账单", "银行流水", "支付交易", "工资单", "报税"] // l10n:data
 
     private static let medicalPhrases: [[String]] = [["medical", "record"]]
-    private static let medicalSubstrings: [String] = ["病历", "诊断证明"]
+    private static let medicalSubstrings: [String] = ["病历", "诊断证明"] // l10n:data
 
     // MARK: 内容特征
 

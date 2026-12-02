@@ -162,9 +162,9 @@ extension SuggestionKind {
 
     var groupTitle: String {
         switch self {
-        case .needsReview: "需要你判断"
-        case .reviewTemporary: "安装包与压缩包"
-        case .archive: "建议归档的资料"
+        case .needsReview: String(localized: "需要你判断")
+        case .reviewTemporary: String(localized: "安装包与压缩包")
+        case .archive: String(localized: "建议归档的资料")
         }
     }
 }

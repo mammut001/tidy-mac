@@ -92,6 +92,12 @@ schemes:
     test:
       config: Debug
       gatherCoverageData: false
+      # 断言里写的是中文原文：测试固定用简体中文跑，结果不随这台 Mac 的系统语言变化。
+      # 语言作为启动参数传给测试宿主（参数域优先级最高）；其他语言的快照由
+      # scripts/l10n-snapshots.sh 临时改写这个参数（见 docs/LOCALIZATION.md）。
+      commandLineArguments:
+        "-AppleLanguages (zh-Hans)": true
+        "-AppleLocale zh_CN": true
       targets:
         - TidyMacTests
     profile:

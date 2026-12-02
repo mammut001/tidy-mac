@@ -6,21 +6,41 @@ import Foundation
 struct ArchiveCategory: Identifiable, Hashable, Sendable, Codable {
     /// 稳定的机器 ID，模型输出必须落在这里列出的 ID 上。
     let id: String
+    /// 归档子目录名（磁盘上的文件夹名，不随界面语言变化）。
+    let directoryName: String
+    /// 界面显示名（随界面语言本地化）。
     let displayName: String
-
-    /// 归档子目录名。第一版固定为类别显示名。
-    var directoryName: String { displayName }
 }
 
 enum ArchiveCategories {
     /// 授权目录内唯一的归档根目录名。
-    static let archiveRootName = "已归档"
+    static let archiveRootName = "已归档" // l10n:data
 
-    static let receipts = ArchiveCategory(id: "receipts", displayName: "票据")
-    static let research = ArchiveCategory(id: "research", displayName: "研究资料")
-    static let work = ArchiveCategory(id: "work", displayName: "工作文档")
-    static let images = ArchiveCategory(id: "images", displayName: "图片")
-    static let other = ArchiveCategory(id: "other", displayName: "其他")
+    static let receipts = ArchiveCategory(
+        id: "receipts",
+        directoryName: "票据", // l10n:data
+        displayName: String(localized: "票据", comment: "Archive category: receipts and invoices")
+    )
+    static let research = ArchiveCategory(
+        id: "research",
+        directoryName: "研究资料", // l10n:data
+        displayName: String(localized: "研究资料", comment: "Archive category: research material")
+    )
+    static let work = ArchiveCategory(
+        id: "work",
+        directoryName: "工作文档", // l10n:data
+        displayName: String(localized: "工作文档", comment: "Archive category: work documents")
+    )
+    static let images = ArchiveCategory(
+        id: "images",
+        directoryName: "图片", // l10n:data
+        displayName: String(localized: "图片", comment: "Archive category: images")
+    )
+    static let other = ArchiveCategory(
+        id: "other",
+        directoryName: "其他", // l10n:data
+        displayName: String(localized: "其他", comment: "Archive category: other")
+    )
 
     static let all: [ArchiveCategory] = [receipts, research, work, images, other]
 
@@ -49,7 +69,7 @@ enum ArchiveCategories {
             return kind.displayName
         }
         if categoryID == FolderArchive.categoryID {
-            return FolderArchive.directoryName
+            return FolderArchive.displayName
         }
         if let legacy = category(id: categoryID) {
             return legacy.displayName
@@ -171,8 +191,8 @@ enum PreferenceCondition: Hashable, Sendable, Codable {
 
     var localizedDescription: String {
         switch self {
-        case let .fileExtension(ext): "扩展名为 .\(ext)"
-        case let .uniformType(identifier): "文件类型为 \(identifier)"
+        case let .fileExtension(ext): String(localized: "扩展名为 .\(ext)")
+        case let .uniformType(identifier): String(localized: "文件类型为 \(identifier)")
         }
     }
 }

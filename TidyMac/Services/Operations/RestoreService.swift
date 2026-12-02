@@ -64,7 +64,7 @@ actor RestoreService {
                     displayName: record.originalDisplayName,
                     currentRelativePath: record.currentRelativePath ?? record.originalRelativePath,
                     originalRelativePath: record.originalRelativePath,
-                    availability: .unavailable(reason: "目录授权已移除")
+                    availability: .unavailable(reason: String(localized: "目录授权已移除"))
                 ))
                 continue
             }
@@ -118,7 +118,7 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: currentPath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: "这是恢复记录，不需要再次恢复")
+                availability: .unavailable(reason: String(localized: "这是恢复记录，不需要再次恢复"))
             )
         }
 
@@ -129,7 +129,7 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: currentPath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: "这份文件已经恢复过")
+                availability: .unavailable(reason: String(localized: "这份文件已经恢复过"))
             )
         }
 
@@ -143,7 +143,7 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: currentPath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: "没有记录归档后的位置")
+                availability: .unavailable(reason: String(localized: "没有记录归档后的位置"))
             )
         }
 
@@ -153,7 +153,7 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: currentPath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: "需要重新授权目录")
+                availability: .unavailable(reason: String(localized: "需要重新授权目录"))
             )
         }
 
@@ -166,7 +166,7 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: currentPath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: "文件已不在原归档位置")
+                availability: .unavailable(reason: String(localized: "文件已不在原归档位置"))
             )
         }
 
@@ -176,7 +176,7 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: currentPath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: "原位置不在授权范围内")
+                availability: .unavailable(reason: String(localized: "原位置不在授权范围内"))
             )
         }
 
@@ -186,7 +186,7 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: currentPath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: "原位置已有同名文件，不会覆盖")
+                availability: .unavailable(reason: String(localized: "原位置已有同名文件，不会覆盖"))
             )
         }
 
@@ -201,13 +201,13 @@ actor RestoreService {
             let reason: String
             switch issue {
             case .sourceChanged:
-                reason = "归档位置的文件已被替换或外部改动，不是当初归档的那一份，请在 Finder 中处理"
+                reason = String(localized: "归档位置的文件已被替换或外部改动，不是当初归档的那一份，请在 Finder 中处理")
             case .notRegularFile:
-                reason = "归档位置已不是普通文件"
+                reason = String(localized: "归档位置已不是普通文件")
             case .sourceMissing:
-                reason = "文件已不在原归档位置"
+                reason = String(localized: "文件已不在原归档位置")
             default:
-                reason = "无法确认文件身份"
+                reason = String(localized: "无法确认文件身份")
             }
             return RestoreCandidate(
                 record: record,
@@ -244,7 +244,7 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: record.resultingTrashPath ?? record.originalRelativePath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: "没有记录到可访问的废纸篓位置，请在 Finder 中恢复")
+                availability: .unavailable(reason: String(localized: "没有记录到可访问的废纸篓位置，请在 Finder 中恢复"))
             )
         }
 
@@ -267,7 +267,7 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: record.resultingTrashPath ?? record.originalRelativePath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: "废纸篓中已找不到这个文件（可能已清空）")
+                availability: .unavailable(reason: String(localized: "废纸篓中已找不到这个文件（可能已清空）"))
             )
         }
 
@@ -277,7 +277,7 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: record.resultingTrashPath ?? record.originalRelativePath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: "废纸篓里这个位置已是另一个同名文件，原文件可能已被清空")
+                availability: .unavailable(reason: String(localized: "废纸篓里这个位置已是另一个同名文件，原文件可能已被清空"))
             )
         }
 
@@ -289,7 +289,7 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: record.resultingTrashPath ?? record.originalRelativePath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: "文件已不在废纸篓中")
+                availability: .unavailable(reason: String(localized: "文件已不在废纸篓中"))
             )
         }
 
@@ -299,7 +299,7 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: record.resultingTrashPath ?? record.originalRelativePath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: "需要重新授权目录")
+                availability: .unavailable(reason: String(localized: "需要重新授权目录"))
             )
         }
 
@@ -312,7 +312,7 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: record.resultingTrashPath ?? record.originalRelativePath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: "原位置不在授权范围内")
+                availability: .unavailable(reason: String(localized: "原位置不在授权范围内"))
             )
         }
 
@@ -322,7 +322,7 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: record.resultingTrashPath ?? record.originalRelativePath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: "原位置已有同名文件，不会覆盖")
+                availability: .unavailable(reason: String(localized: "原位置已有同名文件，不会覆盖"))
             )
         }
 

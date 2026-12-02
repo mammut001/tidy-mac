@@ -83,8 +83,8 @@ struct MenuBarPanel: View {
             }
             .buttonStyle(.borderless)
             .disabled(model.grant == nil)
-            .accessibilityLabel(model.settings.isPaused ? "恢复持续维护" : "暂停持续维护")
-            .help(model.grant == nil ? "先选择要整理的目录" : (model.settings.isPaused ? "恢复扫描、监视与提醒" : "停止扫描、监视与提醒"))
+            .accessibilityLabel(model.settings.isPaused ? String(localized: "恢复持续维护") : String(localized: "暂停持续维护"))
+            .help(model.grant == nil ? String(localized: "先选择要整理的目录") : (model.settings.isPaused ? String(localized: "恢复扫描、监视与提醒") : String(localized: "停止扫描、监视与提醒")))
 
             Button {
                 openSettings()
@@ -104,6 +104,30 @@ struct MenuBarPanel: View {
     /// 定时检查发现的更新：菜单栏应用里 Sparkle 的窗口会被压在别的 app 后面，
     /// 所以先在这里显示一行，点它再把更新窗口带到前台（安装 → 重启）。
     @ViewBuilder private var updateReminder: some View {
+        if let version = updates.justUpdatedVersion {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.seal.fill")
+                Text("已自动更新到 \(version)")
+                    .fontWeight(.semibold)
+                Spacer(minLength: 6)
+                Button {
+                    updates.dismissJustUpdated()
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(String(localized: "关闭提示"))
+            }
+            .font(.caption)
+            .foregroundStyle(.tint)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(TidyPalette.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
+            Divider()
+        }
         if let version = updates.pendingUpdateVersion {
             Button {
                 dismiss()
@@ -167,7 +191,7 @@ struct MenuBarPanel: View {
             HStack {
                 ProgressView()
                     .controlSize(.small)
-                Text(model.scanProgress > 0 ? "已发现 \(model.scanProgress) 个文件" : "正在读取目录…")
+                Text(model.scanProgress > 0 ? String(localized: "已发现 \(model.scanProgress) 个文件") : String(localized: "正在读取目录…"))
                     .font(.callout)
                     .tidyNumeric(model.scanProgress)
             }
@@ -286,7 +310,7 @@ struct MenuBarPanel: View {
                             Text("自动整理")
                                 .font(.callout)
                                 .fontWeight(.medium)
-                            Text(model.isAutoSortActive ? "已开启" : "已关闭")
+                            Text(model.isAutoSortActive ? String(localized: "已开启", comment: "auto-sort status: on") : String(localized: "已关闭", comment: "auto-sort status: off"))
                                 .font(.caption)
                                 .foregroundStyle(model.isAutoSortActive ? .secondary : .tertiary)
                         }
@@ -345,7 +369,7 @@ struct MenuBarPanel: View {
                             .foregroundStyle(.tint)
                             .fixedSize()
                         Spacer(minLength: 2)
-                        Text(next.eta.map { Self.dueText($0) } ?? "马上")
+                        Text(next.eta.map { Self.dueText($0) } ?? String(localized: "马上", comment: "ETA: right away"))
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                             .fixedSize()
@@ -394,29 +418,29 @@ struct MenuBarPanel: View {
     /// 回答「为什么这些文件还没动」：开没开、什么时候整理、哪些不会整理。
     private var autoSortStatusText: String {
         guard model.grant != nil else {
-            return "先选择目录，之后可随时开启自动整理。"
+            return String(localized: "先选择目录，之后可随时开启自动整理。")
         }
         if model.settings.isPaused {
-            return "暂停期间不整理；继续后会自动补做。"
+            return String(localized: "暂停期间不整理；继续后会自动补做。")
         }
         guard model.isAutoSortActive else {
-            return "未开启。开启后，新下载的文件过一段时间会按类型自动归位。"
+            return String(localized: "未开启。开启后，新下载的文件过一段时间会按类型自动归位。")
         }
         let delay = AppSettings.delayText(minutes: model.settings.autoSortDelayMinutes)
-        var text = "文件最后修改、且进入目录都超过 \(delay)后按类型归位，只移动不删除。"
+        var sentences = [String(localized: "文件最后修改、且进入目录都超过 \(delay)后按类型归位，只移动不删除。")]
         let preview = model.autoSortPreview
         if preview.waitingCount > 0, let next = preview.nextEligibleAt {
-            text += "还有 \(preview.waitingCount) 个在等，最早 \(Self.dueText(next)) 到点。"
+            sentences.append(String(localized: "还有 \(preview.waitingCount) 个在等，最早 \(Self.dueText(next)) 到点。"))
         }
         if preview.heldBackCount > 0 {
-            text += "\(preview.heldBackCount) 个认不出类型或已保留，不会自动整理。"
+            sentences.append(String(localized: "\(preview.heldBackCount) 个认不出类型或已保留，不会自动整理。"))
         }
         // 自动整理只处理顶层文件：顶层文件夹会一直留着，如实说出来，免得以为它坏了。
         let folders = model.topLevelFolderNames.count
         if folders > 0 {
-            text += "顶层另有 \(folders) 个文件夹，可在整理窗口手动处理。"
+            sentences.append(String(localized: "顶层另有 \(folders) 个文件夹，可在整理窗口手动处理。"))
         }
-        return text
+        return LocalizedText.sentences(sentences)
     }
 
     /// 到点时间：今天只写时刻；不是今天要带上日期，否则 6 小时、24 小时的等待
@@ -426,7 +450,7 @@ struct MenuBarPanel: View {
         if calendar.isDate(date, inSameDayAs: now) { return time }
         if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
            calendar.isDate(date, inSameDayAs: tomorrow) {
-            return "明天 \(time)"
+            return String(localized: "明天 \(time)", comment: "due time tomorrow; %@ is a clock time")
         }
         let day = date.formatted(.dateTime.month().day())
         return "\(day) \(time)"
@@ -436,8 +460,8 @@ struct MenuBarPanel: View {
         let detail = summary.byKind
             .sorted { $0.value > $1.value }
             .map { "\($0.key) \($0.value)" }
-            .joined(separator: "、")
-        return detail.isEmpty ? "" : "（\(detail)）"
+            .joined(separator: String(localized: "、", comment: "list separator"))
+        return detail.isEmpty ? "" : String(localized: "（\(detail)）", comment: "parenthesized per-category counts after the last sort summary")
     }
 
     // MARK: 最近整理
@@ -551,6 +575,19 @@ struct MenuBarPanel: View {
                     .font(.caption)
                     .disabled(model.records.isEmpty)
 
+                Text("·")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+
+                Button("清理…") {
+                    openWindow(id: WindowID.cleanup)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .disabled(model.grant == nil)
+                .help("找出重复的副本、已装好的安装包、已解压的压缩包和下载残余，确认后移到废纸篓")
+
                 Spacer()
 
                 Button {
@@ -631,4 +668,5 @@ enum WindowID {
     static let settings = "settings"
     static let help = "help"
     static let whereabouts = "whereabouts"
+    static let cleanup = "cleanup"
 }

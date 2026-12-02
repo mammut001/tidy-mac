@@ -9,9 +9,9 @@ struct SettingsWindow: View {
 
         var title: String {
             switch self {
-            case .general: "通用"
-            case .preferences: "偏好规则"
-            case .privacy: "数据与隐私"
+            case .general: String(localized: "通用", comment: "settings tab title")
+            case .preferences: String(localized: "偏好规则", comment: "settings tab title")
+            case .privacy: String(localized: "数据与隐私", comment: "settings tab title")
             }
         }
 
@@ -25,9 +25,9 @@ struct SettingsWindow: View {
 
         var subtitle: String {
             switch self {
-            case .general: "选择整理目录，按你的节奏运行。"
-            case .preferences: "让相同类型的文件，每次都去对的地方。"
-            case .privacy: "文件与分类留在本机，你始终拥有控制权。"
+            case .general: String(localized: "选择整理目录，按你的节奏运行。")
+            case .preferences: String(localized: "让相同类型的文件，每次都去对的地方。")
+            case .privacy: String(localized: "文件与分类留在本机，你始终拥有控制权。")
             }
         }
     }
@@ -157,7 +157,7 @@ struct SettingsWindow: View {
                     let detail = summary.byKind
                         .sorted { $0.value > $1.value }
                         .map { "\($0.key) \($0.value)" }
-                        .joined(separator: "、")
+                        .joined(separator: String(localized: "、", comment: "list separator"))
                     Text("上次整理：\(summary.movedCount) 个文件（\(detail)）")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -196,6 +196,8 @@ struct SettingsWindow: View {
                 }
             }
 
+            InterfaceLanguageSection()
+
             Section("运行") {
                 Toggle("暂停新的扫描与提醒", isOn: Binding(
                     get: { model.settings.isPaused },
@@ -231,9 +233,9 @@ struct SettingsWindow: View {
             }
 
             Section("时间设置") {
-                LabeledContent("这次保留", value: "\(model.thresholds.keepSuppressionDays) 天")
-                LabeledContent("新文件缓冲", value: "\(model.thresholds.newFileBufferDays) 天")
-                LabeledContent("稍后提醒预设", value: model.thresholds.snoozePresets.map { "\($0) 天" }.joined(separator: "、"))
+                LabeledContent("这次保留", value: String(localized: "\(model.thresholds.keepSuppressionDays) 天", comment: "number of days"))
+                LabeledContent("新文件缓冲", value: String(localized: "\(model.thresholds.newFileBufferDays) 天", comment: "number of days"))
+                LabeledContent("稍后提醒预设", value: model.thresholds.snoozePresets.map { String(localized: "\($0) 天", comment: "number of days") }.joined(separator: String(localized: "、", comment: "list separator")))
             }
         }
         .formStyle(.grouped)
@@ -334,14 +336,14 @@ struct SettingsWindow: View {
     private var privacyTab: some View {
         Form {
             Section("本地内容分析") {
-                Toggle("用本机 AI 分析文本与 PDF，提供归档建议", isOn: Binding(
+                Toggle("用本机 AI 分析文档内容，提供归档建议", isOn: Binding(
                     get: { model.settings.contentAnalysisEnabled },
                     set: { value in
                         Task { await model.setContentAnalysisEnabled(value) }
                     }
                 ))
 
-                Text("仅在已授权的目录内按需读取支持的 txt／md／文字型 PDF。内容不上传，也不联网。")
+                Text("仅在已授权的目录内按需读取 txt、md、文字型 PDF、Word（doc／docx）、RTF、OpenDocument（odt）和 Pages 文稿的文字。内容不上传，也不联网。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -462,9 +464,9 @@ private struct PreferenceRuleRow: View {
     private var targetDescription: String {
         let name = ArchiveCategories.displayName(for: rule.targetCategoryID)
         if FileKind.from(categoryID: rule.targetCategoryID)?.isAutoMovable == true {
-            return "归档到「\(name)」（同时用于自动整理）"
+            return String(localized: "归档到「\(name)」（同时用于自动整理）")
         }
-        return "归档到「\(name)」"
+        return String(localized: "归档到「\(name)」")
     }
 }
 
@@ -476,9 +478,18 @@ private struct UpdateSettingsSection: View {
         Section("更新") {
             if updates.isActive {
                 Toggle("自动检查更新", isOn: $updates.automaticallyChecksForUpdates)
-                Text("每天最多检查一次。发现新版本时，菜单栏面板顶部会出现一行提示；只有你点「安装」才会更新，不会静默安装。")
+                Toggle("自动下载并安装更新", isOn: $updates.automaticallyDownloadsUpdates)
+                    .disabled(!updates.automaticallyChecksForUpdates)
+                Text(updates.automaticallyDownloadsUpdates && updates.automaticallyChecksForUpdates
+                     ? String(localized: "每 6 小时检查一次。新版本在后台下载，等 Tidy Mac 空闲（没有在整理文件、没有打开的窗口）时安装并重新打开。")
+                     : String(localized: "每 6 小时检查一次。发现新版本时，菜单栏面板顶部会出现一行提示；只有你点「更新」才会安装。"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if let staged = updates.stagedUpdateVersion {
+                    Text("Tidy Mac \(staged) 已下载，关闭窗口后会在空闲时安装。")
+                        .font(.caption)
+                        .foregroundStyle(.tint)
+                }
                 LabeledContent("上次检查", value: updates.formattedLastCheckDate)
                 HStack {
                     Button("立即检查更新…") { updates.checkForUpdates() }
@@ -489,6 +500,39 @@ private struct UpdateSettingsSection: View {
                 }
             } else {
                 Text("这是本机构建的试用版，没有带发布签名公钥，应用内更新未启用。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// 界面语言：跟随系统，或为 Tidy Mac 单独指定。重新启动后生效。
+private struct InterfaceLanguageSection: View {
+    @State private var selection = InterfaceLanguage.current()
+    /// 本次启动时实际生效的选择；和它不同说明需要重新启动。
+    @State private var launchedWith = InterfaceLanguage.current()
+
+    var body: some View {
+        Section("界面语言") {
+            Picker("语言", selection: $selection) {
+                ForEach(InterfaceLanguage.allCases) { language in
+                    Text(verbatim: language.nativeName).tag(language)
+                }
+            }
+            .onChange(of: selection) { _, value in InterfaceLanguage.select(value) }
+
+            if selection != launchedWith {
+                HStack {
+                    Text("重新启动 Tidy Mac 后生效。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("立即重新启动") { InterfaceLanguage.relaunch() }
+                        .controlSize(.small)
+                }
+            } else {
+                Text("磁盘上已有的分类文件夹名不会随界面语言改变。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

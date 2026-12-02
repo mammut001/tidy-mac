@@ -174,6 +174,34 @@ struct SnapshotTests {
         render(ResultSheet(outcome: outcome, rootName: "下载") {}, name: "result-sheet-dark", width: 520, dark: true)
     }
 
+    @Test("清理窗口：各类候选与敏感分组")
+    func cleanupWindow() async throws {
+        let directory = try TestDirectory(name: "snapshot-cleanup-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        func put(_ name: String, _ bytes: [UInt8], daysAgo: Double = 30) throws {
+            let url = directory.root.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(bytes).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-daysAgo * 86_400)], ofItemAtPath: url.path)
+        }
+        try put("季度报告.pdf", Array(repeating: 1, count: 2_400_000))
+        try put("季度报告 (1).pdf", Array(repeating: 1, count: 2_400_000))
+        try put("Xcode-Helper-2.1.dmg", Array(repeating: 2, count: 48_000_000))
+        try put("Safari-Ext.pkg", Array(repeating: 3, count: 5_000_000))
+        try put("设计稿.zip", TestZip.make([("设计稿/a.png", Array(repeating: 4, count: 1_000))]))
+        try put("设计稿/a.png", Array(repeating: 4, count: 1_000))
+        try put("movie.mp4.crdownload", Array(repeating: 5, count: 900_000), daysAgo: 6)
+        try put("空白.txt", [], daysAgo: 3)
+        try put("护照扫描.pdf", Array(repeating: 6, count: 300_000))
+        try put("护照扫描 (1).pdf", Array(repeating: 6, count: 300_000))
+
+        let model = makeModel(.default)
+        await model.authorize(url: directory.root)
+        await model.scanForCleanup()
+        render(CleanupWindow().environment(model), name: "cleanup-window", width: 760, height: 820)
+        render(CleanupWindow().environment(model), name: "cleanup-window-dark", width: 760, height: 820, dark: true)
+    }
+
     @Test("使用说明")
     func gettingStarted() {
         render(GettingStartedView(), name: "help", width: 580, height: 900)
