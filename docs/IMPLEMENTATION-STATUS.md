@@ -85,6 +85,15 @@ APP=~/Library/Developer/Xcode/DerivedData/TidyMac-*/Build/Products/Debug/TidyMac
 [6] 废纸篓恢复端到端：通过
 ```
 
+## 2026-12-02 自动更新：后台下载、空闲时安装
+
+- 默认开启「自动下载并安装更新」，每 6 小时检查一次（`SUAutomaticallyUpdate`、`SUScheduledCheckInterval = 21600`）。
+- Sparkle 下载好后默认要等应用退出才装，菜单栏应用几乎不退出；现在由 `UpdateController` 接手：
+  空闲（没有扫描、移动文件、清理检查，也没有打开的窗口，见 `UpdateInstallPolicy`）时立即安装并重新打开，否则每分钟再看。
+- 重新打开后菜单栏面板顶部显示「已自动更新到 X」；设置 › 通用 › 更新可关掉自动安装，回到「只提醒」。
+- 应用本体仍无网络权限，下载与安装走 Sparkle 的 XPC 服务；新增测试锁住 Info.plist 配置、安装时机与 entitlements。全量 **374 个测试通过**。
+- 已合并进 main，**未发布**。从 0.2.x 升级到这个版本仍需在提示里点一次「更新」（旧版是只提醒模式），之后就是自动的。
+
 ## 2026-12-02 清理（第一阶段：下载目录）
 
 分支 `feat/cleanup`（基于 `feat/i18n`）。菜单栏「清理…」、菜单「整理 › 清理…」（⌘4）打开清理窗口。思路参考 Mole（tw93/Mole，GPL-3.0）的 `mo installer` 与安全规则，代码全部自写。

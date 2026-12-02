@@ -248,3 +248,40 @@ struct WhereaboutsTests {
         #expect(UpdateFormatting.lastCheckDescription(date: now.addingTimeInterval(-7_200), now: now) == "2 小时前")
     }
 }
+
+@Suite("自动更新：安装时机与发布配置")
+struct AutoUpdatePolicyTests {
+    @Test func installsOnlyWhenIdleAndNoWindow() {
+        #expect(UpdateInstallPolicy.canInstallNow(isBusy: false, hasVisibleWindow: false))
+        #expect(!UpdateInstallPolicy.canInstallNow(isBusy: true, hasVisibleWindow: false), "正在扫描或移动文件时不能打断")
+        #expect(!UpdateInstallPolicy.canInstallNow(isBusy: false, hasVisibleWindow: true), "有打开的窗口时不能突然重启")
+    }
+
+    @Test func detectsJustUpdated() {
+        #expect(UpdateInstallPolicy.justUpdated(previous: "0.2.1", current: "0.3.0") == "0.3.0")
+        #expect(UpdateInstallPolicy.justUpdated(previous: nil, current: "0.3.0") == nil, "第一次运行不算更新")
+        #expect(UpdateInstallPolicy.justUpdated(previous: "0.3.0", current: "0.3.0") == nil)
+    }
+
+    @Test("Info.plist：默认自动下载安装、每 6 小时检查、更新走 Sparkle 的 XPC 服务")
+    func infoPlistEnablesAutomaticUpdates() throws {
+        let info = try #require(Bundle(for: AppModel.self).infoDictionary)
+        #expect(info["SUEnableAutomaticChecks"] as? Bool == true)
+        #expect(info["SUAutomaticallyUpdate"] as? Bool == true)
+        #expect(info["SUAllowsAutomaticUpdates"] as? Bool == true)
+        #expect((info["SUScheduledCheckInterval"] as? Int) == 21_600)
+        #expect(info["SUEnableDownloaderService"] as? Bool == true)
+        #expect(info["SUEnableInstallerLauncherService"] as? Bool == true)
+        #expect((info["SUFeedURL"] as? String)?.hasPrefix("https://") == true)
+    }
+
+    @Test("应用本体没有网络权限：下载只走 Sparkle 的下载服务")
+    func appHasNoNetworkEntitlement() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("TidyMac/Resources/TidyMac.entitlements")
+        let text = try String(contentsOf: url, encoding: .utf8)
+        #expect(text.contains("com.apple.security.app-sandbox"))
+        #expect(!text.contains("com.apple.security.network"))
+    }
+}

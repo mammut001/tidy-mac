@@ -104,6 +104,30 @@ struct MenuBarPanel: View {
     /// 定时检查发现的更新：菜单栏应用里 Sparkle 的窗口会被压在别的 app 后面，
     /// 所以先在这里显示一行，点它再把更新窗口带到前台（安装 → 重启）。
     @ViewBuilder private var updateReminder: some View {
+        if let version = updates.justUpdatedVersion {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.seal.fill")
+                Text("已自动更新到 \(version)")
+                    .fontWeight(.semibold)
+                Spacer(minLength: 6)
+                Button {
+                    updates.dismissJustUpdated()
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(String(localized: "关闭提示"))
+            }
+            .font(.caption)
+            .foregroundStyle(.tint)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(TidyPalette.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
+            Divider()
+        }
         if let version = updates.pendingUpdateVersion {
             Button {
                 dismiss()

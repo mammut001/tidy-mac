@@ -73,3 +73,20 @@ enum UpdateFormatting {
         }
     }
 }
+
+/// 自动更新什么时候真正安装。
+///
+/// Sparkle 在后台下载好更新后，默认要等应用退出才安装；菜单栏应用很少退出，等于永远装不上。
+/// 所以下载好以后我们主动安装（退出 → 替换 → 重新打开），但只在不打扰的时候：
+/// 没有在扫描或移动文件（移动到一半被打断会留下待核对项），也没有打开的窗口（你可能正在看、正在勾选）。
+enum UpdateInstallPolicy {
+    static func canInstallNow(isBusy: Bool, hasVisibleWindow: Bool) -> Bool {
+        !isBusy && !hasVisibleWindow
+    }
+
+    /// 上次运行的版本与这次不同：刚被更新过（第一次运行、或同一版本重开都不算）。
+    static func justUpdated(previous: String?, current: String?) -> String? {
+        guard let previous, let current, !previous.isEmpty, previous != current else { return nil }
+        return current
+    }
+}

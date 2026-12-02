@@ -2607,6 +2607,46 @@
         }
       }
     },
+    "Tidy Mac %@ 已下载，关闭窗口后会在空闲时安装。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@ is downloaded and will install when idle after you close the windows."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@ est téléchargé et s'installera quand l'app sera inactive, une fois les fenêtres fermées."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@ डाउनलोड हो गया है; विंडो बंद करने के बाद ख़ाली होने पर इंस्टॉल होगा।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@ をダウンロード済みです。ウインドウを閉じた後、アイドル時にインストールされます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@을(를) 내려받았습니다. 창을 닫으면 유휴 상태일 때 설치됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@ 已下载，关闭窗口后会在空闲时安装。"
+          }
+        }
+      }
+    },
     "Tidy Mac 仅手动整理": {
       "localizations": {
         "en": {
@@ -11359,6 +11399,46 @@
         }
       }
     },
+    "已自动更新到 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically updated to %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mis à jour automatiquement vers %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अपने आप %@ पर अपडेट हुआ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ に自動アップデートしました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@(으)로 자동 업데이트됨"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已自动更新到 %@"
+          }
+        }
+      }
+    },
     "已解压到「%@」": {
       "localizations": {
         "en": {
@@ -20052,6 +20132,86 @@
         }
       }
     },
+    "每 6 小时检查一次。发现新版本时，菜单栏面板顶部会出现一行提示；只有你点「更新」才会安装。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checks every 6 hours. When a new version is found, a line appears at the top of the menu bar panel; it only installs when you click Update."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifie toutes les 6 heures. Quand une nouvelle version est trouvée, une ligne apparaît en haut du panneau de la barre des menus ; elle ne s'installe que si vous cliquez sur Mettre à jour."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हर 6 घंटे में जाँचता है। नया वर्शन मिलने पर मेन्यू बार पैनल के ऊपर एक पंक्ति दिखती है; यह तभी इंस्टॉल होता है जब आप अपडेट पर क्लिक करें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "6 時間ごとに確認します。新しいバージョンが見つかると、メニューバーパネルの上部に通知が表示され、「アップデート」をクリックしたときだけインストールされます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "6시간마다 확인합니다. 새 버전이 있으면 메뉴 막대 패널 맨 위에 알림이 표시되며, ‘업데이트’를 눌러야 설치됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每 6 小时检查一次。发现新版本时，菜单栏面板顶部会出现一行提示；只有你点「更新」才会安装。"
+          }
+        }
+      }
+    },
+    "每 6 小时检查一次。新版本在后台下载，等 Tidy Mac 空闲（没有在整理文件、没有打开的窗口）时安装并重新打开。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checks every 6 hours. New versions download in the background and install when Tidy Mac is idle (not organizing files, no open windows), then it reopens."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifie toutes les 6 heures. Les nouvelles versions se téléchargent en arrière-plan et s'installent quand Tidy Mac est inactif (aucun rangement en cours, aucune fenêtre ouverte), puis l'app se rouvre."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हर 6 घंटे में जाँचता है। नए वर्शन बैकग्राउंड में डाउनलोड होते हैं और जब Tidy Mac ख़ाली हो (फ़ाइलें व्यवस्थित नहीं हो रहीं, कोई विंडो खुली नहीं) तब इंस्टॉल होकर फिर से खुलता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "6 時間ごとに確認します。新しいバージョンはバックグラウンドでダウンロードされ、Tidy Mac がアイドル状態（ファイルを整理中でなく、ウインドウが開いていない）のときにインストールして再起動します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "6시간마다 확인합니다. 새 버전은 백그라운드에서 내려받고, Tidy Mac이 유휴 상태일 때(파일 정리 중이 아니고 열린 창이 없을 때) 설치한 뒤 다시 엽니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每 6 小时检查一次。新版本在后台下载，等 Tidy Mac 空闲（没有在整理文件、没有打开的窗口）时安装并重新打开。"
+          }
+        }
+      }
+    },
     "每一次整理，都有迹可循": {
       "localizations": {
         "en": {
@@ -20128,46 +20288,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "每周摘要提醒"
-          }
-        }
-      }
-    },
-    "每天最多检查一次。发现新版本时，菜单栏面板顶部会出现一行提示；只有你点「安装」才会更新，不会静默安装。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Checks at most once a day. When a new version is available, a notice appears at the top of the menu bar panel. It updates only when you click “Install”, never silently."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vérification au plus une fois par jour. Lorsqu’une nouvelle version est disponible, une ligne apparaît en haut du panneau de la barre des menus ; la mise à jour n’a lieu que si vous cliquez sur « Installer », jamais en silence."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "दिन में अधिकतम एक बार जाँच होती है। नया संस्करण मिलने पर मेन्यू बार पैनल के ऊपर एक सूचना दिखती है; अपडेट तभी होगा जब आप “इंस्टॉल करें” पर क्लिक करेंगे, चुपचाप इंस्टॉल नहीं होगा।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "確認は 1 日に最大 1 回です。新しいバージョンが見つかると、メニューバーパネルの上部に通知が表示されます。「インストール」をクリックしたときだけアップデートされ、勝手にインストールされることはありません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "하루에 최대 한 번 확인합니다. 새 버전이 있으면 메뉴 막대 패널 상단에 안내가 표시되며, ‘설치’를 클릭해야만 업데이트됩니다. 몰래 설치하지 않습니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "每天最多检查一次。发现新版本时，菜单栏面板顶部会出现一行提示；只有你点「安装」才会更新，不会静默安装。"
           }
         }
       }
@@ -24388,6 +24508,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "自动"
+          }
+        }
+      }
+    },
+    "自动下载并安装更新": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically download and install updates"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Télécharger et installer automatiquement les mises à jour"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अपडेट अपने आप डाउनलोड और इंस्टॉल करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アップデートを自動的にダウンロードしてインストール"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "업데이트 자동으로 내려받고 설치"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动下载并安装更新"
           }
         }
       }

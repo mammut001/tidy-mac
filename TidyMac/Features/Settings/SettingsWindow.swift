@@ -478,9 +478,18 @@ private struct UpdateSettingsSection: View {
         Section("更新") {
             if updates.isActive {
                 Toggle("自动检查更新", isOn: $updates.automaticallyChecksForUpdates)
-                Text("每天最多检查一次。发现新版本时，菜单栏面板顶部会出现一行提示；只有你点「安装」才会更新，不会静默安装。")
+                Toggle("自动下载并安装更新", isOn: $updates.automaticallyDownloadsUpdates)
+                    .disabled(!updates.automaticallyChecksForUpdates)
+                Text(updates.automaticallyDownloadsUpdates && updates.automaticallyChecksForUpdates
+                     ? String(localized: "每 6 小时检查一次。新版本在后台下载，等 Tidy Mac 空闲（没有在整理文件、没有打开的窗口）时安装并重新打开。")
+                     : String(localized: "每 6 小时检查一次。发现新版本时，菜单栏面板顶部会出现一行提示；只有你点「更新」才会安装。"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if let staged = updates.stagedUpdateVersion {
+                    Text("Tidy Mac \(staged) 已下载，关闭窗口后会在空闲时安装。")
+                        .font(.caption)
+                        .foregroundStyle(.tint)
+                }
                 LabeledContent("上次检查", value: updates.formattedLastCheckDate)
                 HStack {
                     Button("立即检查更新…") { updates.checkForUpdates() }

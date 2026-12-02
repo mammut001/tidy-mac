@@ -61,6 +61,11 @@ struct TidyMacApp: App {
             automaticallyBootstrap: !AppDelegate.isProbe
         )
         _model = State(initialValue: appModel)
+        // 自动更新只在空闲时安装：正在扫描、移动文件或清理检查时不打断。
+        UpdateController.isAppBusy = { [weak appModel] in
+            guard let appModel else { return false }
+            return appModel.isScanning || appModel.isExecuting || appModel.isScanningCleanup
+        }
         if !AppDelegate.isProbe {
             BackgroundWake.start(for: appModel)
             // 整理搬动了文件：在屏幕右上角用动画告诉你搬去了哪（设置里可关）。
