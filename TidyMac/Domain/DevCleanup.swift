@@ -128,6 +128,14 @@ struct DevCleanupReport: Sendable, Equatable {
 /// 目录表。新增一项必须同时写测试：它会清理什么、绝不清理什么。
 enum DevTargetCatalog {
     static let xcodeBundleIDs = ["com.apple.dt.Xcode"]
+
+    /// 有桌面 App 的工具：它们的缓存在 App 运行时不能清理（规则 4）。命令行工具检测不到，靠最短闲置时间兜底。
+    static let desktopAppOwners: [DevTarget.Owner: String] = [
+        .xcode: "com.apple.dt.Xcode",
+        .claude: "com.anthropic.claudefordesktop",
+        .codex: "com.openai.codex",
+        .antigravity: "com.google.antigravity",
+    ]
     static let simulatorBundleIDs = ["com.apple.iphonesimulator"]
 
     // l10n:data-begin
@@ -194,12 +202,14 @@ enum DevTargetCatalog {
                   layout: .directory, owner: .claude, handling: .cleanable(preselect: true, minimumAge: 3_600),
                   runningAppBundleIDs: ["com.anthropic.claudefordesktop"]),
         DevTarget(id: "codex.logs", root: .codex, path: "logs", layout: .directory, owner: .codex,
-                  handling: .cleanable(preselect: true, minimumAge: 86_400)),
+                  handling: .cleanable(preselect: true, minimumAge: 86_400),
+                  runningAppBundleIDs: ["com.openai.codex"]),
         DevTarget(id: "codex.sessions", root: .codex, path: "sessions", layout: .directory, owner: .codex,
                   handling: .advisory(command: "kanjo disk clean")),
         DevTarget(id: "antigravity.cache", root: .gemini, path: ".",
                   layout: .matchingChildren(prefixes: ["antigravity", "gemini-cli"], subpath: "cache"),
-                  owner: .antigravity, handling: .cleanable(preselect: true, minimumAge: 3_600)),
+                  owner: .antigravity, handling: .cleanable(preselect: true, minimumAge: 3_600),
+                  runningAppBundleIDs: ["com.google.antigravity"]),
     ]
     // l10n:data-end
 }
