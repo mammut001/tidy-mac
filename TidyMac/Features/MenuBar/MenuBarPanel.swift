@@ -19,26 +19,27 @@ struct MenuBarPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Divider()
-            updateReminder
-
-            if model.grant == nil {
-                needsAuthorization
-            } else if model.isScanning {
-                scanningState
-            } else {
-                statusRows
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    updateReminder
+                    if model.grant == nil {
+                        needsAuthorization
+                    } else if model.isScanning {
+                        scanningState
+                    } else {
+                        statusRows
+                    }
+                    autoSortSection
+                    recentActivitySection
+                }
             }
-
-            Divider()
-            autoSortSection
-
-            Divider()
-            recentActivitySection
-
+            .frame(height: 350)
+            .scrollIndicators(.automatic)
             Divider()
             footer
         }
         .frame(width: 360)
+        .tidyAppearance()
     }
 
     // MARK: 头部
@@ -46,31 +47,28 @@ struct MenuBarPanel: View {
     private var header: some View {
         let iconState = MenuBarIconState.from(model)
         return HStack(spacing: 8) {
-            Image(systemName: iconState.systemImage)
-                .foregroundStyle(iconState.isWarning ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
-            Text("Tidy Mac")
-                .font(.headline)
-            Text(iconState.badgeText)
-                .font(.caption2)
-                .foregroundStyle(iconState.isWarning ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
-                .background(
-                    iconState.isWarning ? Color.orange.opacity(0.14) : Color.secondary.opacity(0.12),
-                    in: Capsule()
-                )
+            TidyIconTile(systemImage: "tray.and.arrow.down.fill", size: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Tidy Mac")
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                Text("让下载，各归其位")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
             Spacer()
+            TidyBadge(text: iconState.badgeText, color: iconState.isWarning ? .orange : TidyPalette.accent)
 
             // 暂停同时停止扫描、目录监视与提醒，必须走模型的 async 入口，
             // 不能只改设置字段（那样 FSEvents 仍在跑）。
             Button {
                 Task { await model.setPaused(!model.settings.isPaused) }
             } label: {
-                Text(model.settings.isPaused ? "继续" : "暂停")
+                Image(systemName: model.settings.isPaused ? "play.fill" : "pause.fill")
                     .font(.caption)
             }
             .buttonStyle(.borderless)
             .disabled(model.grant == nil)
+            .accessibilityLabel(model.settings.isPaused ? "恢复持续维护" : "暂停持续维护")
             .help(model.grant == nil ? "先选择要整理的目录" : (model.settings.isPaused ? "恢复扫描、监视与提醒" : "停止扫描、监视与提醒"))
 
             Button {
@@ -82,8 +80,8 @@ struct MenuBarPanel: View {
             .help("设置")
             .accessibilityLabel("打开设置")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
     }
 
     // MARK: 更新提醒
@@ -123,12 +121,11 @@ struct MenuBarPanel: View {
 
     private var needsAuthorization: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("先选一个目录。授权后会问你要不要开启自动整理。")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+            Text("从一个下载目录开始")
+                .font(.title3.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("只检查顶层文件；手动整理会先请你确认，自动整理需要你另外开启。")
+            Text("只检查顶层文件。手动整理先由你确认；自动整理需要另外开启，开启前会先预览。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -141,8 +138,9 @@ struct MenuBarPanel: View {
                     .frame(maxWidth: .infinity)
             }
             .controlSize(.large)
+            .buttonStyle(.borderedProminent)
         }
-        .padding(14)
+        .padding(16)
     }
 
     // MARK: 扫描中
@@ -190,22 +188,33 @@ struct MenuBarPanel: View {
 
             let overview = model.overview
             if overview.reviewable > 0 {
-                Text("有 \(overview.reviewable) 个下载项可以检查")
-                    .font(.callout)
-                    .fontWeight(.medium)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(overview.reviewable)")
+                        .font(.system(size: 32, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                    Text("个下载项可以检查")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             } else {
-                Text("暂时没有需要处理的项目")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                Label("暂时没有需要处理的项目", systemImage: "checkmark.circle")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(TidyPalette.accent)
+                    .padding(.vertical, 6)
             }
 
             Button {
                 openReviewWindow()
             } label: {
-                Text("查看整理建议")
-                    .frame(maxWidth: .infinity)
+                HStack {
+                    Text("查看整理建议")
+                    Spacer()
+                    Image(systemName: "arrow.right")
+                }
+                .frame(maxWidth: .infinity)
             }
             .controlSize(.large)
+            .buttonStyle(.borderedProminent)
             .disabled(model.grant == nil)
 
             if overview.hasAttentionItems {
@@ -214,8 +223,8 @@ struct MenuBarPanel: View {
                     .foregroundStyle(.orange)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
     }
 
     private var permissionWarning: some View {
@@ -327,8 +336,9 @@ struct MenuBarPanel: View {
                 .help("接下来会被自动整理的文件和它的去处")
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .tidyCard(padding: 12)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
     }
 
     /// 首次授权目录后问一次：选择之前不会移动任何文件。
@@ -354,9 +364,6 @@ struct MenuBarPanel: View {
             }
             .controlSize(.small)
         }
-        .padding(10)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
-        .padding(.bottom, 4)
     }
 
     /// 回答「为什么这些文件还没动」：开没开、什么时候整理、哪些不会整理。
@@ -430,20 +437,24 @@ struct MenuBarPanel: View {
             }
 
             if recentRows.isEmpty {
-                Text("还没有自动整理记录")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 2)
+                HStack(spacing: 8) {
+                    Image(systemName: "clock")
+                        .foregroundStyle(.tertiary)
+                    Text("整理后，文件去向会出现在这里")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 8)
             } else {
-                VStack(spacing: 4) {
+                VStack(spacing: 0) {
                     ForEach(recentRows) { row in
                         recentRow(row)
                     }
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 14)
     }
 
     /// 只取成功归档的记录：失败与跳过的条目留在「整理记录」里说明原因，
@@ -487,7 +498,7 @@ struct MenuBarPanel: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TidyActivityButtonStyle())
         .help("现在在：\(model.rootDisplayName)/\(row.relativePath)（点一下在 Finder 中选中）")
     }
 
@@ -522,7 +533,7 @@ struct MenuBarPanel: View {
                         ])
                     }
                 } label: {
-                    Text("打开下载目录")
+                    Text("打开整理目录")
                         .font(.caption)
                 }
                 .buttonStyle(.borderless)
@@ -537,7 +548,7 @@ struct MenuBarPanel: View {
                         .font(.caption)
                 }
                 .buttonStyle(.borderless)
-                .disabled(model.grant == nil || model.isScanning || model.settings.isPaused)
+                .disabled(model.grant == nil || model.isScanning || model.isExecuting || model.settings.isPaused)
 
                 Spacer()
 

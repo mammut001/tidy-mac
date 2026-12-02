@@ -1,6 +1,6 @@
 # 实施状态
 
-最后更新：2026-11-25（本次变更见下方「2026-11-25 体验与可用性优化」；之前的记录保留作历史）
+最后更新：2026-12-02（本次变更见下方「2026-12-02 原生 UI 统一与布局优化」；之前的记录保留作历史）
 
 ## 总体进度
 
@@ -27,11 +27,11 @@ xcodebuild -project TidyMac.xcodeproj -scheme TidyMac \
   -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test
 ```
 
-最近一次结果（2026-11-25）：
+最近一次结果（2026-12-02，最终源码全量隔离回归）：
 
 ```text
 ** TEST SUCCEEDED **
-✔ Test run with 299 tests in 31 suites passed after 64.498 seconds.
+✔ Test run with 313 tests in 33 suites passed after 64.909 seconds.
 ```
 
 测试宿主就是应用本体，现在由 `RuntimeEnvironment.isIsolated` 自动隔离（见下），跑测试不会碰真实状态与真实目录。要额外保险，可在命令前加 `TEST_RUNNER_TIDYMAC_STATE_DIR=<临时目录>`。
@@ -84,6 +84,25 @@ APP=~/Library/Developer/Xcode/DerivedData/TidyMac-*/Build/Products/Debug/TidyMac
 [5] 跨重启访问废纸篓位置：通过
 [6] 废纸篓恢复端到端：通过
 ```
+
+## 2026-12-02 原生 UI 统一与布局优化
+
+本次仅优化 SwiftUI 表现层与窗口尺寸，保留原有业务与安全门禁。改动保留在现有 `feat/updates-and-whereabouts` 分支的工作区，未提交、未推送、未发布。
+
+- 新增 `TidyMac/Features/TidyUI.swift`：自适应蓝绿色强调色、系统底色、统一图标块与卡片、标题、标签、侧栏选中态和悬停反馈；支持浅色、深色与减少动态效果设置。
+- 菜单栏：品牌头部、突出主要入口、自动整理独立卡片、近期去向行；头部和底部固定，中间内容滚动。真实 SwiftUI 布局测量在未授权、首次选择、立即整理、已有记录等状态均为 **360 × 468 pt**，低于 520 pt 上限。
+- 整理窗口：分类侧栏、项目数量和大小概览、系统文件图标、更清晰的文件行和右侧详情卡片；废纸篓入口仍只生成计划并请求确认。最小窗口为 960 × 600 pt，默认为 1,000 × 680 pt。
+- 设置：通用、偏好规则、数据与隐私改为侧栏导航；最小内容尺寸 760 × 600 pt，默认 800 × 660 pt，允许缩放；配置说明和确认逻辑完整保留。
+- 记录与去向：统一标题和卡片、改善行距与恢复按钮；长目录名标签中间截断、悬停查看全文。
+- 新增 `UIAppearanceTests`：浅色/深色、最小尺寸、长文件名和可选隔离样本渲染。相关 UI 与菜单栏尺寸复测 **9 个测试通过**；最终全量 **313 个测试、33 个套件通过**。
+
+验证记录：`build/UI-FINAL-TEST.log`、`build/UI-FOCUSED-TEST.log`、`build/UI-BUILD.log`、`build/UI-PREVIEW-BUILD.json`。`build/UI-Previews/` 的 PNG 均来自内存模型和临时「示例下载」目录，不是用户真实文件；样本目录在测试后删除。图像通过离屏 NSHostingView 渲染，没有操作真实应用窗口；真实菜单栏弹出、VoiceOver 和 macOS 26 真机兼容仍需试用确认。
+
+### 独立试用包
+
+打开 `build/Tidy Mac UI Preview.app`，或解压 `build/Tidy-Mac-UI-Preview.zip`。这是独立应用标识 `com.example.TidyMac.uipreview` 的本机预览包，首次需要另行选择整理目录；建议先选择测试目录。现有 `build/Tidy Mac.app` 未覆盖。预览应用未由开发过程启动，未注册登录项或请求通知。
+
+本包为 ad-hoc 签名、未公证，沙盒已验证；应用本体无网络 entitlement。禁用开发探针及应用内更新，避免把本地 UI 预览当作正式发布版本。不要运行 `build/TestDerivedData` 中的未签名测试宿主。
 
 ## 2026-11-25 体验与可用性优化
 

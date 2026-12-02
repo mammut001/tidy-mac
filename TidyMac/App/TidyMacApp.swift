@@ -163,7 +163,8 @@ struct TidyMacApp: App {
             SettingsWindow()
                 .environment(model)
         }
-        .windowResizability(.contentSize)
+        .defaultSize(width: 800, height: 660)
+        .windowResizability(.contentMinSize)
 
         Window("使用说明", id: WindowID.help) {
             GettingStartedView()

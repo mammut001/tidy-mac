@@ -3,8 +3,33 @@ import AppKit
 import UniformTypeIdentifiers
 
 struct SettingsWindow: View {
-    enum Tab: Hashable {
+    enum Tab: String, CaseIterable, Identifiable {
         case general, preferences, privacy
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .general: "通用"
+            case .preferences: "偏好规则"
+            case .privacy: "数据与隐私"
+            }
+        }
+
+        var systemImage: String {
+            switch self {
+            case .general: "slider.horizontal.3"
+            case .preferences: "line.3.horizontal.decrease.circle"
+            case .privacy: "lock.shield"
+            }
+        }
+
+        var subtitle: String {
+            switch self {
+            case .general: "选择整理目录，按你的节奏运行。"
+            case .preferences: "让相同类型的文件，每次都去对的地方。"
+            case .privacy: "文件与分类留在本机，你始终拥有控制权。"
+            }
+        }
     }
 
     @Environment(AppModel.self) private var model
@@ -25,24 +50,49 @@ struct SettingsWindow: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            TabView(selection: $selectedTab) {
-                generalTab
-                    .tag(Tab.general)
-                    .tabItem { Label("通用", systemImage: "gearshape") }
-                preferencesTab
-                    .tag(Tab.preferences)
-                    .tabItem { Label("偏好规则", systemImage: "list.bullet.rectangle") }
-                privacyTab
-                    .tag(Tab.privacy)
-                    .tabItem { Label("数据与隐私", systemImage: "lock.shield") }
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 10) {
+                    TidyIconTile(systemImage: "tray.and.arrow.down.fill", size: 32)
+                    Text("Tidy Mac")
+                        .font(.system(size: 16, weight: .semibold, design: .rounded))
+                }
+                .padding(18)
+                List {
+                    ForEach(Tab.allCases) { tab in
+                        TidySidebarRow(title: tab.title, systemImage: tab.systemImage, isSelected: selectedTab == tab) {
+                            selectedTab = tab
+                        }
+                    }
+                }
+                .listStyle(.sidebar)
+                Label("本机文件整理", systemImage: "lock.shield")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(18)
             }
-            if let banner = model.banner {
+            .frame(width: 180)
+            .background(.regularMaterial)
+            Divider()
+            VStack(spacing: 0) {
+                TidyPageHeader(title: selectedTab.title, subtitle: selectedTab.subtitle, systemImage: selectedTab.systemImage)
                 Divider()
-                BannerView(banner: banner) { model.banner = nil }
+                Group {
+                    switch selectedTab {
+                    case .general: generalTab
+                    case .preferences: preferencesTab
+                    case .privacy: privacyTab
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if let banner = model.banner {
+                    Divider()
+                    BannerView(banner: banner) { model.banner = nil }
+                }
             }
         }
-        .frame(minWidth: 560, idealWidth: 580, minHeight: 540, idealHeight: 620)
+        .frame(minWidth: 760, idealWidth: 760, minHeight: 600, idealHeight: 600)
+        .tidyAppearance()
         .task { await model.refreshClassifierAvailability() }
     }
 
@@ -199,8 +249,12 @@ struct SettingsWindow: View {
 
             List {
                 if model.preferenceRules.isEmpty {
-                    Text("还没有偏好规则")
-                        .foregroundStyle(.secondary)
+                    ContentUnavailableView(
+                        "还没有偏好规则",
+                        systemImage: "line.3.horizontal.decrease.circle",
+                        description: Text("在下方添加扩展名和去向，例如 pdf → 文档。")
+                    )
+                    .frame(maxWidth: .infinity)
                 } else {
                     ForEach(model.preferenceRules) { rule in
                         PreferenceRuleRow(
@@ -216,6 +270,7 @@ struct SettingsWindow: View {
                 }
             }
             .listStyle(.inset)
+            .scrollContentBackground(.hidden)
 
             Divider()
 
@@ -242,9 +297,11 @@ struct SettingsWindow: View {
                 .frame(width: 120)
 
                 Button("添加规则") { submitNewRule() }
+                    .buttonStyle(.borderedProminent)
                     .disabled(normalizedExtensionInput.isEmpty)
             }
-            .padding(12)
+            .padding(16)
+            .background(.bar)
         }
     }
 
@@ -371,6 +428,8 @@ private struct PreferenceRuleRow: View {
                 get: { rule.isEnabled },
                 set: { onToggle($0) }
             ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
             .labelsHidden()
             .accessibilityLabel("启用偏好：\(rule.condition.localizedDescription)")
 
@@ -392,7 +451,7 @@ private struct PreferenceRuleRow: View {
             .buttonStyle(.borderless)
             .accessibilityLabel("删除偏好：\(rule.condition.localizedDescription)")
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 8)
     }
 
     private var targetDescription: String {

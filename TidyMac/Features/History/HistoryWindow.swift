@@ -61,6 +61,13 @@ struct HistoryWindow: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            TidyPageHeader(
+                title: "每一次整理，都有迹可循",
+                subtitle: "按原文件名查找去向；满足恢复条件时，可移回原位。",
+                systemImage: "clock.arrow.circlepath",
+                badge: "\(model.records.count) 条记录"
+            )
+            Divider()
             if let banner = model.banner {
                 BannerView(banner: banner) { model.banner = nil }
             }
@@ -102,9 +109,11 @@ struct HistoryWindow: View {
                         }
                     }
                     .listStyle(.inset)
+                    .scrollContentBackground(.hidden)
                 }
             }
         }
+        .tidyAppearance()
         .navigationTitle("整理记录")
         .searchable(text: $searchText, prompt: "按原文件名或去向搜索")
         .toolbar {
@@ -130,7 +139,7 @@ struct HistoryWindow: View {
         } message: {
             Text("这会同时移除找回入口。你的文件不会被删除。")
         }
-        .frame(minWidth: 640, minHeight: 420)
+        .frame(minWidth: 720, minHeight: 480)
     }
 
     private var filterBar: some View {
@@ -150,8 +159,8 @@ struct HistoryWindow: View {
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 22)
+        .padding(.vertical, 12)
     }
 
     private var restorableIDs: Set<UUID> {
@@ -226,14 +235,12 @@ private struct HistoryRow: View {
     let onReveal: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon)
-                .foregroundStyle(.secondary)
-                .frame(width: 18)
+        HStack(alignment: .top, spacing: 12) {
+            TidyIconTile(systemImage: icon, color: record.action == .trash ? .orange : TidyPalette.accent, size: 34)
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text(record.originalDisplayName)
-                    .font(.callout)
+                    .font(.callout.weight(.medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
 
@@ -271,7 +278,8 @@ private struct HistoryRow: View {
 
                 if let candidate, candidate.availability.isAvailable {
                     Button("恢复") { onRestore(candidate) }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                         .font(.caption)
                         .accessibilityLabel("恢复 \(record.originalDisplayName)")
                         .accessibilityHint("移回原位置；有同名文件时不会覆盖")
@@ -284,7 +292,7 @@ private struct HistoryRow: View {
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 10)
         .accessibilityElement(children: .contain)
     }
 

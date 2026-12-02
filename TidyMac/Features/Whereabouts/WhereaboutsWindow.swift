@@ -14,7 +14,15 @@ struct WhereaboutsWindow: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 16) {
+                TidyPageHeader(
+                    title: "文件去哪了",
+                    subtitle: "刚刚的移动、现在的位置、接下来的去向。",
+                    systemImage: "map",
+                    badge: model.grant == nil ? nil : model.rootDisplayName,
+                    horizontalPadding: 0,
+                    verticalPadding: 4
+                )
                 if model.grant == nil {
                     ContentUnavailableView(
                         "还没有选择目录",
@@ -35,10 +43,11 @@ struct WhereaboutsWindow: View {
                     rulesSection
                 }
             }
-            .padding(20)
+            .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(minWidth: 560, minHeight: 520)
+        .frame(minWidth: 620, minHeight: 560)
+        .tidyAppearance()
     }
 
     private var rootURL: URL? {
@@ -300,20 +309,23 @@ private struct SectionCard<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                Label(title, systemImage: systemImage)
-                    .font(.headline)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 10) {
+                TidyIconTile(systemImage: systemImage, size: 32)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.headline)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
+            Divider()
             content
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .tidyCard(padding: 18)
     }
 }
 
