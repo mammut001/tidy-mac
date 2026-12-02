@@ -56,8 +56,8 @@ targets:
         # 公钥是占位符时更新整套不启动（本地试用包照常可用）；真实公钥放在
         # config/sparkle-public-ed-key.txt，由 scripts/build-local.sh 传入。
         # Sparkle 比较 CFBundleVersion：每次发布都必须变大。
-        MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "2"
+        MARKETING_VERSION: "0.2.1"
+        CURRENT_PROJECT_VERSION: "3"
         TIDYMAC_SPARKLE_FEED_URL: "https://github.com/mammut001/tidy-mac/releases/latest/download/appcast.xml"
         TIDYMAC_SPARKLE_PUBLIC_KEY: REPLACE_WITH_TIDYMAC_SPARKLE_PUBLIC_KEY
       configs:
