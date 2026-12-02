@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.0</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>LSUIElement</key>
@@ -32,5 +32,23 @@
 	<false/>
 	<key>NSSupportsSuddenTermination</key>
 	<false/>
+	<!-- 应用内更新（Sparkle 2）。公钥为占位符时 UpdateController 不启动。 -->
+	<key>SUFeedURL</key>
+	<string>$(TIDYMAC_SPARKLE_FEED_URL)</string>
+	<key>SUPublicEDKey</key>
+	<string>$(TIDYMAC_SPARKLE_PUBLIC_KEY)</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
+	<!-- 不静默安装：只有你在更新窗口里点「安装」才会装。 -->
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
+	<!-- 沙盒应用：安装交给 Sparkle 的 Installer XPC，下载交给 Downloader XPC，
+	     应用本体因此不需要 com.apple.security.network.client。 -->
+	<key>SUEnableInstallerLauncherService</key>
+	<true/>
+	<key>SUEnableDownloaderService</key>
+	<true/>
 </dict>
 </plist>

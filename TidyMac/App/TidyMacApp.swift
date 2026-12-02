@@ -54,6 +54,11 @@ struct TidyMacApp: App {
         _model = State(initialValue: appModel)
         if !AppDelegate.isProbe {
             BackgroundWake.start(for: appModel)
+            // 整理搬动了文件：在屏幕右上角用动画告诉你搬去了哪（设置里可关）。
+            appModel.onMovesCompleted = { [weak appModel] batch in
+                guard let appModel, appModel.settings.showMoveToast else { return }
+                MoveToastPresenter.shared.show(batch, model: appModel)
+            }
         }
     }
 
@@ -75,6 +80,10 @@ struct TidyMacApp: App {
                 // 因此把跨场景的窗口打开请求挂在这里。
                 .onReceive(NotificationCenter.default.publisher(for: .tidymacOpenReviewWindow)) { _ in
                     openWindowFromNotification()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .tidymacOpenWhereabouts)) { _ in
+                    openWindow(id: WindowID.whereabouts)
+                    NSApp.activate(ignoringOtherApps: true)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .tidymacAppBecameActive)) { _ in
                     Task { await model.resumeAfterActivation() }
@@ -115,6 +124,8 @@ struct TidyMacApp: App {
                     .keyboardShortcut("1", modifiers: .command)
                 Button("整理记录") { openWindow(id: WindowID.history) }
                     .keyboardShortcut("2", modifiers: .command)
+                Button("文件去向") { openWindow(id: WindowID.whereabouts) }
+                    .keyboardShortcut("3", modifiers: .command)
                 Divider()
                 Button("勾选可见文件") { reviewCommands?.selectAll() }
                     .keyboardShortcut("a", modifiers: [.command, .shift])
@@ -141,6 +152,12 @@ struct TidyMacApp: App {
                 .environment(model)
         }
         .defaultSize(width: 720, height: 480)
+
+        Window("文件去向", id: WindowID.whereabouts) {
+            WhereaboutsWindow()
+                .environment(model)
+        }
+        .defaultSize(width: 620, height: 680)
 
         Window("设置", id: WindowID.settings) {
             SettingsWindow()
@@ -192,10 +209,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if DevDriver.runIfRequested() {
             return
         }
+
+        if CommandLine.arguments.contains("--toast-demo") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                MoveToastPresenter.shared.showDemo()
+            }
+        }
         #endif
 
         // 菜单栏应用不显示 Dock 图标（Info.plist 已设 LSUIElement）。
         NSApp.setActivationPolicy(.accessory)
+
+        // 应用内更新：启动时就创建，定时检查才会按计划进行（面板没打开过也一样）。
+        // 测试宿主、开发探针和没有发布公钥的本地试用包里它什么都不做。
+        _ = UpdateController.shared
 
         // 手动验收／截图用：直接打开整理窗口，省去点击菜单栏图标。
         // 只在显式传参时生效，不影响正常运行。

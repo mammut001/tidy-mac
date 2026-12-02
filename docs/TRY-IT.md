@@ -94,3 +94,18 @@ bash scripts/build-local.sh
 开发验收使用独立 ID `com.example.TidyMac.m6validation`，构建命令为 `bash scripts/build-local.sh --validation`，生成 `build/Tidy Mac Validation.app`。该构建有独立状态，用于首启、授权与重启测试，不代表已经在全新 macOS 用户账户上验证。
 
 本次试用重点观察：建议是否有用、文件是否容易找回、暂停是否符合预期、新文件检查是否打扰。可以在使用几天后记录具体例子；无需为了“清零”处理所有文件。
+
+## 文件去哪了（2026-12-02）
+
+- 每次整理（自动或手动确认）真正搬动了文件，菜单栏图标下方会弹出一张小卡片：文件图标从「下载」飞进各自的文件夹，下面列出每个文件的完整去处（「下载 › 文档」），点一行在 Finder 中选中它。鼠标停在上面不会消失。设置 › 通用 ›「整理后用动画显示文件去向」可以关掉。
+- 菜单栏面板：「最近整理」每行显示「→ 文档」；自动整理开启时多一行「下一个：xxx.pdf → 文档 · 14:30」；「文件去哪了」打开去向窗口（也可 ⌘3）。
+- 去向窗口分四块：**刚刚**（可重播动画）、**现在在哪**（Tidy Mac 放进每个文件夹、还没被放回原位的文件，像一棵目录树）、**接下来**（在等的文件、几点走、去哪）、**以后会去哪**（偏好 → 安全箱 → 各类扩展名 → 认不出留在原地的规则表）。
+- 开发检查：Debug 构建加 `--toast-demo`（配合 `TIDYMAC_ISOLATED=1`）会用假数据演示一次卡片，不碰任何文件。
+
+## 应用内更新（与 Kanjo 相同的 Sparkle 2）
+
+- 应用本体仍然没有网络权限：下载和安装走 Sparkle 自带的 Downloader / Installer XPC 服务（Info.plist 的 `SUEnableDownloaderService`、`SUEnableInstallerLauncherService`，entitlements 里只多了 `-spks`/`-spki` 两个 mach-lookup 名字）。
+- `config/sparkle-public-ed-key.txt` 还是占位符时，更新整套不启动，设置里只显示「本机试用版，应用内更新未启用」。
+- 第一次发布：`generate_keys --account tidymac` 生成密钥 → 公钥写进 `config/sparkle-public-ed-key.txt` → 建 GitHub 仓库 `mammut001/tidy-mac`（或改 `project.yml` 的 `TIDYMAC_SPARKLE_FEED_URL` 与脚本里的 `REPO_SLUG`）→ `bash scripts/make-release.sh 0.2.0 2` → 把 zip 和 appcast.xml 上传到 v0.2.0 release。
+- 定时检查每天一次；发现新版本时菜单栏面板顶部出现「Tidy Mac X 可用 — 更新」，只有你点安装才会装。
+- 尚未做：Developer ID 签名 + 公证（ad-hoc 签名的更新包下载后可能被 Gatekeeper 拦）。

@@ -84,6 +84,7 @@ extension AppSettings {
         }
         lastDigestAt = try container.decodeIfPresent(Date.self, forKey: .lastDigestAt)
         notifiedFileIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .notifiedFileIDs) ?? []
+        showMoveToast = try container.decodeIfPresent(Bool.self, forKey: .showMoveToast) ?? true
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -113,6 +114,8 @@ struct AppSettings: Sendable, Equatable, Codable {
     var lastDigestAt: Date?
     /// 上次摘要已通知过的文件。旧建议未处理时不重复提醒。
     var notifiedFileIDs: Set<UUID>
+    /// 整理搬动文件后，在屏幕右上角用动画告诉你「搬去了哪」。默认开启：这是只读提示，不动文件。
+    var showMoveToast: Bool = true
 
     static let `default` = AppSettings(
         contentAnalysisEnabled: false,

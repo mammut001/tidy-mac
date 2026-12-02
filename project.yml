@@ -8,6 +8,13 @@ options:
   developmentLanguage: zh-Hans
   groupSortPosition: top
 
+packages:
+  # 应用内更新（与 Kanjo 相同的 Sparkle 2）。沙盒里走 Sparkle 自带的下载／安装 XPC 服务，
+  # 应用本体仍然没有任何网络权限。
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.6.0
+
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -29,6 +36,8 @@ targets:
     platform: macOS
     sources:
       - path: TidyMac
+    dependencies:
+      - package: Sparkle
     settings:
       base:
         PRODUCT_NAME: TidyMac
@@ -43,6 +52,14 @@ targets:
         SWIFT_EMIT_LOC_STRINGS: YES
         COMBINE_HIDPI_IMAGES: YES
         LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/../Frameworks"]
+        # 应用内更新的发布源与 EdDSA 公钥，写进 Info.plist 的 SUFeedURL / SUPublicEDKey。
+        # 公钥是占位符时更新整套不启动（本地试用包照常可用）；真实公钥放在
+        # config/sparkle-public-ed-key.txt，由 scripts/build-local.sh 传入。
+        # Sparkle 比较 CFBundleVersion：每次发布都必须变大。
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "2"
+        TIDYMAC_SPARKLE_FEED_URL: "https://github.com/mammut001/tidy-mac/releases/latest/download/appcast.xml"
+        TIDYMAC_SPARKLE_PUBLIC_KEY: REPLACE_WITH_TIDYMAC_SPARKLE_PUBLIC_KEY
       configs:
         Debug:
           # DEV_TOOLS 才会编译 --tech-spike / --dev-flow / --autosort-demo 等开发探针（约 1,950 行）。

@@ -1052,6 +1052,7 @@ final class AppModel {
                 if let target = item.targetRelativePath { markRecentlyMoved(target) }
             }
             await refreshFromRepository()
+            publishMoves(plans: [outcome.plan], origin: plan.origin)
 
             let succeeded = outcome.plan.succeededCount
             let skipped = outcome.plan.skippedCount + outcome.plan.failedCount
@@ -1109,6 +1110,32 @@ final class AppModel {
 
     /// 自动整理状态，供界面显示。
     private(set) var lastAutoSortSummary: AutoSortSummary?
+
+    // MARK: 文件去向
+
+    /// 最近一次实际搬动了文件的整理（自动或手动确认），驱动「刚刚搬去了哪」的动画提示。
+    private(set) var lastMoveBatch: MoveBatch?
+
+    /// 每次整理搬动了文件之后调用（主线程）。应用用它弹出去向提示；测试宿主里不设置。
+    @ObservationIgnored var onMovesCompleted: (@MainActor (MoveBatch) -> Void)?
+
+    /// 授权目录在 Finder 里显示的名字，例如「下载」。
+    var rootDisplayName: String {
+        guard let grant else { return "下载" }
+        let name = FileManager.default.displayName(atPath: grant.displayPath)
+        return name.isEmpty ? URL(fileURLWithPath: grant.displayPath).lastPathComponent : name
+    }
+
+    /// Tidy Mac 放进各个文件夹、还没被放回原位的文件（当前目录）。
+    var destinationFolders: [DestinationFolder] {
+        Whereabouts.destinations(from: records, grantID: grant?.id)
+    }
+
+    private func publishMoves(plans: [OperationPlan], origin: PlanOrigin) {
+        guard let batch = MoveBatch.from(plans: plans, origin: origin, rootName: rootDisplayName) else { return }
+        lastMoveBatch = batch
+        onMovesCompleted?(batch)
+    }
 
     struct AutoSortSummary: Sendable, Equatable {
         var movedCount: Int
@@ -1202,6 +1229,7 @@ final class AppModel {
 
         var moved = 0
         var byKind: [String: Int] = [:]
+        var finishedPlans: [OperationPlan] = []
         let total = groups.values.reduce(0) { $0 + $1.count }
         var finished = 0
         executionProgress = (0, total)
@@ -1251,6 +1279,7 @@ final class AppModel {
                 for item in outcome.plan.items where item.status == .succeeded {
                     markRecentlyMoved(item.sourceRelativePath)
                 }
+                finishedPlans.append(outcome.plan)
                 moved += outcome.plan.succeededCount
                 if outcome.plan.succeededCount > 0 {
                     byKind[kind.displayName] = outcome.plan.succeededCount
@@ -1286,6 +1315,7 @@ final class AppModel {
         )
 
         await refreshFromRepository()
+        publishMoves(plans: finishedPlans, origin: .autoSort)
     }
 
     /// 这次扫描在顶层看到的文件里，哪些是本应用归档过、又被用户拿回来的。
@@ -1705,14 +1735,19 @@ final class AppModel {
         var next: Date?
         var held = 0
         var statuses: [UUID: AutoSortPreview.FileStatus] = [:]
+        var upcoming: [AutoSortPreview.UpcomingMove] = []
         for decision in decisions {
             if decision.shouldMove {
                 movable[decision.kind, default: 0] += 1
                 statuses[decision.fileID] = .movesNow(decision.kind)
+                upcoming.append(.init(id: decision.fileID, displayName: decision.displayName, kind: decision.kind, eta: nil))
             } else if let until = decision.waitUntil {
                 waiting += 1
                 next = min(next ?? until, until)
                 statuses[decision.fileID] = .waiting(until: until)
+                if decision.kind.isAutoMovable {
+                    upcoming.append(.init(id: decision.fileID, displayName: decision.displayName, kind: decision.kind, eta: until))
+                }
             } else {
                 held += 1
                 statuses[decision.fileID] = .heldBack(reason: decision.reason)
@@ -1723,7 +1758,8 @@ final class AppModel {
             waitingCount: waiting,
             nextEligibleAt: next,
             heldBackCount: held,
-            fileStatus: statuses
+            fileStatus: statuses,
+            upcoming: upcoming.sorted { ($0.eta ?? .distantPast) < ($1.eta ?? .distantPast) }
         )
     }
 
@@ -2479,6 +2515,15 @@ struct AutoSortPreview: Equatable, Sendable {
     var heldBackCount: Int
     /// 每个文件各自的情况，整理窗口据此直接告诉你「它什么时候会被整理」或「为什么不会」。
     var fileStatus: [UUID: FileStatus] = [:]
+    /// 接下来会被自动整理的文件和它们的去处，最早的在前（`eta` 为 nil 表示下一次整理就走）。
+    var upcoming: [UpcomingMove] = []
+
+    struct UpcomingMove: Identifiable, Equatable, Sendable {
+        let id: UUID
+        let displayName: String
+        let kind: FileKind
+        let eta: Date?
+    }
 
     enum FileStatus: Equatable, Sendable {
         case movesNow(FileKind)

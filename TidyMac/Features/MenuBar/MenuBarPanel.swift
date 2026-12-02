@@ -10,6 +10,7 @@ struct MenuBarPanel: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var updates = UpdateController.shared
 
     /// 面板最多展示的最近整理条数。超出部分去「整理记录」看。
     private static let recentLimit = MenuBarActivity.limit
@@ -18,6 +19,7 @@ struct MenuBarPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Divider()
+            updateReminder
 
             if model.grant == nil {
                 needsAuthorization
@@ -82,6 +84,39 @@ struct MenuBarPanel: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+
+    // MARK: 更新提醒
+
+    /// 定时检查发现的更新：菜单栏应用里 Sparkle 的窗口会被压在别的 app 后面，
+    /// 所以先在这里显示一行，点它再把更新窗口带到前台（安装 → 重启）。
+    @ViewBuilder private var updateReminder: some View {
+        if let version = updates.pendingUpdateVersion {
+            Button {
+                dismiss()
+                updates.showPendingUpdate()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.down.circle.fill")
+                    Text("Tidy Mac \(version) 可用")
+                        .fontWeight(.semibold)
+                    Spacer(minLength: 6)
+                    Text("更新")
+                }
+                .font(.caption)
+                .foregroundStyle(.green)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("打开更新窗口，看更新内容后再决定是否安装")
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            Divider()
+        }
     }
 
     // MARK: 未授权
@@ -257,6 +292,40 @@ struct MenuBarPanel: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+
+            if model.isAutoSortActive, !model.settings.isPaused, let next = model.autoSortPreview.upcoming.first {
+                Button {
+                    openWhereaboutsWindow()
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("下一个")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Image(nsImage: FileIcon.image(forFileName: next.displayName))
+                            .resizable()
+                            .frame(width: 14, height: 14)
+                        Text(next.displayName)
+                            .font(.caption)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Image(systemName: "arrow.right")
+                            .font(.caption2)
+                            .foregroundStyle(.tint)
+                        Text(next.kind.directoryName)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.tint)
+                            .fixedSize()
+                        Spacer(minLength: 2)
+                        Text(next.eta.map { Self.dueText($0) } ?? "马上")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .fixedSize()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("接下来会被自动整理的文件和它的去处")
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -349,11 +418,15 @@ struct MenuBarPanel: View {
                     .fontWeight(.semibold)
                     .foregroundStyle(.secondary)
                 Spacer()
-                if !recentRows.isEmpty {
-                    Button("全部记录") { openHistoryWindow() }
-                        .buttonStyle(.borderless)
-                        .font(.caption2)
+                Button {
+                    openWhereaboutsWindow()
+                } label: {
+                    Label("文件去哪了", systemImage: "map")
                 }
+                .buttonStyle(.borderless)
+                .font(.caption2)
+                .disabled(model.grant == nil)
+                .help("Tidy Mac 把文件放在了哪、接下来会移动什么、以后各类文件会去哪")
             }
 
             if recentRows.isEmpty {
@@ -397,10 +470,14 @@ struct MenuBarPanel: View {
 
                 Spacer(minLength: 2)
 
-                Text(row.destinationName)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
+                HStack(spacing: 2) {
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 8, weight: .bold))
+                    Text(row.destinationName)
+                }
+                .font(.caption2)
+                .foregroundStyle(.tint)
+                .fixedSize()
 
                 Text(MenuBarActivity.compactTimeText(row.at))
                     .font(.caption2)
@@ -411,7 +488,7 @@ struct MenuBarPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("在 Finder 中显示：\(row.relativePath)")
+        .help("现在在：\(model.rootDisplayName)/\(row.relativePath)（点一下在 Finder 中选中）")
     }
 
     private func revealRecent(_ row: MenuBarActivityRow) {
@@ -499,6 +576,11 @@ struct MenuBarPanel: View {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    private func openWhereaboutsWindow() {
+        openWindow(id: WindowID.whereabouts)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     private func openSettings() {
         openWindow(id: WindowID.settings)
         NSApp.activate(ignoringOtherApps: true)
@@ -510,4 +592,5 @@ enum WindowID {
     static let history = "history"
     static let settings = "settings"
     static let help = "help"
+    static let whereabouts = "whereabouts"
 }

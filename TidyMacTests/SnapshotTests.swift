@@ -114,6 +114,21 @@ struct SnapshotTests {
         render(ReviewWindow().environment(model), name: "review-window", width: 1_000, height: 640)
         render(ReviewWindow(initialFilter: .folders).environment(model), name: "review-window-folders", width: 1_000, height: 640)
         render(HistoryWindow().environment(model), name: "history-window", width: 720, height: 420)
+
+        // 文件去向：先「立即整理」一次，让地图、提示与「接下来」都有内容。
+        await model.sortNowSkippingDelay()
+        await model.waitUntilIdle(timeout: 10)
+        try directory.writeFile("new-download.pdf", daysAgo: 0)
+        model.startScan()
+        await model.waitUntilIdle(timeout: 10)
+        await model.refreshAutoSortPreview()
+        model.banner = nil
+        if let batch = model.lastMoveBatch {
+            render(MoveToastView(batch: batch, rootURL: directory.root, startsFinished: true), name: "move-toast", width: 360)
+            render(MoveToastView(batch: batch, rootURL: directory.root, startsFinished: true), name: "move-toast-dark", width: 360, dark: true)
+        }
+        render(WhereaboutsWindow().environment(model), name: "whereabouts-window", width: 620, height: 1_250)
+        render(MenuBarPanel().environment(model), name: "panel-4-after-sort", width: 360)
     }
 
     @Test("菜单栏面板：已暂停")

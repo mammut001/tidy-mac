@@ -158,6 +158,14 @@ struct SettingsWindow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
+                Toggle("整理后用动画显示文件去向", isOn: Binding(
+                    get: { model.settings.showMoveToast },
+                    set: { value in model.updateSettings { $0.showMoveToast = value } }
+                ))
+                Text("每次整理搬动了文件，在屏幕右上角演示它们从哪来、去了哪个文件夹，点一下就在 Finder 中选中。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
                 Toggle("每周摘要提醒", isOn: Binding(
                     get: { model.settings.notificationsEnabled },
                     set: { value in Task { await model.setNotificationsEnabled(value) } }
@@ -327,8 +335,10 @@ struct SettingsWindow: View {
                     .foregroundStyle(.secondary)
             }
 
+            UpdateSettingsSection()
+
             Section("关于") {
-                LabeledContent("版本", value: "0.1.0（本机试用）")
+                LabeledContent("版本", value: UpdateController.shared.formattedCurrentVersion)
                 LabeledContent("最低系统", value: "macOS 26.0")
                 Text("本地 AI、通知和登录项的可用性取决于系统状态。未就绪时仍可手动归档。")
                     .font(.caption).foregroundStyle(.secondary)
@@ -391,5 +401,33 @@ private struct PreferenceRuleRow: View {
             return "归档到「\(name)」（同时用于自动整理）"
         }
         return "归档到「\(name)」"
+    }
+}
+
+/// 「更新」一节：与 Kanjo 相同的 Sparkle 应用内更新。没有启用更新（本地试用包）时说明原因。
+private struct UpdateSettingsSection: View {
+    @ObservedObject private var updates = UpdateController.shared
+
+    var body: some View {
+        Section("更新") {
+            if updates.isActive {
+                Toggle("自动检查更新", isOn: $updates.automaticallyChecksForUpdates)
+                Text("每天最多检查一次。发现新版本时，菜单栏面板顶部会出现一行提示；只有你点「安装」才会更新，不会静默安装。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                LabeledContent("上次检查", value: updates.formattedLastCheckDate)
+                HStack {
+                    Button("立即检查更新…") { updates.checkForUpdates() }
+                        .disabled(!updates.canCheckForUpdates || updates.isChecking)
+                    if updates.isChecking {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+            } else {
+                Text("这是本机构建的试用版，没有带发布签名公钥，应用内更新未启用。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }

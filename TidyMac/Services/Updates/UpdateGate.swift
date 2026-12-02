@@ -1,0 +1,71 @@
+import Foundation
+
+/// 应用内更新（Sparkle）该不该启动：纯逻辑，不依赖 Sparkle，方便测试。
+///
+/// 与 Kanjo 的 `UpdateGate` 同一套判断。只有同时满足才启动：
+/// - 从打包好的 .app 运行；
+/// - 不是测试宿主／隔离环境，也不是开发探针；
+/// - Info.plist 里有 https 的 `SUFeedURL`，且 `SUPublicEDKey` 不是仓库里的占位符。
+///
+/// 否则界面上所有更新相关的东西都不出现，本地试用包照常可用。
+enum UpdateGate {
+    /// `config/sparkle-public-ed-key.txt` 与 project.yml 里的占位符。
+    static let placeholderPublicKey = "REPLACE_WITH_TIDYMAC_SPARKLE_PUBLIC_KEY"
+
+    static let feedKey = "SUFeedURL"
+    static let publicKeyKey = "SUPublicEDKey"
+
+    static func isPackagedApp(bundleURL: URL?) -> Bool {
+        bundleURL?.pathExtension.lowercased() == "app"
+    }
+
+    /// 发布源必须是 https 且带主机名；没被构建设置展开的 `$(…)` 也算不可用。
+    static func isUsableFeedURL(_ raw: String?) -> Bool {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty,
+              !trimmed.contains("$("),
+              let url = URL(string: trimmed),
+              url.scheme?.lowercased() == "https",
+              let host = url.host, !host.isEmpty else { return false }
+        return true
+    }
+
+    static func isUsablePublicKey(_ raw: String?) -> Bool {
+        guard let key = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty else { return false }
+        return key != placeholderPublicKey && !key.contains("$(")
+    }
+
+    static func shouldStartUpdater(
+        bundleURL: URL?,
+        infoDictionary: [String: Any]?,
+        isIsolated: Bool,
+        isProbe: Bool
+    ) -> Bool {
+        guard !isIsolated, !isProbe else { return false }
+        guard isPackagedApp(bundleURL: bundleURL) else { return false }
+        guard isUsableFeedURL(infoDictionary?[feedKey] as? String) else { return false }
+        return isUsablePublicKey(infoDictionary?[publicKeyKey] as? String)
+    }
+}
+
+/// 更新相关文案。
+enum UpdateFormatting {
+    /// "0.2.0 (3)"；build 为空或与版本相同时只显示版本号。
+    static func versionString(marketing: String?, build: String?) -> String {
+        let cleanMarketing = marketing?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let cleanBuild = build?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !cleanMarketing.isEmpty else { return "—" }
+        if cleanBuild.isEmpty || cleanBuild == cleanMarketing { return cleanMarketing }
+        return "\(cleanMarketing) (\(cleanBuild))"
+    }
+
+    static func lastCheckDescription(date: Date?, now: Date = Date()) -> String {
+        guard let date else { return "还没检查过" }
+        let interval = now.timeIntervalSince(date)
+        switch interval {
+        case ..<60: return "刚刚"
+        case ..<3_600: return "\(max(1, Int(interval / 60))) 分钟前"
+        case ..<86_400: return "\(max(1, Int(interval / 3_600))) 小时前"
+        default: return date.formatted(date: .abbreviated, time: .shortened)
+        }
+    }
+}

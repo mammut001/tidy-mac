@@ -1,0 +1,476 @@
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+
+/// 整理搬动文件后，屏幕右上角（菜单栏下方）弹出的去向提示。
+///
+/// 解决的问题：自动整理在后台进行，桌面变干净了，但你不知道东西去了哪。
+/// 这里用一小段动画把「从哪来 → 到哪去」演一遍：文件图标从授权目录飞进各自的文件夹，
+/// 下面列出每个文件的完整去处，点一下就在 Finder 里选中它。
+///
+/// 不抢焦点（non-activating panel），鼠标停在上面时不会自动消失。
+@MainActor
+final class MoveToastPresenter {
+    static let shared = MoveToastPresenter()
+
+    private var panel: NSPanel?
+    private var dismissWork: DispatchWorkItem?
+    private var isHovering = false
+    private static let visibleSeconds: TimeInterval = 9
+
+    func show(_ batch: MoveBatch, model: AppModel) {
+        show(batch, rootURL: model.accessibleRootURL ?? model.grant.map { URL(fileURLWithPath: $0.displayPath) })
+    }
+
+    func show(_ batch: MoveBatch, rootURL: URL?) {
+        let view = MoveToastView(
+            batch: batch,
+            rootURL: rootURL,
+            onHover: { [weak self] hovering in self?.setHovering(hovering) },
+            onClose: { [weak self] in self?.dismiss() },
+            onOpenMap: { [weak self] in
+                self?.dismiss()
+                NotificationCenter.default.post(name: .tidymacOpenWhereabouts, object: nil)
+            }
+        )
+        let hosting = NSHostingView(rootView: view)
+        hosting.sizingOptions = [.preferredContentSize]
+
+        let panel = self.panel ?? makePanel()
+        panel.contentView = hosting
+        let size = hosting.fittingSize
+        panel.setFrame(Self.frame(for: size), display: true)
+        self.panel = panel
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            panel.animator().alphaValue = 1
+        }
+        scheduleDismiss()
+    }
+
+    /// 挂在 Tidy Mac 的菜单栏图标正下方（像从图标里掉出来的），找不到图标时放在屏幕右上角。
+    /// 不放在最右上角的固定位置：那里是系统通知横幅的位置，会被盖住。
+    static func frame(for size: NSSize) -> NSRect {
+        let statusWindow = NSApp.windows.first { window in
+            String(describing: type(of: window)).contains("StatusBarWindow") && window.isVisible
+        }
+        let screen = statusWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first
+        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1_440, height: 900)
+        var x = visible.maxX - size.width - 12
+        if let icon = statusWindow?.frame {
+            x = icon.midX - size.width / 2
+        }
+        x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
+        return NSRect(x: x, y: visible.maxY - size.height - 6, width: size.width, height: size.height)
+    }
+
+    func dismiss() {
+        dismissWork?.cancel()
+        guard let panel else { return }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.25
+            panel.animator().alphaValue = 0
+        }, completionHandler: {
+            MainActor.assumeIsolated { panel.orderOut(nil) }
+        })
+    }
+
+    private func setHovering(_ hovering: Bool) {
+        isHovering = hovering
+        if hovering { dismissWork?.cancel() } else { scheduleDismiss() }
+    }
+
+    private func scheduleDismiss() {
+        dismissWork?.cancel()
+        guard !isHovering else { return }
+        let work = DispatchWorkItem { [weak self] in self?.dismiss() }
+        dismissWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.visibleSeconds, execute: work)
+    }
+
+    private func makePanel() -> NSPanel {
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
+            styleMask: [.nonactivatingPanel, .borderless],
+            backing: .buffered,
+            defer: true
+        )
+        panel.isFloatingPanel = true
+        // 比普通窗口高、比系统通知横幅低一点：贴着菜单栏图标出现。
+        panel.level = .popUpMenu
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        return panel
+    }
+}
+
+extension Notification.Name {
+    static let tidymacOpenWhereabouts = Notification.Name("TidyMac.openWhereabouts")
+}
+
+// MARK: - 视图
+
+struct MoveToastView: View {
+    let batch: MoveBatch
+    let rootURL: URL?
+    var onHover: (Bool) -> Void = { _ in }
+    var onClose: () -> Void = {}
+    var onOpenMap: () -> Void = {}
+    /// 截图／预览用：直接画动画结束后的样子。
+    var startsFinished = false
+
+    private static let listLimit = 4
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: batch.origin == .autoSort ? "sparkles" : "checkmark.circle.fill")
+                    .foregroundStyle(.tint)
+                Text(batch.title)
+                    .font(.callout.weight(.semibold))
+                Spacer()
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("关闭")
+            }
+
+            MoveFlightView(batch: batch, startsFinished: startsFinished)
+                .frame(height: 92)
+
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(batch.moves.prefix(Self.listLimit)) { move in
+                    MoveRow(move: move, rootName: batch.rootName) { reveal([move]) }
+                }
+                if batch.moves.count > Self.listLimit {
+                    Text("还有 \(batch.moves.count - Self.listLimit) 个…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            HStack {
+                Button("在 Finder 中显示") { reveal(batch.moves) }
+                Spacer()
+                Button("所有文件去哪了 →", action: onOpenMap)
+                    .buttonStyle(.borderless)
+            }
+            .controlSize(.small)
+        }
+        .padding(14)
+        .frame(width: 360)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(.separator.opacity(0.6), lineWidth: 0.5)
+        )
+        .onHover(perform: onHover)
+    }
+
+    private func reveal(_ moves: [MoveEvent]) {
+        guard let rootURL else { return }
+        let urls = moves.compactMap { move -> URL? in
+            guard let path = move.toRelativePath else { return nil }
+            let url = rootURL.appendingPathComponent(path)
+            return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        }
+        if urls.isEmpty {
+            // 移到废纸篓的文件不在授权目录里：打开废纸篓。
+            if moves.contains(where: { $0.action == .trash }),
+               let trash = FileManager.default.urls(for: .trashDirectory, in: .userDomainMask).first {
+                NSWorkspace.shared.open(trash)
+            } else {
+                NSWorkspace.shared.activateFileViewerSelecting([rootURL])
+            }
+        } else {
+            NSWorkspace.shared.activateFileViewerSelecting(urls)
+        }
+    }
+}
+
+/// 一行：文件图标 + 名字，下一行是完整去处「下载 › 文档 › 名字」。
+private struct MoveRow: View {
+    let move: MoveEvent
+    let rootName: String
+    let onReveal: () -> Void
+
+    var body: some View {
+        Button(action: onReveal) {
+            HStack(spacing: 8) {
+                Image(nsImage: FileIcon.image(forFileName: move.displayName))
+                    .resizable()
+                    .frame(width: 22, height: 22)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(move.displayName)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Breadcrumb(parts: Array(move.breadcrumb(rootName: rootName).dropLast()))
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "magnifyingglass")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("在 Finder 中显示")
+    }
+}
+
+/// 「下载 › 文档」这样的路径。
+struct Breadcrumb: View {
+    let parts: [String]
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "arrow.turn.down.right")
+                .font(.caption2)
+                .foregroundStyle(.tint)
+            ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                if index > 0 {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundStyle(.tertiary)
+                }
+                // 目录名太长时先截前面的（根目录），最后一级（目标文件夹）始终完整显示。
+                Text(part)
+                    .font(.caption2.weight(index == parts.count - 1 ? .semibold : .regular))
+                    .foregroundStyle(index == parts.count - 1 ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .layoutPriority(index == parts.count - 1 ? 2 : 0)
+            }
+        }
+    }
+}
+
+// MARK: - 动画：文件从源目录飞进各自的文件夹
+
+struct MoveFlightView: View {
+    let batch: MoveBatch
+    var startsFinished = false
+
+    /// 最多画几个去处（其余合并成「其他」不画）、几个飞行的文件。
+    private static let destinationLimit = 3
+    private static let flyerLimit = 6
+
+    @State private var launched = false
+    @State private var landedCounts: [String: Int] = [:]
+
+    private var destinations: [(label: String, symbol: String, count: Int)] {
+        Array(batch.destinations.prefix(Self.destinationLimit))
+    }
+
+    private var flyers: [MoveEvent] {
+        let labels = Set(destinations.map(\.label))
+        return Array(batch.moves.filter { labels.contains($0.destinationLabel(rootName: batch.rootName)) }.prefix(Self.flyerLimit))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let source = CGPoint(x: 34, y: geo.size.height / 2)
+            let targets = targetPoints(in: geo.size)
+            ZStack {
+                // 虚线轨迹
+                ForEach(Array(destinations.enumerated()), id: \.offset) { index, _ in
+                    Path { path in
+                        path.move(to: source)
+                        path.addQuadCurve(to: targets[index], control: control(from: source, to: targets[index]))
+                    }
+                    .stroke(.tint.opacity(0.35), style: StrokeStyle(lineWidth: 1.2, dash: [3, 4]))
+                }
+
+                // 源目录
+                FolderBadge(symbol: "tray.and.arrow.down", title: batch.rootName, count: nil, highlighted: false)
+                    .position(source)
+
+                // 目标文件夹
+                ForEach(Array(destinations.enumerated()), id: \.offset) { index, destination in
+                    FolderBadge(
+                        symbol: destination.symbol,
+                        title: destination.label,
+                        count: landedCounts[destination.label].map { min($0, destination.count) },
+                        highlighted: (landedCounts[destination.label] ?? 0) > 0,
+                        finalCount: destination.count
+                    )
+                    .position(targets[index])
+                }
+
+                // 飞行的文件
+                ForEach(Array(flyers.enumerated()), id: \.element.id) { index, move in
+                    let label = move.destinationLabel(rootName: batch.rootName)
+                    let targetIndex = destinations.firstIndex { $0.label == label } ?? 0
+                    Image(nsImage: FileIcon.image(forFileName: move.displayName))
+                        .resizable()
+                        .frame(width: 24, height: 24)
+                        .modifier(FlightEffect(
+                            progress: launched ? 1 : 0,
+                            from: source,
+                            to: targets[targetIndex],
+                            control: control(from: source, to: targets[targetIndex])
+                        ))
+                        .animation(
+                            .easeInOut(duration: 0.75).delay(0.25 + Double(index) * 0.28),
+                            value: launched
+                        )
+                }
+            }
+        }
+        .onAppear(perform: start)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilitySummary)
+    }
+
+    private var accessibilitySummary: String {
+        let parts = batch.destinations.map { "\($0.count) 个到\($0.label)" }.joined(separator: "，")
+        return "从\(batch.rootName)移出：\(parts)"
+    }
+
+    private func start() {
+        if startsFinished {
+            launched = true
+            landedCounts = Dictionary(uniqueKeysWithValues: destinations.map { ($0.label, $0.count) })
+            return
+        }
+        launched = true
+        // 每个文件落地时，对应文件夹的计数 +1 并跳一下。
+        for (index, move) in flyers.enumerated() {
+            let label = move.destinationLabel(rootName: batch.rootName)
+            let landing = 0.25 + Double(index) * 0.28 + 0.75
+            DispatchQueue.main.asyncAfter(deadline: .now() + landing) {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.5)) {
+                    landedCounts[label, default: 0] += 1
+                }
+            }
+        }
+        // 没画出飞行动画的文件（超出上限）最后一次性补上计数。
+        let finalLanding = 0.25 + Double(max(flyers.count - 1, 0)) * 0.28 + 0.9
+        DispatchQueue.main.asyncAfter(deadline: .now() + finalLanding) {
+            withAnimation(.easeOut(duration: 0.2)) {
+                landedCounts = Dictionary(uniqueKeysWithValues: destinations.map { ($0.label, $0.count) })
+            }
+        }
+    }
+
+    private func targetPoints(in size: CGSize) -> [CGPoint] {
+        let count = max(destinations.count, 1)
+        let x = size.width - 46
+        if count == 1 { return [CGPoint(x: x, y: size.height / 2)] }
+        let step = (size.height - 16) / CGFloat(count - 1)
+        return (0..<count).map { CGPoint(x: x - CGFloat($0 % 2) * 64, y: 8 + CGFloat($0) * step) }
+    }
+
+    private func control(from: CGPoint, to: CGPoint) -> CGPoint {
+        CGPoint(x: (from.x + to.x) / 2, y: min(from.y, to.y) - 34)
+    }
+}
+
+/// 沿二次贝塞尔曲线移动，起飞时略放大、落地时缩小淡出（像被文件夹吸进去）。
+private struct FlightEffect: ViewModifier, @MainActor Animatable {
+    var progress: Double
+    let from: CGPoint
+    let to: CGPoint
+    let control: CGPoint
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let t = CGFloat(progress)
+        let u = 1 - t
+        let point = CGPoint(
+            x: u * u * from.x + 2 * u * t * control.x + t * t * to.x,
+            y: u * u * from.y + 2 * u * t * control.y + t * t * to.y
+        )
+        let scale = progress < 0.15 ? 0.7 + progress * 3 : 1.15 - progress * 0.75
+        return content
+            .scaleEffect(max(scale, 0.3))
+            .opacity(progress >= 0.98 ? 0 : (progress <= 0.001 ? 0 : 1))
+            .position(point)
+    }
+}
+
+/// 文件夹图标 + 名字 + 已落地的数量。
+private struct FolderBadge: View {
+    let symbol: String
+    let title: String
+    let count: Int?
+    let highlighted: Bool
+    var finalCount: Int? = nil
+
+    var body: some View {
+        VStack(spacing: 3) {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: "folder.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(highlighted ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary.opacity(0.55)))
+                    .overlay(
+                        Image(systemName: symbol)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .offset(y: 3)
+                    )
+                    .scaleEffect(highlighted ? 1.0 : 0.94)
+                if let count, count > 0 {
+                    Text("\(count)")
+                        .font(.caption2.weight(.bold))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Color.accentColor, in: Capsule())
+                        .offset(x: 10, y: -4)
+                        .transition(.scale.combined(with: .opacity))
+                        .id(count)
+                }
+            }
+            Text(title)
+                .font(.caption2.weight(.medium))
+                .lineLimit(1)
+                .frame(maxWidth: 76)
+        }
+    }
+}
+
+/// 按文件名取 Finder 里的类型图标（不读文件本身，文件已经不在原处也能用）。
+enum FileIcon {
+    @MainActor
+    static func image(forFileName name: String) -> NSImage {
+        let ext = (name as NSString).pathExtension
+        let type = UTType(filenameExtension: ext) ?? .data
+        return NSWorkspace.shared.icon(for: type)
+    }
+}
+
+#if DEV_TOOLS
+extension MoveToastPresenter {
+    /// `--toast-demo`：用一批假数据演示去向提示（不碰任何文件），用于检查动画与位置。
+    func showDemo() {
+        func move(_ name: String, _ kind: FileKind) -> MoveEvent {
+            MoveEvent(id: UUID(), displayName: name, fromRelativePath: name,
+                      toRelativePath: "\(kind.directoryName)/\(name)", action: .archive, kind: kind)
+        }
+        let batch = MoveBatch(origin: .autoSort, rootName: "下载", moves: [
+            move("2026 年度报告.pdf", .documents),
+            move("Kanjo-0.3.1-macos.dmg", .apps),
+            move("截屏 2026-12-01 21.14.png", .images),
+            move("合同扫描件.docx", .documents),
+            move("lecture-week12.mp4", .media),
+        ])
+        show(batch, rootURL: nil)
+    }
+}
+#endif
