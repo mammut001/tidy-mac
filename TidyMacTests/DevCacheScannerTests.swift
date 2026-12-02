@@ -82,6 +82,25 @@ struct DevCacheScannerTests {
         #expect(Set(DevTargetCatalog.all.map(\.id)).count == DevTargetCatalog.all.count, "目录表 ID 重复")
     }
 
+    @Test("有桌面 App 的工具：每个可清理的缓存都声明了对应 App，运行时不能清理")
+    func desktopAppCachesDeclareTheirApp() {
+        for target in DevTargetCatalog.all {
+            guard case .cleanable = target.handling, let app = DevTargetCatalog.desktopAppOwners[target.owner] else { continue }
+            #expect(target.runningAppBundleIDs.contains(app), "\(target.id) 没有声明 \(app)")
+        }
+    }
+
+    @Test("Antigravity 或 Codex 正在运行：它们的缓存不能选")
+    func aiAppsBlockTheirCaches() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        try home.folder(".gemini/antigravity/cache", daysAgo: 3)
+        try home.folder(".codex/logs", daysAgo: 3)
+        let report = scan(home, running: ["com.google.antigravity", "com.openai.codex"])
+        #expect(candidate(report, ".gemini/antigravity/cache")?.blockedBy == "com.google.antigravity")
+        #expect(candidate(report, ".codex/logs")?.blockedBy == "com.openai.codex")
+        #expect(report.preselectedIDs.isEmpty)
+    }
+
     // MARK: 2：只给建议
 
     @Test("模拟器设备与测试设备副本只给官方命令，不能选")

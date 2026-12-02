@@ -347,6 +347,8 @@ struct DeveloperCleanupView: View {
         switch bundleID {
         case "com.apple.dt.Xcode": "Xcode"
         case "com.anthropic.claudefordesktop": "Claude"
+        case "com.openai.codex": "Codex"
+        case "com.google.antigravity": "Antigravity"
         default: bundleID
         }
     }
