@@ -35,6 +35,7 @@ enum DevRoot: String, CaseIterable, Codable, Sendable, Identifiable {
 struct DevTarget: Sendable, Identifiable, Equatable {
     enum Owner: String, Sendable, CaseIterable {
         case xcode, npm, yarn, pnpm, pip, homebrew, cocoapods, go, uv, claude, codex, antigravity, simulator, huggingface, playwright
+        case appUpdates, chrome, firefox, swiftpm
     }
 
     enum Layout: Sendable, Equatable {
@@ -46,6 +47,8 @@ struct DevTarget: Sendable, Identifiable, Equatable {
         case deviceSupport
         /// 根目录下名字以某前缀开头的文件夹里的同名子目录（.gemini/antigravity*/cache）。
         case matchingChildren(prefixes: [String], subpath: String)
+        /// 名字以某后缀结尾的子文件夹，每个一项（Caches 里的「*-updater」「*.ShipIt」）。
+        case childrenWithSuffix(String)
     }
 
     enum Handling: Sendable, Equatable {
@@ -66,12 +69,23 @@ struct DevTarget: Sendable, Identifiable, Equatable {
     let handling: Handling
     /// 正在运行就不能清理的 App（bundle ID）。
     var runningAppBundleIDs: [String] = []
+    /// 子文件夹名去掉这个后缀就是对应 App 的 bundle ID（Squirrel 的「com.example.App.ShipIt」）。
+    var appBundleIDFromChildSuffix: String? = nil
+
+    /// 某一项对应的、运行时不能清理的 App。
+    func guardingApps(forItemNamed name: String) -> [String] {
+        var apps = runningAppBundleIDs
+        if let suffix = appBundleIDFromChildSuffix, name.hasSuffix(suffix), name.count > suffix.count {
+            apps.append(String(name.dropLast(suffix.count)))
+        }
+        return apps
+    }
 }
 
 /// 扫描出的一项。
 struct DevCandidate: Identifiable, Sendable, Equatable {
     enum Group: Int, CaseIterable, Sendable, Comparable {
-        case xcode, packageManagers, aiTools
+        case xcode, packageManagers, aiTools, otherApps
         static func < (lhs: Group, rhs: Group) -> Bool { lhs.rawValue < rhs.rawValue }
     }
 
@@ -93,6 +107,7 @@ struct DevCandidate: Identifiable, Sendable, Equatable {
         switch owner {
         case .xcode, .simulator: .xcode
         case .claude, .codex, .antigravity: .aiTools
+        case .appUpdates, .chrome, .firefox: .otherApps
         default: .packageManagers
         }
     }
@@ -135,6 +150,8 @@ enum DevTargetCatalog {
         .claude: "com.anthropic.claudefordesktop",
         .codex: "com.openai.codex",
         .antigravity: "com.google.antigravity",
+        .chrome: "com.google.Chrome",
+        .firefox: "org.mozilla.firefox",
     ]
     static let simulatorBundleIDs = ["com.apple.iphonesimulator"]
 
@@ -210,6 +227,33 @@ enum DevTargetCatalog {
                   layout: .matchingChildren(prefixes: ["antigravity", "gemini-cli"], subpath: "cache"),
                   owner: .antigravity, handling: .cleanable(preselect: true, minimumAge: 3_600),
                   runningAppBundleIDs: ["com.google.antigravity"]),
+        // Codex 桌面版在这里放着它要运行的浏览器（codex-browser-app）：不是缓存。
+        DevTarget(id: "codex.browser", root: .library, path: "Caches/Codex", layout: .directory, owner: .codex,
+                  handling: .protected),
+
+        // 其他 App
+        // App 自动更新下载好的安装包：Electron 的「*-updater」、Squirrel 的「*.ShipIt」。删了只是下次更新重新下载。
+        // ShipIt 在 App 退出时安装更新：App 运行时不动它的文件夹；刚下载的（一天内）可能正等着安装，只列出。
+        DevTarget(id: "updates.electron", root: .library, path: "Caches", layout: .childrenWithSuffix("-updater"),
+                  owner: .appUpdates, handling: .cleanable(preselect: true, minimumAge: 86_400)),
+        DevTarget(id: "updates.shipit", root: .library, path: "Caches", layout: .childrenWithSuffix(".ShipIt"),
+                  owner: .appUpdates, handling: .cleanable(preselect: true, minimumAge: 86_400),
+                  appBundleIDFromChildSuffix: ".ShipIt"),
+        // 浏览器：只碰磁盘缓存子目录，不碰配置文件。
+        DevTarget(id: "chrome.cache", root: .library, path: "Caches/Google/Chrome",
+                  layout: .matchingChildren(prefixes: ["Default", "Profile "], subpath: "Cache"),
+                  owner: .chrome, handling: .cleanable(preselect: true, minimumAge: 3_600),
+                  runningAppBundleIDs: ["com.google.Chrome"]),
+        DevTarget(id: "chrome.codeCache", root: .library, path: "Caches/Google/Chrome",
+                  layout: .matchingChildren(prefixes: ["Default", "Profile "], subpath: "Code Cache"),
+                  owner: .chrome, handling: .cleanable(preselect: true, minimumAge: 3_600),
+                  runningAppBundleIDs: ["com.google.Chrome"]),
+        DevTarget(id: "firefox.cache", root: .library, path: "Caches/Firefox/Profiles",
+                  layout: .matchingChildren(prefixes: [""], subpath: "cache2"),
+                  owner: .firefox, handling: .cleanable(preselect: true, minimumAge: 3_600),
+                  runningAppBundleIDs: ["org.mozilla.firefox"]),
+        DevTarget(id: "swiftpm.cache", root: .library, path: "Caches/org.swift.swiftpm", layout: .directory, owner: .swiftpm,
+                  handling: .cleanable(preselect: true, minimumAge: 3_600)),
     ]
     // l10n:data-end
 }

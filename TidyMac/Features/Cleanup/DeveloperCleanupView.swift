@@ -291,6 +291,7 @@ struct DeveloperCleanupView: View {
         case .xcode: String(localized: "Xcode")
         case .packageManagers: String(localized: "包管理器")
         case .aiTools: String(localized: "AI 工具")
+        case .otherApps: String(localized: "其他 App")
         }
     }
 
@@ -299,6 +300,7 @@ struct DeveloperCleanupView: View {
         case .xcode: "hammer"
         case .packageManagers: "shippingbox"
         case .aiTools: "sparkles"
+        case .otherApps: "app.badge"
         }
     }
 
@@ -310,6 +312,12 @@ struct DeveloperCleanupView: View {
         case "claude.desktopCache", "claude.desktopCodeCache", "claude.desktopGPUCache":
             String(localized: "Claude 桌面版缓存：\(candidate.name)")
         case "codex.logs": String(localized: "Codex 日志")
+        case "updates.electron", "updates.shipit":
+            String(localized: "已下载的 App 更新：\(appDisplayName(forUpdateFolder: candidate.name))")
+        case "chrome.cache", "chrome.codeCache":
+            String(localized: "Chrome 缓存：\(candidate.profileAndName)")
+        case "firefox.cache": String(localized: "Firefox 缓存：\(candidate.profileAndName)")
+        case "swiftpm.cache": String(localized: "Swift 包缓存")
         case "antigravity.cache": String(localized: "Antigravity 缓存")
         default: String(localized: "\(ownerName(candidate.owner)) 缓存")
         }
@@ -338,19 +346,28 @@ struct DeveloperCleanupView: View {
         case .codex: "Codex"
         case .antigravity: "Antigravity"
         case .simulator: String(localized: "模拟器")
+        case .appUpdates: String(localized: "App 更新")
+        case .chrome: "Chrome"
+        case .firefox: "Firefox"
+        case .swiftpm: "SwiftPM"
         case .huggingface: "Hugging Face"
         case .playwright: "Playwright"
         }
     }
 
+    /// bundle ID → 已安装 App 的显示名；找不到时显示 ID 本身。
     static func appName(_ bundleID: String) -> String {
-        switch bundleID {
-        case "com.apple.dt.Xcode": "Xcode"
-        case "com.anthropic.claudefordesktop": "Claude"
-        case "com.openai.codex": "Codex"
-        case "com.google.antigravity": "Antigravity"
-        default: bundleID
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
         }
+        return bundleID
+    }
+
+    /// 「com.anthropic.claudefordesktop.ShipIt」→「Claude」；「manus-updater」→「manus」。
+    static func appDisplayName(forUpdateFolder name: String) -> String {
+        if name.hasSuffix(".ShipIt") { return appName(String(name.dropLast(".ShipIt".count))) }
+        if name.hasSuffix("-updater") { return String(name.dropLast("-updater".count)) }
+        return name
     }
 
     static func noticeTitle(_ targetID: String) -> String {
@@ -361,6 +378,7 @@ struct DeveloperCleanupView: View {
         case "huggingface.models": String(localized: "Hugging Face 模型")
         case "playwright.browsers": String(localized: "Playwright 浏览器")
         case "xcode.archives": String(localized: "Xcode 归档")
+        case "codex.browser": String(localized: "Codex 内置浏览器")
         default: targetID
         }
     }
@@ -379,8 +397,18 @@ struct DeveloperCleanupView: View {
             String(localized: "Playwright 运行测试用的浏览器，删了测试就跑不起来。不会清理。")
         case "xcode.archives":
             String(localized: "App 归档，用来分析崩溃报告。不会清理。")
+        case "codex.browser":
+            String(localized: "Codex 桌面版要运行的浏览器，放在缓存目录里但不是缓存。不会清理。")
         default:
             ""
         }
+    }
+}
+
+private extension DevCandidate {
+    /// 「Caches/Google/Chrome/Default/Cache」→「Default/Cache」。
+    var profileAndName: String {
+        let parts = homeRelativePath.split(separator: "/")
+        return parts.suffix(2).joined(separator: "/")
     }
 }
