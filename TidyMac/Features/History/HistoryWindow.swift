@@ -13,11 +13,11 @@ enum HistoryFilter: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .all: "全部"
-        case .autoSort: "自动整理"
-        case .manual: "手动操作"
-        case .trash: "废纸篓"
-        case .restorable: "可恢复"
+        case .all: String(localized: "全部", comment: "history filter")
+        case .autoSort: String(localized: "自动整理", comment: "history filter")
+        case .manual: String(localized: "手动操作", comment: "history filter")
+        case .trash: String(localized: "废纸篓", comment: "history filter")
+        case .restorable: String(localized: "可恢复", comment: "history filter")
         }
     }
 
@@ -62,10 +62,10 @@ struct HistoryWindow: View {
     var body: some View {
         VStack(spacing: 0) {
             TidyPageHeader(
-                title: "每一次整理，都有迹可循",
-                subtitle: "按原文件名查找去向；满足恢复条件时，可移回原位。",
+                title: String(localized: "每一次整理，都有迹可循"),
+                subtitle: String(localized: "按原文件名查找去向；满足恢复条件时，可移回原位。"),
                 systemImage: "clock.arrow.circlepath",
-                badge: "\(model.records.count) 条记录"
+                badge: String(localized: "\(model.records.count) 条记录")
             )
             Divider()
             VStack(spacing: 0) {
@@ -198,14 +198,14 @@ struct HistoryWindow: View {
         if !resolved.exactMatch {
             model.banner = AppModel.Banner(
                 level: .info,
-                text: "「\(record.originalDisplayName)」已不在原记录位置，已为你打开所在目录。"
+                text: String(localized: "「\(record.originalDisplayName)」已不在原记录位置，已为你打开所在目录。")
             )
         }
     }
 
     private func revealTrashRecord(_ record: OperationRecord) {
         guard let bookmark = record.trashBookmark else {
-            model.banner = AppModel.Banner(level: .info, text: "没有记录到废纸篓位置，请在 Finder 废纸篓中查找。")
+            model.banner = AppModel.Banner(level: .info, text: String(localized: "没有记录到废纸篓位置，请在 Finder 废纸篓中查找。"))
             return
         }
         var isStale = false
@@ -215,7 +215,7 @@ struct HistoryWindow: View {
             relativeTo: nil,
             bookmarkDataIsStale: &isStale
         ) else {
-            model.banner = AppModel.Banner(level: .info, text: "废纸篓中已找不到这个文件（可能已清空）。")
+            model.banner = AppModel.Banner(level: .info, text: String(localized: "废纸篓中已找不到这个文件（可能已清空）。"))
             return
         }
         let started = trashURL.startAccessingSecurityScopedResource()
@@ -224,7 +224,7 @@ struct HistoryWindow: View {
         guard FileManager.default.fileExists(atPath: trashURL.path),
               FileIdentityCheck.isInsideTrash(trashURL)
         else {
-            model.banner = AppModel.Banner(level: .info, text: "废纸篓中已找不到这个文件（可能已清空或被移走）。")
+            model.banner = AppModel.Banner(level: .info, text: String(localized: "废纸篓中已找不到这个文件（可能已清空或被移走）。"))
             return
         }
         NSWorkspace.shared.activateFileViewerSelecting([trashURL])
@@ -318,11 +318,11 @@ private struct HistoryRow: View {
     private var destinationText: String {
         switch record.action {
         case .archive:
-            "→ \(record.resultingRelativePath ?? "未知位置")"
+            "→ \(record.resultingRelativePath ?? String(localized: "未知位置"))"
         case .trash:
-            record.resultingTrashPath.map { "→ 废纸篓：\($0)" } ?? "→ 废纸篓（位置未记录）"
+            record.resultingTrashPath.map { String(localized: "→ 废纸篓：\($0)") } ?? String(localized: "→ 废纸篓（位置未记录）")
         case .restore, .restoreFromTrash:
-            "→ 已恢复到 \(record.resultingRelativePath ?? record.originalRelativePath)"
+            String(localized: "→ 已恢复到 \(record.resultingRelativePath ?? record.originalRelativePath)")
         }
     }
 }

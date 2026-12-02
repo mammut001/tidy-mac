@@ -45,8 +45,12 @@ struct AutoSortPreview: Equatable, Sendable {
     /// 按固定顺序的类别摘要，例如「文档 12、图片 3」。
     var movableSummary: String {
         FileKind.allCases
-            .compactMap { kind in movableNow[kind].map { "\(kind.displayName) \($0)" } }
-            .joined(separator: "、")
+            .compactMap { kind in
+                movableNow[kind].map { count in
+                    String(localized: "\(kind.displayName) \(count)", comment: "category name and file count, e.g. Documents 12")
+                }
+            }
+            .formatted(.list(type: .and))
     }
 }
 

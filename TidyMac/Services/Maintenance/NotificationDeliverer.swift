@@ -17,16 +17,16 @@ struct SystemNotificationDeliverer: NotificationDelivering {
         do {
             let granted = try await UNUserNotificationCenter.current()
                 .requestAuthorization(options: [.alert, .sound])
-            return granted ? nil : "系统未允许通知，可在系统设置中开启"
+            return granted ? nil : String(localized: "系统未允许通知，可在系统设置中开启")
         } catch {
-            return "无法请求通知权限：\(error.localizedDescription)"
+            return String(localized: "无法请求通知权限：\(error.localizedDescription)")
         }
     }
 
     func deliverDigest(count: Int) async {
         let content = UNMutableNotificationContent()
-        content.title = "Tidy Mac"
-        content.body = "有 \(count) 个下载项可以检查。"
+        content.title = "Tidy Mac" // l10n:data — app name
+        content.body = String(localized: "有 \(count) 个下载项可以检查。", comment: "Digest notification body")
         content.sound = nil
 
         let request = UNNotificationRequest(
@@ -40,7 +40,7 @@ struct SystemNotificationDeliverer: NotificationDelivering {
 
 /// 隔离环境与演示用：不请求权限、不发通知。
 struct SilentNotifications: NotificationDelivering {
-    func requestAuthorization() async -> String? { "流程验证不请求通知权限" }
+    func requestAuthorization() async -> String? { "流程验证不请求通知权限" } // l10n:data — probe/isolated-run only
     func deliverDigest(count: Int) async {}
 }
 

@@ -23,9 +23,9 @@ enum AnalysisBlockReason: Equatable, Sendable {
         case let .modelUnavailable(availability):
             availability.localizedDescription
         case .contentAnalysisDisabled:
-            "内容分析已关闭"
+            String(localized: "内容分析已关闭")
         case .grantUnavailable:
-            "目录授权不可用，需要重新授权"
+            String(localized: "目录授权不可用，需要重新授权")
         }
     }
 }
@@ -44,15 +44,15 @@ enum SystemModelAvailability: Equatable, Sendable {
     var localizedDescription: String {
         switch self {
         case .available:
-            "本机模型可用"
+            String(localized: "本机模型可用")
         case .deviceNotEligible:
-            "这台 Mac 暂不支持本地模型，仍可手动整理"
+            String(localized: "这台 Mac 暂不支持本地模型，仍可手动整理")
         case .appleIntelligenceNotEnabled:
-            "系统尚未开启 Apple Intelligence，可在系统设置中开启"
+            String(localized: "系统尚未开启 Apple Intelligence，可在系统设置中开启")
         case .modelNotReady:
-            "系统模型尚未就绪，当前仍可用规则和手动分类，稍后可重新检查"
+            String(localized: "系统模型尚未就绪，当前仍可用规则和手动分类，稍后可重新检查")
         case let .unknown(detail):
-            "本地模型暂不可用（\(detail)）"
+            String(localized: "本地模型暂不可用（\(detail)）")
         }
     }
 }
@@ -84,11 +84,11 @@ enum ModelDocumentCategory: String, Sendable, Codable, CaseIterable {
     /// 刻意不用模型自由文本：避免把正文里的姓名、账号等写进持久化解释。
     var rationale: String {
         switch self {
-        case .receipts: "根据文字片段，可能属于票据"
-        case .research: "根据文字片段，可能属于研究资料"
-        case .work: "根据文字片段，可能属于工作文档"
-        case .other: "根据文字片段，用途明确但不属于已有类别"
-        case .needsReview: "文字片段不足以判断用途"
+        case .receipts: String(localized: "根据文字片段，可能属于票据")
+        case .research: String(localized: "根据文字片段，可能属于研究资料")
+        case .work: String(localized: "根据文字片段，可能属于工作文档")
+        case .other: String(localized: "根据文字片段，用途明确但不属于已有类别")
+        case .needsReview: String(localized: "文字片段不足以判断用途")
         }
     }
 }
@@ -120,15 +120,15 @@ enum ClassificationFailure: Error, Equatable, Sendable {
     var localizedDescription: String {
         switch self {
         case let .modelUnavailable(availability): availability.localizedDescription
-        case .guardrailViolation: "系统模型拒绝了这次分析"
-        case .unsupportedLanguage: "系统模型不支持这份内容的语言"
-        case .contextWindowExceeded: "内容过长，已回退到人工判断"
-        case .timedOut: "分析等待超时，已回退到人工判断"
-        case .cancelled: "分析已取消"
+        case .guardrailViolation: String(localized: "系统模型拒绝了这次分析")
+        case .unsupportedLanguage: String(localized: "系统模型不支持这份内容的语言")
+        case .contextWindowExceeded: String(localized: "内容过长，已回退到人工判断")
+        case .timedOut: String(localized: "分析等待超时，已回退到人工判断")
+        case .cancelled: String(localized: "分析已取消")
         case let .extractionFailed(failure): failure.localizedDescription
-        case .invalidOutput: "分析结果无效，已回退到人工判断"
-        case .sensitiveContent: "疑似敏感文件，未交给本地模型分析"
-        case .unknown: "分析失败，已回退到人工判断"
+        case .invalidOutput: String(localized: "分析结果无效，已回退到人工判断")
+        case .sensitiveContent: String(localized: "疑似敏感文件，未交给本地模型分析")
+        case .unknown: String(localized: "分析失败，已回退到人工判断")
         }
     }
 
@@ -168,14 +168,14 @@ enum ExtractionFailure: Equatable, Sendable {
 
     var localizedDescription: String {
         switch self {
-        case .unsupportedType: "暂不支持分析这类文件"
-        case .notRegularFile: "不是普通文件"
-        case let .tooLarge(limit): "文件超过分析上限（\(FileInspection.formatBytes(limit))）"
-        case .encrypted: "文件已加密，无法读取文字"
-        case .noText: "没有可提取的文字（可能是扫描件）"
-        case .undecodable: "文字编码无法识别"
-        case .unreadable: "无法读取文件"
-        case .fileChanged: "文件在分析期间发生变化"
+        case .unsupportedType: String(localized: "暂不支持分析这类文件")
+        case .notRegularFile: String(localized: "不是普通文件")
+        case let .tooLarge(limit): String(localized: "文件超过分析上限（\(FileInspection.formatBytes(limit))）")
+        case .encrypted: String(localized: "文件已加密，无法读取文字")
+        case .noText: String(localized: "没有可提取的文字（可能是扫描件）")
+        case .undecodable: String(localized: "文字编码无法识别")
+        case .unreadable: String(localized: "无法读取文件")
+        case .fileChanged: String(localized: "文件在分析期间发生变化")
         }
     }
 }

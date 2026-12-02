@@ -134,10 +134,10 @@ struct AppSettings: Sendable, Equatable, Codable {
 
     static func delayText(minutes: Int) -> String {
         switch minutes {
-        case ..<60: "\(minutes) 分钟"
-        case 60..<1_440 where minutes % 60 == 0: "\(minutes / 60) 小时"
-        case 1_440...: minutes % 1_440 == 0 ? "\(minutes / 1_440) 天" : "\(minutes / 60) 小时"
-        default: "\(minutes) 分钟"
+        case ..<60: String(localized: "\(minutes) 分钟")
+        case 60..<1_440 where minutes % 60 == 0: String(localized: "\(minutes / 60) 小时")
+        case 1_440...: minutes % 1_440 == 0 ? String(localized: "\(minutes / 1_440) 天") : String(localized: "\(minutes / 60) 小时")
+        default: String(localized: "\(minutes) 分钟")
         }
     }
 }

@@ -1,0 +1,224 @@
+import Foundation
+import Testing
+@testable import TidyMac
+
+/// 本地化的硬性规矩，随普通测试一起跑；任何一条不满足，整个测试就失败。
+///
+/// 规矩（详见 docs/LOCALIZATION.md）：
+/// 1. 源语言是简体中文。所有给人看的中文都必须进字符串目录 `Localizable.xcstrings`：
+///    SwiftUI 的字面量（`Text("…")`、`Button("…")`、`.help("…")`）会自动进；
+///    其余地方用 `String(localized: "…")`。
+/// 2. 不是给人看的中文（磁盘上的文件夹名、文件名匹配关键词、模型提示词）是**数据**，
+///    同一行写 `// l10n:data`，或用 `// l10n:data-begin` … `// l10n:data-end` 包住。
+/// 3. 目录里的每一条都要有 en、fr、ja、ko、hi 的译文，状态为 translated；
+///    占位符的种类和个数与中文一致；en、fr、hi 里带数字的句子要给出单复数变体。
+/// 4. 目录里不留源码已经不用的条目。
+///
+/// 改了界面文字后运行 `scripts/l10n-sync.sh`，它会把新文字同步进目录并列出缺的译文。
+@Suite("本地化 harness")
+struct LocalizationHarnessTests {
+    static let targetLanguages = ["en", "fr", "ja", "ko", "hi"]
+    /// 这些语言有单复数之分：带 `%lld` 的句子必须给出 one／other 两种写法。
+    static let pluralLanguages: Set<String> = ["en", "fr", "hi"]
+    /// 不应出现汉字的语言（日语会正常使用汉字，不在此列）。
+    static let nonHanLanguages: Set<String> = ["en", "fr", "ko", "hi"]
+
+    static var repoRoot: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()   // Localization
+            .deletingLastPathComponent()   // TidyMacTests
+            .deletingLastPathComponent()
+    }
+
+    static var catalogURL: URL {
+        repoRoot.appendingPathComponent("TidyMac/Resources/Localizable.xcstrings")
+    }
+
+    // MARK: 读取
+
+    struct Entry {
+        let key: String
+        let shouldTranslate: Bool
+        let extractionState: String?
+        let localizations: [String: Any]
+    }
+
+    static func loadCatalog() throws -> (sourceLanguage: String, entries: [Entry]) {
+        let data = try Data(contentsOf: catalogURL)
+        let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let strings = json["strings"] as? [String: [String: Any]] ?? [:]
+        let entries = strings.map { key, value in
+            Entry(
+                key: key,
+                shouldTranslate: (value["shouldTranslate"] as? Bool) ?? true,
+                extractionState: value["extractionState"] as? String,
+                localizations: value["localizations"] as? [String: Any] ?? [:]
+            )
+        }
+        return (json["sourceLanguage"] as? String ?? "", entries.sorted { $0.key < $1.key })
+    }
+
+    /// 需要翻译的条目：有文字内容或中文标点（纯占位符、纯 ASCII 符号除外）。
+    static func needsTranslation(_ entry: Entry) -> Bool {
+        guard entry.shouldTranslate else { return false }
+        let stripped = LocalizationText.normalizedKey(entry.key).replacingOccurrences(of: "{}", with: "")
+        // 有字母，或有非 ASCII 字符（中文标点「」，、。在别的语言里也要换）。
+        return stripped.unicodeScalars.contains { CharacterSet.letters.contains($0) || $0.value > 127 }
+    }
+
+    struct SourceLiteral {
+        let literal: SwiftLiteral
+        let isData: Bool
+    }
+
+    /// 产品源码（不含只在开发版编译的 DevTools）里所有带汉字的字面量。
+    static func hanLiterals() throws -> [SourceLiteral] {
+        let root = repoRoot.appendingPathComponent("TidyMac")
+        let enumerator = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
+        var result: [SourceLiteral] = []
+        for case let url as URL in enumerator where url.pathExtension == "swift" {
+            let relative = url.path.replacingOccurrences(of: repoRoot.path + "/", with: "")
+            if relative.contains("/DevTools/") { continue }
+            let source = try String(contentsOf: url, encoding: .utf8)
+            let lines = source.components(separatedBy: "\n")
+            var dataLines = Set<Int>()
+            var inRegion = false
+            for (i, line) in lines.enumerated() {
+                if line.contains("l10n:data-begin") { inRegion = true }
+                if inRegion || line.contains("// l10n:data") { dataLines.insert(i + 1) }
+                if line.contains("l10n:data-end") { inRegion = false }
+            }
+            for literal in SwiftLiteralScanner.literals(in: source, file: relative)
+            where LocalizationText.containsHan(literal.text) {
+                result.append(SourceLiteral(literal: literal, isData: dataLines.contains(literal.line)))
+            }
+        }
+        return result
+    }
+
+    // MARK: 规矩 1、2：给人看的中文都进了目录
+
+    @Test("源码里给人看的中文都在字符串目录里")
+    func everyUserFacingHanLiteralIsInCatalog() throws {
+        let keys = Set(try Self.loadCatalog().entries.map { LocalizationText.normalizedKey($0.key) })
+        let missing = try Self.hanLiterals()
+            .filter { !$0.isData && !keys.contains($0.literal.text) }
+            .map { "\($0.literal.file):\($0.literal.line)  \($0.literal.text)" }
+        #expect(missing.isEmpty, """
+        这些中文没有进字符串目录（共 \(missing.count) 处）。
+        给人看的：改用 String(localized:) 或 SwiftUI 字面量，然后运行 scripts/l10n-sync.sh；
+        是数据：同一行加 // l10n:data。
+        \(missing.prefix(80).joined(separator: "\n"))
+        """)
+    }
+
+    @Test("多行与原始字符串里的中文必须标成数据")
+    func multilineHanIsMarkedData() throws {
+        let unmarked = try Self.hanLiterals()
+            .filter { $0.literal.isMultilineOrRaw && !$0.isData }
+            .map { "\($0.literal.file):\($0.literal.line)" }
+        #expect(unmarked.isEmpty, "多行／原始字符串不能被提取进目录，含中文时请标 l10n:data：\n\(unmarked.joined(separator: "\n"))")
+    }
+
+    // MARK: 规矩 3：译文齐全、占位符一致
+
+    @Test("字符串目录的源语言是简体中文")
+    func sourceLanguageIsSimplifiedChinese() throws {
+        #expect(try Self.loadCatalog().sourceLanguage == "zh-Hans")
+    }
+
+    /// 取出某语言的译文；有单复数变体时返回各变体。
+    static func values(of entry: Entry, language: String) -> (states: [String], values: [String], plural: Set<String>)? {
+        guard let loc = entry.localizations[language] as? [String: Any] else { return nil }
+        if let unit = loc["stringUnit"] as? [String: Any] {
+            return ([unit["state"] as? String ?? ""], [unit["value"] as? String ?? ""], [])
+        }
+        if let variations = loc["variations"] as? [String: Any],
+           let plural = variations["plural"] as? [String: [String: Any]] {
+            var states: [String] = [], values: [String] = []
+            for (_, v) in plural {
+                let unit = v["stringUnit"] as? [String: Any] ?? [:]
+                states.append(unit["state"] as? String ?? "")
+                values.append(unit["value"] as? String ?? "")
+            }
+            return (states, values, Set(plural.keys))
+        }
+        return nil
+    }
+
+    @Test("每一条都有五种语言的完整译文", arguments: targetLanguages)
+    func everyEntryIsTranslated(language: String) throws {
+        var problems: [String] = []
+        for entry in try Self.loadCatalog().entries where Self.needsTranslation(entry) {
+            guard let found = Self.values(of: entry, language: language) else {
+                problems.append("缺译文：\(entry.key)")
+                continue
+            }
+            if found.states.contains(where: { $0 != "translated" }) || found.values.contains(where: \.isEmpty) {
+                problems.append("未完成：\(entry.key)")
+            }
+            let source = LocalizationText.placeholders(in: entry.key).sorted()
+            for value in found.values where LocalizationText.placeholders(in: value).sorted() != source {
+                problems.append("占位符不一致：\(entry.key) → \(value)")
+            }
+            if Self.nonHanLanguages.contains(language) {
+                for value in found.values where LocalizationText.containsHan(value) {
+                    problems.append("译文里还有汉字：\(entry.key) → \(value)")
+                }
+            }
+            if language == "ja", found.values.contains(entry.key), entry.key.count > 4, !LocalizationText.containsKana(entry.key) {
+                // 日文与中文写法完全相同且较长，几乎可以肯定是没翻译。
+                problems.append("日文与中文完全相同：\(entry.key)")
+            }
+            if Self.pluralLanguages.contains(language), entry.key.contains("%lld"),
+               LocalizationText.placeholders(in: entry.key).filter({ $0 == "%lld" }).count == 1,
+               !found.plural.isSuperset(of: ["one", "other"]) {
+                problems.append("缺单复数变体（one/other）：\(entry.key)")
+            }
+        }
+        #expect(problems.isEmpty, "\(language) 有 \(problems.count) 处问题：\n\(problems.prefix(60).joined(separator: "\n"))")
+    }
+
+    // MARK: 术语一致
+
+    @Test("产品术语在每种语言里说法一致（glossary.json）", arguments: targetLanguages)
+    func glossaryTermsAreConsistent(language: String) throws {
+        let url = Self.repoRoot.appendingPathComponent("TidyMacTests/Localization/glossary.json")
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let terms = try #require(json["terms"] as? [String: [String: String]])
+        var problems: [String] = []
+        for entry in try Self.loadCatalog().entries where Self.needsTranslation(entry) {
+            guard let found = Self.values(of: entry, language: language) else { continue }
+            for (source, targets) in terms where entry.key.contains(source) {
+                guard let target = targets[language] else { continue }
+                for value in found.values where !value.localizedCaseInsensitiveContains(target) {
+                    problems.append("「\(source)」应译作「\(target)」：\(entry.key) → \(value)")
+                }
+            }
+        }
+        #expect(problems.isEmpty, "\(language) 术语不一致 \(problems.count) 处：\n\(problems.prefix(40).joined(separator: "\n"))")
+    }
+
+    // MARK: 规矩 4：不留死条目
+
+    @Test("目录里没有源码已经不用的条目")
+    func catalogHasNoStaleEntries() throws {
+        let stale = try Self.loadCatalog().entries
+            .filter { $0.extractionState == "stale" }
+            .map(\.key)
+        #expect(stale.isEmpty, "这些条目源码里已经不用了，请从目录删掉（scripts/l10n-sync.sh --prune）：\n\(stale.joined(separator: "\n"))")
+    }
+
+    // MARK: 产物：每种语言都真的编进了应用
+
+    @Test("应用包里有六种语言", arguments: ["zh-Hans"] + targetLanguages)
+    func bundleContainsLanguage(language: String) throws {
+        let bundle = Bundle(for: AppModel.self)
+        let path = try #require(bundle.path(forResource: language, ofType: "lproj"), "应用包里没有 \(language).lproj")
+        let localized = try #require(Bundle(path: path))
+        // 一条一定存在的界面文字：在该语言里能取到（非源语言时不应等于中文原文）。
+        let value = localized.localizedString(forKey: "文件去哪了", value: "<missing>", table: nil)
+        #expect(value != "<missing>")
+        if language != "zh-Hans" { #expect(value != "文件去哪了") }
+    }
+}

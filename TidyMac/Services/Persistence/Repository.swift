@@ -256,7 +256,7 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
             // 文件在，却读不了（权限、磁盘错误）：不能当成「没有记录」继续写，否则会覆盖它。
             return (
                 RepositorySnapshot(),
-                "整理记录文件暂时无法读取，为避免覆盖旧记录，这次只能查看、不能整理。你的文件没有被改动。请重启应用再试。",
+                String(localized: "整理记录文件暂时无法读取，为避免覆盖旧记录，这次只能查看、不能整理。你的文件没有被改动。请重启应用再试。"),
                 true
             )
         }
@@ -285,11 +285,11 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
             // 备份失败时继续写就会把唯一的一份旧记录覆盖掉：只读运行。
             return (
                 RepositorySnapshot(),
-                "整理记录文件无法读取，也没能备份。为避免覆盖旧记录，这次只能查看、不能整理。你的文件没有被改动。",
+                String(localized: "整理记录文件无法读取，也没能备份。为避免覆盖旧记录，这次只能查看、不能整理。你的文件没有被改动。"),
                 true
             )
         }
-        let notice = "整理记录文件无法读取，已另存为 \(backupName)，现在从空白状态开始。你的文件没有被改动，旧记录可从备份找回。"
+        let notice = String(localized: "整理记录文件无法读取，已另存为 \(backupName)，现在从空白状态开始。你的文件没有被改动，旧记录可从备份找回。")
         return (RepositorySnapshot(), notice, false)
     }
 

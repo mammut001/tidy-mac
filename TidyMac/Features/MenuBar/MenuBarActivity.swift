@@ -41,7 +41,7 @@ enum MenuBarActivity {
             destination = kind.displayName
         } else if let path = record.resultingRelativePath {
             let directory = (path as NSString).deletingLastPathComponent
-            destination = directory.isEmpty ? "根目录" : (directory as NSString).lastPathComponent
+            destination = directory.isEmpty ? String(localized: "根目录", comment: "the top level of the managed folder") : (directory as NSString).lastPathComponent
         } else {
             destination = "—"
         }
@@ -59,10 +59,15 @@ enum MenuBarActivity {
     /// 面板里的时间要短：同一天只显示时分，跨天显示月-日。
     static func compactTimeText(_ date: Date, now: Date = Date()) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_Hans_CN")
+        formatter.locale = Locale.autoupdatingCurrent
         // 固定日历与历法，避免用户改系统区域后出现奇怪的缩写。
         formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = Calendar.current.isDate(date, inSameDayAs: now) ? "HH:mm" : "M月d日"
+        if Calendar.current.isDate(date, inSameDayAs: now) {
+            formatter.dateFormat = "HH:mm"
+        } else {
+            // 按用户区域排列月日（中文仍是「M月d日」）。
+            formatter.setLocalizedDateFormatFromTemplate("MMMd")
+        }
         return formatter.string(from: date)
     }
 }
@@ -87,21 +92,21 @@ enum MenuBarIconState: Equatable, Sendable {
 
     var accessibilityLabel: String {
         switch self {
-        case .needsAttention: "Tidy Mac 需要处理"
-        case .paused: "Tidy Mac 已暂停"
-        case .busy: "Tidy Mac 正在整理"
-        case .autoSorting: "Tidy Mac 自动整理已开启"
-        case .manualOnly: "Tidy Mac 仅手动整理"
+        case .needsAttention: String(localized: "Tidy Mac 需要处理")
+        case .paused: String(localized: "Tidy Mac 已暂停")
+        case .busy: String(localized: "Tidy Mac 正在整理")
+        case .autoSorting: String(localized: "Tidy Mac 自动整理已开启")
+        case .manualOnly: String(localized: "Tidy Mac 仅手动整理")
         }
     }
 
     var badgeText: String {
         switch self {
         case let .needsAttention(text): text
-        case .paused: "已暂停"
-        case .busy: "整理中"
-        case .autoSorting: "自动中"
-        case .manualOnly: "仅手动"
+        case .paused: String(localized: "已暂停", comment: "menu bar badge (short)")
+        case .busy: String(localized: "整理中", comment: "menu bar badge (short)")
+        case .autoSorting: String(localized: "自动中", comment: "menu bar badge (short): auto-sort on")
+        case .manualOnly: String(localized: "仅手动", comment: "menu bar badge (short): manual sorting only")
         }
     }
 
@@ -120,13 +125,13 @@ enum MenuBarIconState: Equatable, Sendable {
         isAutoSortActive: Bool
     ) -> MenuBarIconState {
         if grant == nil {
-            return .needsAttention(badgeText: "未选目录")
+            return .needsAttention(badgeText: String(localized: "未选目录", comment: "menu bar badge (short): no folder chosen"))
         }
         if grant?.status != .active {
-            return .needsAttention(badgeText: "需重新授权")
+            return .needsAttention(badgeText: String(localized: "需重新授权", comment: "menu bar badge (short): folder access must be re-granted"))
         }
         if storageIssue != nil || pendingReconciliationCount > 0 {
-            return .needsAttention(badgeText: "待核对")
+            return .needsAttention(badgeText: String(localized: "待核对", comment: "menu bar badge (short): records need reconciliation"))
         }
         if isPaused {
             return .paused

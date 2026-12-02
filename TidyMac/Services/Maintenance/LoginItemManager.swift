@@ -30,7 +30,7 @@ struct SystemLoginItemManager: LoginItemManaging {
             return nil
         } catch {
             // 常见原因：ad-hoc 签名或未安装到 /Applications。
-            return "无法更改开机启动：\(error.localizedDescription)"
+            return String(localized: "无法更改开机启动：\(error.localizedDescription)")
         }
     }
 }
@@ -38,7 +38,7 @@ struct SystemLoginItemManager: LoginItemManaging {
 /// 隔离环境与演示用：不修改登录项。
 struct NoopLoginItems: LoginItemManaging {
     var isEnabled: Bool { false }
-    func setEnabled(_ enabled: Bool) -> String? { "流程验证不修改登录项" }
+    func setEnabled(_ enabled: Bool) -> String? { "流程验证不修改登录项" } // l10n:data — probe/isolated-run only
 }
 
 /// 测试用。

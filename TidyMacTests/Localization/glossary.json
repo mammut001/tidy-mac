@@ -1,0 +1,10 @@
+{
+  "_doc": "术语表：同一个产品概念在每种语言里只用一种说法。LocalizationHarnessTests 检查：中文原文含左边的词时，译文必须含右边对应的词（不区分大小写）。",
+  "terms": {
+    "自动整理": {"en": "auto-sort", "fr": "tri automatique", "ja": "自動整理", "ko": "자동 정리", "hi": "ऑटो-सॉर्ट"},
+    "安全箱": {"en": "Safe Box", "fr": "Coffre-fort", "ja": "セーフボックス", "ko": "보안 보관함", "hi": "सुरक्षित बॉक्स"},
+    "废纸篓": {"en": "Trash", "fr": "Corbeille", "ja": "ゴミ箱", "ko": "휴지통", "hi": "ट्रैश"},
+    "偏好规则": {"en": "preference rule", "fr": "préférence", "ja": "優先ルール", "ko": "선호 규칙", "hi": "पसंद नियम"},
+    "整理记录": {"en": "history", "fr": "historique", "ja": "整理履歴", "ko": "정리 기록", "hi": "इतिहास"}
+  }
+}

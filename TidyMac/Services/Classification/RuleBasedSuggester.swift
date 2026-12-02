@@ -42,7 +42,7 @@ struct RuleBasedSuggester: Sendable {
                 fileVersion: file.version,
                 kind: .archive(categoryID: rule.targetCategoryID),
                 source: .rule,
-                rationale: "按你的偏好：\(rule.condition.localizedDescription)",
+                rationale: String(localized: "按你的偏好：\(rule.condition.localizedDescription)", comment: "%@ is a preference condition, e.g. \"extension is .pdf\""),
                 createdAt: clock.now
             )
         }
@@ -55,7 +55,7 @@ struct RuleBasedSuggester: Sendable {
                 fileVersion: file.version,
                 kind: .reviewTemporary,
                 source: .rule,
-                rationale: "安装介质，\(ageDescription(for: file))。是否保留由你决定",
+                rationale: installerRationale(age: firstSeenAge(for: file)),
                 createdAt: clock.now
             )
         }
@@ -66,7 +66,7 @@ struct RuleBasedSuggester: Sendable {
                 fileVersion: file.version,
                 kind: .reviewTemporary,
                 source: .rule,
-                rationale: "压缩包，\(ageDescription(for: file))。可能已经解压过",
+                rationale: archiveRationale(age: firstSeenAge(for: file)),
                 createdAt: clock.now
             )
         }
@@ -77,7 +77,7 @@ struct RuleBasedSuggester: Sendable {
                 fileVersion: file.version,
                 kind: .archive(categoryID: ArchiveCategories.images.id),
                 source: .rule,
-                rationale: "图片文件，\(ageDescription(for: file))",
+                rationale: imageRationale(age: firstSeenAge(for: file)),
                 createdAt: clock.now
             )
         }
@@ -88,7 +88,7 @@ struct RuleBasedSuggester: Sendable {
             fileVersion: file.version,
             kind: .needsReview,
             source: .rule,
-            rationale: "\(fileTypeDescription(for: file))，用途不明确",
+            rationale: unclearPurposeRationale(for: file),
             createdAt: clock.now
         )
     }
@@ -115,26 +115,58 @@ struct RuleBasedSuggester: Sendable {
         return ["png", "jpg", "jpeg", "heic", "gif", "webp", "tiff", "bmp", "svg"].contains(ext)
     }
 
-    private func fileTypeDescription(for file: FileRecord) -> String {
+    /// 「某类文件，用途不明确」。每种类型写成完整句子，便于翻译。
+    private func unclearPurposeRationale(for file: FileRecord) -> String {
         let ext = (file.displayName as NSString).pathExtension.lowercased()
-        if ext == "pdf" { return "PDF 文档" }
-        if ["txt", "md", "rtf"].contains(ext) { return "文本文档" }
-        if ext.isEmpty { return "无扩展名文件" }
-        return ".\(ext) 文件"
+        if ext == "pdf" { return String(localized: "PDF 文档，用途不明确") }
+        if ["txt", "md", "rtf"].contains(ext) { return String(localized: "文本文档，用途不明确") }
+        if ext.isEmpty { return String(localized: "无扩展名文件，用途不明确") }
+        return String(localized: ".\(ext) 文件，用途不明确", comment: "%@ is a file extension without the dot, e.g. docx")
     }
 
-    /// 只显示"首次发现于"的时长，不把创建／修改时间当作下载时间。
+    /// 首次发现至今的时长档位。
+    enum FirstSeenAge: Equatable {
+        case justNow
+        case hours(Int)
+        case days(Int)
+    }
+
+    /// 只描述"首次发现于"的时长，不把创建／修改时间当作下载时间。
     ///
     /// 报告要求：只有存在可靠下载来源时才显示"下载于"，第一版没有可靠来源，
     /// 因此统一用首次发现时间描述。
-    func ageDescription(for file: FileRecord) -> String {
+    func firstSeenAge(for file: FileRecord) -> FirstSeenAge {
         let interval = clock.now.timeIntervalSince(file.firstSeenAt)
         let days = Int(interval / 86_400)
         if days <= 0 {
             let hours = Int(interval / 3_600)
-            if hours <= 0 { return "首次发现于刚刚" }
-            return "首次发现于 \(hours) 小时前"
+            if hours <= 0 { return .justNow }
+            return .hours(hours)
         }
-        return "首次发现于 \(days) 天前"
+        return .days(days)
+    }
+
+    private func installerRationale(age: FirstSeenAge) -> String {
+        switch age {
+        case .justNow: String(localized: "安装介质，首次发现于刚刚。是否保留由你决定")
+        case let .hours(hours): String(localized: "安装介质，首次发现于 \(hours) 小时前。是否保留由你决定")
+        case let .days(days): String(localized: "安装介质，首次发现于 \(days) 天前。是否保留由你决定")
+        }
+    }
+
+    private func archiveRationale(age: FirstSeenAge) -> String {
+        switch age {
+        case .justNow: String(localized: "压缩包，首次发现于刚刚。可能已经解压过")
+        case let .hours(hours): String(localized: "压缩包，首次发现于 \(hours) 小时前。可能已经解压过")
+        case let .days(days): String(localized: "压缩包，首次发现于 \(days) 天前。可能已经解压过")
+        }
+    }
+
+    private func imageRationale(age: FirstSeenAge) -> String {
+        switch age {
+        case .justNow: String(localized: "图片文件，首次发现于刚刚")
+        case let .hours(hours): String(localized: "图片文件，首次发现于 \(hours) 小时前")
+        case let .days(days): String(localized: "图片文件，首次发现于 \(days) 天前")
+        }
     }
 }

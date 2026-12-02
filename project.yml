@@ -92,6 +92,10 @@ schemes:
     test:
       config: Debug
       gatherCoverageData: false
+      # 断言里写的是中文原文：测试固定用简体中文跑，结果不随这台 Mac 的系统语言变化。
+      # 其他语言的界面用 `-testLanguage <lang>` 单独跑快照（见 docs/LOCALIZATION.md）。
+      language: zh-Hans
+      region: CN
       targets:
         - TidyMacTests
     profile:

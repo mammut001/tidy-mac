@@ -17,8 +17,8 @@ struct WhereaboutsWindow: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 TidyPageHeader(
-                    title: "文件去哪了",
-                    subtitle: "刚刚的移动、现在的位置、接下来的去向。",
+                    title: String(localized: "文件去哪了"),
+                    subtitle: String(localized: "刚刚的移动、现在的位置、接下来的去向。"),
                     systemImage: "map",
                     badge: model.grant == nil ? nil : model.rootDisplayName,
                     horizontalPadding: 0,
@@ -64,7 +64,7 @@ struct WhereaboutsWindow: View {
     @ViewBuilder private var recentSection: some View {
         if let batch = model.lastMoveBatch {
             SectionCard(
-                title: "刚刚",
+                title: String(localized: "刚刚", comment: "section title: the most recent move batch"),
                 subtitle: "\(batch.title) · \(batch.at.formatted(date: .omitted, time: .shortened))",
                 systemImage: "clock.arrow.circlepath"
             ) {
@@ -91,10 +91,10 @@ struct WhereaboutsWindow: View {
     private var mapSection: some View {
         let folders = model.destinationFolders
         return SectionCard(
-            title: "现在在哪",
+            title: String(localized: "现在在哪"),
             subtitle: folders.isEmpty
-                ? "Tidy Mac 还没有移动过文件。"
-                : "Tidy Mac 放进这些文件夹、还没被放回原位的文件。点文件名在 Finder 中选中。",
+                ? String(localized: "Tidy Mac 还没有移动过文件。")
+                : String(localized: "Tidy Mac 放进这些文件夹、还没被放回原位的文件。点文件名在 Finder 中选中。"),
             systemImage: "map"
         ) {
             VStack(alignment: .leading, spacing: 0) {
@@ -188,7 +188,7 @@ struct WhereaboutsWindow: View {
                     .transition(TidyMotion.row(reduceMotion: reduceMotion))
                 }
                 if folder.files.count > 3 {
-                    Button(expanded ? "收起" : "还有 \(folder.files.count - 3) 个…") {
+                    Button(expanded ? String(localized: "收起", comment: "button: collapse list") : String(localized: "还有 \(folder.files.count - 3) 个…")) {
                         withAnimation(TidyMotion.animation(reduceMotion: reduceMotion)) {
                             if expanded { expandedFolders.remove(folder.id) } else { expandedFolders.insert(folder.id) }
                         }
@@ -208,15 +208,15 @@ struct WhereaboutsWindow: View {
         let upcoming = model.autoSortPreview.upcoming
         let subtitle: String
         if !model.isAutoSortActive {
-            subtitle = "自动整理没有开启：不会自动移动任何文件。开启后，下面这些会按规则归位。"
+            subtitle = String(localized: "自动整理没有开启：不会自动移动任何文件。开启后，下面这些会按规则归位。")
         } else if model.settings.isPaused {
-            subtitle = "已暂停：继续后才会整理。"
+            subtitle = String(localized: "已暂停：继续后才会整理。")
         } else if upcoming.isEmpty {
-            subtitle = "现在没有在等的文件。新下载的文件会在等待时间过后按下面的规则归位。"
+            subtitle = String(localized: "现在没有在等的文件。新下载的文件会在等待时间过后按下面的规则归位。")
         } else {
-            subtitle = "这些文件等够 \(AppSettings.delayText(minutes: model.settings.autoSortDelayMinutes))后会被移走。"
+            subtitle = String(localized: "这些文件等够 \(AppSettings.delayText(minutes: model.settings.autoSortDelayMinutes))后会被移走。")
         }
-        return SectionCard(title: "接下来", subtitle: subtitle, systemImage: "hourglass") {
+        return SectionCard(title: String(localized: "接下来", comment: "section title: upcoming auto-sort"), subtitle: subtitle, systemImage: "hourglass") {
             // 一项被整理走时，它从列表里淡出，后面的往上补位。
             ForEach(upcoming.prefix(12)) { item in
                 HStack(spacing: 8) {
@@ -231,7 +231,7 @@ struct WhereaboutsWindow: View {
                     Spacer(minLength: 6)
                     Breadcrumb(parts: [model.rootDisplayName, item.kind.directoryName])
                         .frame(maxWidth: 200, alignment: .trailing)
-                    Text(item.eta.map { MenuBarPanel.dueText($0) } ?? "下次整理")
+                    Text(item.eta.map { MenuBarPanel.dueText($0) } ?? String(localized: "下次整理", comment: "ETA placeholder: at the next sort run"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
@@ -252,8 +252,8 @@ struct WhereaboutsWindow: View {
 
     private var rulesSection: some View {
         SectionCard(
-            title: "以后会去哪",
-            subtitle: "新下载到「\(model.rootDisplayName)」顶层的文件，自动整理时按这张表从上往下找第一条符合的。只移动，不删除；重名时加「 (2)」，不覆盖。",
+            title: String(localized: "以后会去哪"),
+            subtitle: String(localized: "新下载到「\(model.rootDisplayName)」顶层的文件，自动整理时按这张表从上往下找第一条符合的。只移动，不删除；重名时加「 (2)」，不覆盖。"),
             systemImage: "signpost.right.and.left"
         ) {
             ForEach(Whereabouts.routes(preferenceRules: model.preferenceRules)) { route in
@@ -300,7 +300,7 @@ struct WhereaboutsWindow: View {
             .map { rootURL.appendingPathComponent($0) }
             .filter { FileManager.default.fileExists(atPath: $0.path) }
         if urls.isEmpty {
-            missingNotice = "文件已经不在 Tidy Mac 放的位置了，可能被你移走、改名或删除了。已打开\(model.rootDisplayName)。"
+            missingNotice = String(localized: "文件已经不在 Tidy Mac 放的位置了，可能被你移走、改名或删除了。已打开\(model.rootDisplayName)。")
             NSWorkspace.shared.activateFileViewerSelecting([rootURL])
         } else {
             NSWorkspace.shared.activateFileViewerSelecting(urls)

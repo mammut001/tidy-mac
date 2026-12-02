@@ -94,7 +94,7 @@ struct AutoSorter: Sendable {
                     displayName: displayName,
                     kind: kind,
                     shouldMove: false,
-                    reason: "自动整理已关闭"
+                    reason: String(localized: "自动整理已关闭")
                 )
             }
 
@@ -105,10 +105,10 @@ struct AutoSorter: Sendable {
             if let suppression {
                 let text: String
                 switch suppression {
-                case .keep: text = "你选择了这次保留"
-                case .snooze: text = "你选择了稍后提醒"
-                case .ignore: text = "你选择了始终忽略"
-                case .noAutoSort: text = "你恢复过或拿回过这个文件，不再自动整理"
+                case .keep: text = String(localized: "你选择了这次保留")
+                case .snooze: text = String(localized: "你选择了稍后提醒")
+                case .ignore: text = String(localized: "你选择了始终忽略")
+                case .noAutoSort: text = String(localized: "你恢复过或拿回过这个文件，不再自动整理")
                 }
                 return AutoSortDecision(
                     fileID: file.id,
@@ -127,7 +127,7 @@ struct AutoSorter: Sendable {
                     displayName: displayName,
                     kind: .unsorted,
                     shouldMove: false,
-                    reason: "认不出文件类型，留在原地等你判断"
+                    reason: String(localized: "认不出文件类型，留在原地等你判断")
                 )
             }
 
@@ -142,7 +142,7 @@ struct AutoSorter: Sendable {
                     displayName: displayName,
                     kind: kind,
                     shouldMove: false,
-                    reason: "已在分类目录中"
+                    reason: String(localized: "已在分类目录中")
                 )
             }
 
@@ -156,7 +156,7 @@ struct AutoSorter: Sendable {
                     displayName: displayName,
                     kind: kind,
                     shouldMove: false,
-                    reason: "你恢复过或拿回过这个文件，不再自动整理"
+                    reason: String(localized: "你恢复过或拿回过这个文件，不再自动整理")
                 )
             }
 
@@ -168,7 +168,7 @@ struct AutoSorter: Sendable {
                     displayName: displayName,
                     kind: kind,
                     shouldMove: false,
-                    reason: "另存的网页带有配套文件夹，一起留在原地"
+                    reason: String(localized: "另存的网页带有配套文件夹，一起留在原地")
                 )
             }
 
@@ -180,7 +180,7 @@ struct AutoSorter: Sendable {
                     displayName: displayName,
                     kind: kind,
                     shouldMove: false,
-                    reason: "空文件，不自动整理"
+                    reason: String(localized: "空文件，不自动整理")
                 )
             }
 
@@ -194,7 +194,7 @@ struct AutoSorter: Sendable {
                     displayName: displayName,
                     kind: kind,
                     shouldMove: false,
-                    reason: "刚下载不久，稍后再整理",
+                    reason: String(localized: "刚下载不久，稍后再整理"),
                     waitUntil: readyAt
                 )
             }
@@ -254,8 +254,15 @@ struct AutoSorter: Sendable {
             displayName: filed.displayName,
             kind: targetKind,
             shouldMove: true,
-            reason: (resolved.sensitiveReason ?? "包含敏感内容")
-                + "，从「\(filed.currentKind.displayName)」移入「安全箱」"
+            reason: resolved.sensitiveReason.map {
+                String(
+                    localized: "\($0)，从「\(filed.currentKind.displayName)」移入「安全箱」",
+                    comment: "First %@ is the sensitive-content reason sentence, second %@ is the category the file is currently in"
+                )
+            } ?? String(
+                localized: "包含敏感内容，从「\(filed.currentKind.displayName)」移入「安全箱」",
+                comment: "%@ is the category the file is currently in"
+            )
         )
     }
 
@@ -329,8 +336,11 @@ struct AutoSorter: Sendable {
         }
         let descriptions = detection.signals.map(\.description)
         let reason = descriptions.isEmpty
-            ? "看起来包含敏感内容"
-            : descriptions.joined(separator: "、") + "，归入「安全箱」"
+            ? String(localized: "看起来包含敏感内容")
+            : String(
+                localized: "\(descriptions.formatted(.list(type: .and)))，归入「安全箱」",
+                comment: "%@ is a list of detected sensitive signals, e.g. \"contains an SSH private key\""
+            )
         return (reason, detection.isHighConfidence)
     }
 
@@ -383,13 +393,13 @@ struct AutoSorter: Sendable {
 
     private func reasonText(for kind: FileKind) -> String {
         switch kind {
-        case .documents: "文档文件，归入「文档」"
-        case .apps: "安装包或应用，归入「软件」"
-        case .images: "图片文件，归入「图片」"
-        case .media: "音视频文件，归入「音视频」"
-        case .archives: "压缩包，归入「压缩包」"
-        case .safeBox: "包含敏感内容，归入「安全箱」"
-        case .unsorted: "认不出类型"
+        case .documents: String(localized: "文档文件，归入「文档」")
+        case .apps: String(localized: "安装包或应用，归入「软件」")
+        case .images: String(localized: "图片文件，归入「图片」")
+        case .media: String(localized: "音视频文件，归入「音视频」")
+        case .archives: String(localized: "压缩包，归入「压缩包」")
+        case .safeBox: String(localized: "包含敏感内容，归入「安全箱」")
+        case .unsorted: String(localized: "认不出类型")
         }
     }
 
@@ -439,7 +449,7 @@ private extension Array where Element == AutoSortDecision {
             }
             var held = decision
             held.shouldMove = false
-            held.reason = "等对应的视频一起整理"
+            held.reason = String(localized: "等对应的视频一起整理")
             held.waitUntil = nil
             return held
         }

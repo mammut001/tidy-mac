@@ -15,10 +15,10 @@ enum OperationAction: String, Sendable, Codable {
 
     var localizedName: String {
         switch self {
-        case .archive: "归档"
-        case .trash: "移到废纸篓"
-        case .restore: "恢复"
-        case .restoreFromTrash: "从废纸篓恢复"
+        case .archive: String(localized: "归档", comment: "Operation name: archive a file")
+        case .trash: String(localized: "移到废纸篓")
+        case .restore: String(localized: "恢复", comment: "Operation name: restore an archived file to its original location")
+        case .restoreFromTrash: String(localized: "从废纸篓恢复")
         }
     }
 
@@ -91,18 +91,18 @@ enum OperationIssue: String, Sendable, Codable, CaseIterable {
 
     var localizedDescription: String {
         switch self {
-        case .sourceMissing: "源文件已不在原位"
-        case .sourceChanged: "文件在确认后发生变化"
-        case .identityUnavailable: "无法确认文件身份"
-        case .notRegularFile: "不是普通文件"
-        case .targetExists: "目标位置已有同名文件，已跳过"
-        case .targetDirectoryUnavailable: "无法创建或访问目标目录"
-        case .pathEscapesGrant: "路径超出授权范围"
-        case .symbolicLinkChain: "路径中包含符号链接"
-        case .grantUnavailable: "目录授权不可用，请重新授权"
-        case .permissionDenied: "没有写入权限"
-        case .userStopped: "已按你的要求停止"
-        case .unknown: "未知错误"
+        case .sourceMissing: String(localized: "源文件已不在原位")
+        case .sourceChanged: String(localized: "文件在确认后发生变化")
+        case .identityUnavailable: String(localized: "无法确认文件身份")
+        case .notRegularFile: String(localized: "不是普通文件")
+        case .targetExists: String(localized: "目标位置已有同名文件，已跳过")
+        case .targetDirectoryUnavailable: String(localized: "无法创建或访问目标目录")
+        case .pathEscapesGrant: String(localized: "路径超出授权范围")
+        case .symbolicLinkChain: String(localized: "路径中包含符号链接")
+        case .grantUnavailable: String(localized: "目录授权不可用，请重新授权")
+        case .permissionDenied: String(localized: "没有写入权限")
+        case .userStopped: String(localized: "已按你的要求停止")
+        case .unknown: String(localized: "未知错误")
         }
     }
 }

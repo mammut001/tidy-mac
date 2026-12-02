@@ -59,12 +59,16 @@ enum UpdateFormatting {
     }
 
     static func lastCheckDescription(date: Date?, now: Date = Date()) -> String {
-        guard let date else { return "还没检查过" }
+        guard let date else { return String(localized: "还没检查过", comment: "Last update check: never") }
         let interval = now.timeIntervalSince(date)
         switch interval {
-        case ..<60: return "刚刚"
-        case ..<3_600: return "\(max(1, Int(interval / 60))) 分钟前"
-        case ..<86_400: return "\(max(1, Int(interval / 3_600))) 小时前"
+        case ..<60: return String(localized: "刚刚", comment: "Relative time: less than a minute ago")
+        case ..<3_600:
+            let minutes = max(1, Int(interval / 60))
+            return String(localized: "\(minutes) 分钟前")
+        case ..<86_400:
+            let hours = max(1, Int(interval / 3_600))
+            return String(localized: "\(hours) 小时前")
         default: return date.formatted(date: .abbreviated, time: .shortened)
         }
     }

@@ -9,9 +9,9 @@ struct SettingsWindow: View {
 
         var title: String {
             switch self {
-            case .general: "通用"
-            case .preferences: "偏好规则"
-            case .privacy: "数据与隐私"
+            case .general: String(localized: "通用", comment: "settings tab title")
+            case .preferences: String(localized: "偏好规则", comment: "settings tab title")
+            case .privacy: String(localized: "数据与隐私", comment: "settings tab title")
             }
         }
 
@@ -25,9 +25,9 @@ struct SettingsWindow: View {
 
         var subtitle: String {
             switch self {
-            case .general: "选择整理目录，按你的节奏运行。"
-            case .preferences: "让相同类型的文件，每次都去对的地方。"
-            case .privacy: "文件与分类留在本机，你始终拥有控制权。"
+            case .general: String(localized: "选择整理目录，按你的节奏运行。")
+            case .preferences: String(localized: "让相同类型的文件，每次都去对的地方。")
+            case .privacy: String(localized: "文件与分类留在本机，你始终拥有控制权。")
             }
         }
     }
@@ -157,7 +157,7 @@ struct SettingsWindow: View {
                     let detail = summary.byKind
                         .sorted { $0.value > $1.value }
                         .map { "\($0.key) \($0.value)" }
-                        .joined(separator: "、")
+                        .joined(separator: String(localized: "、", comment: "list separator"))
                     Text("上次整理：\(summary.movedCount) 个文件（\(detail)）")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -231,9 +231,9 @@ struct SettingsWindow: View {
             }
 
             Section("时间设置") {
-                LabeledContent("这次保留", value: "\(model.thresholds.keepSuppressionDays) 天")
-                LabeledContent("新文件缓冲", value: "\(model.thresholds.newFileBufferDays) 天")
-                LabeledContent("稍后提醒预设", value: model.thresholds.snoozePresets.map { "\($0) 天" }.joined(separator: "、"))
+                LabeledContent("这次保留", value: String(localized: "\(model.thresholds.keepSuppressionDays) 天", comment: "number of days"))
+                LabeledContent("新文件缓冲", value: String(localized: "\(model.thresholds.newFileBufferDays) 天", comment: "number of days"))
+                LabeledContent("稍后提醒预设", value: model.thresholds.snoozePresets.map { String(localized: "\($0) 天", comment: "number of days") }.joined(separator: String(localized: "、", comment: "list separator")))
             }
         }
         .formStyle(.grouped)
@@ -462,9 +462,9 @@ private struct PreferenceRuleRow: View {
     private var targetDescription: String {
         let name = ArchiveCategories.displayName(for: rule.targetCategoryID)
         if FileKind.from(categoryID: rule.targetCategoryID)?.isAutoMovable == true {
-            return "归档到「\(name)」（同时用于自动整理）"
+            return String(localized: "归档到「\(name)」（同时用于自动整理）")
         }
-        return "归档到「\(name)」"
+        return String(localized: "归档到「\(name)」")
     }
 }
 

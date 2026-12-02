@@ -19,20 +19,24 @@ enum FileKind: String, CaseIterable, Sendable, Codable {
     case safeBox
     case unsorted
 
+    /// 界面上显示的类别名，随界面语言变化。
     var displayName: String {
         switch self {
-        case .documents: "文档"
-        case .apps: "软件"
-        case .images: "图片"
-        case .media: "音视频"
-        case .archives: "压缩包"
-        case .safeBox: "安全箱"
-        case .unsorted: "待确认"
+        case .documents: String(localized: "文档", comment: "file category: documents")
+        case .apps: String(localized: "软件", comment: "file category: apps and installers")
+        case .images: String(localized: "图片", comment: "file category: images")
+        case .media: String(localized: "音视频", comment: "file category: audio and video")
+        case .archives: String(localized: "压缩包", comment: "file category: compressed archives")
+        case .safeBox: String(localized: "安全箱", comment: "file category: sensitive files (IDs, keys)")
+        case .unsorted: String(localized: "待确认", comment: "file category: not recognized yet")
         }
     }
 
-    /// 归类目录名。与显示名一致，便于用户在 Finder 里认出。
-    var directoryName: String { displayName }
+    /// 磁盘上的归类目录名。
+    ///
+    /// 这是**数据**，不随界面语言变化：取自当前授权目录固定下来的命名（见 `FolderNaming`），
+    /// 换了系统语言也不会另起一套目录、把同一类文件分到两个地方。
+    var directoryName: String { FolderNaming.current.directoryName(for: self) }
 
     /// 该类是否应当自动移动。
     ///

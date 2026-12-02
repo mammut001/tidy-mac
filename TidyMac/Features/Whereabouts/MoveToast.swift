@@ -333,8 +333,10 @@ struct MoveFlightView: View {
     }
 
     private var accessibilitySummary: String {
-        let parts = batch.destinations.map { "\($0.count) 个到\($0.label)" }.joined(separator: "，")
-        return "从\(batch.rootName)移出：\(parts)"
+        let parts = batch.destinations
+            .map { String(localized: "\($0.count) 个到\($0.label)", comment: "one destination in the move summary: count, folder") }
+            .joined(separator: String(localized: "，", comment: "list separator in move summary"))
+        return String(localized: "从\(batch.rootName)移出：\(parts)", comment: "move summary: source folder, list of destinations")
     }
 
     private func start() {
@@ -459,6 +461,7 @@ enum FileIcon {
 extension MoveToastPresenter {
     /// `--toast-demo`：用一批假数据演示去向提示（不碰任何文件），用于检查动画与位置。
     func showDemo() {
+        // l10n:data-begin
         func move(_ name: String, _ kind: FileKind) -> MoveEvent {
             MoveEvent(id: UUID(), displayName: name, fromRelativePath: name,
                       toRelativePath: "\(kind.directoryName)/\(name)", action: .archive, kind: kind)
@@ -470,6 +473,7 @@ extension MoveToastPresenter {
             move("合同扫描件.docx", .documents),
             move("lecture-week12.mp4", .media),
         ])
+        // l10n:data-end
         show(batch, rootURL: nil)
     }
 }
