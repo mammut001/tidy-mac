@@ -169,8 +169,14 @@ def main(argv):
     filled = 0
     for k, v in strings.items():
         loc = v.setdefault("localizations", {})
-        if "zh-Hans" not in loc:
-            loc["zh-Hans"] = {"stringUnit": {"state": "translated", "value": k}}
+        # 任何一种语言用了单复数变体，中文也必须写成变体（只有 other）：
+        # 否则系统在中文表里找不到这条的复数规则，会回落到开发语言（英文）的变体，中文界面出现英文。
+        plural = any("variations" in l for lang, l in loc.items() if lang != "zh-Hans")
+        want = ({"variations": {"plural": {"other": {"stringUnit": {"state": "translated", "value": k}}}}}
+                if plural else {"stringUnit": {"state": "translated", "value": k}})
+        current = loc.get("zh-Hans")
+        if current is None or (plural and "variations" not in current) or (not plural and "variations" in current):
+            loc["zh-Hans"] = want
             filled += 1
     if filled:
         save(d)

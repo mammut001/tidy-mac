@@ -1,0 +1,312 @@
+import AppKit
+import SwiftUI
+
+/// 「清理」窗口：列出可以移到废纸篓的文件，按理由分组，勾选后确认才移动。
+///
+/// 只移到废纸篓（可以在「整理记录」里恢复）；确认后会再核对一遍，期间被改过的文件不动。
+struct CleanupWindow: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 用户改过的勾选；没改过时就是规则给的默认勾选（每次重新检查后回到默认）。
+    @State private var chosen: Set<String>?
+    @State private var confirming = false
+    @State private var lastOutcome: ExecutionOutcome?
+    @State private var showingResult = false
+    @State private var notice: String?
+
+    private var report: CleanupReport { model.cleanupReport }
+
+    private var selection: Set<String> {
+        get { chosen ?? report.preselectedIDs }
+        nonmutating set { chosen = newValue }
+    }
+    private var selectedSize: Int64 { report.totalSize(of: selection) }
+    private var selectedSensitiveCount: Int {
+        report.candidates.filter { selection.contains($0.id) && $0.isSensitive }.count
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TidyPageHeader(
+                title: String(localized: "清理"),
+                subtitle: String(localized: "找出可以移到废纸篓的文件。只移到废纸篓，可以在「整理记录」里恢复。"),
+                systemImage: "wand.and.sparkles",
+                badge: report.candidates.isEmpty
+                    ? nil
+                    : String(localized: "可腾出 \(FileInspection.formatBytes(report.totalSize(of: Set(report.candidates.map(\.id)))))")
+            )
+            Divider()
+            if let notice {
+                Label(notice, systemImage: "info.circle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
+            }
+            content
+            Divider()
+            actionBar
+        }
+        .tidyAnimation(value: notice)
+        .frame(minWidth: 640, minHeight: 520)
+        .tidyAppearance()
+        .task { await rescan() }
+        .onChange(of: report.scannedAt) { _, _ in
+            chosen = nil
+        }
+        .confirmationDialog(confirmTitle, isPresented: $confirming, titleVisibility: .visible) {
+            Button(String(localized: "移到废纸篓"), role: .destructive) { runCleanup() }
+            Button(String(localized: "取消"), role: .cancel) {}
+        } message: {
+            Text(confirmMessage)
+        }
+        .sheet(isPresented: $showingResult) {
+            if let lastOutcome {
+                ResultSheet(outcome: lastOutcome, rootName: model.rootDisplayName) { showingResult = false }
+            }
+        }
+    }
+
+    // MARK: 内容
+
+    @ViewBuilder private var content: some View {
+        if model.grant == nil {
+            ContentUnavailableView(
+                String(localized: "还没有选择目录"),
+                systemImage: "folder.badge.questionmark",
+                description: Text("选择一个目录后，这里会列出可以清理的文件。")
+            )
+            .frame(maxHeight: .infinity)
+        } else if model.isScanningCleanup && report.candidates.isEmpty {
+            VStack(spacing: 10) {
+                ProgressView()
+                Text("正在检查…")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if report.candidates.isEmpty {
+            ContentUnavailableView(
+                String(localized: "没有需要清理的文件"),
+                systemImage: "checkmark.seal",
+                description: Text("没有发现重复的副本、已装好的安装包、已解压的压缩包或下载残余。")
+            )
+            .frame(maxHeight: .infinity)
+        } else {
+            List {
+                ForEach(report.groups, id: \.group) { entry in
+                    Section {
+                        ForEach(entry.items) { candidate in
+                            row(candidate)
+                                .transition(TidyMotion.row(reduceMotion: reduceMotion))
+                        }
+                    } header: {
+                        groupHeader(entry.group, items: entry.items)
+                    }
+                }
+            }
+            .listStyle(.inset)
+            .scrollContentBackground(.hidden)
+            .tidyAnimation(value: report.candidates.map(\.id))
+        }
+    }
+
+    private func groupHeader(_ group: CleanupCandidate.Group, items: [CleanupCandidate]) -> some View {
+        let total = items.reduce(Int64(0)) { $0 + $1.size }
+        let ids = Set(items.map(\.id))
+        let allSelected = ids.isSubset(of: selection)
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Image(systemName: Self.symbol(for: group))
+                    .foregroundStyle(group == .sensitive ? AnyShapeStyle(.orange) : AnyShapeStyle(.tint))
+                Text(Self.title(for: group))
+                    .font(.callout.weight(.semibold))
+                Text(String(localized: "\(items.count) 个 · \(FileInspection.formatBytes(total))"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Spacer()
+                Button(allSelected ? String(localized: "全不选") : String(localized: "全选")) {
+                    if allSelected { selection.subtract(ids) } else { selection.formUnion(ids) }
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+            }
+            Text(Self.explanation(for: group))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func row(_ candidate: CleanupCandidate) -> some View {
+        HStack(spacing: 10) {
+            Toggle(isOn: Binding(
+                get: { selection.contains(candidate.id) },
+                set: { if $0 { selection.insert(candidate.id) } else { selection.remove(candidate.id) } }
+            )) { EmptyView() }
+            .toggleStyle(.checkbox)
+            .labelsHidden()
+            .accessibilityLabel(String(localized: "选择 \(candidate.displayName)"))
+
+            Image(nsImage: FileIcon.image(forFileName: candidate.displayName))
+                .resizable()
+                .frame(width: 22, height: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(candidate.displayName)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(Self.detail(for: candidate))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 8)
+            Text(FileInspection.formatBytes(candidate.size))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            Button {
+                reveal(candidate.relativePath)
+            } label: {
+                Image(systemName: "magnifyingglass")
+            }
+            .buttonStyle(.borderless)
+            .help(String(localized: "在 Finder 中显示"))
+        }
+        .padding(.vertical, 2)
+    }
+
+    // MARK: 底部
+
+    private var actionBar: some View {
+        HStack(spacing: 10) {
+            Text(selection.isEmpty
+                 ? String(localized: "未选择文件")
+                 : String(localized: "已选择 \(selection.count) 个 · \(FileInspection.formatBytes(selectedSize))"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .tidyNumeric(selection.count)
+            Spacer()
+            Button(String(localized: "重新检查")) { Task { await rescan() } }
+                .disabled(model.isScanningCleanup || model.isExecuting)
+            Button(String(localized: "移到废纸篓…")) { confirming = true }
+                .buttonStyle(.borderedProminent)
+                .disabled(selection.isEmpty || model.isExecuting || model.storageIssue != nil)
+        }
+        .controlSize(.regular)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(.bar)
+    }
+
+    private var confirmTitle: String {
+        String(localized: "把 \(selection.count) 个文件（\(FileInspection.formatBytes(selectedSize))）移到废纸篓？")
+    }
+
+    private var confirmMessage: String {
+        var sentences = [String(localized: "移动前会再核对一遍，期间被改过的文件不会移动。可以在「整理记录」里恢复。")]
+        if selectedSensitiveCount > 0 {
+            sentences.append(String(localized: "其中 \(selectedSensitiveCount) 个可能含敏感信息，请确认不再需要。"))
+        }
+        return LocalizedText.sentences(sentences)
+    }
+
+    // MARK: 动作
+
+    private func rescan() async {
+        notice = nil
+        await model.scanForCleanup()
+        chosen = nil
+    }
+
+    private func runCleanup() {
+        let ids = selection
+        Task {
+            do {
+                let (plan, dropped) = try await model.makeCleanupPlan(ids: ids)
+                notice = dropped.isEmpty
+                    ? nil
+                    : String(localized: "有 \(dropped.count) 个文件在确认后发生了变化，没有移动。")
+                if let outcome = await model.execute(plan) {
+                    lastOutcome = outcome
+                    showingResult = true
+                }
+            } catch AppModel.CleanupPlanError.nothingLeftAfterVerification {
+                notice = String(localized: "选中的文件都在确认后发生了变化，没有移动任何文件。")
+            } catch {
+                notice = String(localized: "暂时无法清理：请确认目录仍可访问。")
+            }
+            await model.scanForCleanup()
+            chosen = nil
+        }
+    }
+
+    private func reveal(_ relativePath: String) {
+        guard let root = model.accessibleRootURL else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(relativePath)])
+    }
+
+    // MARK: 文案
+
+    static func title(for group: CleanupCandidate.Group) -> String {
+        switch group {
+        case .duplicates: String(localized: "重复的副本")
+        case .installers: String(localized: "安装包")
+        case .extractedArchives: String(localized: "已解压的压缩包")
+        case .incompleteDownloads: String(localized: "下载残余")
+        case .emptyFiles: String(localized: "空文件")
+        case .largeAndOld: String(localized: "又大又久的文件")
+        case .sensitive: String(localized: "可能含敏感信息")
+        }
+    }
+
+    static func explanation(for group: CleanupCandidate.Group) -> String {
+        switch group {
+        case .duplicates: String(localized: "与另一个文件内容逐字节相同；保留原名的那份。")
+        case .installers: String(localized: "对应 App 已经装好的安装包默认勾选；其他的请先确认还需不需要。")
+        case .extractedArchives: String(localized: "旁边的同名文件夹里已经有压缩包的全部内容。")
+        case .incompleteDownloads: String(localized: "中断的下载留下的不完整文件。")
+        case .emptyFiles: String(localized: "0 字节，没有任何内容。")
+        case .largeAndOld: String(localized: "超过 500 MB、3 个月没有改动。只列出，不默认勾选。")
+        case .sensitive: String(localized: "文件名或内容像证件、私钥或财务材料（只在本机判断）。不默认勾选，建议移进安全箱或确认后再删。")
+        }
+    }
+
+    static func symbol(for group: CleanupCandidate.Group) -> String {
+        switch group {
+        case .duplicates: "doc.on.doc"
+        case .installers: "shippingbox"
+        case .extractedArchives: "archivebox"
+        case .incompleteDownloads: "arrow.down.circle.dotted"
+        case .emptyFiles: "doc"
+        case .largeAndOld: "externaldrive"
+        case .sensitive: "lock.shield"
+        }
+    }
+
+    static func detail(for candidate: CleanupCandidate) -> String {
+        let modified = candidate.version.modifiedAt.formatted(date: .abbreviated, time: .omitted)
+        switch candidate.reason {
+        case .duplicate(let keeper):
+            return String(localized: "与「\(keeper)」内容相同")
+        case .installer(let app?):
+            return String(localized: "\(app) 已安装")
+        case .installer(nil):
+            return String(localized: "没有找到对应的已安装 App")
+        case .extractedArchive(let folder):
+            return String(localized: "已解压到「\(folder)」")
+        case .incompleteDownload:
+            return String(localized: "中断的下载，最后改动于 \(modified)")
+        case .emptyFile:
+            return String(localized: "0 字节")
+        case .largeAndOld:
+            return String(localized: "最后改动于 \(modified)")
+        }
+    }
+}

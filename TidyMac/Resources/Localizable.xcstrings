@@ -91,9 +91,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": "%1$@ · %2$lld 项"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%@ · %lld 项"
+                }
+              }
+            }
           }
         }
       }
@@ -167,9 +173,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": "%1$@ · %2$lld 项 · 共 %3$@"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%@ · %lld 项 · 共 %@"
+                }
+              }
+            }
           }
         }
       }
@@ -210,6 +222,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ · 勾选后选择去向，确认后再移动。"
+          }
+        }
+      }
+    },
+    "%@ 已安装": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is installed"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ est installé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ इंस्टॉल है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ はインストール済み"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 설치됨"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已安装"
           }
         }
       }
@@ -284,9 +336,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": "%1$@ 等 %2$lld 种"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%@ 等 %lld 种"
+                }
+              }
+            }
           }
         }
       }
@@ -575,9 +633,97 @@
           }
         },
         "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 个"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld 个 · %@": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item · %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld items · %@"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément · %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments · %@"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम · %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम · %@"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld 个"
+            "value": "%lld 個 · %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 · %@"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 个 · %@"
+                }
+              }
+            }
           }
         }
       }
@@ -652,9 +798,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": "%1$lld 个到%2$@"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 个到%@"
+                }
+              }
+            }
           }
         }
       }
@@ -728,9 +880,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 个文件夹"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 个文件夹"
+                }
+              }
+            }
           }
         }
       }
@@ -804,9 +962,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 个文件认不出类型或已被你保留，不会自动整理。"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 个文件认不出类型或已被你保留，不会自动整理。"
+                }
+              }
+            }
           }
         }
       }
@@ -880,9 +1044,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 个认不出类型或已保留，不会自动整理。"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 个认不出类型或已保留，不会自动整理。"
+                }
+              }
+            }
           }
         }
       }
@@ -956,9 +1126,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 分钟"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 分钟"
+                }
+              }
+            }
           }
         }
       }
@@ -1032,9 +1208,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 分钟前"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 分钟前"
+                }
+              }
+            }
           }
         }
       }
@@ -1109,9 +1291,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 天"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 天"
+                }
+              }
+            }
           }
         }
       }
@@ -1185,9 +1373,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 天后"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 天后"
+                }
+              }
+            }
           }
         }
       }
@@ -1261,9 +1455,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 小时"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 小时"
+                }
+              }
+            }
           }
         }
       }
@@ -1337,9 +1537,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 小时前"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 小时前"
+                }
+              }
+            }
           }
         }
       }
@@ -1413,9 +1619,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 条"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 条"
+                }
+              }
+            }
           }
         }
       }
@@ -1489,9 +1701,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 条记录"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 条记录"
+                }
+              }
+            }
           }
         }
       }
@@ -1565,9 +1783,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 项"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 项"
+                }
+              }
+            }
           }
         }
       }
@@ -1642,9 +1866,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": "%1$lld 项 · %2$@"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 项 · %@"
+                }
+              }
+            }
           }
         }
       }
@@ -1718,9 +1948,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 项待核对"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 项待核对"
+                }
+              }
+            }
           }
         }
       }
@@ -1794,9 +2030,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 项提醒或保留期已到期，已重新进入列表"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 项提醒或保留期已到期，已重新进入列表"
+                }
+              }
+            }
           }
         }
       }
@@ -1870,9 +2112,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 项被跳过或失败"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 项被跳过或失败"
+                }
+              }
+            }
           }
         }
       }
@@ -1955,6 +2203,86 @@
           "stringUnit": {
             "state": "translated",
             "value": ".%@ 文件，用途不明确"
+          }
+        }
+      }
+    },
+    "0 字节": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0 bytes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0 octet"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0 बाइट"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0 バイト"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0바이트"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0 字节"
+          }
+        }
+      }
+    },
+    "0 字节，没有任何内容。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0 bytes, no content at all."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0 octet, aucun contenu."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0 बाइट, कोई सामग्री नहीं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0 バイト、中身がありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0바이트, 내용이 전혀 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0 字节，没有任何内容。"
           }
         }
       }
@@ -2828,9 +3156,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "… 另有 %lld 项"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "… 另有 %lld 项"
+                }
+              }
+            }
           }
         }
       }
@@ -3226,9 +3560,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": "上次整理：%1$lld 个文件%2$@"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "上次整理：%lld 个文件%@"
+                }
+              }
+            }
           }
         }
       }
@@ -3302,9 +3642,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": "上次整理：%1$lld 个文件（%2$@）"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "上次整理：%lld 个文件（%@）"
+                }
+              }
+            }
           }
         }
       }
@@ -3591,6 +3937,46 @@
         }
       }
     },
+    "下载残余": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download leftovers"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restes de téléchargement"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डाउनलोड के बचे हिस्से"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロードの残り"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다운로드 잔여물"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载残余"
+          }
+        }
+      }
+    },
     "不会自动整理": {
       "localizations": {
         "en": {
@@ -3832,6 +4218,86 @@
         }
       }
     },
+    "与「%@」内容相同": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Same content as “%@”"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Même contenu que « %@ »"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” जैसी ही सामग्री"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」と同じ内容"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‘%@’와(과) 내용이 같음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与「%@」内容相同"
+          }
+        }
+      }
+    },
+    "与另一个文件内容逐字节相同；保留原名的那份。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Byte-for-byte identical to another file; the one with the original name is kept."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identique octet par octet à un autre fichier ; celui qui porte le nom d'origine est conservé."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "किसी दूसरी फ़ाइल से बाइट-दर-बाइट एक जैसी; मूल नाम वाली फ़ाइल रखी जाती है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別のファイルとバイト単位で同一です。元の名前のファイルを残します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 파일과 바이트 단위로 완전히 같습니다. 원래 이름의 파일을 남깁니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与另一个文件内容逐字节相同；保留原名的那份。"
+          }
+        }
+      }
+    },
     "个下载项可以检查": {
       "localizations": {
         "en": {
@@ -3868,6 +4334,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "个下载项可以检查"
+          }
+        }
+      }
+    },
+    "中断的下载留下的不完整文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incomplete files left by interrupted downloads."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fichiers incomplets laissés par des téléchargements interrompus."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "रुके हुए डाउनलोड से बची अधूरी फ़ाइलें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中断したダウンロードが残した不完全なファイルです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중단된 다운로드가 남긴 불완전한 파일입니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中断的下载留下的不完整文件。"
+          }
+        }
+      }
+    },
+    "中断的下载，最后改动于 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrupted download, last changed %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Téléchargement interrompu, modifié le %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "रुका हुआ डाउनलोड, आख़िरी बदलाव %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中断したダウンロード、最終変更 %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중단된 다운로드, 마지막 변경 %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中断的下载，最后改动于 %@"
           }
         }
       }
@@ -4021,9 +4567,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "为所选 %lld 项设置归档类别"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "为所选 %lld 项设置归档类别"
+                }
+              }
+            }
           }
         }
       }
@@ -5232,6 +5784,86 @@
         }
       }
     },
+    "全不选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deselect all"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout désélectionner"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सबका चयन हटाएँ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべて選択解除"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모두 선택 해제"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全不选"
+          }
+        }
+      }
+    },
+    "全选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select all"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout sélectionner"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सब चुनें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべて選択"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모두 선택"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全选"
+          }
+        }
+      }
+    },
     "全选可见项": {
       "localizations": {
         "en": {
@@ -5429,6 +6061,88 @@
           "stringUnit": {
             "state": "translated",
             "value": "关闭提示"
+          }
+        }
+      }
+    },
+    "其中 %lld 个可能含敏感信息，请确认不再需要。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld of them may contain sensitive information. Make sure you no longer need it."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld of them may contain sensitive information. Make sure you no longer need them."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Parmi eux, %lld peut contenir des informations sensibles. Vérifiez que vous n'en avez plus besoin."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Parmi eux, %lld peuvent contenir des informations sensibles. Vérifiez que vous n'en avez plus besoin."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "इनमें से %lld में संवेदनशील जानकारी हो सकती है। पक्का करें कि अब इसकी ज़रूरत नहीं है।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "इनमें से %lld में संवेदनशील जानकारी हो सकती है। पक्का करें कि अब इनकी ज़रूरत नहीं है।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "そのうち %lld 個に機密情報が含まれている可能性があります。不要であることを確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "그중 %lld개는 민감한 정보가 들어 있을 수 있습니다. 더 이상 필요 없는지 확인하세요."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "其中 %lld 个可能含敏感信息，请确认不再需要。"
+                }
+              }
+            }
           }
         }
       }
@@ -6384,9 +7098,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "包含 %lld 项"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "包含 %lld 项"
+                }
+              }
+            }
           }
         }
       }
@@ -6862,9 +7582,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "压缩包，首次发现于 %lld 天前。可能已经解压过"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "压缩包，首次发现于 %lld 天前。可能已经解压过"
+                }
+              }
+            }
           }
         }
       }
@@ -6938,9 +7664,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "压缩包，首次发现于 %lld 小时前。可能已经解压过"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "压缩包，首次发现于 %lld 小时前。可能已经解压过"
+                }
+              }
+            }
           }
         }
       }
@@ -7101,6 +7833,46 @@
           "stringUnit": {
             "state": "new",
             "value": "原来在 %1$@/%2$@，现在在 %3$@/%4$@"
+          }
+        }
+      }
+    },
+    "又大又久的文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large, old files"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fichiers volumineux et anciens"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बड़ी और पुरानी फ़ाइलें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大きくて古いファイル"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "크고 오래된 파일"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "又大又久的文件"
           }
         }
       }
@@ -7335,9 +8107,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "另有 %lld 个文件还在等待时间，到点后自动整理。"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "另有 %lld 个文件还在等待时间，到点后自动整理。"
+                }
+              }
+            }
           }
         }
       }
@@ -7624,6 +8402,86 @@
         }
       }
     },
+    "可能含敏感信息": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "May contain sensitive information"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peut contenir des informations sensibles"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "संवेदनशील जानकारी हो सकती है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "機密情報を含む可能性"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "민감한 정보 포함 가능"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可能含敏感信息"
+          }
+        }
+      }
+    },
+    "可腾出 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frees up %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libère %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ खाली होगा"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を空けられます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 확보 가능"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可腾出 %@"
+          }
+        }
+      }
+    },
     "启用偏好：%@": {
       "localizations": {
         "en": {
@@ -7814,9 +8672,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "图片文件，首次发现于 %lld 天前"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "图片文件，首次发现于 %lld 天前"
+                }
+              }
+            }
           }
         }
       }
@@ -7890,9 +8754,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "图片文件，首次发现于 %lld 小时前"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "图片文件，首次发现于 %lld 小时前"
+                }
+              }
+            }
           }
         }
       }
@@ -8529,9 +9399,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "安装介质，首次发现于 %lld 天前。是否保留由你决定"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "安装介质，首次发现于 %lld 天前。是否保留由你决定"
+                }
+              }
+            }
           }
         }
       }
@@ -8605,9 +9481,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "安装介质，首次发现于 %lld 小时前。是否保留由你决定"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "安装介质，首次发现于 %lld 小时前。是否保留由你决定"
+                }
+              }
+            }
           }
         }
       }
@@ -8648,6 +9530,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "安装介质，首次发现于刚刚。是否保留由你决定"
+          }
+        }
+      }
+    },
+    "安装包": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installers"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Programmes d'installation"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इंस्टॉलर"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "インストーラ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설치 파일"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装包"
           }
         }
       }
@@ -8729,6 +9651,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "安装包或应用，归入「软件」"
+          }
+        }
+      }
+    },
+    "对应 App 已经装好的安装包默认勾选；其他的请先确认还需不需要。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installers whose app is already installed are selected; check whether you still need the others."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les programmes d'installation dont l'app est déjà installée sont cochés ; vérifiez si vous avez encore besoin des autres."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जिन इंस्टॉलरों का ऐप पहले से इंस्टॉल है, वे चुने हुए हैं; बाकी के लिए देखें कि अभी ज़रूरत है या नहीं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリがインストール済みのインストーラは選択済みです。その他はまだ必要か確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱이 이미 설치된 설치 파일은 선택되어 있습니다. 나머지는 아직 필요한지 확인하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对应 App 已经装好的安装包默认勾选；其他的请先确认还需不需要。"
           }
         }
       }
@@ -8963,9 +9925,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已从废纸篓恢复 %lld 项"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已从废纸篓恢复 %lld 项"
+                }
+              }
+            }
           }
         }
       }
@@ -9039,9 +10007,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已从废纸篓恢复 %lld 项。"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已从废纸篓恢复 %lld 项。"
+                }
+              }
+            }
           }
         }
       }
@@ -9236,9 +10210,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已发现 %lld 个文件"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已发现 %lld 个文件"
+                }
+              }
+            }
           }
         }
       }
@@ -9393,9 +10373,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已归档 %lld 项"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已归档 %lld 项"
+                }
+              }
+            }
           }
         }
       }
@@ -9469,9 +10455,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已归档 %lld 项。"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已归档 %lld 项。"
+                }
+              }
+            }
           }
         }
       }
@@ -9667,9 +10659,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已恢复 %lld 项"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已恢复 %lld 项"
+                }
+              }
+            }
           }
         }
       }
@@ -9743,9 +10741,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已恢复 %lld 项。"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已恢复 %lld 项。"
+                }
+              }
+            }
           }
         }
       }
@@ -10140,9 +11144,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已移到废纸篓 %lld 项"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已移到废纸篓 %lld 项"
+                }
+              }
+            }
           }
         }
       }
@@ -10216,9 +11226,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已移到废纸篓 %lld 项。"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已移到废纸篓 %lld 项。"
+                }
+              }
+            }
           }
         }
       }
@@ -10343,6 +11359,86 @@
         }
       }
     },
+    "已解压到「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extracted to “%@”"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extrait dans « %@ »"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” में निकाला गया"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」に展開済み"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‘%@’에 압축 해제됨"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已解压到「%@」"
+          }
+        }
+      }
+    },
+    "已解压的压缩包": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Already-extracted archives"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archives déjà extraites"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पहले से निकाले गए आर्काइव"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展開済みの圧縮ファイル"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미 압축을 푼 압축 파일"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已解压的压缩包"
+          }
+        }
+      }
+    },
     "已记住偏好：%@ → 「%@」": {
       "localizations": {
         "en": {
@@ -10379,6 +11475,88 @@
           "stringUnit": {
             "state": "new",
             "value": "已记住偏好：%1$@ → 「%2$@」"
+          }
+        }
+      }
+    },
+    "已选择 %lld 个 · %@": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld selected · %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld selected · %@"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld sélectionné · %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld sélectionnés · %@"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld चुना गया · %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld चुने गए · %@"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個を選択 · %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 선택 · %@"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已选择 %lld 个 · %@"
+                }
+              }
+            }
           }
         }
       }
@@ -10452,9 +11630,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已选择 %lld 个文件夹"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已选择 %lld 个文件夹"
+                }
+              }
+            }
           }
         }
       }
@@ -10529,9 +11713,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": "已选择 %1$lld 项（共 %2$@）"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已选择 %lld 项（共 %@）"
+                }
+              }
+            }
           }
         }
       }
@@ -11209,9 +12399,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "归档 %lld 项"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "归档 %lld 项"
+                }
+              }
+            }
           }
         }
       }
@@ -11565,9 +12761,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "归档所选 %lld 项"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "归档所选 %lld 项"
+                }
+              }
+            }
           }
         }
       }
@@ -12616,6 +13818,168 @@
         }
       }
     },
+    "找出可以移到废纸篓的文件。只移到废纸篓，可以在「整理记录」里恢复。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finds files you can move to the Trash. Files only go to the Trash and can be restored from history."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trouve les fichiers que vous pouvez mettre à la Corbeille. Ils vont uniquement à la Corbeille et peuvent être restaurés depuis l'historique."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ऐसी फ़ाइलें ढूँढता है जिन्हें ट्रैश में ले जाया जा सकता है। फ़ाइलें सिर्फ़ ट्रैश में जाती हैं और इतिहास से वापस लाई जा सकती हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゴミ箱に移動できるファイルを探します。移動先はゴミ箱だけで、整理履歴から復元できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "휴지통으로 옮겨도 되는 파일을 찾습니다. 휴지통으로만 옮기며 정리 기록에서 복원할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找出可以移到废纸篓的文件。只移到废纸篓，可以在「整理记录」里恢复。"
+          }
+        }
+      }
+    },
+    "找出重复的副本、已装好的安装包、已解压的压缩包和下载残余，确认后移到废纸篓": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find duplicate copies, installed installers, extracted archives and download leftovers, and move them to the Trash after you confirm"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trouver les copies en double, les programmes d'installation déjà installés, les archives extraites et les restes de téléchargement, puis les mettre à la Corbeille après confirmation"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डुप्लिकेट कॉपियाँ, इंस्टॉल हो चुके इंस्टॉलर, निकाले जा चुके आर्काइव और डाउनलोड के बचे हिस्से ढूँढें, पुष्टि के बाद ट्रैश में ले जाएँ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重複したコピー、インストール済みのインストーラ、展開済みの圧縮ファイル、ダウンロードの残りを探し、確認後にゴミ箱へ移動"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중복 사본, 이미 설치한 설치 파일, 압축을 푼 압축 파일, 다운로드 잔여물을 찾아 확인 후 휴지통으로 이동"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找出重复的副本、已装好的安装包、已解压的压缩包和下载残余，确认后移到废纸篓"
+          }
+        }
+      }
+    },
+    "把 %lld 个文件（%@）移到废纸篓？": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Move %lld file (%@) to the Trash?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Move %lld files (%@) to the Trash?"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Mettre %lld fichier (%@) à la Corbeille ?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Mettre %lld fichiers (%@) à la Corbeille ?"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld फ़ाइल (%@) ट्रैश में ले जाएँ?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld फ़ाइलें (%@) ट्रैश में ले जाएँ?"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個のファイル（%@）をゴミ箱に移動しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일 %lld개(%@)를 휴지통으로 옮길까요?"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "把 %lld 个文件（%@）移到废纸篓？"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "持续维护": {
       "localizations": {
         "en": {
@@ -13652,9 +15016,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "放回原位了 %lld 个文件"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "放回原位了 %lld 个文件"
+                }
+              }
+            }
           }
         }
       }
@@ -13728,9 +15098,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "放回原位了 %lld 个项目"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "放回原位了 %lld 个项目"
+                }
+              }
+            }
           }
         }
       }
@@ -13926,9 +15302,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "整理了 %lld 个文件"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "整理了 %lld 个文件"
+                }
+              }
+            }
           }
         }
       }
@@ -14002,9 +15384,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "整理了 %lld 个项目"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "整理了 %lld 个项目"
+                }
+              }
+            }
           }
         }
       }
@@ -14525,6 +15913,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "文件名像证件、签证、私钥、密码导出"
+          }
+        }
+      }
+    },
+    "文件名或内容像证件、私钥或财务材料（只在本机判断）。不默认勾选，建议移进安全箱或确认后再删。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The name or content looks like an ID, a private key or financial records (checked only on this Mac). Not selected by default; consider moving it to the Safe Box, or delete it only after checking."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le nom ou le contenu ressemble à une pièce d'identité, une clé privée ou un document financier (vérifié uniquement sur ce Mac). Non coché par défaut ; pensez à le placer dans le Coffre-fort, ou supprimez-le seulement après vérification."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "नाम या सामग्री पहचान-पत्र, निजी कुंजी या वित्तीय दस्तावेज़ जैसी लगती है (सिर्फ़ इसी Mac पर जाँचा गया)। डिफ़ॉल्ट रूप से नहीं चुनी जाती; इसे सुरक्षित बॉक्स में रखें या जाँचने के बाद ही हटाएँ।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名前や内容が身分証、秘密鍵、財務書類のように見えます（この Mac 上でのみ判定）。既定では選択されません。セーフボックスへの移動を検討するか、確認してから削除してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이름이나 내용이 신분증, 개인 키, 금융 자료처럼 보입니다(이 Mac에서만 판단). 기본적으로 선택되지 않으며, 보안 보관함으로 옮기거나 확인 후 삭제하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件名或内容像证件、私钥或财务材料（只在本机判断）。不默认勾选，建议移进安全箱或确认后再删。"
           }
         }
       }
@@ -15447,6 +16875,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "新文件缓冲"
+          }
+        }
+      }
+    },
+    "旁边的同名文件夹里已经有压缩包的全部内容。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The folder with the same name next to it already has everything in the archive."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dossier du même nom à côté contient déjà tout le contenu de l'archive."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बगल में उसी नाम के फ़ोल्डर में आर्काइव की पूरी सामग्री पहले से है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隣にある同じ名前のフォルダに、圧縮ファイルの内容がすべてそろっています。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "옆에 있는 같은 이름의 폴더에 압축 파일의 내용이 모두 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旁边的同名文件夹里已经有压缩包的全部内容。"
           }
         }
       }
@@ -16413,6 +17881,46 @@
         }
       }
     },
+    "暂时无法清理：请确认目录仍可访问。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't clean up right now. Make sure the folder is still accessible."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettoyage impossible pour le moment. Vérifiez que le dossier est toujours accessible."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अभी सफ़ाई नहीं हो सकती। पक्का करें कि फ़ोल्डर अब भी उपलब्ध है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今は整理できません。フォルダに引き続きアクセスできるか確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지금은 정리할 수 없습니다. 폴더에 계속 접근할 수 있는지 확인하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂时无法清理：请确认目录仍可访问。"
+          }
+        }
+      }
+    },
     "暂时没有需要处理的项目": {
       "localizations": {
         "en": {
@@ -16613,6 +18121,46 @@
         }
       }
     },
+    "最后改动于 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last changed %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifié le %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आख़िरी बदलाव %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最終変更 %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마지막 변경 %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最后改动于 %@"
+          }
+        }
+      }
+    },
     "最多每周一次，只在出现新的可操作建议时提醒。通知不含文件名。": {
       "localizations": {
         "en": {
@@ -16763,9 +18311,97 @@
           }
         },
         "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "有 %lld 个下载项可以检查。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "有 %lld 个文件在确认后发生了变化，没有移动。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld file changed after you confirmed and was not moved."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld files changed after you confirmed and were not moved."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld fichier a changé après votre confirmation et n'a pas été déplacé."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld fichiers ont changé après votre confirmation et n'ont pas été déplacés."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld फ़ाइल पुष्टि के बाद बदल गई, इसलिए नहीं ले जाई गई।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld फ़ाइलें पुष्टि के बाद बदल गईं, इसलिए नहीं ले जाई गईं।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "有 %lld 个下载项可以检查。"
+            "value": "%lld 個のファイルは確認後に変更されたため、移動しませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일 %lld개가 확인 후 변경되어 옮기지 않았습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "有 %lld 个文件在确认后发生了变化，没有移动。"
+                }
+              }
+            }
           }
         }
       }
@@ -16839,9 +18475,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "有 %lld 项上次未完成的操作需要核对，请查看记录。"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "有 %lld 项上次未完成的操作需要核对，请查看记录。"
+                }
+              }
+            }
           }
         }
       }
@@ -18197,9 +19839,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在扫描，已发现 %lld 个文件"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "正在扫描，已发现 %lld 个文件"
+                }
+              }
+            }
           }
         }
       }
@@ -18240,6 +19888,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在整理文件，请等这一批完成后再操作。"
+          }
+        }
+      }
+    },
+    "正在检查…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérification…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जाँच हो रही है…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認中…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "확인 중…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查…"
           }
         }
       }
@@ -18604,6 +20292,46 @@
         }
       }
     },
+    "没有发现重复的副本、已装好的安装包、已解压的压缩包或下载残余。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No duplicate copies, installed installers, extracted archives or download leftovers found."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune copie en double, programme d'installation déjà installé, archive extraite ou reste de téléchargement trouvé."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कोई डुप्लिकेट कॉपी, इंस्टॉल हो चुका इंस्टॉलर, निकाला गया आर्काइव या डाउनलोड का बचा हिस्सा नहीं मिला।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重複したコピー、インストール済みのインストーラ、展開済みの圧縮ファイル、ダウンロードの残りは見つかりませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중복 사본, 이미 설치한 설치 파일, 압축을 푼 압축 파일, 다운로드 잔여물을 찾지 못했습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有发现重复的副本、已装好的安装包、已解压的压缩包或下载残余。"
+          }
+        }
+      }
+    },
     "没有可归档的选中项。": {
       "localizations": {
         "en": {
@@ -18844,6 +20572,46 @@
         }
       }
     },
+    "没有找到对应的已安装 App": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching installed app found"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune app installée correspondante"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "मेल खाता इंस्टॉल किया गया ऐप नहीं मिला"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対応するインストール済みアプリが見つかりません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일치하는 설치된 앱을 찾지 못함"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有找到对应的已安装 App"
+          }
+        }
+      }
+    },
     "没有记录到可访问的废纸篓位置，请在 Finder 中恢复": {
       "localizations": {
         "en": {
@@ -18960,6 +20728,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有记录归档后的位置"
+          }
+        }
+      }
+    },
+    "没有需要清理的文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing to clean up"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien à nettoyer"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "साफ़ करने के लिए कुछ नहीं है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理するファイルはありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리할 파일이 없습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有需要清理的文件"
           }
         }
       }
@@ -19240,6 +21048,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "添加规则"
+          }
+        }
+      }
+    },
+    "清理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean Up"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettoyer"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सफ़ाई"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリーンアップ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理"
+          }
+        }
+      }
+    },
+    "清理…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean Up…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettoyer…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सफ़ाई…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリーンアップ…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理…"
           }
         }
       }
@@ -19954,9 +21842,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": "现在就有 %1$lld 个文件符合条件，开启后会立刻移动：%2$@。"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "现在就有 %lld 个文件符合条件，开启后会立刻移动：%@。"
+                }
+              }
+            }
           }
         }
       }
@@ -21033,9 +22927,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "移入 %lld 项"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "移入 %lld 项"
+                }
+              }
+            }
           }
         }
       }
@@ -21109,9 +23009,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "移入「文件夹」 %lld 项"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "移入「文件夹」 %lld 项"
+                }
+              }
+            }
           }
         }
       }
@@ -21225,9 +23131,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "移到废纸篓 %lld 项"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "移到废纸篓 %lld 项"
+                }
+              }
+            }
           }
         }
       }
@@ -21341,9 +23253,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "移到废纸篓了 %lld 个文件"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "移到废纸篓了 %lld 个文件"
+                }
+              }
+            }
           }
         }
       }
@@ -21417,9 +23335,55 @@
           }
         },
         "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "移到废纸篓了 %lld 个项目"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "移动前会再核对一遍，期间被改过的文件不会移动。可以在「整理记录」里恢复。": {
+      "localizations": {
+        "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "移到废纸篓了 %lld 个项目"
+            "value": "Everything is checked again before moving; files changed in the meantime are not moved. You can restore from history."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout est revérifié avant le déplacement ; les fichiers modifiés entre-temps ne sont pas déplacés. Vous pouvez restaurer depuis l'historique."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ले जाने से पहले सब कुछ दोबारा जाँचा जाता है; इस बीच बदली गई फ़ाइलें नहीं ले जाई जातीं। इतिहास से वापस ला सकते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移動前にもう一度確認し、その間に変更されたファイルは移動しません。整理履歴から復元できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "옮기기 전에 한 번 더 확인하며, 그사이 변경된 파일은 옮기지 않습니다. 정리 기록에서 복원할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动前会再核对一遍，期间被改过的文件不会移动。可以在「整理记录」里恢复。"
           }
         }
       }
@@ -21585,6 +23549,46 @@
         }
       }
     },
+    "空文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty files"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fichiers vides"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "खाली फ़ाइलें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空のファイル"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빈 파일"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空文件"
+          }
+        }
+      }
+    },
     "空文件夹（或仅含隐藏项）": {
       "localizations": {
         "en": {
@@ -21734,9 +23738,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "立即整理 %lld 项"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "立即整理 %lld 项"
+                }
+              }
+            }
           }
         }
       }
@@ -22533,9 +24543,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自动整理了 %lld 个文件"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "自动整理了 %lld 个文件"
+                }
+              }
+            }
           }
         }
       }
@@ -22609,9 +24625,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自动整理了 %lld 个项目"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "自动整理了 %lld 个项目"
+                }
+              }
+            }
           }
         }
       }
@@ -23696,6 +25718,46 @@
         }
       }
     },
+    "超过 500 MB、3 个月没有改动。只列出，不默认勾选。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Over 500 MB and unchanged for 3 months. Listed only, not selected by default."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus de 500 Mo et inchangés depuis 3 mois. Seulement listés, non cochés par défaut."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "500 MB से बड़ी और 3 महीने से बिना बदलाव। सिर्फ़ सूची में, डिफ़ॉल्ट रूप से नहीं चुनी जातीं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "500 MB を超え、3 か月間変更されていません。一覧表示のみで、既定では選択されません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "500MB가 넘고 3개월 동안 변경되지 않았습니다. 목록에만 표시하며 기본으로 선택하지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超过 500 MB、3 个月没有改动。只列出，不默认勾选。"
+          }
+        }
+      }
+    },
     "跟随系统": {
       "comment": "language picker: use the macOS language",
       "localizations": {
@@ -24007,9 +26069,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "还有 %lld 个…"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "还有 %lld 个…"
+                }
+              }
+            }
           }
         }
       }
@@ -24083,9 +26151,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": "还有 %1$lld 个在等，最早 %2$@ 到点。"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "还有 %lld 个在等，最早 %@ 到点。"
+                }
+              }
+            }
           }
         }
       }
@@ -24159,9 +26233,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": "还有 %1$lld 个文件在等，最早 %2$@ 到点。"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "还有 %lld 个文件在等，最早 %@ 到点。"
+                }
+              }
+            }
           }
         }
       }
@@ -24967,6 +27047,46 @@
         }
       }
     },
+    "选中的文件都在确认后发生了变化，没有移动任何文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All selected files changed after you confirmed; nothing was moved."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tous les fichiers sélectionnés ont changé après votre confirmation ; rien n'a été déplacé."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "चुनी गई सभी फ़ाइलें पुष्टि के बाद बदल गईं; कुछ भी नहीं ले जाया गया।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択したファイルはすべて確認後に変更されたため、何も移動しませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 파일이 모두 확인 후 변경되어 아무것도 옮기지 않았습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选中的文件都在确认后发生了变化，没有移动任何文件。"
+          }
+        }
+      }
+    },
     "选择": {
       "localizations": {
         "en": {
@@ -25123,6 +27243,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "选择一个文件夹"
+          }
+        }
+      }
+    },
+    "选择一个目录后，这里会列出可以清理的文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After you choose a folder, files you can clean up appear here."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une fois un dossier choisi, les fichiers à nettoyer apparaissent ici."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ोल्डर चुनने के बाद साफ़ की जा सकने वाली फ़ाइलें यहाँ दिखेंगी।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダを選ぶと、整理できるファイルがここに表示されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "폴더를 선택하면 정리할 수 있는 파일이 여기에 표시됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择一个目录后，这里会列出可以清理的文件。"
           }
         }
       }
@@ -25604,6 +27764,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "重名文件夹会被跳过，不会覆盖。"
+          }
+        }
+      }
+    },
+    "重复的副本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicate copies"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copies en double"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डुप्लिकेट कॉपियाँ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重複したコピー"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중복 사본"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重复的副本"
           }
         }
       }
@@ -26161,9 +28361,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "顶层另有 %lld 个文件夹，可在「文件夹」分类中手动整理。"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "顶层另有 %lld 个文件夹，可在「文件夹」分类中手动整理。"
+                }
+              }
+            }
           }
         }
       }
@@ -26237,9 +28443,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "顶层另有 %lld 个文件夹，可在整理窗口手动处理。"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "顶层另有 %lld 个文件夹，可在整理窗口手动处理。"
+                }
+              }
+            }
           }
         }
       }
@@ -26313,9 +28525,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "顶层文件夹 · %lld 项"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "顶层文件夹 · %lld 项"
+                }
+              }
+            }
           }
         }
       }
@@ -26429,9 +28647,15 @@
           }
         },
         "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "顶层的 %lld 个文件夹不会被移动：自动整理只处理顶层文件。"
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "顶层的 %lld 个文件夹不会被移动：自动整理只处理顶层文件。"
+                }
+              }
+            }
           }
         }
       }

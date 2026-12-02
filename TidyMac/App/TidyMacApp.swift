@@ -135,6 +135,8 @@ struct TidyMacApp: App {
                     .keyboardShortcut("2", modifiers: .command)
                 Button("文件去向") { openWindow(id: WindowID.whereabouts) }
                     .keyboardShortcut("3", modifiers: .command)
+                Button("清理…") { openWindow(id: WindowID.cleanup) }
+                    .keyboardShortcut("4", modifiers: .command)
                 Divider()
                 Button("勾选可见文件") { reviewCommands?.selectAll() }
                     .keyboardShortcut("a", modifiers: [.command, .shift])
@@ -167,6 +169,12 @@ struct TidyMacApp: App {
                 .environment(model)
         }
         .defaultSize(width: 620, height: 680)
+
+        Window("清理", id: WindowID.cleanup) {
+            CleanupWindow()
+                .environment(model)
+        }
+        .defaultSize(width: 760, height: 620)
 
         Window("设置", id: WindowID.settings) {
             SettingsWindow()

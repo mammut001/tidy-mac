@@ -132,10 +132,29 @@ struct LocalizationHarnessTests {
         #expect(missing.isEmpty, "缺中文条目（运行 scripts/l10n-sync.sh 补齐）：\(missing.prefix(20))")
     }
 
-    @Test("测试宿主以简体中文运行，中文界面能查到中文")
+    @Test("测试宿主以简体中文运行，中文界面能查到中文（含带数字的句子）")
     func testHostRunsInChinese() {
         #expect(Bundle.main.preferredLocalizations.first == "zh-Hans")
         #expect(String(localized: "刚刚") == "刚刚")
+        // 带数字的句子在别的语言有单复数变体：中文必须照样是中文，不能回落成英文。
+        let count = 3
+        let size = "1 MB"
+        #expect(String(localized: "已选择 \(count) 个 · \(size)") == "已选择 3 个 · 1 MB")
+        #expect(String(localized: "\(count) 个 · \(size)") == "3 个 · 1 MB")
+    }
+
+    @Test("别的语言有单复数变体的条目，中文也写成变体")
+    func chinesePluralEntriesMirrorOtherLanguages() throws {
+        var problems: [String] = []
+        for entry in try Self.loadCatalog().entries {
+            let othersUsePlural = entry.localizations.contains { lang, value in
+                lang != "zh-Hans" && ((value as? [String: Any])?["variations"] != nil)
+            }
+            guard othersUsePlural else { continue }
+            let zh = entry.localizations["zh-Hans"] as? [String: Any]
+            if zh?["variations"] == nil { problems.append(entry.key) }
+        }
+        #expect(problems.isEmpty, "这些条目的中文不是变体，中文界面会显示英文（运行 scripts/l10n-sync.sh 修复）：\n\(problems.joined(separator: "\n"))")
     }
 
     /// 取出某语言的译文；有单复数变体时返回各变体。

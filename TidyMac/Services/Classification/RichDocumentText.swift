@@ -76,6 +76,11 @@ enum RichDocumentText {
 
 // MARK: - Zip（只读、只支持 stored 与 deflate）
 
+/// 只读的 zip 目录读取器。
+///
+/// 只按需读取：结束记录和中央目录在文件尾部，条目内容只在 `contents(of:)` 时取出；
+/// 不把整个文件复制进内存（清理功能会检查几 GB 的压缩包，`data` 通常是内存映射的）。
+/// 不支持 zip64：超过 4 GB 或 65535 个条目的压缩包视为无法检查（调用方按「不确定就不动」处理）。
 struct ZipArchive {
     struct Entry: Equatable {
         let name: String
@@ -83,44 +88,55 @@ struct ZipArchive {
         let compressedSize: Int
         let uncompressedSize: Int
         let localHeaderOffset: Int
+
+        var isDirectory: Bool { name.hasSuffix("/") }
     }
 
     let data: Data
     let entries: [Entry]
 
+    /// 最多读多少个条目：再多就不当作普通压缩包检查。
+    static let maxEntries = 20_000
+
     init(data: Data) throws {
         self.data = data
-        let bytes = [UInt8](data)
+        let count = data.count
+        guard count >= 22 else { throw RichDocumentText.Failure.notAnArchive }
         // 找「中央目录结束记录」：从尾部往前找签名 0x06054b50（注释最长 64 KB）。
-        let signature: [UInt8] = [0x50, 0x4B, 0x05, 0x06]
-        guard bytes.count >= 22 else { throw RichDocumentText.Failure.notAnArchive }
         var eocd: Int?
-        var i = bytes.count - 22
-        let lowerBound = max(0, bytes.count - 22 - 65_535)
+        var i = count - 22
+        let lowerBound = max(0, count - 22 - 65_535)
         while i >= lowerBound {
-            if bytes[i] == signature[0], bytes[i + 1] == signature[1], bytes[i + 2] == signature[2], bytes[i + 3] == signature[3] {
+            if Self.u32(data, i) == 0x0605_4B50 {
                 eocd = i
                 break
             }
             i -= 1
         }
         guard let end = eocd else { throw RichDocumentText.Failure.notAnArchive }
-        let count = Int(Self.u16(bytes, end + 10))
-        var offset = Int(Self.u32(bytes, end + 16))
+        let entryCount = Int(Self.u16(data, end + 10))
+        let directoryOffset = Self.u32(data, end + 16)
+        // zip64 的标记值：真正的数值在扩展记录里，这里不支持。
+        guard entryCount != 0xFFFF, directoryOffset != 0xFFFF_FFFF, entryCount <= Self.maxEntries else {
+            throw RichDocumentText.Failure.tooLarge
+        }
+        var offset = Int(directoryOffset)
         var entries: [Entry] = []
-        for _ in 0..<count {
-            guard offset + 46 <= bytes.count, Self.u32(bytes, offset) == 0x0201_4B50 else {
+        entries.reserveCapacity(entryCount)
+        for _ in 0..<entryCount {
+            guard offset + 46 <= count, Self.u32(data, offset) == 0x0201_4B50 else {
                 throw RichDocumentText.Failure.corrupt
             }
-            let method = Self.u16(bytes, offset + 10)
-            let compressed = Int(Self.u32(bytes, offset + 20))
-            let uncompressed = Int(Self.u32(bytes, offset + 24))
-            let nameLength = Int(Self.u16(bytes, offset + 28))
-            let extraLength = Int(Self.u16(bytes, offset + 30))
-            let commentLength = Int(Self.u16(bytes, offset + 32))
-            let local = Int(Self.u32(bytes, offset + 42))
-            guard offset + 46 + nameLength <= bytes.count else { throw RichDocumentText.Failure.corrupt }
-            let name = String(decoding: bytes[(offset + 46)..<(offset + 46 + nameLength)], as: UTF8.self)
+            let method = Self.u16(data, offset + 10)
+            let compressed = Int(Self.u32(data, offset + 20))
+            let uncompressed = Int(Self.u32(data, offset + 24))
+            let nameLength = Int(Self.u16(data, offset + 28))
+            let extraLength = Int(Self.u16(data, offset + 30))
+            let commentLength = Int(Self.u16(data, offset + 32))
+            let local = Int(Self.u32(data, offset + 42))
+            guard offset + 46 + nameLength <= count else { throw RichDocumentText.Failure.corrupt }
+            let start = data.startIndex + offset + 46
+            let name = String(decoding: data[start..<(start + nameLength)], as: UTF8.self)
             entries.append(Entry(name: name, method: method, compressedSize: compressed,
                                  uncompressedSize: uncompressed, localHeaderOffset: local))
             offset += 46 + nameLength + extraLength + commentLength
@@ -136,14 +152,14 @@ struct ZipArchive {
         guard entry.uncompressedSize <= maxBytes, entry.compressedSize <= maxBytes else {
             throw RichDocumentText.Failure.tooLarge
         }
-        let bytes = [UInt8](data)
         let header = entry.localHeaderOffset
-        guard header + 30 <= bytes.count, Self.u32(bytes, header) == 0x0403_4B50 else {
+        guard header + 30 <= data.count, Self.u32(data, header) == 0x0403_4B50 else {
             throw RichDocumentText.Failure.corrupt
         }
-        let start = header + 30 + Int(Self.u16(bytes, header + 26)) + Int(Self.u16(bytes, header + 28))
-        guard start + entry.compressedSize <= bytes.count else { throw RichDocumentText.Failure.corrupt }
-        let payload = Array(bytes[start..<(start + entry.compressedSize)])
+        let start = header + 30 + Int(Self.u16(data, header + 26)) + Int(Self.u16(data, header + 28))
+        guard start + entry.compressedSize <= data.count else { throw RichDocumentText.Failure.corrupt }
+        let base = data.startIndex
+        let payload = [UInt8](data[(base + start)..<(base + start + entry.compressedSize)])
         switch entry.method {
         case 0:
             return Data(payload)
@@ -159,12 +175,14 @@ struct ZipArchive {
         }
     }
 
-    static func u16(_ b: [UInt8], _ i: Int) -> UInt16 {
-        UInt16(b[i]) | UInt16(b[i + 1]) << 8
+    static func u16(_ d: Data, _ i: Int) -> UInt16 {
+        let b = d.startIndex + i
+        return UInt16(d[b]) | UInt16(d[b + 1]) << 8
     }
 
-    static func u32(_ b: [UInt8], _ i: Int) -> UInt32 {
-        UInt32(b[i]) | UInt32(b[i + 1]) << 8 | UInt32(b[i + 2]) << 16 | UInt32(b[i + 3]) << 24
+    static func u32(_ d: Data, _ i: Int) -> UInt32 {
+        let b = d.startIndex + i
+        return UInt32(d[b]) | UInt32(d[b + 1]) << 8 | UInt32(d[b + 2]) << 16 | UInt32(d[b + 3]) << 24
     }
 }
 

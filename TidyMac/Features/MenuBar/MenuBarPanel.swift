@@ -551,6 +551,19 @@ struct MenuBarPanel: View {
                     .font(.caption)
                     .disabled(model.records.isEmpty)
 
+                Text("·")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+
+                Button("清理…") {
+                    openWindow(id: WindowID.cleanup)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .disabled(model.grant == nil)
+                .help("找出重复的副本、已装好的安装包、已解压的压缩包和下载残余，确认后移到废纸篓")
+
                 Spacer()
 
                 Button {
@@ -631,4 +644,5 @@ enum WindowID {
     static let settings = "settings"
     static let help = "help"
     static let whereabouts = "whereabouts"
+    static let cleanup = "cleanup"
 }

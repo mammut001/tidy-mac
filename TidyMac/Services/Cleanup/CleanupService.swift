@@ -1,0 +1,107 @@
+import Foundation
+
+/// 清理的两步：扫描出候选，以及在用户确认后、交给执行器之前再核对一遍。
+///
+/// 不持有任何状态，也不做文件变更；文件只由 `OperationExecutor` 移到废纸篓（它还会再核对身份与版本）。
+enum CleanupService {
+    /// 用户表达过意图的文件：始终忽略、不要自动整理，以及仍然有效的这次保留／稍后提醒。
+    static func protectedIdentities(decisions: [UserDecision], now: Date) -> Set<FileIdentity> {
+        var result = ReviewComposer.ignoredIdentities(in: decisions)
+            .union(ReviewComposer.noAutoSortIdentities(in: decisions))
+        for decision in decisions where decision.isActive(at: now) {
+            result.insert(decision.fileVersion.identity)
+        }
+        return result
+    }
+
+    static func scan(
+        root: URL,
+        grantID: UUID,
+        snapshot: RepositorySnapshot,
+        now: Date,
+        installedAppNames: [String],
+        scanner: CleanupScanner = CleanupScanner(),
+        isCancelled: @Sendable () -> Bool = { false }
+    ) -> CleanupReport {
+        var known: [FileIdentity: UUID] = [:]
+        for file in snapshot.files where file.grantID == grantID {
+            known[file.version.identity] = file.id
+        }
+        let input = CleanupScanner.Input(
+            root: root,
+            entries: CleanupScanner.listTopLevel(root: root),
+            now: now,
+            protectedIdentities: protectedIdentities(decisions: snapshot.decisions, now: now),
+            knownFileIDs: known,
+            installedAppNames: installedAppNames
+        )
+        return scanner.scan(input, isCancelled: isCancelled)
+    }
+
+    /// 确认之后、执行之前再核对：文件还是扫描时的那个版本；重复的「保留的那份」还在且内容仍然相同；
+    /// 已解压的文件夹仍然完整。任何一条不再成立的就不移动（返回在 `dropped` 里）。
+    static func verify(
+        _ candidates: [CleanupCandidate],
+        root: URL,
+        scanner: CleanupScanner = CleanupScanner()
+    ) -> (kept: [CleanupCandidate], dropped: [CleanupCandidate]) {
+        var kept: [CleanupCandidate] = []
+        var dropped: [CleanupCandidate] = []
+        let folders = Set(CleanupScanner.listTopLevel(root: root).filter(\.isDirectory).map(\.name))
+        for candidate in candidates {
+            let url = root.appendingPathComponent(candidate.relativePath)
+            guard (try? FileInspection.fileType(at: url)) == .regular,
+                  let current = try? FileInspection.version(at: url),
+                  current.identity == candidate.version.identity,
+                  current.size == candidate.version.size,
+                  abs(current.modifiedAt.timeIntervalSince(candidate.version.modifiedAt)) < 0.001
+            else {
+                dropped.append(candidate)
+                continue
+            }
+            switch candidate.reason {
+            case .duplicate(let keeper):
+                let keeperURL = root.appendingPathComponent(keeper)
+                guard (try? FileInspection.fileType(at: keeperURL)) == .regular,
+                      let a = CleanupScanner.sha256(of: url, isCancelled: { false }),
+                      let b = CleanupScanner.sha256(of: keeperURL, isCancelled: { false }),
+                      a == b
+                else {
+                    dropped.append(candidate)
+                    continue
+                }
+            case .extractedArchive:
+                let entry = CleanupScanner.Entry(name: candidate.relativePath, version: current, isDirectory: false)
+                guard scanner.extractedArchiveFolder(entry, root: root, folders: folders) != nil else {
+                    dropped.append(candidate)
+                    continue
+                }
+            case .installer, .incompleteDownload, .emptyFile, .largeAndOld:
+                break
+            }
+            kept.append(candidate)
+        }
+        return (kept, dropped)
+    }
+
+    /// 移到废纸篓的计划。来源记为手动：是用户在清理窗口里勾选并确认的。
+    static func trashPlan(for candidates: [CleanupCandidate], grantID: UUID, now: Date) -> OperationPlan {
+        OperationPlan(
+            grantID: grantID,
+            action: .trash,
+            targetCategoryID: nil,
+            items: candidates.map {
+                OperationItem(
+                    fileID: $0.fileID,
+                    sourceRelativePath: $0.relativePath,
+                    targetRelativePath: nil,
+                    expectedVersion: $0.version
+                )
+            },
+            status: .confirmed,
+            createdAt: now,
+            confirmedAt: now,
+            origin: .manual
+        )
+    }
+}

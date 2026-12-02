@@ -2152,6 +2152,62 @@ final class AppModel {
         }
     }
 
+    // MARK: 清理
+
+    /// 最近一次清理扫描的结果。只是候选，任何文件都要用户勾选并确认后才会移到废纸篓。
+    private(set) var cleanupReport: CleanupReport = .empty
+    private(set) var isScanningCleanup = false
+
+    /// 在授权目录顶层找可以清理的文件（只读）。
+    func scanForCleanup() async {
+        guard let grant, !isScanningCleanup else { return }
+        isScanningCleanup = true
+        defer { isScanningCleanup = false }
+        guard let grantAccess = try? access.beginAccess(grant: grant) else {
+            cleanupReport = .empty
+            return
+        }
+        defer { grantAccess.end() }
+        let snapshot = await repository.snapshot()
+        let root = grantAccess.rootURL
+        let now = clock.now
+        let report = await Task.detached(priority: .userInitiated) {
+            CleanupService.scan(
+                root: root,
+                grantID: grant.id,
+                snapshot: snapshot,
+                now: now,
+                installedAppNames: CleanupScanner.installedApplicationNames()
+            )
+        }.value
+        // 扫描期间换了目录：结果作废。
+        guard self.grant?.id == grant.id else { return }
+        cleanupReport = report
+    }
+
+    enum CleanupPlanError: Error, Equatable {
+        case nothingSelected
+        case unavailable
+        /// 核对后没有一个还能移动（都被改过、移走，或「保留的那份」不在了）。
+        case nothingLeftAfterVerification
+    }
+
+    /// 用户确认后：再核对一遍，生成移到废纸篓的计划。`dropped` 是核对时被剔除的候选。
+    func makeCleanupPlan(ids: Set<String>) async throws -> (plan: OperationPlan, dropped: [CleanupCandidate]) {
+        guard !ids.isEmpty else { throw CleanupPlanError.nothingSelected }
+        guard storageIssue == nil, let grant, grant.status == .active else { throw CleanupPlanError.unavailable }
+        let selected = cleanupReport.candidates.filter { ids.contains($0.id) }
+        guard selected.count == ids.count else { throw CleanupPlanError.unavailable }
+        guard let grantAccess = try? access.beginAccess(grant: grant) else { throw CleanupPlanError.unavailable }
+        defer { grantAccess.end() }
+        let root = grantAccess.rootURL
+        let result = await Task.detached(priority: .userInitiated) {
+            CleanupService.verify(selected, root: root)
+        }.value
+        guard !result.kept.isEmpty else { throw CleanupPlanError.nothingLeftAfterVerification }
+        return (CleanupService.trashPlan(for: result.kept, grantID: grant.id, now: clock.now), result.dropped)
+    }
+
     // MARK: 概览
 
     struct Overview {

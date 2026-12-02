@@ -44,6 +44,13 @@ struct UIAppearanceTests {
         #expect(size.width > 300)
     }
 
+    @Test("清理窗口在最小尺寸内可以布局")
+    func cleanupFits() {
+        let size = measure(CleanupWindow().environment(makeModel()), size: CGSize(width: 640, height: 520))
+        #expect(size.width <= 640)
+        #expect(size.height <= 520)
+    }
+
     @Test("整理窗口在最小尺寸内可以布局")
     func reviewFits() {
         let size = measure(ReviewWindow().environment(makeModel()), size: CGSize(width: 960, height: 600))
