@@ -60,18 +60,27 @@ struct AutoSorter: Sendable {
     ///   - delayMinutes: 等待分钟数（来自设置）。nil 时用默认值。
     ///   - backlogCutoff: 在此时间之前就已被发现的文件算「积压」（首次授权时已存在的文件），
     ///     不必再等「到达」后的延迟，只看最后修改时间。nil 表示没有积压，所有文件都要等。
+    ///   - topLevelFolders: 顶层文件夹的名字。另存的网页（`页面.html` + `页面_files/`）
+    ///     只搬走 html 会让页面失去图片和样式，所以有配套文件夹的网页留在原地。
     func evaluate(
         files: [FileRecord],
         decisions: [UserDecision],
         preferenceRules: [PreferenceRule],
         autoSortEnabled: Bool,
         delayMinutes: Int? = nil,
-        backlogCutoff: Date? = nil
+        backlogCutoff: Date? = nil,
+        sortedMediaStems: Set<String> = [],
+        topLevelFolders: Set<String> = [],
+        restoredIdentities: Set<FileIdentity> = [],
+        ignoreDelay: Bool = false
     ) -> [AutoSortDecision] {
         let delay = delayMinutes ?? thresholds.autoSortDelayMinutes
         let now = clock.now
         // 按文件分组一次，避免对每个文件都扫一遍全部决策。
         let decisionsByFile = Dictionary(grouping: decisions, by: \.fileID)
+        // 「始终忽略」跟着文件身份走：改名、拿回顶层、恢复后文件有了新的索引记录，仍然不动。
+        let ignoredIdentities = ReviewComposer.ignoredIdentities(in: decisions)
+        let noAutoSortIdentities = ReviewComposer.noAutoSortIdentities(in: decisions)
 
         return files.map { file in
             let resolved = resolveKind(file: file, preferenceRules: preferenceRules)
@@ -90,12 +99,16 @@ struct AutoSorter: Sendable {
             }
 
             // 用户已表达过意图的文件不动。
-            if let suppression = activeSuppression(for: file, decisions: decisionsByFile[file.id] ?? []) {
+            let suppression: DecisionKind? = ignoredIdentities.contains(file.version.identity)
+                ? .ignore
+                : activeSuppression(for: file, decisions: decisionsByFile[file.id] ?? [])
+            if let suppression {
                 let text: String
                 switch suppression {
                 case .keep: text = "你选择了这次保留"
                 case .snooze: text = "你选择了稍后提醒"
                 case .ignore: text = "你选择了始终忽略"
+                case .noAutoSort: text = "你恢复过或拿回过这个文件，不再自动整理"
                 }
                 return AutoSortDecision(
                     fileID: file.id,
@@ -133,9 +146,48 @@ struct AutoSorter: Sendable {
                 )
             }
 
+            // 用户在记录里恢复过或拿回过的文件：不再自动整理（不管当时自动整理开没开）。
+            // 这不是「始终忽略」，用户仍可以亲手归档它。
+            if noAutoSortIdentities.contains(file.version.identity)
+                || restoredIdentities.contains(file.version.identity) {
+                return AutoSortDecision(
+                    fileID: file.id,
+                    relativePath: file.relativePath,
+                    displayName: displayName,
+                    kind: kind,
+                    shouldMove: false,
+                    reason: "你恢复过或拿回过这个文件，不再自动整理"
+                )
+            }
+
+            // 另存的网页带着一个同名的资源文件夹，只搬 html 会把页面拆坏。
+            if Self.hasCompanionFolder(fileName: displayName, topLevelFolders: topLevelFolders) {
+                return AutoSortDecision(
+                    fileID: file.id,
+                    relativePath: file.relativePath,
+                    displayName: displayName,
+                    kind: kind,
+                    shouldMove: false,
+                    reason: "另存的网页带有配套文件夹，一起留在原地"
+                )
+            }
+
+            // 0 字节文件在整理清单中展示供用户手动处理，但不自动移动。
+            if file.version.size == 0 || file.byteCount == 0 {
+                return AutoSortDecision(
+                    fileID: file.id,
+                    relativePath: file.relativePath,
+                    displayName: displayName,
+                    kind: kind,
+                    shouldMove: false,
+                    reason: "空文件，不自动整理"
+                )
+            }
+
             // 刚出现不久的文件先不动：可能还在下载或正在使用。
+            // 用户在菜单栏点「立即整理」时传 ignoreDelay = true 跳过等待时间，仍受前面所有安全边界约束。
             let readyAt = settleTime(for: file, delayMinutes: delay, backlogCutoff: backlogCutoff)
-            if now < readyAt {
+            if !ignoreDelay, now < readyAt {
                 return AutoSortDecision(
                     fileID: file.id,
                     relativePath: file.relativePath,
@@ -156,7 +208,7 @@ struct AutoSorter: Sendable {
                 // 敏感命中时用检测器给出的具体依据，而不是泛泛的"归入某类"。
                 reason: resolved.sensitiveReason ?? reasonText(for: kind)
             )
-        }
+        }.holdingOrphanSubtitles(sortedMediaStems: sortedMediaStems)
     }
 
     /// 判断已归档文件是否被放错了目录。
@@ -171,10 +223,15 @@ struct AutoSorter: Sendable {
     /// - 只处理**高置信度**的敏感文件（私钥、证书、凭证、密码导出）。
     ///   证件／签证／财务这类靠文件名判断的，只在新文件入库时采信，
     ///   不拿来搬动用户已经归好类的文件——万一判错，用户会找不到它。
+    /// - Parameter suppressedIdentities: 用户表达过意图的文件身份（始终忽略、仍有效的保留／稍后、
+    ///   恢复过的、被用户自己挪过位置的）。这些文件即使命中也不再搬：用户把它从安全箱拿回「文档」，
+    ///   就是在说「我知道，放这儿」。
     func reclassification(
         for filed: FiledFile,
-        preferenceRules: [PreferenceRule]
+        preferenceRules: [PreferenceRule],
+        suppressedIdentities: Set<FileIdentity> = []
     ) -> AutoSortDecision? {
+        guard !suppressedIdentities.contains(filed.version.identity) else { return nil }
         let resolved = resolveKind(
             forFileName: filed.displayName,
             contentTypeIdentifier: nil,
@@ -277,6 +334,16 @@ struct AutoSorter: Sendable {
         return (reason, detection.isHighConfidence)
     }
 
+    /// `页面.html` 旁边有 `页面_files`（Chrome、Firefox、Edge 另存网页的格式）。
+    static func hasCompanionFolder(fileName: String, topLevelFolders: Set<String>) -> Bool {
+        guard !topLevelFolders.isEmpty else { return false }
+        let name = fileName as NSString
+        let ext = name.pathExtension.lowercased()
+        guard ["html", "htm", "xhtml", "shtml"].contains(ext) else { return false }
+        let base = name.deletingPathExtension
+        return topLevelFolders.contains("\(base)_files") || topLevelFolders.contains("\(base).files")
+    }
+
     /// `decisions` 应已按文件筛好。
     private func activeSuppression(for file: FileRecord, decisions: [UserDecision]) -> DecisionKind? {
         let now = clock.now
@@ -288,6 +355,8 @@ struct AutoSorter: Sendable {
                 // 用 matches 而不是 ==：旧状态文件的时间有 1 毫秒量级的往返误差。
                 guard decision.fileVersion.matches(file.version) else { continue }
                 if decision.isActive(at: now) { return decision.kind }
+            case .noAutoSort:
+                continue
             }
         }
         return nil
@@ -321,6 +390,58 @@ struct AutoSorter: Sendable {
         case .archives: "压缩包，归入「压缩包」"
         case .safeBox: "包含敏感内容，归入「安全箱」"
         case .unsorted: "认不出类型"
+        }
+    }
+
+    /// 字幕／歌词扩展名（与 `FileKindClassifier.media` 里的字幕列表一致）。
+    static let subtitleExtensions: Set<String> = [
+        "srt", "vtt", "ass", "ssa", "sub", "idx", "sup", "lrc",
+    ]
+
+    static func isSubtitle(fileName: String) -> Bool {
+        let ext = (fileName as NSString).pathExtension.lowercased()
+        return subtitleExtensions.contains(ext)
+    }
+
+    /// 配对字幕与音视频的主干名：取文件名第一个「.」之前的部分（忽略大小写），
+    /// 让 `movie.en.srt` 与 `movie.mkv`、`Episode 01.ass` 与 `Episode 01.rmvb` 对齐。
+    static func mediaStem(forFileName name: String) -> String {
+        String(name.prefix(while: { $0 != "." })).lowercased()
+    }
+}
+
+private extension Array where Element == AutoSortDecision {
+    /// 字幕和对应的视频／音频绑定：只有同主干名的顶层音视频在同一次评估里一起移走，
+    /// 或者该主干名已经在「音视频」目录里时才移动字幕；否则留在原地等视频。
+    func holdingOrphanSubtitles(sortedMediaStems: Set<String>) -> [AutoSortDecision] {
+        var eligibleStems = Set(
+            sortedMediaStems
+                .map(AutoSorter.mediaStem(forFileName:))
+                .filter { !$0.isEmpty }
+        )
+        for decision in self
+        where decision.shouldMove && decision.kind == .media && !AutoSorter.isSubtitle(fileName: decision.displayName) {
+            let stem = AutoSorter.mediaStem(forFileName: decision.displayName)
+            if !stem.isEmpty {
+                eligibleStems.insert(stem)
+            }
+        }
+        return map { decision in
+            guard decision.shouldMove,
+                  decision.kind == .media,
+                  AutoSorter.isSubtitle(fileName: decision.displayName)
+            else {
+                return decision
+            }
+            let stem = AutoSorter.mediaStem(forFileName: decision.displayName)
+            if !stem.isEmpty, eligibleStems.contains(stem) {
+                return decision
+            }
+            var held = decision
+            held.shouldMove = false
+            held.reason = "等对应的视频一起整理"
+            held.waitUntil = nil
+            return held
         }
     }
 }

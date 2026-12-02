@@ -3,14 +3,99 @@ import QuickLookUI
 import AppKit
 import UniformTypeIdentifiers
 
+/// 整理窗口的排序方式。
+enum ReviewSortOrder: String, CaseIterable, Identifiable, Sendable {
+    case grouped
+    case sizeDescending
+    case newestFirst
+    case nameAscending
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .grouped: "默认分组"
+        case .sizeDescending: "按大小从大到小"
+        case .newestFirst: "按发现时间从新到旧"
+        case .nameAscending: "按名称"
+        }
+    }
+
+    static func sort(_ items: [ReviewItem], by order: ReviewSortOrder) -> [ReviewItem] {
+        switch order {
+        case .grouped:
+            return items
+        case .sizeDescending:
+            return items.sorted { lhs, rhs in
+                if lhs.file.byteCount != rhs.file.byteCount {
+                    return lhs.file.byteCount > rhs.file.byteCount
+                }
+                return lhs.file.displayName.localizedStandardCompare(rhs.file.displayName) == .orderedAscending
+            }
+        case .newestFirst:
+            return items.sorted { lhs, rhs in
+                if lhs.file.firstSeenAt != rhs.file.firstSeenAt {
+                    return lhs.file.firstSeenAt > rhs.file.firstSeenAt
+                }
+                return lhs.file.displayName.localizedStandardCompare(rhs.file.displayName) == .orderedAscending
+            }
+        case .nameAscending:
+            return items.sorted { lhs, rhs in
+                lhs.file.displayName.localizedStandardCompare(rhs.file.displayName) == .orderedAscending
+            }
+        }
+    }
+
+    static func sortFolders(_ folders: [TopLevelFolder], by order: ReviewSortOrder) -> [TopLevelFolder] {
+        switch order {
+        case .grouped, .nameAscending:
+            return folders.sorted {
+                $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+            }
+        case .sizeDescending:
+            return folders.sorted { lhs, rhs in
+                if lhs.directItemCount != rhs.directItemCount {
+                    return lhs.directItemCount > rhs.directItemCount
+                }
+                return lhs.displayName.localizedStandardCompare(rhs.displayName) == .orderedAscending
+            }
+        case .newestFirst:
+            return folders.sorted { lhs, rhs in
+                if lhs.version.modifiedAt != rhs.version.modifiedAt {
+                    return lhs.version.modifiedAt > rhs.version.modifiedAt
+                }
+                return lhs.displayName.localizedStandardCompare(rhs.displayName) == .orderedAscending
+            }
+        }
+    }
+}
+
+/// 友好的文件类型展示文案：过滤系统生成的动态 UTI（如 `dyn.ah62d4rv4...`）。
+enum FileTypeDisplay {
+    static func description(for file: FileRecord) -> String {
+        if let identifier = file.contentTypeIdentifier,
+           let utType = UTType(identifier),
+           !utType.isDynamic,
+           let localized = utType.localizedDescription,
+           !localized.isEmpty {
+            return localized
+        }
+        let ext = (file.displayName as NSString).pathExtension.lowercased()
+        return ext.isEmpty ? "普通文件" : ".\(ext.uppercased()) 文件"
+    }
+}
+
 /// 整理窗口：建议分类、文件列表与预览详情。
 struct ReviewWindow: View {
     @Environment(AppModel.self) private var model
 
     @State private var selection: Set<UUID> = []
     @State private var focusedItemID: UUID?
+    @State private var selectedFolderIDs: Set<String> = []
+    @State private var focusedFolderID: String?
     @State private var categoryOverrides: [UUID: String] = [:]
-    @State private var filter: Filter = .all
+    @State private var filter: Filter
+    @State private var sortOrder: ReviewSortOrder = .grouped
     @State private var searchText = ""
     @State private var showingArchiveConfirmation = false
     @State private var showingTrashConfirmation = false
@@ -19,8 +104,12 @@ struct ReviewWindow: View {
     @State private var lastOutcome: ExecutionOutcome?
     @State private var previewURL: URL?
 
+    init(initialFilter: Filter = .all) {
+        _filter = State(initialValue: initialFilter)
+    }
+
     enum Filter: String, CaseIterable, Identifiable {
-        case all, temporary, archivable, needsDecision, suppressed
+        case all, temporary, archivable, needsDecision, suppressed, folders
         var id: String { rawValue }
 
         var title: String {
@@ -30,6 +119,7 @@ struct ReviewWindow: View {
             case .archivable: "可归档"
             case .needsDecision: "需要判断"
             case .suppressed: "已忽略或稍后"
+            case .folders: "文件夹"
             }
         }
     }
@@ -45,22 +135,40 @@ struct ReviewWindow: View {
         .toolbar { toolbarContent }
         .searchable(text: $searchText, prompt: "搜索文件名")
         .focusedSceneValue(\.reviewCommands, ReviewCommands(
-            selectAll: { selectAllVisible() },
-            clear: { selection.removeAll() },
-            toggleCurrent: {
-                if let item = focusedItem, item.suppression == nil { toggleSelection(item) }
+            selectAll: {
+                if filter == .folders {
+                    selectAllVisibleFolders()
+                } else {
+                    selectAllVisible()
+                }
             },
-            hasVisibleItems: !visibleItems.isEmpty,
-            canToggleCurrent: focusedItem?.suppression == nil && focusedItem != nil,
-            hasSelection: !selection.isEmpty
+            clear: {
+                if filter == .folders {
+                    selectedFolderIDs.removeAll()
+                } else {
+                    selection.removeAll()
+                }
+            },
+            toggleCurrent: {
+                if filter == .folders {
+                    if let folder = focusedFolder { toggleFolderSelection(folder) }
+                } else if let item = focusedItem, item.suppression == nil {
+                    toggleSelection(item)
+                }
+            },
+            hasVisibleItems: filter == .folders ? !visibleFolders.isEmpty : !visibleItems.isEmpty,
+            canToggleCurrent: filter == .folders
+                ? focusedFolder != nil
+                : (focusedItem?.suppression == nil && focusedItem != nil),
+            hasSelection: filter == .folders ? !selectedFolderIDs.isEmpty : !selection.isEmpty
         ))
         .confirmationDialog(
-            "确认归档所选文件？",
+            pendingPlan?.targetCategoryID == FolderArchive.categoryID ? "确认移入「文件夹」？" : "确认归档所选文件？",
             isPresented: $showingArchiveConfirmation,
             titleVisibility: .visible
         ) {
             if let plan = pendingPlan {
-                Button("归档 \(plan.items.count) 项") {
+                Button(plan.targetCategoryID == FolderArchive.categoryID ? "移入 \(plan.items.count) 项" : "归档 \(plan.items.count) 项") {
                     runPlan(plan)
                 }
                 Button("取消", role: .cancel) { pendingPlan = nil }
@@ -68,7 +176,7 @@ struct ReviewWindow: View {
         } message: {
             if let plan = pendingPlan {
                 Text(plan.items.compactMap(\.targetRelativePath).joined(separator: "\n")
-                     + "\n重名文件会被跳过，不会覆盖。")
+                     + (plan.targetCategoryID == FolderArchive.categoryID ? "\n重名文件夹会被跳过，不会覆盖。" : "\n重名文件会被跳过，不会覆盖。"))
             }
         }
         .confirmationDialog(
@@ -90,6 +198,7 @@ struct ReviewWindow: View {
                 ResultSheet(outcome: outcome) {
                     showingResult = false
                     selection.removeAll()
+                    selectedFolderIDs.removeAll()
                     refreshPreview()
                 }
             }
@@ -101,8 +210,24 @@ struct ReviewWindow: View {
             categoryOverrides = categoryOverrides.filter { validIDs.contains($0.key) }
             refreshPreview()
         }
-        .onChange(of: filter) { _, _ in selection.removeAll(); focusedItemID = nil; refreshPreview() }
-        .onChange(of: searchText) { _, _ in selection.removeAll(); focusedItemID = nil; refreshPreview() }
+        .onChange(of: model.topLevelFolders) { _, current in
+            let validFolderIDs = Set(current.map(\.id))
+            selectedFolderIDs = selectedFolderIDs.intersection(validFolderIDs)
+        }
+        .onChange(of: filter) { _, _ in
+            selection.removeAll()
+            selectedFolderIDs.removeAll()
+            focusedItemID = nil
+            focusedFolderID = nil
+            refreshPreview()
+        }
+        .onChange(of: searchText) { _, _ in
+            selection.removeAll()
+            selectedFolderIDs.removeAll()
+            focusedItemID = nil
+            focusedFolderID = nil
+            refreshPreview()
+        }
     }
 
     // MARK: 侧边栏
@@ -136,6 +261,7 @@ struct ReviewWindow: View {
         case .archivable: "archivebox"
         case .needsDecision: "questionmark.circle"
         case .suppressed: "moon.zzz"
+        case .folders: "folder"
         }
     }
 
@@ -177,8 +303,43 @@ struct ReviewWindow: View {
                 .font(.caption).padding(10)
             }
 
-            if model.reviewItems.isEmpty {
+            if model.grant == nil || (model.reviewItems.isEmpty && model.topLevelFolders.isEmpty) {
                 emptyState
+            } else if filter == .folders {
+                Text("勾选文件夹 → 可手动移入「文件夹」或移到废纸篓；文件夹不会被自动整理。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                HStack(spacing: 0) {
+                    if visibleFolders.isEmpty {
+                        ContentUnavailableView {
+                            Label("当前条件下没有文件夹", systemImage: "folder")
+                        } description: {
+                            Text(searchText.isEmpty ? "当前目录顶层没有可手动整理的文件夹。" : "试试清除搜索条件。")
+                        } actions: {
+                            if !searchText.isEmpty {
+                                Button("清除搜索") { searchText = "" }
+                            }
+                        }
+                        .frame(minWidth: 320)
+                    } else {
+                        folderList.frame(minWidth: 320)
+                    }
+                    Divider()
+                    folderPreviewPane.frame(width: 300)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.reviewItems.isEmpty {
+                ContentUnavailableView {
+                    Label("顶层文件已处理完", systemImage: "checkmark.circle")
+                } description: {
+                    Text("顶层另有 \(model.topLevelFolders.count) 个文件夹，可在「文件夹」分类中手动整理。")
+                } actions: {
+                    Button("查看文件夹") { filter = .folders }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Text("勾选文件 → 选择归档类别 → 确认归档；不确定的文件可以保留。")
                     .font(.caption)
@@ -328,29 +489,44 @@ struct ReviewWindow: View {
 
     private var itemList: some View {
         List(selection: $focusedItemID) {
-            ForEach(groupedItems, id: \.title) { group in
+            if sortOrder == .grouped {
+                ForEach(groupedItems, id: \.title) { group in
+                    Section {
+                        ForEach(group.items) { item in
+                            reviewRow(for: item)
+                        }
+                    } header: {
+                        Text("\(group.title) · \(group.items.count) 项")
+                    }
+                }
+            } else {
                 Section {
-                    ForEach(group.items) { item in
-                        ReviewRow(
-                            item: item,
-                            categoryOverride: categoryOverrides[item.id],
-                            isSelected: selection.contains(item.id),
-                            isFocused: focusedItemID == item.id,
-                            onToggleSelection: { toggleSelection(item) },
-                            onFocus: {
-                                focusedItemID = item.id
-                                refreshPreview()
-                            }
-                        )
-                        .tag(item.id)
+                    ForEach(sortedItems) { item in
+                        reviewRow(for: item)
                     }
                 } header: {
-                    Text("\(group.title) · \(group.items.count) 项")
+                    Text("\(sortOrder.title) · \(sortedItems.count) 项 · 共 \(FileInspection.formatBytes(totalVisibleBytes))")
                 }
             }
         }
         .listStyle(.inset)
         .onChange(of: focusedItemID) { _, _ in refreshPreview() }
+    }
+
+    private func reviewRow(for item: ReviewItem) -> some View {
+        ReviewRow(
+            item: item,
+            categoryOverride: categoryOverrides[item.id],
+            autoSortStatus: model.isAutoSortActive ? model.autoSortPreview.fileStatus[item.file.id] : nil,
+            isSelected: selection.contains(item.id),
+            isFocused: focusedItemID == item.id,
+            onToggleSelection: { toggleSelection(item) },
+            onFocus: {
+                focusedItemID = item.id
+                refreshPreview()
+            }
+        )
+        .tag(item.id)
     }
 
     // MARK: 预览
@@ -383,7 +559,7 @@ struct ReviewWindow: View {
 
                         categoryPicker(for: item)
 
-                        if item.suppression != nil {
+                        if item.suppression != nil || item.isNoAutoSort {
                             suppressionNotice(for: item)
                         }
 
@@ -418,10 +594,7 @@ struct ReviewWindow: View {
             // 只有存在可靠来源时才写"下载于"；第一版一律使用首次发现时间。
             detailRow("首次发现", AppModel.relativeDateText(item.file.firstSeenAt))
             detailRow("大小", FileInspection.formatBytes(item.file.byteCount))
-            if let type = item.file.contentTypeIdentifier,
-               let utType = UTType(type) {
-                detailRow("类型", utType.localizedDescription ?? type)
-            }
+            detailRow("类型", FileTypeDisplay.description(for: item.file))
             // 开着自动整理时，直接说清楚这个文件什么时候会被整理、或为什么不会。
             // 旧的「缓冲期」是 7 天的概念，与现在设置里的等待时间（默认 1 小时）互相矛盾，
             // 看到只会更困惑，所以只在没开自动整理时才显示。
@@ -434,7 +607,7 @@ struct ReviewWindow: View {
     }
 
     private func autoSortStatusLine(for item: ReviewItem) -> String? {
-        guard model.settings.autoSortEnabled,
+        guard model.isAutoSortActive,
               let status = model.autoSortPreview.fileStatus[item.file.id] else { return nil }
         switch status {
         case let .movesNow(kind):
@@ -489,13 +662,50 @@ struct ReviewWindow: View {
                 set: { categoryOverrides[item.id] = $0.isEmpty ? nil : $0 }
             )) {
                 Text("不归档").tag("")
-                ForEach(ArchiveCategories.all) { category in
-                    Text(category.displayName).tag(category.id)
+                Section("自动整理分类") {
+                    ForEach(FileKind.allCases.filter(\.isAutoMovable), id: \.self) { kind in
+                        Text(kind.displayName).tag(kind.categoryID)
+                    }
+                }
+                Section("手动归档分类") {
+                    ForEach(ArchiveCategories.legacyNonAutoCategories) { category in
+                        Text(category.displayName).tag(category.id)
+                    }
                 }
             }
             .labelsHidden()
             .pickerStyle(.menu)
             .disabled(item.suppression != nil)
+
+            let ext = (item.file.displayName as NSString).pathExtension.lowercased()
+            let effectiveID = categoryOverrides[item.id] ?? item.suggestion.kind.categoryID
+            if !ext.isEmpty,
+               let effectiveID,
+               ArchiveCategories.isValidTargetCategory(effectiveID),
+               item.suppression == nil,
+               !hasEnabledExtensionRule(ext: ext, categoryID: effectiveID) {
+                Button("记住：.\(ext) 总是归入「\(ArchiveCategories.displayName(for: effectiveID))」") {
+                    Task {
+                        await model.addPreferenceRule(
+                            condition: .fileExtension(ext),
+                            categoryID: effectiveID
+                        )
+                    }
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .help("保存为偏好规则，之后相同扩展名也会按此分类")
+            }
+        }
+    }
+
+    private func hasEnabledExtensionRule(ext: String, categoryID: String) -> Bool {
+        model.preferenceRules.contains { rule in
+            guard rule.isEnabled, rule.targetCategoryID == categoryID else { return false }
+            if case let .fileExtension(ruleExt) = rule.condition {
+                return ruleExt.lowercased() == ext.lowercased()
+            }
+            return false
         }
     }
 
@@ -506,7 +716,26 @@ struct ReviewWindow: View {
             case .keep: Text("这次保留，7 天内不再提示")
             case .snooze: Text("已稍后提醒，到期后会重新出现")
             case .ignore: Text("始终忽略这个文件")
-            case .none: EmptyView()
+            case .noAutoSort: Text("不自动整理（你恢复过或拿回过它）")
+            case .none:
+                if item.isNoAutoSort {
+                    Text("不自动整理（你恢复过或拿回过它）")
+                }
+            }
+            Spacer(minLength: 8)
+            // 说明里承诺过「可在已忽略里撤销」，以前却没有任何入口。
+            if let suppression = item.suppression, suppression != .noAutoSort {
+                Button(suppression == .ignore ? "撤销忽略" : "撤销") {
+                    Task { await model.clearDecision(for: item) }
+                }
+                .buttonStyle(.borderless)
+                .help("撤销后这个文件重新出现在建议里；开着自动整理时会按规则处理它。")
+            } else if item.isNoAutoSort || item.suppression == .noAutoSort {
+                Button("允许自动整理") {
+                    Task { await model.allowAutoSort(for: item) }
+                }
+                .buttonStyle(.borderless)
+                .help("允许后，开着自动整理时会按规则处理这个文件。")
             }
         }
         .font(.caption)
@@ -558,17 +787,44 @@ struct ReviewWindow: View {
                     Button("停止后续项") { model.stopExecution() }
                         .controlSize(.small)
                 }
+            } else if filter == .folders {
+                HStack {
+                    Text(selectedFolderIDs.isEmpty ? "未选择文件夹" : "已选择 \(selectedFolderIDs.count) 个文件夹")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                HStack(spacing: 8) {
+                    Spacer(minLength: 8)
+                    Button("移到废纸篓…") { prepareFolderTrashPlan() }
+                        .disabled(selectedFolderIDs.isEmpty || model.storageIssue != nil)
+                    Button("移入「文件夹」 \(selectedFolderIDs.count) 项") { prepareFolderArchivePlan() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(selectedFolderIDs.isEmpty || model.storageIssue != nil)
+                }
+                .controlSize(.small)
             } else {
                 HStack {
-                    Text(selection.isEmpty ? "未选择文件" : "已选择 \(selection.count) 项")
+                    Text(selectionSummaryText)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Menu("归档类别") {
-                        ForEach(ArchiveCategories.all) { category in
-                            Button(category.displayName) {
-                                for item in selectedItems where item.suppression == nil {
-                                    categoryOverrides[item.id] = category.id
+                        Section("自动整理分类") {
+                            ForEach(FileKind.allCases.filter(\.isAutoMovable), id: \.self) { kind in
+                                Button(kind.displayName) {
+                                    for item in selectedItems where item.suppression == nil {
+                                        categoryOverrides[item.id] = kind.categoryID
+                                    }
+                                }
+                            }
+                        }
+                        Section("手动归档分类") {
+                            ForEach(ArchiveCategories.legacyNonAutoCategories) { category in
+                                Button(category.displayName) {
+                                    for item in selectedItems where item.suppression == nil {
+                                        categoryOverrides[item.id] = category.id
+                                    }
                                 }
                             }
                         }
@@ -580,9 +836,15 @@ struct ReviewWindow: View {
                 HStack(spacing: 8) {
                     Button("这次保留") { apply(.keep) }
                         .disabled(selection.isEmpty)
-                    Button("稍后提醒") { apply(.snooze) }
-                        .disabled(selection.isEmpty)
-                        .help("默认 7 天后重新检查，不执行当前建议")
+                    Menu("稍后提醒") {
+                        ForEach(model.thresholds.snoozePresets, id: \.self) { days in
+                            Button("\(days) 天后") {
+                                apply(.snooze, snoozeDays: days)
+                            }
+                        }
+                    }
+                    .disabled(selection.isEmpty)
+                    .help("到期后重新检查，不执行当前建议")
                     Button("始终忽略") { apply(.ignore) }
                         .disabled(selection.isEmpty)
                     Spacer(minLength: 8)
@@ -614,12 +876,37 @@ struct ReviewWindow: View {
 
         ToolbarItem(placement: .primaryAction) {
             Menu {
-                Button("全选可见项") { selectAllVisible() }
-                Button("清除选择") { selection.removeAll() }
+                Picker("排序方式", selection: $sortOrder) {
+                    ForEach(ReviewSortOrder.allCases) { order in
+                        Text(order.title).tag(order)
+                    }
+                }
+            } label: {
+                Label("排序", systemImage: "arrow.up.arrow.down")
+            }
+            .help("调整列表排序方式")
+        }
+
+        ToolbarItem(placement: .primaryAction) {
+            Menu {
+                Button("全选可见项") {
+                    if filter == .folders {
+                        selectAllVisibleFolders()
+                    } else {
+                        selectAllVisible()
+                    }
+                }
+                Button("清除选择") {
+                    if filter == .folders {
+                        selectedFolderIDs.removeAll()
+                    } else {
+                        selection.removeAll()
+                    }
+                }
             } label: {
                 Label("选择", systemImage: "checklist")
             }
-            .disabled(visibleItems.isEmpty)
+            .disabled(filter == .folders ? visibleFolders.isEmpty : visibleItems.isEmpty)
         }
 
         ToolbarItem(placement: .primaryAction) {
@@ -640,6 +927,7 @@ struct ReviewWindow: View {
             case .archivable: matchesFilter = item.suppression == nil && item.suggestion.kind.categoryID != nil
             case .needsDecision: matchesFilter = item.suppression == nil && item.suggestion.kind == .needsReview
             case .suppressed: matchesFilter = item.suppression != nil
+            case .folders: matchesFilter = false
             }
             guard matchesFilter else { return false }
             guard !searchText.isEmpty else { return true }
@@ -665,20 +953,151 @@ struct ReviewWindow: View {
     }
 
     private func count(for filter: Filter) -> Int {
-        model.reviewItems.filter { item in
+        if filter == .folders {
+            return model.topLevelFolders.count
+        }
+        return model.reviewItems.filter { item in
             switch filter {
             case .all: item.suppression == nil
             case .temporary: item.suppression == nil && item.suggestion.kind == .reviewTemporary
             case .archivable: item.suppression == nil && item.suggestion.kind.categoryID != nil
             case .needsDecision: item.suppression == nil && item.suggestion.kind == .needsReview
             case .suppressed: item.suppression != nil
+            case .folders: false
             }
         }.count
     }
 
+    private var sortedItems: [ReviewItem] {
+        ReviewSortOrder.sort(visibleItems, by: sortOrder)
+    }
+
+    private var totalVisibleBytes: Int64 {
+        visibleItems.reduce(0) { $0 + $1.file.byteCount }
+    }
+
+    private var selectionSummaryText: String {
+        guard !selection.isEmpty else { return "未选择文件" }
+        let totalBytes = selectedItems.reduce(Int64(0)) { $0 + $1.file.byteCount }
+        return "已选择 \(selection.count) 项（共 \(FileInspection.formatBytes(totalBytes))）"
+    }
+
+    private var visibleFolders: [TopLevelFolder] {
+        let filtered = model.topLevelFolders.filter { folder in
+            guard !searchText.isEmpty else { return true }
+            return folder.displayName.localizedCaseInsensitiveContains(searchText)
+        }
+        return ReviewSortOrder.sortFolders(filtered, by: sortOrder)
+    }
+
+    private var focusedFolder: TopLevelFolder? {
+        guard let focusedFolderID else { return visibleFolders.first }
+        return visibleFolders.first { $0.id == focusedFolderID } ?? visibleFolders.first
+    }
+
+    private var folderList: some View {
+        List(selection: $focusedFolderID) {
+            Section("顶层文件夹 · \(visibleFolders.count) 项") {
+                ForEach(visibleFolders) { folder in
+                    FolderRow(
+                        folder: folder,
+                        isSelected: selectedFolderIDs.contains(folder.id),
+                        onToggleSelection: { toggleFolderSelection(folder) },
+                        onFocus: { focusedFolderID = folder.id }
+                    )
+                    .tag(folder.id)
+                }
+            }
+        }
+        .listStyle(.inset)
+    }
+
+    private var folderPreviewPane: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let folder = focusedFolder {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "folder.fill")
+                                .foregroundStyle(Color.accentColor)
+                            Text(folder.displayName)
+                                .font(.headline)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            detailRow("直接子项", "\(folder.directItemCount) 项")
+                            detailRow("修改时间", AppModel.relativeDateText(folder.version.modifiedAt))
+                            detailRow("自动整理", "不自动移动文件夹，可手动移入「文件夹」或移到废纸篓")
+                        }
+
+                        if folder.isCompanionWebFolder {
+                            HStack(alignment: .top, spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.orange)
+                                    .font(.caption)
+                                Text("这是另存网页的配套文件夹。移动它可能导致对应的 HTML 页面缺少图片或样式。")
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(8)
+                            .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                        }
+
+                        Divider()
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("内容预览")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if folder.sampleChildren.isEmpty {
+                                Text("空文件夹（或仅含隐藏项）")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(folder.sampleChildren, id: \.self) { child in
+                                    Text("• \(child)")
+                                        .font(.caption)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                                if folder.directItemCount > folder.sampleChildren.count {
+                                    Text("… 另有 \(folder.directItemCount - folder.sampleChildren.count) 项")
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                }
+                            }
+                        }
+
+                        Divider()
+
+                        Button {
+                            openFolderInFinder(folder)
+                        } label: {
+                            Label("在 Finder 中显示", systemImage: "folder")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    .padding(16)
+                }
+                .background(.background)
+            } else {
+                ContentUnavailableView(
+                    "选择一个文件夹",
+                    systemImage: "folder",
+                    description: Text("查看内容预览并手动选择处理方式。")
+                )
+            }
+        }
+    }
+
     private var focusedItem: ReviewItem? {
-        guard let focusedItemID else { return visibleItems.first }
-        return visibleItems.first { $0.id == focusedItemID } ?? visibleItems.first
+        let ordered = sortedItems
+        guard let focusedItemID else { return ordered.first }
+        return ordered.first { $0.id == focusedItemID } ?? ordered.first
     }
 
     private var canArchiveNow: Bool {
@@ -717,12 +1136,61 @@ struct ReviewWindow: View {
         }
     }
 
-    private func apply(_ kind: DecisionKind) {
+    private func toggleFolderSelection(_ folder: TopLevelFolder) {
+        if selectedFolderIDs.contains(folder.id) {
+            selectedFolderIDs.remove(folder.id)
+        } else {
+            selectedFolderIDs.insert(folder.id)
+        }
+        focusedFolderID = folder.id
+    }
+
+    private func selectAllVisibleFolders() {
+        for folder in visibleFolders {
+            selectedFolderIDs.insert(folder.id)
+        }
+    }
+
+    private func prepareFolderArchivePlan() {
+        do {
+            pendingPlan = try model.makeFolderPlan(action: .archive, folderIDs: selectedFolderIDs)
+            showingArchiveConfirmation = true
+        } catch AppModel.PlanError.unavailableSelection {
+            selectedFolderIDs.removeAll()
+            model.banner = AppModel.Banner(level: .warning, text: "文件夹列表已变化，请重新选择。")
+        } catch AppModel.PlanError.storageUnavailable {
+            model.banner = AppModel.Banner(level: .error, text: model.storageIssue ?? "记录暂不可用，无法整理。")
+        } catch {
+            model.banner = AppModel.Banner(level: .warning, text: "没有可移动的选中文件夹。")
+        }
+    }
+
+    private func prepareFolderTrashPlan() {
+        do {
+            pendingPlan = try model.makeFolderPlan(action: .trash, folderIDs: selectedFolderIDs)
+            showingTrashConfirmation = true
+        } catch AppModel.PlanError.unavailableSelection {
+            selectedFolderIDs.removeAll()
+            model.banner = AppModel.Banner(level: .warning, text: "文件夹列表已变化，请重新选择。")
+        } catch AppModel.PlanError.storageUnavailable {
+            model.banner = AppModel.Banner(level: .error, text: model.storageIssue ?? "记录暂不可用，无法清理。")
+        } catch {
+            model.banner = AppModel.Banner(level: .warning, text: "没有可清理的选中文件夹。")
+        }
+    }
+
+    private func openFolderInFinder(_ folder: TopLevelFolder) {
+        guard let root = model.accessibleRootURL else { return }
+        let url = root.appendingPathComponent(folder.relativePath)
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    private func apply(_ kind: DecisionKind, snoozeDays: Int? = nil) {
         let targets = selectedItems.filter { $0.suppression == nil }
         guard !targets.isEmpty else { return }
         Task {
             for item in targets {
-                await model.applyDecision(kind, to: item)
+                await model.applyDecision(kind, to: item, snoozeDays: snoozeDays)
             }
             selection.removeAll()
         }
@@ -822,6 +1290,7 @@ extension SuggestionKind {
 private struct ReviewRow: View {
     let item: ReviewItem
     let categoryOverride: String?
+    let autoSortStatus: AutoSortPreview.FileStatus?
     let isSelected: Bool
     let isFocused: Bool
     let onToggleSelection: () -> Void
@@ -849,8 +1318,12 @@ private struct ReviewRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
 
-                if item.suppression != nil {
+                if item.suppression != nil || item.isNoAutoSort {
                     Text(suppressionText)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                } else if let autoSortNote {
+                    Text(autoSortNote)
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -872,14 +1345,29 @@ private struct ReviewRow: View {
         .accessibilityAction(named: "查看详情") { onFocus() }
     }
 
+    private var autoSortNote: String? {
+        guard let autoSortStatus else { return nil }
+        switch autoSortStatus {
+        case let .movesNow(kind):
+            return "待自动归入「\(kind.displayName)」"
+        case let .waiting(until):
+            let time = Calendar.current.isDateInToday(until)
+                ? until.formatted(date: .omitted, time: .shortened)
+                : until.formatted(date: .abbreviated, time: .shortened)
+            return "将在 \(time) 自动整理"
+        case .heldBack:
+            return "不会自动整理"
+        }
+    }
+
     private var actionText: String {
-        if let override = categoryOverride,
-           let category = ArchiveCategories.category(id: override) {
-            return "归档到「\(category.displayName)」（已修改）"
+        if let override = categoryOverride {
+            let name = ArchiveCategories.displayName(for: override)
+            return "归档到「\(name)」（已修改）"
         }
         switch item.suggestion.kind {
         case let .archive(categoryID):
-            let name = ArchiveCategories.category(id: categoryID)?.displayName ?? categoryID
+            let name = ArchiveCategories.displayName(for: categoryID)
             return "归档到「\(name)」"
         case .reviewTemporary:
             return "检查是否保留安装包或压缩包"
@@ -893,8 +1381,58 @@ private struct ReviewRow: View {
         case .keep: "7 天内不再提示"
         case .snooze: "稍后提醒"
         case .ignore: "已忽略"
-        case .none: ""
+        case .noAutoSort: "不自动整理（你恢复过或拿回过它）"
+        case .none: item.isNoAutoSort ? "不自动整理（你恢复过或拿回过它）" : ""
         }
+    }
+}
+
+private struct FolderRow: View {
+    let folder: TopLevelFolder
+    let isSelected: Bool
+    let onToggleSelection: () -> Void
+    let onFocus: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Toggle("选择 \(folder.displayName)", isOn: Binding(
+                get: { isSelected }, set: { _ in onToggleSelection() }
+            ))
+            .toggleStyle(.checkbox)
+            .labelsHidden()
+            .accessibilityIdentifier("review.folderSelection.\(folder.displayName)")
+
+            Image(systemName: "folder")
+                .foregroundStyle(.secondary)
+                .padding(.top, 2)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(folder.displayName)
+                    .font(.callout)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                HStack(spacing: 6) {
+                    Text("包含 \(folder.directItemCount) 项")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if folder.isCompanionWebFolder {
+                        Text("网页配套文件夹")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+
+            Spacer(minLength: 4)
+        }
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            onFocus()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "查看详情") { onFocus() }
     }
 }
 

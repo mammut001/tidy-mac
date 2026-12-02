@@ -65,7 +65,13 @@ struct SnapshotTests {
         }
         // 刚下载的：还要等。认不出类型的：不会动。
         try directory.writeFile("report-draft.pdf", daysAgo: 0)
-        try directory.writeFile("subtitles.srt", daysAgo: 30)
+        try directory.writeFile("notes.xyz123", daysAgo: 30)
+        // 顶层文件夹与配套网页文件夹
+        try FileManager.default.createDirectory(at: directory.url("SYS5170_peer_reviews"), withIntermediateDirectories: true)
+        try directory.writeFile("SYS5170_peer_reviews/group1.docx", daysAgo: 2)
+        try directory.writeFile("saved.html", contents: "<html>", daysAgo: 5)
+        try FileManager.default.createDirectory(at: directory.url("saved_files"), withIntermediateDirectories: true)
+        try directory.writeFile("saved_files/style.css", daysAgo: 5)
         return directory
     }
 
@@ -94,15 +100,35 @@ struct SnapshotTests {
         var settings = AppSettings.default
         settings.autoSortEnabled = true
         settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
         let model = makeModel(settings)
         await model.authorize(url: directory.root)
         model.startScan()
         await model.waitUntilIdle()
+        await model.addPreferenceRule(condition: .fileExtension("aar"), categoryID: FileKind.archives.categoryID)
+        model.banner = nil
         render(MenuBarPanel().environment(model), name: "panel-3-enabled", width: 360)
         render(MenuBarPanel().environment(model), name: "panel-3-enabled-dark", width: 360, dark: true)
-        render(SettingsWindow().environment(model), name: "settings-general", width: 560, height: 560)
+        render(SettingsWindow().environment(model), name: "settings-general", width: 580, height: 600)
+        render(SettingsWindow(initialTab: .preferences).environment(model), name: "settings-preferences", width: 580, height: 600)
         render(ReviewWindow().environment(model), name: "review-window", width: 1_000, height: 640)
+        render(ReviewWindow(initialFilter: .folders).environment(model), name: "review-window-folders", width: 1_000, height: 640)
         render(HistoryWindow().environment(model), name: "history-window", width: 720, height: 420)
+
+        // 文件去向：先「立即整理」一次，让地图、提示与「接下来」都有内容。
+        await model.sortNowSkippingDelay()
+        await model.waitUntilIdle(timeout: 10)
+        try directory.writeFile("new-download.pdf", daysAgo: 0)
+        model.startScan()
+        await model.waitUntilIdle(timeout: 10)
+        await model.refreshAutoSortPreview()
+        model.banner = nil
+        if let batch = model.lastMoveBatch {
+            render(MoveToastView(batch: batch, rootURL: directory.root, startsFinished: true), name: "move-toast", width: 360)
+            render(MoveToastView(batch: batch, rootURL: directory.root, startsFinished: true), name: "move-toast-dark", width: 360, dark: true)
+        }
+        render(WhereaboutsWindow().environment(model), name: "whereabouts-window", width: 620, height: 1_250)
+        render(MenuBarPanel().environment(model), name: "panel-4-after-sort", width: 360)
     }
 
     @Test("菜单栏面板：已暂停")
@@ -112,6 +138,7 @@ struct SnapshotTests {
         var settings = AppSettings.default
         settings.autoSortEnabled = true
         settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
         let model = makeModel(settings)
         await model.authorize(url: directory.root)
         await model.setPaused(true)

@@ -57,29 +57,42 @@ enum FileKind: String, CaseIterable, Sendable, Codable {
 /// 纯查表，不读文件内容：确定性、可解释、不会把文件送到意外的位置。
 /// 判断不了的返回 `unsorted`，不猜。
 enum FileKindClassifier {
+    /// 刻意不含 `ts`：它既是 TypeScript 源码，也是 MPEG 传输流视频（m3u8／直播下载器的产物），
+    /// 系统按扩展名给出的类型同样一律是 `public.mpeg-2-transport-stream`，这一层又拿不到大小和内容，
+    /// 分不清就不猜，留在原地等用户判断。明确是传输流视频的 `.m2ts`／`.mts` 归入音视频。
     static let documents: Set<String> = [
         "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key",
-        "txt", "md", "markdown", "rtf", "csv", "tsv", "json", "xml", "yaml", "yml",
-        "r", "rmd", "ipynb", "py", "js", "ts", "swift", "java", "c", "cpp", "h",
+        "rtfd", "odt", "ods", "odp", "mobi", "azw3",
+        "txt", "md", "markdown", "rtf", "csv", "tsv", "json", "jsonl", "xml", "yaml", "yml",
+        "toml", "ini", "sql", "sh", "zsh", "bash", "css", "scss", "jsx", "tsx",
+        "r", "rmd", "ipynb", "py", "js", "swift", "java", "c", "cpp", "h", "hpp",
+        "go", "rs", "rb", "php", "kt", "m", "mm",
         "html", "htm", "tex", "bib", "log", "epub",
     ]
 
     static let apps: Set<String> = [
         "dmg", "pkg", "mpkg", "app", "ipa", "exe", "msi", "deb", "rpm",
+        "iso", "appimage", "apk",
     ]
 
     static let images: Set<String> = [
-        "png", "jpg", "jpeg", "heic", "heif", "gif", "webp", "tiff", "tif", "bmp",
-        "svg", "ico", "raw", "psd", "sketch", "fig",
+        "png", "jpg", "jpeg", "heic", "heif", "gif", "webp", "avif", "tiff", "tif", "bmp",
+        "svg", "ico", "icns", "raw", "dng", "cr2", "cr3", "nef", "arw", "psd", "ai", "eps", "sketch", "fig",
     ]
 
+    /// 字幕、歌词也归在这里：播放器（IINA、VLC、QuickTime）只在视频**同一目录**里找同名字幕，
+    /// 视频被移进「音视频」而字幕留在顶层，字幕就再也加载不出来了。
+    /// `.idx` 与 VobSub 的 `.sub` 成对出现，要一起走。
     static let media: Set<String> = [
         "mp4", "mov", "m4v", "avi", "mkv", "webm", "flv", "wmv",
-        "mp3", "m4a", "wav", "aiff", "aac", "flac", "ogg", "opus",
+        "mpg", "mpeg", "m2ts", "mts", "3gp", "ogv",
+        "mp3", "m4a", "m4b", "wav", "aiff", "aac", "flac", "ogg", "opus", "wma", "caf", "mid", "midi",
+        "srt", "vtt", "ass", "ssa", "sub", "idx", "sup", "lrc",
     ]
 
     static let archives: Set<String> = [
         "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst", "dmgpart",
+        "aar", "yaa", "xip", "cpgz", "lz4", "lzma", "tbz", "tbz2", "txz", "cab", "cpio",
     ]
 
     /// 按扩展名判定类别。
@@ -89,6 +102,12 @@ enum FileKindClassifier {
     static func kind(forFileName name: String) -> FileKind {
         let ext = (name as NSString).pathExtension.lowercased()
         guard !ext.isEmpty else { return .unsorted }
+
+        // 文件名命中私钥词组但扩展名不足以直接确认时（如 my_private_key.txt、private_key.json）：
+        // 与有歧义的 .key 一样留在原地（unsorted），不按扩展名落入「文档」；明确命中的私钥由上层归入「安全箱」。
+        if SensitiveContentDetector.hasPrivateKeyName(name) {
+            return .unsorted
+        }
 
         // 优先级：软件 > 压缩包 > 文档 > 图片 > 音视频。
         // 顺序有意义：.pkg 归软件而不是其他。

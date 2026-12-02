@@ -1,0 +1,336 @@
+import SwiftUI
+import AppKit
+
+/// 「文件去哪了」窗口：一页回答三件事。
+///
+/// - **刚刚**：最近一次整理把什么搬去了哪（可以重播动画）。
+/// - **现在**：Tidy Mac 放进每个文件夹的文件，像一张目录地图，点一下在 Finder 里选中。
+/// - **以后**：接下来会被整理的文件、几点走、去哪；以及新下载的各类文件会被放到哪的规则表。
+struct WhereaboutsWindow: View {
+    @Environment(AppModel.self) private var model
+    @State private var replayToken = UUID()
+    @State private var expandedFolders: Set<String> = []
+    @State private var missingNotice: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                if model.grant == nil {
+                    ContentUnavailableView(
+                        "还没有选择目录",
+                        systemImage: "folder.badge.questionmark",
+                        description: Text("选择一个目录后，这里会告诉你每个文件被放到了哪。")
+                    )
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 60)
+                } else {
+                    if let missingNotice {
+                        Label(missingNotice, systemImage: "info.circle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                    recentSection
+                    mapSection
+                    upcomingSection
+                    rulesSection
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(minWidth: 560, minHeight: 520)
+    }
+
+    private var rootURL: URL? {
+        model.accessibleRootURL ?? model.grant.map { URL(fileURLWithPath: $0.displayPath) }
+    }
+
+    // MARK: 刚刚
+
+    @ViewBuilder private var recentSection: some View {
+        if let batch = model.lastMoveBatch {
+            SectionCard(
+                title: "刚刚",
+                subtitle: "\(batch.title) · \(batch.at.formatted(date: .omitted, time: .shortened))",
+                systemImage: "clock.arrow.circlepath"
+            ) {
+                MoveFlightView(batch: batch)
+                    .id(replayToken)
+                    .frame(height: 100)
+                HStack {
+                    Button {
+                        replayToken = UUID()
+                    } label: {
+                        Label("再演示一次", systemImage: "play.circle")
+                    }
+                    Spacer()
+                    Button("在 Finder 中显示这些文件") { reveal(batch.moves.compactMap(\.toRelativePath)) }
+                }
+                .controlSize(.small)
+            }
+        }
+    }
+
+    // MARK: 现在
+
+    private var mapSection: some View {
+        let folders = model.destinationFolders
+        return SectionCard(
+            title: "现在在哪",
+            subtitle: folders.isEmpty
+                ? "Tidy Mac 还没有移动过文件。"
+                : "Tidy Mac 放进这些文件夹、还没被放回原位的文件。点文件名在 Finder 中选中。",
+            systemImage: "map"
+        ) {
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    if let rootURL { NSWorkspace.shared.open(rootURL) }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "tray.and.arrow.down.fill")
+                            .foregroundStyle(.tint)
+                        Text(model.rootDisplayName)
+                            .font(.callout.weight(.semibold))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .layoutPriority(1)
+                        Text(model.grant?.displayPath ?? "")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("在 Finder 中打开")
+
+                ForEach(Array(folders.enumerated()), id: \.element.id) { index, folder in
+                    folderBranch(folder, isLast: index == folders.count - 1)
+                }
+            }
+        }
+    }
+
+    private func folderBranch(_ folder: DestinationFolder, isLast: Bool) -> some View {
+        let expanded = expandedFolders.contains(folder.id)
+        let visible = expanded ? folder.files : Array(folder.files.prefix(3))
+        return HStack(alignment: .top, spacing: 0) {
+            TreeConnector(isLast: isLast)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: "folder.fill")
+                        .foregroundStyle(.tint)
+                        .overlay(
+                            Image(systemName: folder.systemImage)
+                                .font(.system(size: 7, weight: .bold))
+                                .foregroundStyle(.white)
+                                .offset(y: 1)
+                        )
+                    Text(folder.relativePath)
+                        .font(.callout.weight(.medium))
+                    Text("\(folder.files.count) 个")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Spacer()
+                    Button("打开") { open(folder.relativePath) }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                }
+                ForEach(visible) { file in
+                    Button {
+                        reveal([file.currentRelativePath])
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(nsImage: FileIcon.image(forFileName: file.displayName))
+                                .resizable()
+                                .frame(width: 16, height: 16)
+                            Text(file.displayName)
+                                .font(.caption)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            if file.origin == .autoSort {
+                                Text("自动")
+                                    .font(.system(size: 9, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 4)
+                                    .background(.quaternary, in: Capsule())
+                            }
+                            Spacer(minLength: 4)
+                            Text(MenuBarActivity.compactTimeText(file.at))
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .monospacedDigit()
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("原来在 \(model.rootDisplayName)/\(file.originalRelativePath)，现在在 \(model.rootDisplayName)/\(file.currentRelativePath)")
+                }
+                if folder.files.count > 3 {
+                    Button(expanded ? "收起" : "还有 \(folder.files.count - 3) 个…") {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            if expanded { expandedFolders.remove(folder.id) } else { expandedFolders.insert(folder.id) }
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                }
+            }
+            .padding(.vertical, 6)
+            .padding(.leading, 4)
+        }
+    }
+
+    // MARK: 接下来
+
+    private var upcomingSection: some View {
+        let upcoming = model.autoSortPreview.upcoming
+        let subtitle: String
+        if !model.isAutoSortActive {
+            subtitle = "自动整理没有开启：不会自动移动任何文件。开启后，下面这些会按规则归位。"
+        } else if model.settings.isPaused {
+            subtitle = "已暂停：继续后才会整理。"
+        } else if upcoming.isEmpty {
+            subtitle = "现在没有在等的文件。新下载的文件会在等待时间过后按下面的规则归位。"
+        } else {
+            subtitle = "这些文件等够 \(AppSettings.delayText(minutes: model.settings.autoSortDelayMinutes))后会被移走。"
+        }
+        return SectionCard(title: "接下来", subtitle: subtitle, systemImage: "hourglass") {
+            ForEach(upcoming.prefix(12)) { item in
+                HStack(spacing: 8) {
+                    Image(nsImage: FileIcon.image(forFileName: item.displayName))
+                        .resizable()
+                        .frame(width: 18, height: 18)
+                    Text(item.displayName)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .layoutPriority(1)
+                    Spacer(minLength: 6)
+                    Breadcrumb(parts: [model.rootDisplayName, item.kind.directoryName])
+                        .frame(maxWidth: 200, alignment: .trailing)
+                    Text(item.eta.map { MenuBarPanel.dueText($0) } ?? "下次整理")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .frame(width: 78, alignment: .trailing)
+                }
+            }
+            if upcoming.count > 12 {
+                Text("还有 \(upcoming.count - 12) 个…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: 以后
+
+    private var rulesSection: some View {
+        SectionCard(
+            title: "以后会去哪",
+            subtitle: "新下载到「\(model.rootDisplayName)」顶层的文件，自动整理时按这张表从上往下找第一条符合的。只移动，不删除；重名时加「 (2)」，不覆盖。",
+            systemImage: "signpost.right.and.left"
+        ) {
+            ForEach(Whereabouts.routes(preferenceRules: model.preferenceRules)) { route in
+                HStack(spacing: 8) {
+                    Image(systemName: route.systemImage)
+                        .frame(width: 18)
+                        .foregroundStyle(route.folder == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(route.matches)
+                            .font(.caption)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if route.source == .preference {
+                            Text("你的偏好")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(minWidth: 240, alignment: .leading)
+                    .layoutPriority(1)
+                    Spacer(minLength: 8)
+                    if let folder = route.folder {
+                        Breadcrumb(parts: [model.rootDisplayName, folder])
+                            .frame(maxWidth: 220, alignment: .trailing)
+                    } else {
+                        Text("留在原地，等你决定")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            Text("手动整理时你确认的去处优先；在「设置 › 偏好规则」里可以加「某种扩展名 → 某个文件夹」。")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .padding(.top, 4)
+        }
+    }
+
+    // MARK: Finder
+
+    private func reveal(_ relativePaths: [String]) {
+        guard let rootURL else { return }
+        let urls = relativePaths
+            .map { rootURL.appendingPathComponent($0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        if urls.isEmpty {
+            missingNotice = "文件已经不在 Tidy Mac 放的位置了，可能被你移走、改名或删除了。已打开\(model.rootDisplayName)。"
+            NSWorkspace.shared.activateFileViewerSelecting([rootURL])
+        } else {
+            NSWorkspace.shared.activateFileViewerSelecting(urls)
+        }
+    }
+
+    private func open(_ relativeFolder: String) {
+        guard let rootURL else { return }
+        let url = rootURL.appendingPathComponent(relativeFolder, isDirectory: true)
+        NSWorkspace.shared.open(FileManager.default.fileExists(atPath: url.path) ? url : rootURL)
+    }
+}
+
+/// 带标题的分组卡片。
+private struct SectionCard<Content: View>: View {
+    let title: String
+    let subtitle: String
+    let systemImage: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Label(title, systemImage: systemImage)
+                    .font(.headline)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            content
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// 目录树的连接线：「├─」或「└─」。
+private struct TreeConnector: View {
+    let isLast: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            Path { path in
+                let x: CGFloat = 8
+                path.move(to: CGPoint(x: x, y: 0))
+                path.addLine(to: CGPoint(x: x, y: isLast ? 15 : geo.size.height))
+                path.move(to: CGPoint(x: x, y: 15))
+                path.addLine(to: CGPoint(x: geo.size.width, y: 15))
+            }
+            .stroke(.tertiary, lineWidth: 1)
+        }
+    }
+}

@@ -59,6 +59,8 @@ struct MenuBarPanelLayoutTests {
 
         var settings = AppSettings.default
         settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
 
         let repository = InMemoryRepository()
         let model = AppModel(
@@ -85,6 +87,45 @@ struct MenuBarPanelLayoutTests {
         #expect(model.records.count >= 5, "需要至少 5 条记录才能验证封顶")
         #expect(size.width <= Self.expectedWidth + 1)
         #expect(size.height <= Self.maxHeight)
+    }
+
+    @Test("首次选择卡片与含立即整理按钮时的面板仍不超过高度上限")
+    func choiceCardAndSortNowPanelFit() async throws {
+        let directory = try TestDirectory(name: "panel-states-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        for index in 1...6 {
+            try directory.writeFile("fresh-\(index).pdf", contents: "hello", daysAgo: 0)
+        }
+
+        let model = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: UnavailableClassifier(),
+            extractor: DocumentTextExtractor(),
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await model.waitUntilIdle(timeout: 10)
+
+        let choiceSize = measure(model)
+        print("[面板尺寸] 首次选择卡片：\(Int(choiceSize.width)) × \(Int(choiceSize.height)) pt")
+        #expect(model.needsAutoSortChoice)
+        #expect(choiceSize.width <= Self.expectedWidth + 1)
+        #expect(choiceSize.height <= Self.maxHeight)
+
+        await model.chooseAutoSort(true)
+        await model.waitUntilIdle(timeout: 10)
+        let sortNowSize = measure(model)
+        print("[面板尺寸] 含立即整理按钮：\(Int(sortNowSize.width)) × \(Int(sortNowSize.height)) pt")
+        #expect(model.autoSortPreview.waitingCount == 6)
+        #expect(sortNowSize.width <= Self.expectedWidth + 1)
+        #expect(sortNowSize.height <= Self.maxHeight)
     }
 }
 

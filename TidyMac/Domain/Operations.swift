@@ -125,6 +125,8 @@ struct OperationItem: Identifiable, Hashable, Sendable, Codable {
     var trashBookmark: Data?
     var startedAt: Date?
     var finishedAt: Date?
+    /// 是否是手动处理的顶层文件夹（默认 false 兼容旧状态文件）。
+    let isDirectory: Bool
 
     init(
         id: UUID = UUID(),
@@ -138,7 +140,8 @@ struct OperationItem: Identifiable, Hashable, Sendable, Codable {
         actualTrashPath: String? = nil,
         trashBookmark: Data? = nil,
         startedAt: Date? = nil,
-        finishedAt: Date? = nil
+        finishedAt: Date? = nil,
+        isDirectory: Bool = false
     ) {
         self.id = id
         self.fileID = fileID
@@ -152,6 +155,24 @@ struct OperationItem: Identifiable, Hashable, Sendable, Codable {
         self.trashBookmark = trashBookmark
         self.startedAt = startedAt
         self.finishedAt = finishedAt
+        self.isDirectory = isDirectory
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        fileID = try c.decode(UUID.self, forKey: .fileID)
+        sourceRelativePath = try c.decode(String.self, forKey: .sourceRelativePath)
+        targetRelativePath = try c.decodeIfPresent(String.self, forKey: .targetRelativePath)
+        expectedVersion = try c.decode(FileVersion.self, forKey: .expectedVersion)
+        status = try c.decode(ItemStatus.self, forKey: .status)
+        issue = try c.decodeIfPresent(OperationIssue.self, forKey: .issue)
+        actualRelativePath = try c.decodeIfPresent(String.self, forKey: .actualRelativePath)
+        actualTrashPath = try c.decodeIfPresent(String.self, forKey: .actualTrashPath)
+        trashBookmark = try c.decodeIfPresent(Data.self, forKey: .trashBookmark)
+        startedAt = try c.decodeIfPresent(Date.self, forKey: .startedAt)
+        finishedAt = try c.decodeIfPresent(Date.self, forKey: .finishedAt)
+        isDirectory = try c.decodeIfPresent(Bool.self, forKey: .isDirectory) ?? false
     }
 
     var isResolved: Bool {
@@ -274,6 +295,8 @@ struct OperationRecord: Identifiable, Hashable, Sendable, Codable {
     let restoresRecordID: UUID?
     /// 手动确认还是自动整理。旧数据没有该字段，按手动处理。
     let origin: PlanOrigin
+    /// 是否是对顶层文件夹的手动操作。旧数据没有该字段，按文件处理。
+    let isDirectory: Bool
 
     init(
         id: UUID = UUID(),
@@ -294,9 +317,11 @@ struct OperationRecord: Identifiable, Hashable, Sendable, Codable {
         issue: OperationIssue?,
         recordedAt: Date,
         restoresRecordID: UUID? = nil,
-        origin: PlanOrigin = .manual
+        origin: PlanOrigin = .manual,
+        isDirectory: Bool = false
     ) {
         self.origin = origin
+        self.isDirectory = isDirectory
         self.id = id
         self.planID = planID
         self.itemID = itemID
@@ -339,6 +364,7 @@ struct OperationRecord: Identifiable, Hashable, Sendable, Codable {
         recordedAt = try c.decode(Date.self, forKey: .recordedAt)
         restoresRecordID = try c.decodeIfPresent(UUID.self, forKey: .restoresRecordID)
         origin = try c.decodeIfPresent(PlanOrigin.self, forKey: .origin) ?? .manual
+        isDirectory = try c.decodeIfPresent(Bool.self, forKey: .isDirectory) ?? false
     }
 
     var isRestorable: Bool {

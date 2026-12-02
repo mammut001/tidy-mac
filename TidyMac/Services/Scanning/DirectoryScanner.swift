@@ -72,6 +72,8 @@ struct ScanOptions: Sendable {
 /// - 只做元数据枚举，不读取正文，不展开压缩包，不触发云端下载。
 /// - 只列出顶层普通文件；文件夹、包、符号链接明确跳过并给出原因。
 /// - 对每个候选文件做两次元数据观察，两次之间发生变化则跳过，留待下次检查。
+/// - 隐藏项（「.」开头、UF_HIDDEN、Office「~$」文件）、下载中的文件（含旁边还有中间文件的同名文件）、
+///   0 字节文件都不建档，建议与自动整理都看不到它们。
 final class DirectoryScanner: Sendable {
     private let thresholds: AppThresholds
     private let clock: any DateProviding
@@ -86,6 +88,7 @@ final class DirectoryScanner: Sendable {
         var skipped: [SkippedItem]
         var listedFiles: Int
         var wasCancelled: Bool
+        var folders: [TopLevelFolder] = []
     }
 
     /// 扫描授权根目录的顶层。
@@ -130,8 +133,12 @@ final class DirectoryScanner: Sendable {
             existingByPath[record.relativePath] = record
         }
 
+        // 同一次列举里的全部名字：用来认出旁边还有「.part」「.aria2」等下载中间文件的同名文件。
+        let listedNames = Set(contents.map(\.lastPathComponent))
+
         var records: [FileRecord] = []
         var skipped: [SkippedItem] = []
+        var folders: [TopLevelFolder] = []
         var listed = 0
 
         for url in contents.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
@@ -149,12 +156,15 @@ final class DirectoryScanner: Sendable {
                 skipped.append(SkippedItem(relativePath: name, reason: .archiveFolder))
                 continue
             }
-            // 自动分类目录同样跳过，否则会把「文档」「软件」当成待整理文件。
-            if FileKindClassifier.allDirectoryNames.contains(name) {
+            // 自动分类目录与手动文件夹归档目录同样跳过，否则会当成待整理项。
+            if FileKindClassifier.allDirectoryNames.contains(name) || name == FolderArchive.directoryName {
                 skipped.append(SkippedItem(relativePath: name, reason: .archiveFolder))
                 continue
             }
-            if options.detectTemporaryDownloads, FileInspection.isTemporaryDownload(at: url) {
+            // 中间文件本身（.download、.crdownload、.part、.aria2）。
+            // 放在 fileType 之前：Safari 的 .download 是包目录，在前面判断才能统一记为 temporaryDownload。
+            if options.detectTemporaryDownloads,
+               FileInspection.isTemporaryDownload(at: url) {
                 skipped.append(SkippedItem(relativePath: name, reason: .temporaryDownload))
                 continue
             }
@@ -172,8 +182,12 @@ final class DirectoryScanner: Sendable {
                 skipped.append(SkippedItem(relativePath: name, reason: .symbolicLink))
                 continue
             case .directory:
-                let reason: SkipReason = FileInspection.isPackage(at: url) ? .package : .directory
+                let isPackage = FileInspection.isPackage(at: url)
+                let reason: SkipReason = isPackage ? .package : .directory
                 skipped.append(SkippedItem(relativePath: name, reason: reason))
+                if !isPackage, let folder = Self.inspectTopLevelFolder(at: url, name: name, listedNames: listedNames) {
+                    folders.append(folder)
+                }
                 continue
             case .other:
                 skipped.append(SkippedItem(relativePath: name, reason: .other))
@@ -198,6 +212,20 @@ final class DirectoryScanner: Sendable {
                 firstVersion = try FileInspection.version(at: url)
             } catch {
                 skipped.append(SkippedItem(relativePath: name, reason: .unreadable))
+                continue
+            }
+
+            // 已占用最终名、旁边还有下载中间文件的文件：
+            // 0 字节文件只要旁边有任何下载中兄弟项（如 Firefox 的 .part）就按下载中跳过；
+            // 非空文件只在旁边有 .aria2 控制文件时跳过，残留的 .part／.crdownload／.download 不会把已完成文件藏起来。
+            // 单独存在的 0 字节文件照常建档，让用户能在整理清单里手动处理（自动整理不会移动它）。
+            if options.detectTemporaryDownloads,
+               FileInspection.hasInProgressDownloadSibling(
+                   name: name,
+                   size: firstVersion.size,
+                   siblingNames: listedNames
+               ) {
+                skipped.append(SkippedItem(relativePath: name, reason: .temporaryDownload))
                 continue
             }
 
@@ -272,7 +300,51 @@ final class DirectoryScanner: Sendable {
             records: records,
             skipped: skipped,
             listedFiles: listed,
-            wasCancelled: false
+            wasCancelled: false,
+            folders: folders
+        )
+    }
+
+    private static func inspectTopLevelFolder(
+        at url: URL,
+        name: String,
+        listedNames: Set<String>
+    ) -> TopLevelFolder? {
+        guard FileInspection.isReadable(at: url),
+              let version = try? FileInspection.version(at: url)
+        else { return nil }
+
+        let childURLs = (try? FileManager.default.contentsOfDirectory(
+            at: url,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]
+        )) ?? []
+        let childNames = childURLs.map(\.lastPathComponent).sorted {
+            $0.localizedStandardCompare($1) == .orderedAscending
+        }
+
+        let companionBase: String?
+        if name.hasSuffix("_files") {
+            companionBase = String(name.dropLast("_files".count))
+        } else if name.hasSuffix(".files") {
+            companionBase = String(name.dropLast(".files".count))
+        } else {
+            companionBase = nil
+        }
+        let isCompanion = companionBase.map { base in
+            !base.isEmpty && ["html", "htm", "xhtml", "shtml"].contains { ext in
+                listedNames.contains("\(base).\(ext)")
+            }
+        } ?? false
+
+        return TopLevelFolder(
+            id: name,
+            relativePath: name,
+            displayName: name,
+            version: version,
+            directItemCount: childNames.count,
+            sampleChildren: Array(childNames.prefix(6)),
+            isCompanionWebFolder: isCompanion
         )
     }
 }

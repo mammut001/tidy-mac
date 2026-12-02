@@ -13,11 +13,12 @@ struct AutoSorterTests {
         firstSeenAt: Date,
         id: UUID = UUID(),
         seed: UInt64 = 1,
+        size: Int64 = 100,
         modifiedAt: Date? = nil
     ) -> FileRecord {
         let version = FileVersion(
             identity: FileIdentity(deviceID: 1, fileID: seed),
-            size: 100,
+            size: size,
             // 默认按"30 天前修改"，表示文件已经落定。
             modifiedAt: modifiedAt ?? start.addingTimeInterval(-30 * 86_400),
             statusChangedAt: start
@@ -29,7 +30,7 @@ struct AutoSorterTests {
             displayName: name,
             version: version,
             contentTypeIdentifier: nil,
-            byteCount: 100,
+            byteCount: size,
             firstSeenAt: firstSeenAt,
             lastSeenAt: start,
             archivedRelativePath: nil,
@@ -369,6 +370,223 @@ struct AutoSorterTests {
         #expect(decision?.kind == .safeBox)
         #expect(decision?.shouldMove == true)
     }
+
+    // MARK: 私钥文件名要求扩展名像密钥文件
+
+    @Test("讲私钥的教程、课件、截图不是私钥：不进安全箱", arguments: [
+        "SSH Key Setup Guide.pdf", "How to generate an SSH key tutorial.pdf",
+        "Lecture 5 - Public and Private Key Cryptography.pptx",
+        "Public and Private Key Cryptography.key", "Private Key Basics.key",
+        "Android keystore explained.pdf", "ssh-key-cheatsheet.png", "id_rsa_explained.pdf",
+        "private-key-management-whitepaper.docx", "SSH Key Primer.html", "Private Key Handbook.epub",
+        "ssh key notes.md", "ssh key notes.txt",
+    ])
+    func keyTutorialsAreNotSensitive(_ name: String) {
+        // 以前文件名里出现 ssh key／private key／keystore 就算高置信度私钥，不看扩展名。
+        #expect(!SensitiveContentDetector.detect(fileName: name, content: nil).isSensitive, "\(name) 不是私钥")
+
+        let file = makeFile(name: name, grantID: UUID(), firstSeenAt: start.addingTimeInterval(-10 * 86_400))
+        let decision = AutoSorter(clock: MutableDateProvider(start)).evaluate(
+            files: [file], decisions: [], preferenceRules: [], autoSortEnabled: true
+        )[0]
+        #expect(decision.kind != .safeBox, "\(name) 不该进安全箱")
+    }
+
+    @Test("已归进「文档」的私钥教程和课件不会被拉进安全箱")
+    func filedKeyTutorialsStayPut() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        for name in [
+            "SSH Key Setup Guide.pdf",
+            "Lecture 5 - Public and Private Key Cryptography.pptx",
+            "Android keystore explained.pdf",
+        ] {
+            let filed = FiledFile(
+                fileID: UUID(),
+                relativePath: "文档/\(name)",
+                displayName: name,
+                currentKind: .documents,
+                version: FileVersion(
+                    identity: FileIdentity(deviceID: 1, fileID: 1),
+                    size: 100,
+                    modifiedAt: start.addingTimeInterval(-30 * 86_400),
+                    statusChangedAt: start
+                )
+            )
+            #expect(sorter.reclassification(for: filed, preferenceRules: []) == nil, "\(name) 应留在文档")
+        }
+    }
+
+    @Test("真正的私钥、密钥库文件名仍是高置信度", arguments: [
+        "id_rsa", "id_ed25519", "id_rsa (1)", "private_key", "ssh_key", "my_private_key",
+        "private_key.key", "id_rsa.key", "private.key", "id_rsa.txt", "private_key.txt", "id_rsa.bak",
+        "server.pem", "keystore", "release.keystore", "keystore.properties",
+    ])
+    func realKeyNamesAreStillCaught(_ name: String) {
+        #expect(SensitiveContentDetector.detect(fileName: name, content: nil).isHighConfidence, "\(name) 应当进安全箱")
+    }
+
+    // MARK: 字幕与有歧义的扩展名
+
+    @Test("字幕、歌词归入音视频，和视频放在一起")
+    func subtitlesAreMedia() {
+        for name in [
+            "lecture.srt", "lecture.en.vtt", "lecture.ass", "lecture.ssa",
+            "lecture.sub", "lecture.idx", "lecture.sup", "song.lrc", "LECTURE.SRT",
+        ] {
+            #expect(FileKindClassifier.kind(forFileName: name) == .media, "\(name) 应归入音视频")
+        }
+    }
+
+    @Test("视频和同名字幕都会被整理进音视频")
+    func subtitleMovesWithItsVideo() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        let grantID = UUID()
+        let video = makeFile(name: "group-16.mp4", grantID: grantID,
+                             firstSeenAt: start.addingTimeInterval(-10 * 86_400), seed: 1)
+        let subtitle = makeFile(name: "group-16.srt", grantID: grantID,
+                                firstSeenAt: start.addingTimeInterval(-10 * 86_400), seed: 2)
+
+        let results = sorter.evaluate(files: [video, subtitle], decisions: [], preferenceRules: [], autoSortEnabled: true)
+
+        #expect(results.map(\.kind) == [.media, .media])
+        #expect(results[0].shouldMove)
+        #expect(results[1].shouldMove)
+    }
+
+    @Test(".ts 分不清是 TypeScript 还是视频：不送进文档，留在原地")
+    func dotTSIsNotGuessed() {
+        #expect(FileKindClassifier.kind(forFileName: "stream.ts") == .unsorted)
+        #expect(FileKindClassifier.kind(forFileName: "index.TS") == .unsorted)
+
+        let file = makeFile(name: "stream.ts", grantID: UUID(), firstSeenAt: start.addingTimeInterval(-10 * 86_400))
+        let decision = AutoSorter(clock: MutableDateProvider(start)).evaluate(
+            files: [file], decisions: [], preferenceRules: [], autoSortEnabled: true
+        )[0]
+        #expect(!decision.shouldMove)
+        #expect(decision.kind == .unsorted)
+    }
+
+    @Test("没有歧义的视频、音频扩展名归入音视频")
+    func unambiguousMediaExtensions() {
+        for name in ["show.m2ts", "camera.mts", "old.mpg", "old.mpeg", "phone.3gp", "song.wma"] {
+            #expect(FileKindClassifier.kind(forFileName: name) == .media, "\(name) 应归入音视频")
+        }
+    }
+
+    @Test("0 字节的旧文件不会自动移动，并给出空文件原因")
+    func zeroByteOldFileIsNotMoved() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        let grantID = UUID()
+        let empty = makeFile(
+            name: "empty.pdf",
+            grantID: grantID,
+            firstSeenAt: start.addingTimeInterval(-10 * 86_400),
+            size: 0
+        )
+
+        let decisions = sorter.evaluate(
+            files: [empty],
+            decisions: [],
+            preferenceRules: [],
+            autoSortEnabled: true
+        )
+
+        #expect(decisions.count == 1)
+        #expect(!decisions[0].shouldMove)
+        #expect(decisions[0].reason == "空文件，不自动整理")
+        #expect(decisions[0].waitUntil == nil)
+    }
+
+    @Test("字幕跟随对应视频移动：带语言标签的字幕、认不出的容器、被保留／忽略的视频以及已在音视频目录中的视频")
+    func subtitleFollowsItsVideoDecision() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        let grantID = UUID()
+        let old = start.addingTimeInterval(-10 * 86_400)
+
+        // 1. movie.mkv + movie.en.srt 都已过等待期 → 两个一起移动
+        let mkv = makeFile(name: "movie.mkv", grantID: grantID, firstSeenAt: old, seed: 1)
+        let enSrt = makeFile(name: "movie.en.srt", grantID: grantID, firstSeenAt: old, seed: 2)
+        let bothMove = sorter.evaluate(
+            files: [mkv, enSrt],
+            decisions: [],
+            preferenceRules: [],
+            autoSortEnabled: true
+        )
+        #expect(bothMove.count == 2)
+        #expect(bothMove[0].shouldMove)
+        #expect(bothMove[1].shouldMove)
+
+        // 2. Episode 01.rmvb + Episode 01.ass → .rmvb 认不出留在原地，.ass 也留在原地
+        let rmvb = makeFile(name: "Episode 01.rmvb", grantID: grantID, firstSeenAt: old, seed: 3)
+        let ass = makeFile(name: "Episode 01.ass", grantID: grantID, firstSeenAt: old, seed: 4)
+        let unrecognizedVideo = sorter.evaluate(
+            files: [rmvb, ass],
+            decisions: [],
+            preferenceRules: [],
+            autoSortEnabled: true
+        )
+        #expect(!unrecognizedVideo[0].shouldMove)
+        #expect(unrecognizedVideo[0].kind == .unsorted)
+        #expect(!unrecognizedVideo[1].shouldMove)
+        #expect(unrecognizedVideo[1].reason == "等对应的视频一起整理")
+
+        // 3. movie.mkv 被用户保留或忽略 + movie.srt → 字幕不单独移走
+        let plainSrt = makeFile(name: "movie.srt", grantID: grantID, firstSeenAt: old, seed: 5)
+        let keepDecision = UserDecision(
+            fileID: mkv.id,
+            fileVersion: mkv.version,
+            kind: .keep,
+            expiresAt: start.addingTimeInterval(7 * 86_400),
+            createdAt: start
+        )
+        let keptVideo = sorter.evaluate(
+            files: [mkv, plainSrt],
+            decisions: [keepDecision],
+            preferenceRules: [],
+            autoSortEnabled: true
+        )
+        #expect(!keptVideo[0].shouldMove)
+        #expect(!keptVideo[1].shouldMove)
+        #expect(keptVideo[1].reason == "等对应的视频一起整理")
+
+        let ignoreDecision = UserDecision(
+            fileID: mkv.id,
+            fileVersion: mkv.version,
+            kind: .ignore,
+            expiresAt: nil,
+            createdAt: start
+        )
+        let ignoredVideo = sorter.evaluate(
+            files: [mkv, plainSrt],
+            decisions: [ignoreDecision],
+            preferenceRules: [],
+            autoSortEnabled: true
+        )
+        #expect(!ignoredVideo[0].shouldMove)
+        #expect(!ignoredVideo[1].shouldMove)
+        #expect(ignoredVideo[1].reason == "等对应的视频一起整理")
+
+        // 4. film.srt 单独在顶层，但 sortedMediaStems 包含 film → 可以移进音视频
+        let filmSrt = makeFile(name: "film.srt", grantID: grantID, firstSeenAt: old, seed: 6)
+        let aloneWithoutSortedMedia = sorter.evaluate(
+            files: [filmSrt],
+            decisions: [],
+            preferenceRules: [],
+            autoSortEnabled: true
+        )
+        #expect(!aloneWithoutSortedMedia[0].shouldMove)
+        #expect(aloneWithoutSortedMedia[0].reason == "等对应的视频一起整理")
+
+        let aloneWithSortedMedia = sorter.evaluate(
+            files: [filmSrt],
+            decisions: [],
+            preferenceRules: [],
+            autoSortEnabled: true,
+            sortedMediaStems: ["film"]
+        )
+        #expect(aloneWithSortedMedia[0].shouldMove)
+        #expect(aloneWithSortedMedia[0].kind == .media)
+    }
 }
 
 @MainActor
@@ -415,6 +633,8 @@ struct AutoSortIntegrationTests {
 
         var settings = AppSettings.default
         settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
 
         let model = makeModel(in: directory, settings: settings)
         await model.authorize(url: directory.root)
@@ -468,6 +688,8 @@ struct AutoSortIntegrationTests {
 
         var settings = AppSettings.default
         settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
 
         let model = makeModel(in: directory, settings: settings)
         await model.authorize(url: directory.root)
@@ -487,6 +709,8 @@ struct AutoSortIntegrationTests {
 
         var settings = AppSettings.default
         settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
         settings.isPaused = true
 
         let model = makeModel(in: directory, settings: settings)
@@ -514,6 +738,8 @@ struct AutoSortIntegrationTests {
 
         var settings = AppSettings.default
         settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
 
         let model = makeModel(in: directory, settings: settings)
         await model.authorize(url: directory.root)
@@ -543,6 +769,8 @@ struct AutoSortIntegrationTests {
 
         var settings = AppSettings.default
         settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
 
         let model = makeModel(in: directory, settings: settings)
         await model.authorize(url: directory.root)
@@ -571,6 +799,8 @@ struct AutoSortIntegrationTests {
 
         var settings = AppSettings.default
         settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
 
         let model = makeModel(in: directory, settings: settings)
         await model.authorize(url: directory.root)
@@ -608,6 +838,8 @@ struct AutoSortIntegrationTests {
 
         var settings = AppSettings.default
         settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
 
         let model = makeModel(in: directory, settings: settings)
         await model.authorize(url: directory.root)
@@ -618,5 +850,195 @@ struct AutoSortIntegrationTests {
         #expect(!model.reviewItems.contains { $0.file.displayName == "安全箱" })
         #expect(directory.exists("安全箱/already-id_rsa"))
         #expect(directory.exists("文档/report.pdf"))
+    }
+
+    @Test("字幕跟视频进音视频；.ts 留在原地；私钥教程和已归档的课件留在文档")
+    func subtitlesAmbiguousTSAndKeyTutorials() async throws {
+        let directory = try TestDirectory(name: "classify-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
+        // 早就归进「文档」的课件：以前每次扫描后的重评估都会把它当私钥拉进安全箱。
+        try directory.writeFile("文档/Lecture 5 - Public and Private Key Cryptography.pptx", daysAgo: 30)
+        try directory.writeFile("clip.mp4", daysAgo: 30)
+        try directory.writeFile("clip.srt", daysAgo: 30)
+        try directory.writeFile("stream.ts", daysAgo: 30)
+        try directory.writeFile("SSH Key Setup Guide.pdf", daysAgo: 30)
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+
+        let model = makeModel(in: directory, settings: settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+        // 再扫一次：重评估在每次扫描之后都会跑，确认不会来回搬。
+        model.startScan()
+        try await waitForScan(model)
+
+        #expect(directory.exists("音视频/clip.mp4"))
+        #expect(directory.exists("音视频/clip.srt"))
+        #expect(directory.exists("stream.ts"))
+        #expect(!directory.exists("文档/stream.ts"))
+        #expect(directory.exists("文档/SSH Key Setup Guide.pdf"))
+        #expect(directory.exists("文档/Lecture 5 - Public and Private Key Cryptography.pptx"))
+        #expect(!directory.exists("安全箱"))
+    }
+
+    @Test("视频已在音视频目录时后到的同名字幕自动跟进；视频留在顶层时字幕不单独搬走")
+    func lateSubtitleJoinsSortedVideoWhileUnmovedVideoKeepsSubtitle() async throws {
+        let directory = try TestDirectory(name: "subtitles-e2e-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        try FileManager.default.createDirectory(at: directory.url("音视频"), withIntermediateDirectories: true)
+        try directory.writeFile("音视频/film.mp4", daysAgo: 30)
+        try directory.writeFile("film.srt", daysAgo: 30)
+        try directory.writeFile("Episode 01.rmvb", daysAgo: 30)
+        try directory.writeFile("Episode 01.ass", daysAgo: 30)
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+
+        let model = makeModel(in: directory, settings: settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        #expect(directory.exists("音视频/film.mp4"))
+        #expect(directory.exists("音视频/film.srt"))
+        #expect(!directory.exists("film.srt"))
+        #expect(directory.exists("Episode 01.rmvb"))
+        #expect(directory.exists("Episode 01.ass"))
+        #expect(!directory.exists("音视频/Episode 01.ass"))
+    }
+
+    @Test("扩展名覆盖：.aar/.yaa/.xip/.cpgz 归入压缩包，.iso/.apk 归入软件，.avif/.dng 归入图片，.ts 保持待确认")
+    func extendedFileExtensions() {
+        for ext in ["aar", "yaa", "xip", "cpgz", "lz4", "txz"] {
+            #expect(FileKindClassifier.kind(forFileName: "bundle.\(ext)") == .archives)
+            #expect(RuleBasedSuggester().suggestion(for: RuleBasedSuggester.Context(
+                file: FileRecord(
+                    id: UUID(), grantID: UUID(), relativePath: "bundle.\(ext)", displayName: "bundle.\(ext)",
+                    version: FileVersion(identity: FileIdentity(deviceID: 1, fileID: 1), size: 10, modifiedAt: Date(), statusChangedAt: Date()),
+                    contentTypeIdentifier: nil, byteCount: 10, firstSeenAt: Date(), lastSeenAt: Date(),
+                    archivedRelativePath: nil, isPresentAtSource: true
+                ),
+                preferenceRules: []
+            ))?.kind == .reviewTemporary)
+        }
+        #expect(FileKindClassifier.kind(forFileName: "ubuntu.iso") == .apps)
+        #expect(FileKindClassifier.kind(forFileName: "client.apk") == .apps)
+        #expect(FileKindClassifier.kind(forFileName: "shot.avif") == .images)
+        #expect(FileKindClassifier.kind(forFileName: "raw.dng") == .images)
+        #expect(FileKindClassifier.kind(forFileName: "book.m4b") == .media)
+        #expect(FileKindClassifier.kind(forFileName: "config.toml") == .documents)
+        #expect(FileKindClassifier.kind(forFileName: "stream.ts") == .unsorted)
+    }
+
+    @Test("偏好规则指向 FileKind 分类时，手动建议与自动整理都能正确命中")
+    func preferenceTargetingFileKindWorksInBothManualAndAutoSort() async throws {
+        let directory = try TestDirectory(name: "pref-filekind-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("data.customext", daysAgo: 30)
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+
+        let model = makeModel(in: directory, settings: settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+        #expect(directory.exists("data.customext"))
+
+        await model.addPreferenceRule(
+            condition: .fileExtension("customext"),
+            categoryID: FileKind.archives.categoryID
+        )
+        #expect(ArchiveCategories.displayName(for: FileKind.archives.categoryID) == "压缩包")
+        #expect(model.reviewItems.first { $0.file.displayName == "data.customext" }?.suggestion.kind == .archive(categoryID: FileKind.archives.categoryID))
+
+        model.startScan()
+        try await waitForScan(model)
+        #expect(directory.exists("压缩包/data.customext"))
+    }
+
+    @Test("菜单栏「立即整理」跳过等待时间搬走符合条件的新文件，仍保护忽略/0字节/下载中/配套网页/文件夹")
+    func sortNowSkippingDelayMovesWaitingFilesAndRespectsGuards() async throws {
+        let directory = try TestDirectory(name: "sort-now-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        // 刚下载的文件（仍在 1 小时等待期内）
+        try directory.writeFile("fresh.pdf", contents: "hello", daysAgo: 0)
+        try directory.writeFile("model.aar", contents: "archive", daysAgo: 0)
+        // 受保护项：0 字节、下载中、配套网页、顶层文件夹
+        try directory.writeFile("empty.pdf", contents: "", daysAgo: 0)
+        try directory.writeFile("wip.dmg", contents: "part", daysAgo: 0)
+        try directory.writeFile("wip.dmg.aria2", contents: "ctl", daysAgo: 0)
+        try directory.writeFile("page.html", contents: "<html>", daysAgo: 0)
+        try FileManager.default.createDirectory(at: directory.url("page_files"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: directory.url("SomeFolder"), withIntermediateDirectories: true)
+        try directory.writeFile("SomeFolder/inside.txt", contents: "keep", daysAgo: 0)
+        // 将被用户忽略的新文件
+        try directory.writeFile("keepme.png", contents: "png", daysAgo: 0)
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+
+        let model = makeModel(in: directory, settings: settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        // 先标为始终忽略 keepme.png
+        let keepItem = try #require(model.reviewItems.first { $0.file.displayName == "keepme.png" })
+        await model.applyDecision(.ignore, to: keepItem)
+        await model.refreshAutoSortPreview()
+
+        // 普通扫描后这些文件仍在等待，未移走
+        #expect(directory.exists("fresh.pdf"))
+        #expect(directory.exists("model.aar"))
+        #expect(model.autoSortPreview.waitingCount >= 2)
+
+        await model.sortNowSkippingDelay()
+        await model.waitUntilIdle(timeout: 10)
+
+        #expect(directory.exists("文档/fresh.pdf"))
+        #expect(directory.exists("压缩包/model.aar"))
+        #expect(directory.exists("empty.pdf"))
+        #expect(directory.exists("wip.dmg"))
+        #expect(directory.exists("page.html"))
+        #expect(directory.exists("page_files"))
+        #expect(directory.exists("SomeFolder/inside.txt"))
+        #expect(directory.exists("keepme.png"))
+        #expect(model.topLevelFolders.map(\.displayName).sorted() == ["SomeFolder", "page_files"])
+    }
+
+    @Test("相同条件的偏好规则原地更新目标且不重复建行；首次扫描后自动收敛授权提示")
+    func addPreferenceRuleUpdatesExistingAndScanClearsAuthorizationBanner() async throws {
+        let directory = try TestDirectory(name: "pref-dedup-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("item.xyz99", contents: "x", daysAgo: 0)
+
+        let model = makeModel(in: directory, settings: .default)
+        await model.authorize(url: directory.root)
+        #expect(model.banner?.text.hasPrefix("已授权：") == true)
+
+        model.startScan()
+        try await waitForScan(model)
+        #expect(model.banner == nil)
+
+        await model.addPreferenceRule(condition: .fileExtension("xyz99"), categoryID: FileKind.documents.categoryID)
+        await model.addPreferenceRule(condition: .fileExtension("XYZ99"), categoryID: FileKind.archives.categoryID)
+        #expect(model.preferenceRules.count == 1)
+        #expect(model.preferenceRules.first?.targetCategoryID == FileKind.archives.categoryID)
+        #expect(model.reviewItems.first?.suggestion.kind == .archive(categoryID: FileKind.archives.categoryID))
     }
 }

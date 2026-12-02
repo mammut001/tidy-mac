@@ -24,6 +24,13 @@ struct TidyMacApp: App {
             return
         }
 
+        // 同一个应用只运行一份。两份进程共用同一个状态文件，各自从启动时的缓存整文件改写，
+        // 后写的会悄悄丢掉另一份的操作记录与日志；还会对同一目录重复整理。
+        // （例如 Finder 里双击了另一份构建出来的副本，bundle ID 相同。）
+        if !AppDelegate.isProbe, SingleInstance.anotherInstanceIsRunning() {
+            SingleInstance.activateExistingAndExit()
+        }
+
         let repository: any Repository
         let storageIssue: String?
         var startupNotice: String?
@@ -32,7 +39,8 @@ struct TidyMacApp: App {
             repository = fileBacked
             // 状态文件无法读取时会从空白状态开始；必须告诉用户，不能悄悄丢掉历史。
             startupNotice = fileBacked.loadNotice
-            storageIssue = nil
+            // 读不出又没能备份：只读运行，不能执行任何会写记录的文件操作。
+            storageIssue = fileBacked.isReadOnly ? fileBacked.loadNotice : nil
         } catch {
             repository = InMemoryRepository()
             storageIssue = "无法保存整理记录，文件操作暂不可用。请检查可用空间和应用数据目录，重启后再试。"
@@ -46,6 +54,11 @@ struct TidyMacApp: App {
         _model = State(initialValue: appModel)
         if !AppDelegate.isProbe {
             BackgroundWake.start(for: appModel)
+            // 整理搬动了文件：在屏幕右上角用动画告诉你搬去了哪（设置里可关）。
+            appModel.onMovesCompleted = { [weak appModel] batch in
+                guard let appModel, appModel.settings.showMoveToast else { return }
+                MoveToastPresenter.shared.show(batch, model: appModel)
+            }
         }
     }
 
@@ -54,8 +67,9 @@ struct TidyMacApp: App {
             MenuBarPanel()
                 .environment(model)
         } label: {
-            Image(systemName: "tray")
-                .accessibilityLabel("Tidy Mac 下载整理")
+            let iconState = MenuBarIconState.from(model)
+            Image(systemName: iconState.systemImage)
+                .accessibilityLabel(iconState.accessibilityLabel)
                 .onAppear {
                     guard !didPresentInitialWindow,
                           !AppDelegate.isProbe else { return }
@@ -66,6 +80,10 @@ struct TidyMacApp: App {
                 // 因此把跨场景的窗口打开请求挂在这里。
                 .onReceive(NotificationCenter.default.publisher(for: .tidymacOpenReviewWindow)) { _ in
                     openWindowFromNotification()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .tidymacOpenWhereabouts)) { _ in
+                    openWindow(id: WindowID.whereabouts)
+                    NSApp.activate(ignoringOtherApps: true)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .tidymacAppBecameActive)) { _ in
                     Task { await model.resumeAfterActivation() }
@@ -106,6 +124,8 @@ struct TidyMacApp: App {
                     .keyboardShortcut("1", modifiers: .command)
                 Button("整理记录") { openWindow(id: WindowID.history) }
                     .keyboardShortcut("2", modifiers: .command)
+                Button("文件去向") { openWindow(id: WindowID.whereabouts) }
+                    .keyboardShortcut("3", modifiers: .command)
                 Divider()
                 Button("勾选可见文件") { reviewCommands?.selectAll() }
                     .keyboardShortcut("a", modifiers: [.command, .shift])
@@ -132,6 +152,12 @@ struct TidyMacApp: App {
                 .environment(model)
         }
         .defaultSize(width: 720, height: 480)
+
+        Window("文件去向", id: WindowID.whereabouts) {
+            WhereaboutsWindow()
+                .environment(model)
+        }
+        .defaultSize(width: 620, height: 680)
 
         Window("设置", id: WindowID.settings) {
             SettingsWindow()
@@ -183,10 +209,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if DevDriver.runIfRequested() {
             return
         }
+
+        if CommandLine.arguments.contains("--toast-demo") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                MoveToastPresenter.shared.showDemo()
+            }
+        }
         #endif
 
         // 菜单栏应用不显示 Dock 图标（Info.plist 已设 LSUIElement）。
         NSApp.setActivationPolicy(.accessory)
+
+        // 应用内更新：启动时就创建，定时检查才会按计划进行（面板没打开过也一样）。
+        // 测试宿主、开发探针和没有发布公钥的本地试用包里它什么都不做。
+        _ = UpdateController.shared
 
         // 手动验收／截图用：直接打开整理窗口，省去点击菜单栏图标。
         // 只在显式传参时生效，不影响正常运行。
@@ -215,7 +251,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// 只有系统目录选择器返回用户选择后才创建授权；所有窗口共用同一入口。
 @MainActor
 enum DirectoryPicker {
+    private static var activePanel: NSOpenPanel?
+
     static func present(for model: AppModel) {
+        if let existing = activePanel {
+            NSApp.activate(ignoringOtherApps: true)
+            existing.makeKeyAndOrderFront(nil)
+            existing.orderFrontRegardless()
+            return
+        }
         guard !model.isExecuting, !model.isScanning else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -226,13 +270,49 @@ enum DirectoryPicker {
         panel.prompt = "选择并扫描"
         panel.directoryURL = model.grant.map { URL(fileURLWithPath: $0.displayPath) }
             ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        activePanel = panel
+        NSApp.activate(ignoringOtherApps: true)
         panel.begin { response in
-            guard response == .OK, let url = panel.url else { return }
             Task { @MainActor in
+                if activePanel === panel {
+                    activePanel = nil
+                }
+                guard response == .OK, let url = panel.url else { return }
                 await model.authorize(url: url)
                 model.startScan()
             }
         }
+        panel.makeKeyAndOrderFront(nil)
+        panel.orderFrontRegardless()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(50))
+            guard activePanel === panel else { return }
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
+            panel.orderFrontRegardless()
+        }
+    }
+}
+
+/// 单实例保护。
+enum SingleInstance {
+    static func anotherInstanceIsRunning() -> Bool {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return false }
+        let me = ProcessInfo.processInfo.processIdentifier
+        return NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .contains { $0.processIdentifier != me && !$0.isTerminated }
+    }
+
+    /// 把已在运行的那一份带到前面（打开整理窗口），然后安静地退出这一份。
+    /// 这时还没有读写任何状态，也没有开始监视目录。
+    static func activateExistingAndExit() -> Never {
+        if let bundleID = Bundle.main.bundleIdentifier {
+            let me = ProcessInfo.processInfo.processIdentifier
+            NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .first { $0.processIdentifier != me }?
+                .activate()
+        }
+        exit(0)
     }
 }
 
@@ -271,10 +351,52 @@ enum BackgroundWake {
 /// 并且开启前先看到「会立刻移动什么」。用系统警告框：菜单栏面板里的 sheet 不稳定。
 @MainActor
 enum AutoSortConsent {
+    private static var isPresenting = false
+
+    private static func presentMissingGrantAlert() {
+        let alert = NSAlert()
+        alert.messageText = "先选择要整理的目录"
+        alert.informativeText = "自动整理只对你选定的目录生效。按 ⌘O 选择目录后，会先给你看预览，再决定是否开启。"
+        alert.addButton(withTitle: "好")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
     /// 询问并在用户同意后开启。返回是否已开启。
     @discardableResult
     static func requestEnable(for model: AppModel) async -> Bool {
-        await model.refreshAutoSortPreview()
+        guard !isPresenting else { return false }
+        isPresenting = true
+        defer { isPresenting = false }
+
+        guard let grant = model.grant, grant.status == .active else {
+            presentMissingGrantAlert()
+            return false
+        }
+        // 预览必须基于当前目录一次已完成的扫描，否则可能说「不会移动任何东西」，确认后却搬走整批积压。
+        switch await model.prepareAutoSortPreview() {
+        case .ready:
+            break
+        case .paused:
+            let alert = NSAlert()
+            alert.messageText = "维护已暂停"
+            alert.informativeText = "请先恢复维护（⌘⇧P），再开启自动整理。"
+            alert.addButton(withTitle: "好")
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+            return false
+        case .scanIncomplete:
+            let alert = NSAlert()
+            alert.messageText = "还没扫描完"
+            alert.informativeText = "这个目录还没有完成一次扫描，暂时无法预览会移动什么。请稍后再试。"
+            alert.addButton(withTitle: "好")
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+            return false
+        case .noActiveGrant:
+            presentMissingGrantAlert()
+            return false
+        }
         let preview = model.autoSortPreview
         let delay = AppSettings.delayText(minutes: model.settings.autoSortDelayMinutes)
 
@@ -292,12 +414,19 @@ enum AutoSortConsent {
             lines.append("另有 \(preview.waitingCount) 个文件还在等待时间，到点后自动整理。")
         }
 
+        if !model.topLevelFolderNames.isEmpty {
+            lines.append("顶层的 \(model.topLevelFolderNames.count) 个文件夹不会被移动：自动整理只处理顶层文件。")
+        }
+
         let alert = NSAlert()
-        alert.messageText = "开启自动整理？"
+        alert.messageText = "为「\((grant.displayPath as NSString).lastPathComponent)」开启自动整理？"
         alert.informativeText = lines.joined(separator: "\n\n")
         alert.addButton(withTitle: "开启自动整理")
         alert.addButton(withTitle: "取消")
+        NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        // 对话框开着的时候用户可能换了目录：同意只对刚才预览的那个目录有效。
+        guard model.grant?.id == grant.id else { return false }
         await model.chooseAutoSort(true)
         return true
     }
@@ -309,14 +438,14 @@ struct GettingStartedView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("开始使用 Tidy Mac").font(.title2).accessibilityAddTraits(.isHeader)
                 Text("下载后照常使用文件。可以手动勾选整理，也可以开启「自动整理」，让新下载的文件过一会儿自动归位。")
-                section("1. 选择目录", "按 ⌘O 选择下载目录，也可以先选专用测试目录。应用只检查顶层普通文件；文件夹、应用包和下载中的文件会跳过。")
-                section("2. 查看并勾选", "点击文件查看详情，再点击左侧复选框勾选。方向键浏览列表，⌘⇧Return 切换当前文件勾选，⌘⇧A 勾选可见文件，⌘⇧D 清除勾选。搜索没有结果时可清除搜索或切换分类；切换搜索条件会清除勾选。")
-                section("3. 确定去向", "用底部“归档类别”统一选择去向，再点“归档所选”。归档放入当前目录的“已归档”子目录，不释放磁盘空间。不同类别分批处理，重名不覆盖。")
-                section("4. 查找与恢复", "按 ⌘2 打开整理记录，可查看实际位置并尝试恢复。文件已被外部修改、原位置重名或废纸篓清空后，可能无法恢复。")
+                section("1. 选择目录", "按 ⌘O 选择下载目录，也可以先选专用测试目录。应用只自动扫描顶层普通文件；应用包、符号链接和下载中的文件会跳过，顶层文件夹可在整理窗口的「文件夹」分类中单独手动处理。")
+                section("2. 查看、排序并勾选", "在整理窗口可按默认分组、大小、发现时间或名称排序。点击文件查看详情和自动整理状态，再点击左侧复选框勾选。方向键浏览列表，⌘⇧Return 切换当前文件勾选，⌘⇧A 勾选可见项，⌘⇧D 清除勾选。搜索或切换分类会清除勾选。")
+                section("3. 确定去向与偏好", "在右侧预览或底部「归档类别」选择去向，再点「归档所选」；对有扩展名的文件也可一键「记住：总是归入某类」（同条件规则会更新而不会重复）。归档分类与自动整理共用「文档／软件／图片／音视频／压缩包／安全箱」（或手动旧分类），不释放磁盘空间，重名不覆盖；文件夹可手动移入「文件夹/」或移到废纸篓。")
+                section("4. 菜单栏、查找与恢复", "菜单栏图标和头部徽标会提示当前状态（未选目录／需重新授权／待核对／已暂停／整理中／自动中／仅手动）。点击「最近整理」中的任意一行可在 Finder 中直接显示；不想等时可点「立即整理」。按 ⌘2 打开整理记录，支持按自动整理／手动／废纸篓／可恢复筛选，也可「显示」定位或尝试「恢复」。")
                 section("本地 AI", "在设置的数据与隐私中开启。系统模型未就绪时继续使用规则和手动分类；应用不会自动切换云端。可以稍后重新检查。")
-                section("自动整理", "默认关闭，授权目录后会问你一次；开启前会先预览「现在会移动什么」。开启后，文件在最后修改、且进入目录都超过设定的等待时间（默认 1 小时，可在设置里改）后，按类型移入「文档」「软件」「图片」「音视频」「压缩包」；疑似私钥、证件、签证、密码导出的移入「安全箱」——它只是单独的文件夹，没有加密。认不出的留在原地，重名时加「 (2)」，只移动不删除。你把某个文件从分类文件夹拿回来，或在记录里恢复它，之后就不会再自动整理它。")
+                section("自动整理", "默认关闭，授权目录后会问你一次（这个选择只对当前目录有效，换目录会再问）；开启前会先预览「现在会移动什么」。开启后，文件在最后修改、且进入目录都超过设定的等待时间（默认 1 小时，可在设置里选 10 分钟／30 分钟／1 小时／6 小时／24 小时）后，按类型移入「文档」「软件」「图片」「音视频」「压缩包」（涵盖 .aar/.xip/.cpgz 等）；疑似私钥、证件、签证、密码导出的移入「安全箱」——它只是单独的文件夹，没有加密。认不出的留在原地，重名时加「 (2)」，只移动不删除。你把某个文件从分类文件夹拿回来，或在记录里恢复它，之后就不会再自动整理它（标记为「不自动整理」，不挡手动归档，也可随时点「允许自动整理」恢复）。")
                 section("什么时候会整理", "应用在菜单栏运行、Mac 没有睡眠时，每分钟检查一次有没有文件「到点」，到点就整理；Mac 睡眠或应用没在运行时无法整理，醒来或启动后会马上补上。想让它整夜工作，需要保持 Mac 唤醒，并开启「登录时启动」。")
-                section("持续维护", "应用运行并获得目录授权后会在后台检查新文件。用 ⌘⇧P 暂停或恢复；关闭窗口后仍在菜单栏运行，⌘Q 才会退出。通知和登录时启动默认关闭。")
+                section("持续维护", "应用运行并获得目录授权后会在后台检查新文件。用 ⌘⇧P 暂停或恢复；关闭窗口后仍在菜单栏运行，可在菜单栏底部点「退出」或按 ⌘Q 退出。通知和登录时启动默认关闭。")
                 section("快捷键", "⌘O 选择目录　⌘R 扫描\n⌘1 整理建议　⌘2 整理记录\n⌘⇧A 勾选可见项　⌘⇧D 清除勾选\n⌘⇧Return 切换当前勾选\n⌘, 设置　⌘⇧P 暂停／恢复\n⌘Q 退出；使用说明位于帮助菜单")
                 Text("当前为本机试用构建。登录项、通知投递、macOS 26 真机和正式分发仍需单独验证。")
                     .font(.caption).foregroundStyle(.secondary)

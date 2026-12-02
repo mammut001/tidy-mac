@@ -32,12 +32,22 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+# 应用内更新的公钥：文件里是真实公钥才传进去，否则保留占位符（更新不启用）。
+sparkle_args=()
+sparkle_key_file="config/sparkle-public-ed-key.txt"
+if [[ -f "$sparkle_key_file" ]]; then
+    sparkle_key="$(tr -d '[:space:]' < "$sparkle_key_file")"
+    if [[ -n "$sparkle_key" && "$sparkle_key" != "REPLACE_WITH_TIDYMAC_SPARKLE_PUBLIC_KEY" ]]; then
+        sparkle_args=("TIDYMAC_SPARKLE_PUBLIC_KEY=$sparkle_key")
+    fi
+fi
+
 mkdir -p build
 build_log="build/${manifest_name%.json}.log"
 if ! xcodebuild -project TidyMac.xcodeproj -scheme TidyMac -configuration Debug \
     -destination 'platform=macOS' -derivedDataPath "$derived" \
     "PRODUCT_BUNDLE_IDENTIFIER=$bundle_id" \
-    "SWIFT_ACTIVE_COMPILATION_CONDITIONS=$compilation_conditions" build > "$build_log" 2>&1; then
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS=$compilation_conditions" ${sparkle_args[@]+"${sparkle_args[@]}"} build > "$build_log" 2>&1; then
     tail -60 "$build_log"
     exit 1
 fi
@@ -88,6 +98,7 @@ metadata = {
     'sourceRevision': revision, 'workingTreeDirty': dirty,
     'signature': 'ad-hoc; local trial only; not notarized',
     'sandboxVerified': True, 'networkEntitlements': False,
+    'inAppUpdates': info.get('SUPublicEDKey', '') not in ('', 'REPLACE_WITH_TIDYMAC_SPARKLE_PUBLIC_KEY'),
 }
 manifest.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + '\n')
 print('已生成：' + str(destination))

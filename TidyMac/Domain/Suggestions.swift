@@ -29,6 +29,33 @@ enum ArchiveCategories {
     }
 
     static var validIDs: Set<String> { Set(all.map(\.id)) }
+
+    /// 供分类选择器展示的旧手动类别（去重与 `FileKind.images` 同 ID 的 `images`）。
+    static var legacyNonAutoCategories: [ArchiveCategory] {
+        all.filter { $0.id != FileKind.images.categoryID }
+    }
+
+    /// 是否可作为偏好规则与手动归档的有效目标类别。
+    static func isValidTargetCategory(_ categoryID: String) -> Bool {
+        if let kind = FileKind.from(categoryID: categoryID), kind.isAutoMovable {
+            return true
+        }
+        return category(id: categoryID) != nil
+    }
+
+    /// 统一解析各类别 ID（自动整理分类、文件夹归档、旧手动归档分类）对应的中文显示名。
+    static func displayName(for categoryID: String) -> String {
+        if let kind = FileKind.from(categoryID: categoryID), kind != .unsorted {
+            return kind.displayName
+        }
+        if categoryID == FolderArchive.categoryID {
+            return FolderArchive.directoryName
+        }
+        if let legacy = category(id: categoryID) {
+            return legacy.displayName
+        }
+        return categoryID
+    }
 }
 
 // MARK: - 建议
@@ -99,15 +126,17 @@ enum DecisionKind: String, Sendable, Codable {
     case snooze
     /// 始终忽略：作用于文件身份，直到用户撤销或文件身份失效。
     case ignore
+    /// 不自动整理：跟着文件身份走，不过期；不影响整理建议和手动归档，只让自动整理和安全箱纠正跳过它。
+    case noAutoSort
 }
 
 struct UserDecision: Identifiable, Hashable, Sendable, Codable {
     let id: UUID
     let fileID: UUID
-    /// keep／snooze 作用于此版本；ignore 只使用其中的 identity。
+    /// keep／snooze 作用于此版本；ignore／noAutoSort 只使用其中的 identity。
     let fileVersion: FileVersion
     let kind: DecisionKind
-    /// ignore 为 nil（不自动到期）；keep／snooze 为到期时间。
+    /// ignore／noAutoSort 为 nil（不自动到期）；keep／snooze 为到期时间。
     let expiresAt: Date?
     let createdAt: Date
 

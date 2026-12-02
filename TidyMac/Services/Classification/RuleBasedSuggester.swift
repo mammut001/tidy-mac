@@ -19,7 +19,10 @@ struct RuleBasedSuggester: Sendable {
 
     /// 安装介质与压缩包扩展名。
     static let installerExtensions: Set<String> = ["dmg", "pkg", "mpkg", "iso"]
-    static let archiveExtensions: Set<String> = ["zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar"]
+    static let archiveExtensions: Set<String> = [
+        "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst",
+        "aar", "yaa", "xip", "cpgz", "lz4", "lzma", "tbz", "tbz2", "txz", "cab", "cpio",
+    ]
 
     struct Context: Sendable {
         var file: FileRecord
@@ -30,13 +33,14 @@ struct RuleBasedSuggester: Sendable {
     func suggestion(for context: Context) -> Suggestion? {
         let file = context.file
 
-        // 明确偏好优先：用户自己设定过的规则。仍只生成待确认建议。
+        // 明确偏好优先：用户自己设定过的规则。支持自动整理分类（FileKind）和手动归档分类（ArchiveCategories）。
         if let rule = matchingPreference(for: file, in: context.preferenceRules),
-           let category = ArchiveCategories.category(id: rule.targetCategoryID) {
+           (FileKind.from(categoryID: rule.targetCategoryID)?.isAutoMovable == true
+            || ArchiveCategories.category(id: rule.targetCategoryID) != nil) {
             return Suggestion(
                 fileID: file.id,
                 fileVersion: file.version,
-                kind: .archive(categoryID: category.id),
+                kind: .archive(categoryID: rule.targetCategoryID),
                 source: .rule,
                 rationale: "按你的偏好：\(rule.condition.localizedDescription)",
                 createdAt: clock.now

@@ -1,11 +1,21 @@
 import SwiftUI
+import AppKit
 import UniformTypeIdentifiers
 
 struct SettingsWindow: View {
+    enum Tab: Hashable {
+        case general, preferences, privacy
+    }
+
     @Environment(AppModel.self) private var model
+    @State private var selectedTab: Tab
     @State private var newExtension = ""
-    @State private var newCategoryID = ArchiveCategories.receipts.id
+    @State private var newCategoryID = FileKind.documents.categoryID
     @State private var showingClearCacheConfirmation = false
+
+    init(initialTab: Tab = .general) {
+        _selectedTab = State(initialValue: initialTab)
+    }
 
     /// 等待时间的可选项；如果当前值（例如旧设置里的 12 小时）不在预设里，也要显示出来。
     private var delayChoices: [Int] {
@@ -16,19 +26,23 @@ struct SettingsWindow: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            TabView(selection: $selectedTab) {
+                generalTab
+                    .tag(Tab.general)
+                    .tabItem { Label("通用", systemImage: "gearshape") }
+                preferencesTab
+                    .tag(Tab.preferences)
+                    .tabItem { Label("偏好规则", systemImage: "list.bullet.rectangle") }
+                privacyTab
+                    .tag(Tab.privacy)
+                    .tabItem { Label("数据与隐私", systemImage: "lock.shield") }
+            }
             if let banner = model.banner {
+                Divider()
                 BannerView(banner: banner) { model.banner = nil }
             }
-            TabView {
-            generalTab
-                .tabItem { Label("通用", systemImage: "gearshape") }
-            preferencesTab
-                .tabItem { Label("偏好规则", systemImage: "list.bullet.rectangle") }
-            privacyTab
-                .tabItem { Label("数据与隐私", systemImage: "lock.shield") }
-            }
         }
-        .frame(width: 560, height: 560)
+        .frame(minWidth: 560, idealWidth: 580, minHeight: 540, idealHeight: 620)
         .task { await model.refreshClassifierAvailability() }
     }
 
@@ -38,7 +52,7 @@ struct SettingsWindow: View {
         Form {
             Section("自动整理") {
                 Toggle("新下载的文件自动分类", isOn: Binding(
-                    get: { model.settings.autoSortEnabled },
+                    get: { model.isAutoSortActive },
                     set: { value in
                         if value {
                             // 开启前先给你看「现在会移动什么」，同意后才真正开启；
@@ -70,10 +84,10 @@ struct SettingsWindow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                if model.settings.autoSortEnabled {
+                if model.isAutoSortActive {
                     let preview = model.autoSortPreview
                     if preview.waitingCount > 0, let next = preview.nextEligibleAt {
-                        Text("还有 \(preview.waitingCount) 个文件在等，最早 \(next.formatted(date: .omitted, time: .shortened)) 到点。")
+                        Text("还有 \(preview.waitingCount) 个文件在等，最早 \(MenuBarPanel.dueText(next)) 到点。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -108,8 +122,15 @@ struct SettingsWindow: View {
                             .foregroundStyle(.orange)
                             .font(.caption)
                     }
-                    Button("更换整理目录…") { DirectoryPicker.present(for: model) }
-                        .disabled(model.isScanning || model.isExecuting)
+                    HStack(spacing: 12) {
+                        Button("更换整理目录…") { DirectoryPicker.present(for: model) }
+                            .disabled(model.isScanning || model.isExecuting)
+                        Button("在 Finder 中显示") {
+                            NSWorkspace.shared.activateFileViewerSelecting([
+                                URL(fileURLWithPath: grant.displayPath)
+                            ])
+                        }
+                    }
                     Button("移除这个目录的授权", role: .destructive) {
                         Task { await model.removeGrant() }
                     }
@@ -137,6 +158,14 @@ struct SettingsWindow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
+                Toggle("整理后用动画显示文件去向", isOn: Binding(
+                    get: { model.settings.showMoveToast },
+                    set: { value in model.updateSettings { $0.showMoveToast = value } }
+                ))
+                Text("每次整理搬动了文件，在屏幕右上角演示它们从哪来、去了哪个文件夹，点一下就在 Finder 中选中。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
                 Toggle("每周摘要提醒", isOn: Binding(
                     get: { model.settings.notificationsEnabled },
                     set: { value in Task { await model.setNotificationsEnabled(value) } }
@@ -159,7 +188,9 @@ struct SettingsWindow: View {
 
     private var preferencesTab: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("偏好只用来生成待确认的建议，不会自动移动文件。")
+            // 以前写「不会自动移动文件」，但开着自动整理时，指向「文档」「图片」等类别的偏好
+            // 确实决定了自动整理的去向（用户说了算，优先于扩展名）。如实说明。
+            Text("偏好决定整理建议的类别；开着自动整理时，指向「文档」「软件」「图片」「音视频」「压缩包」的偏好也决定自动整理把文件放到哪里。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
@@ -192,33 +223,47 @@ struct SettingsWindow: View {
                 TextField("扩展名，例如 pdf", text: $newExtension)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 130)
+                    .onSubmit { submitNewRule() }
 
                 Picker("归档到", selection: $newCategoryID) {
-                    ForEach(ArchiveCategories.all) { category in
-                        Text(category.displayName).tag(category.id)
+                    Section("自动整理分类") {
+                        ForEach(FileKind.allCases.filter(\.isAutoMovable), id: \.self) { kind in
+                            Text(kind.displayName).tag(kind.categoryID)
+                        }
+                    }
+                    Section("手动归档分类") {
+                        ForEach(ArchiveCategories.legacyNonAutoCategories) { category in
+                            Text(category.displayName).tag(category.id)
+                        }
                     }
                 }
                 .labelsHidden()
                 .accessibilityLabel("新偏好规则的归档类别")
-                .frame(width: 110)
+                .frame(width: 120)
 
-                Button("添加规则") {
-                    let ext = newExtension
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                        .trimmingCharacters(in: CharacterSet(charactersIn: "."))
-                        .lowercased()
-                    guard !ext.isEmpty else { return }
-                    Task {
-                        await model.addPreferenceRule(
-                            condition: .fileExtension(ext),
-                            categoryID: newCategoryID
-                        )
-                        newExtension = ""
-                    }
-                }
-                .disabled(newExtension.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("添加规则") { submitNewRule() }
+                    .disabled(normalizedExtensionInput.isEmpty)
             }
             .padding(12)
+        }
+    }
+
+    private var normalizedExtensionInput: String {
+        newExtension
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            .lowercased()
+    }
+
+    private func submitNewRule() {
+        let ext = normalizedExtensionInput
+        guard !ext.isEmpty else { return }
+        Task {
+            await model.addPreferenceRule(
+                condition: .fileExtension(ext),
+                categoryID: newCategoryID
+            )
+            newExtension = ""
         }
     }
 
@@ -290,8 +335,10 @@ struct SettingsWindow: View {
                     .foregroundStyle(.secondary)
             }
 
+            UpdateSettingsSection()
+
             Section("关于") {
-                LabeledContent("版本", value: "0.1.0（本机试用）")
+                LabeledContent("版本", value: UpdateController.shared.formattedCurrentVersion)
                 LabeledContent("最低系统", value: "macOS 26.0")
                 Text("本地 AI、通知和登录项的可用性取决于系统状态。未就绪时仍可手动归档。")
                     .font(.caption).foregroundStyle(.secondary)
@@ -330,7 +377,7 @@ private struct PreferenceRuleRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(rule.condition.localizedDescription)
                     .font(.callout)
-                Text("归档到「\(ArchiveCategories.category(id: rule.targetCategoryID)?.displayName ?? rule.targetCategoryID)」")
+                Text(targetDescription)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -346,5 +393,41 @@ private struct PreferenceRuleRow: View {
             .accessibilityLabel("删除偏好：\(rule.condition.localizedDescription)")
         }
         .padding(.vertical, 2)
+    }
+
+    private var targetDescription: String {
+        let name = ArchiveCategories.displayName(for: rule.targetCategoryID)
+        if FileKind.from(categoryID: rule.targetCategoryID)?.isAutoMovable == true {
+            return "归档到「\(name)」（同时用于自动整理）"
+        }
+        return "归档到「\(name)」"
+    }
+}
+
+/// 「更新」一节：与 Kanjo 相同的 Sparkle 应用内更新。没有启用更新（本地试用包）时说明原因。
+private struct UpdateSettingsSection: View {
+    @ObservedObject private var updates = UpdateController.shared
+
+    var body: some View {
+        Section("更新") {
+            if updates.isActive {
+                Toggle("自动检查更新", isOn: $updates.automaticallyChecksForUpdates)
+                Text("每天最多检查一次。发现新版本时，菜单栏面板顶部会出现一行提示；只有你点「安装」才会更新，不会静默安装。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                LabeledContent("上次检查", value: updates.formattedLastCheckDate)
+                HStack {
+                    Button("立即检查更新…") { updates.checkForUpdates() }
+                        .disabled(!updates.canCheckForUpdates || updates.isChecking)
+                    if updates.isChecking {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+            } else {
+                Text("这是本机构建的试用版，没有带发布签名公钥，应用内更新未启用。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }

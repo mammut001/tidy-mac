@@ -1,0 +1,250 @@
+import Foundation
+import Testing
+@testable import TidyMac
+
+@MainActor
+@Suite("文件去向与应用内更新")
+struct WhereaboutsTests {
+    private let grantID = UUID()
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func version(_ seed: UInt64) -> FileVersion {
+        FileVersion(identity: FileIdentity(deviceID: 1, fileID: seed), size: 10, modifiedAt: start, statusChangedAt: start)
+    }
+
+    private func item(_ source: String, target: String?, actual: String? = nil, status: ItemStatus = .succeeded) -> OperationItem {
+        OperationItem(
+            fileID: UUID(),
+            sourceRelativePath: source,
+            targetRelativePath: target,
+            expectedVersion: version(1),
+            status: status,
+            actualRelativePath: actual
+        )
+    }
+
+    private func record(
+        _ original: String,
+        to result: String?,
+        action: OperationAction = .archive,
+        kind: FileKind? = .documents,
+        fileID: UUID = UUID(),
+        id: UUID = UUID(),
+        status: ItemStatus = .succeeded,
+        minutesAgo: Double,
+        restores: UUID? = nil,
+        grant: UUID? = nil,
+        origin: PlanOrigin = .autoSort
+    ) -> OperationRecord {
+        OperationRecord(
+            id: id, planID: UUID(), itemID: UUID(), fileID: fileID, grantID: grant ?? grantID,
+            action: action, originalRelativePath: original, originalDisplayName: original,
+            resultingRelativePath: result, resultingTrashPath: nil,
+            versionBefore: version(1), versionAfter: nil, categoryID: kind?.categoryID,
+            status: status, issue: nil, recordedAt: start.addingTimeInterval(-minutesAgo * 60),
+            restoresRecordID: restores, origin: origin
+        )
+    }
+
+    // MARK: MoveBatch
+
+    @Test("一次整理只收成功的条目；重名加后缀时用实际路径；废纸篓没有目标路径")
+    func batchFromPlans() throws {
+        let docs = OperationPlan(
+            grantID: grantID, action: .archive, targetCategoryID: FileKind.documents.categoryID,
+            items: [
+                item("a.pdf", target: "文档/a.pdf", actual: "文档/a (2).pdf"),
+                item("b.pdf", target: "文档/b.pdf"),
+                item("c.pdf", target: "文档/c.pdf", status: .skipped),
+            ],
+            createdAt: start
+        )
+        let images = OperationPlan(
+            grantID: grantID, action: .archive, targetCategoryID: FileKind.images.categoryID,
+            items: [item("p.png", target: "图片/p.png")],
+            createdAt: start
+        )
+        let batch = try #require(MoveBatch.from(plans: [images, docs], origin: .autoSort, rootName: "下载"))
+
+        #expect(batch.moves.count == 3)
+        #expect(batch.moves.first { $0.displayName == "a.pdf" }?.toRelativePath == "文档/a (2).pdf")
+        #expect(batch.moves.first { $0.displayName == "a.pdf" }?.breadcrumb(rootName: "下载") == ["下载", "文档", "a (2).pdf"])
+        // 去处按文件数排序：文档 2 > 图片 1
+        #expect(batch.destinations.map(\.label) == ["文档", "图片"])
+        #expect(batch.destinations.map(\.count) == [2, 1])
+        #expect(batch.title == "自动整理了 3 个文件")
+
+        let trash = OperationPlan(
+            grantID: grantID, action: .trash, targetCategoryID: nil,
+            items: [item("old.dmg", target: nil)], createdAt: start
+        )
+        let trashBatch = try #require(MoveBatch.from(plans: [trash], origin: .manual, rootName: "下载"))
+        #expect(trashBatch.moves[0].toRelativePath == nil)
+        #expect(trashBatch.moves[0].destinationLabel(rootName: "下载") == "废纸篓")
+        #expect(trashBatch.title == "移到废纸篓了 1 个文件")
+    }
+
+    @Test("一个都没成功时不产生提示")
+    func emptyBatchIsNil() {
+        let plan = OperationPlan(
+            grantID: grantID, action: .archive, targetCategoryID: FileKind.documents.categoryID,
+            items: [item("a.pdf", target: "文档/a.pdf", status: .failed)], createdAt: start
+        )
+        #expect(MoveBatch.from(plans: [plan], origin: .autoSort, rootName: "下载") == nil)
+    }
+
+    // MARK: 现在在哪
+
+    @Test("地图只算现在还在那里的：放回原位的不算，同一文件只认最近一次，其他目录的不算")
+    func destinationsFromRecords() {
+        let restoredID = UUID()
+        let movedTwice = UUID()
+        let records = [
+            record("x.pdf", to: "x.pdf", action: .restore, minutesAgo: 1, restores: restoredID),
+            record("x.pdf", to: "文档/x.pdf", id: restoredID, minutesAgo: 5),
+            record("y.png", to: "图片/y.png", kind: .images, fileID: movedTwice, minutesAgo: 2),
+            record("y.png", to: "文档/y.png", fileID: movedTwice, minutesAgo: 10),
+            record("z.zip", to: "压缩包/z.zip", kind: .archives, minutesAgo: 3),
+            record("skip.pdf", to: nil, status: .skipped, minutesAgo: 4),
+            record("t.dmg", to: nil, action: .trash, kind: nil, minutesAgo: 6),
+            record("other.pdf", to: "文档/other.pdf", minutesAgo: 1, grant: UUID()),
+            record("Folder", to: "文件夹/Folder", kind: nil, minutesAgo: 7, origin: .manual),
+        ]
+        let folders = Whereabouts.destinations(from: records, grantID: grantID)
+
+        // 顺序：类别表顺序（文档、软件、图片、音视频、压缩包…），其余按名字。
+        #expect(folders.map(\.relativePath) == ["图片", "压缩包", "文件夹"])
+        #expect(folders[0].files.map(\.displayName) == ["y.png"])
+        #expect(folders[0].kind == .images)
+        #expect(folders[2].kind == nil)
+        #expect(folders[2].autoSortedCount == 0)
+    }
+
+    // MARK: 以后
+
+    @Test("规则表：你的偏好在最前，安全箱先于扩展名，认不出的留在原地放最后")
+    func routesOrder() {
+        let rules = [
+            PreferenceRule(condition: .fileExtension("aar"), targetCategoryID: FileKind.archives.categoryID, createdAt: start),
+            PreferenceRule(condition: .fileExtension("off"), targetCategoryID: FileKind.media.categoryID, isEnabled: false, createdAt: start),
+        ]
+        let routes = Whereabouts.routes(preferenceRules: rules)
+        #expect(routes.first?.source == .preference)
+        #expect(routes.first?.folder == "压缩包")
+        #expect(routes.filter { $0.source == .preference }.count == 1)
+        #expect(routes[1].source == .sensitive)
+        #expect(routes[1].folder == "安全箱")
+        #expect(routes.last?.source == .stays)
+        #expect(routes.last?.folder == nil)
+        #expect(routes.contains { $0.folder == "文档" && $0.matches.contains(".pdf") })
+    }
+
+    // MARK: 设置
+
+    @Test("旧设置没有 showMoveToast 字段时默认开启")
+    func showMoveToastDefaultsOn() throws {
+        let legacy = #"{"contentAnalysisEnabled":false,"notificationsEnabled":false,"launchAtLoginEnabled":false,"isPaused":false,"autoSortEnabled":false,"autoSortDecided":false,"autoSortDelayMinutes":60,"notifiedFileIDs":[]}"#
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: Data(legacy.utf8))
+        #expect(decoded.showMoveToast)
+        #expect(AppSettings.default.showMoveToast)
+    }
+
+    // MARK: 端到端：自动整理后发出去向
+
+    @Test("自动整理搬动文件后，模型发出一次去向提示，内容与实际位置一致")
+    func autoSortPublishesMoveBatch() async throws {
+        let directory = try TestDirectory(name: "whereabouts-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("report.pdf", contents: "pdf", daysAgo: 0)
+        try directory.writeFile("photo.png", contents: "png", daysAgo: 0)
+        try directory.writeFile("mystery.xyz123", contents: "?", daysAgo: 0)
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+        let model = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: UnavailableClassifier(),
+            extractor: DocumentTextExtractor(),
+            settingsStore: InMemorySettingsStore(settings),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+        var published: [MoveBatch] = []
+        model.onMovesCompleted = { published.append($0) }
+
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await model.waitUntilIdle(timeout: 10)
+
+        // 还在等待期：「接下来」里能看到它们要去哪，认不出的不在里面。
+        await model.refreshAutoSortPreview()
+        let upcoming = Dictionary(uniqueKeysWithValues: model.autoSortPreview.upcoming.map { ($0.displayName, $0.kind) })
+        #expect(upcoming["report.pdf"] == .documents)
+        #expect(upcoming["photo.png"] == .images)
+        #expect(upcoming["mystery.xyz123"] == nil)
+        #expect(published.isEmpty)
+
+        await model.sortNowSkippingDelay()
+        await model.waitUntilIdle(timeout: 10)
+
+        let batch = try #require(published.last)
+        #expect(model.lastMoveBatch == batch)
+        #expect(batch.origin == .autoSort)
+        #expect(Set(batch.moves.compactMap(\.toRelativePath)) == ["文档/report.pdf", "图片/photo.png"])
+        for path in batch.moves.compactMap(\.toRelativePath) {
+            #expect(directory.exists(path))
+        }
+        #expect(Set(model.destinationFolders.map(\.relativePath)) == ["文档", "图片"])
+        #expect(directory.exists("mystery.xyz123"))
+    }
+
+    // MARK: 应用内更新
+
+    @Test("应用内更新：测试宿主、开发探针、占位公钥、未展开的变量、非 https 都不启动")
+    func updateGate() {
+        let app = URL(fileURLWithPath: "/Applications/Tidy Mac.app")
+        let good: [String: Any] = [
+            "SUFeedURL": "https://github.com/mammut001/tidy-mac/releases/latest/download/appcast.xml",
+            "SUPublicEDKey": "T+l3HfUKjJrPe23a7hfPJg5mvFJTvgAtUNBJdHybKYo=",
+        ]
+        #expect(UpdateGate.shouldStartUpdater(bundleURL: app, infoDictionary: good, isIsolated: false, isProbe: false))
+        #expect(!UpdateGate.shouldStartUpdater(bundleURL: app, infoDictionary: good, isIsolated: true, isProbe: false))
+        #expect(!UpdateGate.shouldStartUpdater(bundleURL: app, infoDictionary: good, isIsolated: false, isProbe: true))
+        #expect(!UpdateGate.shouldStartUpdater(
+            bundleURL: URL(fileURLWithPath: "/tmp/TidyMac"), infoDictionary: good, isIsolated: false, isProbe: false
+        ))
+
+        var placeholder = good
+        placeholder["SUPublicEDKey"] = UpdateGate.placeholderPublicKey
+        #expect(!UpdateGate.shouldStartUpdater(bundleURL: app, infoDictionary: placeholder, isIsolated: false, isProbe: false))
+
+        var unexpanded = good
+        unexpanded["SUPublicEDKey"] = "$(TIDYMAC_SPARKLE_PUBLIC_KEY)"
+        #expect(!UpdateGate.shouldStartUpdater(bundleURL: app, infoDictionary: unexpanded, isIsolated: false, isProbe: false))
+
+        var http = good
+        http["SUFeedURL"] = "http://example.com/appcast.xml"
+        #expect(!UpdateGate.shouldStartUpdater(bundleURL: app, infoDictionary: http, isIsolated: false, isProbe: false))
+
+        // 本测试宿主自身：一定不启动。
+        #expect(!UpdateController.shared.isActive)
+    }
+
+    @Test("版本号与上次检查时间的文案")
+    func updateFormatting() {
+        #expect(UpdateFormatting.versionString(marketing: "0.2.0", build: "2") == "0.2.0 (2)")
+        #expect(UpdateFormatting.versionString(marketing: "0.2.0", build: "0.2.0") == "0.2.0")
+        #expect(UpdateFormatting.versionString(marketing: nil, build: "2") == "—")
+        let now = Date()
+        #expect(UpdateFormatting.lastCheckDescription(date: nil, now: now) == "还没检查过")
+        #expect(UpdateFormatting.lastCheckDescription(date: now.addingTimeInterval(-30), now: now) == "刚刚")
+        #expect(UpdateFormatting.lastCheckDescription(date: now.addingTimeInterval(-600), now: now) == "10 分钟前")
+        #expect(UpdateFormatting.lastCheckDescription(date: now.addingTimeInterval(-7_200), now: now) == "2 小时前")
+    }
+}

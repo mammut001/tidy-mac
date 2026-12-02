@@ -10,6 +10,8 @@ struct ReviewItem: Identifiable, Hashable, Sendable {
     var overriddenCategoryID: String?
     /// 是否被"这次保留""稍后提醒""始终忽略"抑制。
     var suppression: DecisionKind?
+    /// 是否被标记为"不自动整理"（恢复过或从分类目录拿回，不影响手动归档）。
+    var isNoAutoSort: Bool = false
 
     var id: UUID { file.id }
 
@@ -47,11 +49,33 @@ struct ReviewComposer: Sendable {
 
     /// 某个文件当前是否应被抑制。
     func suppression(for file: FileRecord, decisions: [UserDecision]) -> DecisionKind? {
-        suppression(for: file, fileDecisions: decisions.filter { $0.fileID == file.id })
+        suppression(
+            for: file,
+            fileDecisions: decisions.filter { $0.fileID == file.id },
+            ignoredIdentities: Self.ignoredIdentities(in: decisions)
+        )
+    }
+
+    /// 所有「始终忽略」决定覆盖的文件身份。
+    ///
+    /// 「始终忽略」跟着文件走，而不是跟着某条索引记录走：文件被改名、被拿回顶层、
+    /// 恢复到原位后，索引会给它一条新记录（新 ID），但它仍是用户说过「别动」的那个文件。
+    static func ignoredIdentities(in decisions: [UserDecision]) -> Set<FileIdentity> {
+        Set(decisions.lazy.filter { $0.kind == .ignore }.map(\.fileVersion.identity))
+    }
+
+    /// 所有「不自动整理」决定覆盖的文件身份（恢复过或从分类目录拿回来的文件）。
+    static func noAutoSortIdentities(in decisions: [UserDecision]) -> Set<FileIdentity> {
+        Set(decisions.lazy.filter { $0.kind == .noAutoSort }.map(\.fileVersion.identity))
     }
 
     /// 已按文件筛好决策的版本。`compose` 先按文件分组一次，避免对每个文件都扫一遍全部决策。
-    private func suppression(for file: FileRecord, fileDecisions: [UserDecision]) -> DecisionKind? {
+    private func suppression(
+        for file: FileRecord,
+        fileDecisions: [UserDecision],
+        ignoredIdentities: Set<FileIdentity>
+    ) -> DecisionKind? {
+        if ignoredIdentities.contains(file.version.identity) { return .ignore }
         let now = clock.now
         for decision in fileDecisions {
             switch decision.kind {
@@ -67,6 +91,9 @@ struct ReviewComposer: Sendable {
             case .snooze:
                 guard decision.fileVersion.matches(file.version) else { continue }
                 if decision.isActive(at: now) { return .snooze }
+            case .noAutoSort:
+                // noAutoSort 不抑制建议展示，也不阻挡手动归档或清理。
+                continue
             }
         }
         return nil
@@ -90,6 +117,8 @@ struct ReviewComposer: Sendable {
             suggestionsByFile[suggestion.fileID, default: []].append(suggestion)
         }
         let decisionsByFile = Dictionary(grouping: decisions, by: \.fileID)
+        let ignored = Self.ignoredIdentities(in: decisions)
+        let noAutoSort = Self.noAutoSortIdentities(in: decisions)
 
         return files
             .filter { $0.grantID == grantID && $0.isPresentAtSource && !$0.isArchived }
@@ -104,7 +133,12 @@ struct ReviewComposer: Sendable {
                     suggestion: suggestion,
                     isSelected: false,
                     overriddenCategoryID: nil,
-                    suppression: suppression(for: file, fileDecisions: decisionsByFile[file.id] ?? [])
+                    suppression: suppression(
+                        for: file,
+                        fileDecisions: decisionsByFile[file.id] ?? [],
+                        ignoredIdentities: ignored
+                    ),
+                    isNoAutoSort: noAutoSort.contains(file.version.identity)
                 )
             }
             .sorted { lhs, rhs in

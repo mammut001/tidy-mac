@@ -330,7 +330,7 @@ struct PersistenceHardeningTests {
         #expect(snapshot.decisions.count == 1)
     }
 
-    @Test("旧设置缺少新字段时：自动整理保持关闭；已开启过的视为已决定；小时换算成分钟")
+    @Test("旧设置缺少新字段时：自动整理保持关闭；旧版本默认的「开启」不算选择；小时换算成分钟")
     func legacySettingsDecoding() throws {
         func decode(_ json: String) throws -> AppSettings {
             try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8))
@@ -340,9 +340,13 @@ struct PersistenceHardeningTests {
         #expect(!empty.autoSortEnabled)
         #expect(!empty.autoSortDecided)
         #expect(empty.autoSortDelayMinutes == 60)
-        // 明确开启过的用户不必再被询问一次。
+        // 旧版本默认开启、从没问过用户：那个「开启」不是用户的选择，授权后要问一次并先预览。
         let enabled = try decode(#"{"autoSortEnabled":true}"#)
-        #expect(enabled.autoSortEnabled && enabled.autoSortDecided)
+        #expect(!enabled.autoSortDecided)
+        #expect(enabled.autoSortConsentPath == nil)
+        // 明确选择过（有 autoSortDecided 字段）的保持已选择。
+        let decided = try decode(#"{"autoSortEnabled":true,"autoSortDecided":true}"#)
+        #expect(decided.autoSortEnabled && decided.autoSortDecided)
         // 旧字段是小时。
         #expect(try decode(#"{"autoSortDelayHours":24}"#).autoSortDelayMinutes == 1_440)
         // 新安装的默认值。
@@ -566,11 +570,12 @@ struct ExecutorHardeningTests {
 @MainActor
 @Suite("应用模型：同意、重复下载、恢复与调度")
 struct AppModelHardeningTests {
-    private func settings(enabled: Bool, decided: Bool = true, delay: Int = 60) -> AppSettings {
+    private func settings(enabled: Bool, decided: Bool = true, delay: Int = 60, consentPath: String? = nil) -> AppSettings {
         var value = AppSettings.default
         value.autoSortEnabled = enabled
         value.autoSortDecided = decided
         value.autoSortDelayMinutes = delay
+        value.autoSortConsentPath = consentPath
         return value
     }
 
@@ -664,7 +669,7 @@ struct AppModelHardeningTests {
         let directory = try TestDirectory(name: "redownload-\(UUID().uuidString)")
         defer { directory.cleanup() }
         try directory.writeFile("a.pdf", contents: "first", daysAgo: 30)
-        let model = makeModel(settings: settings(enabled: true))
+        let model = makeModel(settings: settings(enabled: true, consentPath: directory.root.path))
 
         await model.authorize(url: directory.root)
         model.startScan()
@@ -686,7 +691,7 @@ struct AppModelHardeningTests {
         let directory = try TestDirectory(name: "moveback-\(UUID().uuidString)")
         defer { directory.cleanup() }
         try directory.writeFile("a.pdf", contents: "mine", daysAgo: 30)
-        let model = makeModel(settings: settings(enabled: true))
+        let model = makeModel(settings: settings(enabled: true, consentPath: directory.root.path))
 
         await model.authorize(url: directory.root)
         model.startScan()
@@ -702,7 +707,8 @@ struct AppModelHardeningTests {
         #expect(directory.contents(of: "a.pdf") == "mine")
         #expect(!directory.exists("文档/a.pdf"))
         let item = model.reviewItems.first { $0.file.relativePath == "a.pdf" }
-        #expect(item?.suppression == .ignore)
+        #expect(item?.suppression == nil)
+        #expect(item?.isNoAutoSort == true)
     }
 
     @Test("在记录里恢复的文件，不会过一会儿又被自动整理搬走")
@@ -710,7 +716,7 @@ struct AppModelHardeningTests {
         let directory = try TestDirectory(name: "restore-\(UUID().uuidString)")
         defer { directory.cleanup() }
         try directory.writeFile("a.pdf", contents: "mine", daysAgo: 30)
-        let model = makeModel(settings: settings(enabled: true))
+        let model = makeModel(settings: settings(enabled: true, consentPath: directory.root.path))
 
         await model.authorize(url: directory.root)
         model.startScan()
@@ -773,7 +779,7 @@ struct AppModelHardeningTests {
         let directory = try TestDirectory(name: "storage-\(UUID().uuidString)")
         defer { directory.cleanup() }
         try directory.writeFile("report.pdf", daysAgo: 30)
-        let model = makeModel(settings: settings(enabled: true), storageIssue: "无法保存记录")
+        let model = makeModel(settings: settings(enabled: true, consentPath: directory.root.path), storageIssue: "无法保存记录")
 
         await model.authorize(url: directory.root)
         model.startScan()
@@ -818,7 +824,7 @@ struct AppModelHardeningTests {
             [.modificationDate: Date().addingTimeInterval(-300)], ofItemAtPath: directory.url("late.pdf").path
         )
         let clock = MutableDateProvider(Date())
-        let model = makeModel(settings: settings(enabled: true, delay: 10), clock: clock)
+        let model = makeModel(settings: settings(enabled: true, delay: 10, consentPath: directory.root.path), clock: clock)
 
         await model.authorize(url: directory.root)
         await model.bootstrap()
@@ -964,10 +970,11 @@ struct ScaleHardeningTests {
 @MainActor
 @Suite("真实 FSEvents 驱动自动整理")
 struct RealWatcherTests {
-    private func makeModel(watcher: FSEventsDirectoryWatcher) -> AppModel {
+    private func makeModel(watcher: FSEventsDirectoryWatcher, consentPath: String? = nil) -> AppModel {
         var settings = AppSettings.default
         settings.autoSortEnabled = true
         settings.autoSortDecided = true
+        settings.autoSortConsentPath = consentPath
         return AppModel(
             repository: InMemoryRepository(),
             access: TemporaryDirectoryAccess(),
@@ -1009,7 +1016,7 @@ struct RealWatcherTests {
     func fileDroppedIntoFolderIsSortedByTheWatcherAlone() async throws {
         let directory = try TestDirectory(name: "realwatch-\(UUID().uuidString)")
         defer { directory.cleanup() }
-        let model = makeModel(watcher: FSEventsDirectoryWatcher(latency: 0.2))
+        let model = makeModel(watcher: FSEventsDirectoryWatcher(latency: 0.2), consentPath: directory.root.path)
 
         await model.authorize(url: directory.root)
         try await Task.sleep(for: .milliseconds(800))      // 等监视真正建立
@@ -1034,7 +1041,7 @@ extension AppModelHardeningTests {
         let directory = try TestDirectory(name: "soak-\(UUID().uuidString)")
         defer { directory.cleanup() }
         let repository = InMemoryRepository()
-        let model = makeModel(settings: settings(enabled: true), repository: repository)
+        let model = makeModel(settings: settings(enabled: true, consentPath: directory.root.path), repository: repository)
         await model.authorize(url: directory.root)
 
         var expected: Set<String> = []
@@ -1145,7 +1152,17 @@ struct ReviewFindingsTests {
         await model.removeGrant()
 
         #expect(model.grant == nil)
-        #expect(await repo.snapshot().grants.isEmpty)
+        // 授权行保留路径与 ID（同一目录再次添加时沿用），但都作废、清掉书签，启动时不会被选中。
+        let grants = await repo.snapshot().grants
+        #expect(grants.count == 2)
+        #expect(grants.allSatisfy { $0.status == .removed && $0.bookmark.isEmpty })
+        let restarted = AppModel(repository: repo, access: TemporaryDirectoryAccess(),
+                                 settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
+                                 loginItems: NoopLoginItems(), notifications: SilentNotifications(),
+                                 automaticallyBootstrap: false)
+        await restarted.bootstrap()
+        await restarted.waitUntilIdle()
+        #expect(restarted.grant == nil)
     }
 
     @MainActor
@@ -1157,6 +1174,7 @@ struct ReviewFindingsTests {
         var settings = AppSettings.default
         settings.autoSortEnabled = true
         settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
         let repo = InMemoryRepository()
         let model = AppModel(repository: repo, access: TemporaryDirectoryAccess(),
                              settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
@@ -1170,7 +1188,7 @@ struct ReviewFindingsTests {
         await model.restore(candidate)
         // 恢复一返回，决策就必须已经在库里（以前是在重扫启动之后才写）。
         let decisions = await repo.snapshot().decisions
-        #expect(decisions.contains { $0.kind == .ignore && $0.fileID == candidate.record.fileID })
+        #expect(decisions.contains { $0.kind == .noAutoSort && $0.fileID == candidate.record.fileID })
         await model.waitUntilIdle()
         #expect(directory.exists("a.pdf"))
     }
@@ -1209,5 +1227,292 @@ struct ReviewFindingsTests {
         #expect(decide("private_key.key").kind == .safeBox)
         #expect(decide("id_rsa.key").kind == .safeBox)
         #expect(!decide("Quarterly Deck.key").shouldMove)
+    }
+}
+
+// MARK: - 敏感检测与私钥命名边界（Findings 7, 15）
+
+@Suite("敏感正文与私钥文件名边界")
+struct SensitiveContentAndKeyNameHardeningTests {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func makeRecord(_ name: String) -> FileRecord {
+        let version = FileVersion(
+            identity: FileIdentity(deviceID: 1, fileID: UInt64(abs(name.hashValue))),
+            size: 64,
+            modifiedAt: now.addingTimeInterval(-30 * 86_400),
+            statusChangedAt: now
+        )
+        return FileRecord(
+            id: UUID(),
+            grantID: UUID(),
+            relativePath: name,
+            displayName: name,
+            version: version,
+            contentTypeIdentifier: nil,
+            byteCount: 64,
+            firstSeenAt: now.addingTimeInterval(-30 * 86_400),
+            lastSeenAt: now,
+            archivedRelativePath: nil,
+            isPresentAtSource: true
+        )
+    }
+
+    @Test("普通论文与财务笔记中的常见词组不会触发正文敏感拦截", arguments: [
+        "task-agnostic",
+        "risk-free",
+        "multi-task-learning",
+        "desk-",
+        "disk-usage",
+        "bearer bonds",
+        "the bearer of this letter",
+    ])
+    func benignContentPhrasesAreNotSensitive(_ phrase: String) async throws {
+        let text = """
+        Quarterly Research & Finance Notes
+        In section 2 we evaluate \(phrase) representations under standard assumptions.
+        Conclusion: no credentials or keys are present in this document.
+        """
+        let detection = SensitiveContentDetector.detect(fileName: "research-note.md", content: text)
+        #expect(!detection.isSensitive, "包含 \(phrase) 的普通文本不应被判为敏感")
+
+        let directory = try TestDirectory(name: "benign-content-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("research-note.md", contents: text, daysAgo: 20)
+
+        let repository = InMemoryRepository()
+        let grant = makeGrant(for: directory)
+        try await repository.upsertGrant(grant)
+        let version = try FileInspection.version(at: directory.url("research-note.md"))
+        let record = FileRecord(
+            id: UUID(), grantID: grant.id, relativePath: "research-note.md", displayName: "research-note.md",
+            version: version, contentTypeIdentifier: nil, byteCount: version.size,
+            firstSeenAt: now.addingTimeInterval(-20 * 86_400), lastSeenAt: now,
+            archivedRelativePath: nil, isPresentAtSource: true
+        )
+        let suggestion = Suggestion(
+            fileID: record.id, fileVersion: version, kind: .needsReview,
+            source: .rule, rationale: "待确认", createdAt: now
+        )
+        try await repository.applyScanResult(grantID: grant.id, discovered: [record], vanishedFileIDs: [])
+        try await repository.saveSuggestions([suggestion])
+
+        let items = ReviewComposer().compose(
+            files: [record], suggestions: [suggestion], decisions: [], grantID: grant.id
+        )
+        let classifier = FakeClassifier()
+        classifier.defaultCategory = .research
+        let coordinator = ClassificationCoordinator(
+            repository: repository,
+            classifier: classifier,
+            extractor: DocumentTextExtractor(),
+            access: TemporaryDirectoryAccess()
+        )
+        let recorder = OutcomeRecorder()
+        _ = await coordinator.analyze(
+            candidates: items,
+            grant: grant,
+            settingsRevision: 0,
+            preferenceRevision: 0,
+            onResult: { recorder.record($0) },
+            isCancelled: { false }
+        )
+        #expect(classifier.callCount == 1)
+        #expect(recorder.successCount == 1)
+        #expect(recorder.failures.isEmpty)
+    }
+
+    @Test("真实形态的密钥、令牌与私钥头会被正文检测拦截", arguments: [
+        "OPENAI_API_KEY=sk-proj-1234567890abcdefghijklmnopqrstuvwxyzABCD1234",
+        "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0",
+        "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIFDjBABgkqhkiG9w0BBQ0wMzAbBgkqhkiG9w0BBQwwDgQI",
+        "PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: none\nComment: imported-openssh-key",
+        "aws_access_key = AKIAIOSFODNN7EXAMPLE",
+        "client_secret: \"my_super_secret_token_value_987654\"",
+        "token = ghp_1234567890abcdefghijklmnopqrstuvwxyz",
+        "token = github_pat_11AA22BB33CC44DD55EE66FF77GG",
+        "slack = xoxb-1234567890-1234567890-abcdef",
+    ])
+    func realisticSecretsAreDetectedInContent(_ secretLine: String) async throws {
+        let text = "Config dump:\n\(secretLine)\nEnd of file."
+        let detection = SensitiveContentDetector.detect(fileName: "notes.txt", content: text)
+        #expect(detection.isSensitive, "应当识别出敏感内容：\(secretLine)")
+
+        let directory = try TestDirectory(name: "secret-content-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("notes.txt", contents: text, daysAgo: 20)
+
+        let repository = InMemoryRepository()
+        let grant = makeGrant(for: directory)
+        try await repository.upsertGrant(grant)
+        let version = try FileInspection.version(at: directory.url("notes.txt"))
+        let record = FileRecord(
+            id: UUID(), grantID: grant.id, relativePath: "notes.txt", displayName: "notes.txt",
+            version: version, contentTypeIdentifier: nil, byteCount: version.size,
+            firstSeenAt: now.addingTimeInterval(-20 * 86_400), lastSeenAt: now,
+            archivedRelativePath: nil, isPresentAtSource: true
+        )
+        let suggestion = Suggestion(
+            fileID: record.id, fileVersion: version, kind: .needsReview,
+            source: .rule, rationale: "待确认", createdAt: now
+        )
+        try await repository.applyScanResult(grantID: grant.id, discovered: [record], vanishedFileIDs: [])
+        try await repository.saveSuggestions([suggestion])
+
+        let items = ReviewComposer().compose(
+            files: [record], suggestions: [suggestion], decisions: [], grantID: grant.id
+        )
+        let classifier = FakeClassifier()
+        let coordinator = ClassificationCoordinator(
+            repository: repository,
+            classifier: classifier,
+            extractor: DocumentTextExtractor(),
+            access: TemporaryDirectoryAccess()
+        )
+        let recorder = OutcomeRecorder()
+        _ = await coordinator.analyze(
+            candidates: items,
+            grant: grant,
+            settingsRevision: 0,
+            preferenceRevision: 0,
+            onResult: { recorder.record($0) },
+            isCancelled: { false }
+        )
+        #expect(classifier.callCount == 0)
+        #expect(recorder.failure(forName: "notes.txt") == .sensitiveContent)
+    }
+
+    @Test("带附加词或非常规扩展名的私钥文件名：不归入文档、留在原地，且不送给模型", arguments: [
+        "my_private_key.txt",
+        "id_rsa_github.txt",
+        "ssh-key-backup.txt",
+        "server private key.txt",
+        "private_key copy.txt",
+        "private_key.json",
+        "privatekey.asc",
+        "private-key.asc",
+        "privatekey.p8",
+    ])
+    func heldPrivateKeyNamesAreNotSortedToDocumentsAndBlockedFromModel(_ name: String) async throws {
+        #expect(FileKindClassifier.kind(forFileName: name) != .documents)
+        #expect(FileKindClassifier.kind(forFileName: name) == .unsorted)
+        #expect(SensitiveContentDetector.shouldBlockModelSubmission(fileName: name))
+
+        let sorter = AutoSorter(clock: MutableDateProvider(now))
+        let decision = sorter.evaluate(
+            files: [makeRecord(name)],
+            decisions: [],
+            preferenceRules: [],
+            autoSortEnabled: true
+        )[0]
+        #expect(decision.kind != .documents)
+        #expect(decision.kind == .unsorted)
+        #expect(!decision.shouldMove)
+
+        let directory = try TestDirectory(name: "keyname-hold-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile(name, contents: "custom key material without standard PEM header", daysAgo: 20)
+
+        let repository = InMemoryRepository()
+        let grant = makeGrant(for: directory)
+        try await repository.upsertGrant(grant)
+        let version = try FileInspection.version(at: directory.url(name))
+        let record = FileRecord(
+            id: UUID(), grantID: grant.id, relativePath: name, displayName: name,
+            version: version, contentTypeIdentifier: nil, byteCount: version.size,
+            firstSeenAt: now.addingTimeInterval(-20 * 86_400), lastSeenAt: now,
+            archivedRelativePath: nil, isPresentAtSource: true
+        )
+        let suggestion = Suggestion(
+            fileID: record.id, fileVersion: version, kind: .needsReview,
+            source: .rule, rationale: "待确认", createdAt: now
+        )
+        try await repository.applyScanResult(grantID: grant.id, discovered: [record], vanishedFileIDs: [])
+        try await repository.saveSuggestions([suggestion])
+
+        let items = ReviewComposer().compose(
+            files: [record], suggestions: [suggestion], decisions: [], grantID: grant.id
+        )
+        let classifier = FakeClassifier()
+        let extractor = FakeExtractor()
+        extractor.supportedExtensions = ["txt", "md", "pdf", "json", "asc", "p8"]
+        let coordinator = ClassificationCoordinator(
+            repository: repository,
+            classifier: classifier,
+            extractor: extractor,
+            access: TemporaryDirectoryAccess()
+        )
+        let recorder = OutcomeRecorder()
+        _ = await coordinator.analyze(
+            candidates: items,
+            grant: grant,
+            settingsRevision: 0,
+            preferenceRevision: 0,
+            onResult: { recorder.record($0) },
+            isCancelled: { false }
+        )
+        #expect(extractor.callCount == 0)
+        #expect(classifier.callCount == 0)
+        #expect(recorder.failure(forName: name) == .sensitiveContent)
+    }
+
+    @MainActor
+    @Test("自动整理端到端：已知私钥进安全箱，带附加词私钥留在原地，含 key 子串的普通文档进文档")
+    func keyNamesAndOrdinaryDocumentsInAutoSort() async throws {
+        let directory = try TestDirectory(name: "keyname-e2e-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        let heldKeyNames = [
+            "my_private_key.txt",
+            "id_rsa_github.txt",
+            "ssh-key-backup.txt",
+            "server private key.txt",
+            "private_key copy.txt",
+            "private_key.json",
+            "privatekey.asc",
+            "private-key.asc",
+            "privatekey.p8",
+        ]
+        let safeBoxNames = ["id_rsa", "id_ed25519", "server.pem"]
+        let ordinaryDocNames = ["keynote-tips.pdf", "monkey.txt", "keyboard.txt"]
+
+        for name in heldKeyNames + safeBoxNames + ordinaryDocNames {
+            try directory.writeFile(name, contents: "ordinary text", daysAgo: 30)
+        }
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+
+        let model = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: UnavailableClassifier(),
+            extractor: DocumentTextExtractor(),
+            settingsStore: InMemorySettingsStore(settings),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await model.waitUntilIdle()
+
+        for name in safeBoxNames {
+            #expect(directory.exists("安全箱/\(name)"), "\(name) 应移入安全箱")
+            #expect(!directory.exists(name))
+        }
+        for name in heldKeyNames {
+            #expect(directory.exists(name), "\(name) 应留在顶层原地")
+            #expect(!directory.exists("文档/\(name)"), "\(name) 不应被移入文档")
+        }
+        for name in ordinaryDocNames {
+            #expect(directory.exists("文档/\(name)"), "\(name) 应归入文档")
+            #expect(!directory.exists(name))
+        }
     }
 }

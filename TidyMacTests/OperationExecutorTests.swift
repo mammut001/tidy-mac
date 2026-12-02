@@ -450,6 +450,45 @@ struct OperationExecutorTests {
         }
     }
 
+    /// 移到废纸篓总是被系统拒绝（例如文件被锁定、所在卷没有废纸篓），文件不动。
+    private struct TrashRejectingMutator: FileSystemMutating {
+        let base = POSIXFileSystemMutator()
+        func moveWithoutOverwrite(from: URL, to: URL) throws { try base.moveWithoutOverwrite(from: from, to: to) }
+        func moveToTrash(_ url: URL) throws -> URL { throw FileSystemMutationError.trashUnavailable }
+        func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+    }
+
+    @Test("C7 移到废纸篓被拒绝、文件仍在原处时记为失败，不留下永远待核对的条目")
+    func rejectedTrashWithFileInPlaceIsAFailure() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("locked.txt", contents: "keep")
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(
+            repository: repository,
+            mutator: TrashRejectingMutator(),
+            access: TemporaryDirectoryAccess()
+        )
+        let item = OperationItem(
+            fileID: UUID(),
+            sourceRelativePath: name,
+            targetRelativePath: nil,
+            expectedVersion: try FileInspection.version(at: directory.url(name))
+        )
+
+        let outcome = try await executor.execute(
+            plan: makePlan(directory: directory, items: [item], action: .trash, categoryID: nil),
+            grant: makeGrant(for: directory)
+        )
+
+        #expect(directory.contents(of: name) == "keep")
+        #expect(outcome.plan.items[0].status == .failed)
+        #expect(outcome.plan.pendingReconciliationCount == 0)
+        let record = await repository.snapshot().records.first
+        #expect(record?.status == .failed)
+    }
+
     // MARK: 归档目录创建
 
     @Test("M3 归档目录只在确认后创建，且类别目录正确")
@@ -469,5 +508,215 @@ struct OperationExecutorTests {
 
         #expect(directory.exists("已归档/票据/\(name)"))
         #expect(!directory.exists(name))
+    }
+
+    // MARK: 审查发现 13（废纸篓恢复边界）
+
+    @Test("F13 废纸篓书签解析到 .Trash 之外时，不提供恢复且执行器不移动文件")
+    func trashRestoreRejectsBookmarkResolvedOutsideTrash() async throws {
+        let root = try TestDirectory()
+        defer { root.cleanup() }
+        let outside = try TestDirectory()
+        defer { outside.cleanup() }
+
+        // 先在 .Trash 目录内创建文件并生成书签，模拟真实移入废纸篓。
+        let trashDir = outside.url(".Trash")
+        try FileManager.default.createDirectory(at: trashDir, withIntermediateDirectories: true)
+        let trashURL = trashDir.appendingPathComponent("invoice.pdf")
+        try "tax-return".data(using: .utf8)?.write(to: trashURL)
+        let originalVersion = try FileInspection.version(at: trashURL)
+        let bookmark = try trashURL.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        )
+
+        // 模拟用户已经把文件从废纸篓拖到别的目录（同一 inode，书签会跟随到新位置）。
+        let userPlacedDir = outside.url("Documents/Taxes")
+        try FileManager.default.createDirectory(at: userPlacedDir, withIntermediateDirectories: true)
+        let userPlacedURL = userPlacedDir.appendingPathComponent("invoice.pdf")
+        try FileManager.default.moveItem(at: trashURL, to: userPlacedURL)
+
+        let repository = InMemoryRepository()
+        let grant = makeGrant(for: root)
+        try await repository.upsertGrant(grant)
+        let record = OperationRecord(
+            planID: UUID(),
+            itemID: UUID(),
+            fileID: UUID(),
+            grantID: grant.id,
+            action: .trash,
+            originalRelativePath: "invoice.pdf",
+            originalDisplayName: "invoice.pdf",
+            resultingRelativePath: nil,
+            resultingTrashPath: trashURL.path,
+            trashBookmark: bookmark,
+            versionBefore: originalVersion,
+            versionAfter: originalVersion,
+            categoryID: nil,
+            status: .succeeded,
+            issue: nil,
+            recordedAt: Date()
+        )
+        try await repository.appendRecord(record)
+
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let service = RestoreService(repository: repository, access: TemporaryDirectoryAccess(), executor: executor)
+
+        let candidate = try #require(await service.restoreCandidates().first)
+        #expect(candidate.availability == .unavailable(reason: "文件已不在废纸篓中"))
+
+        // 即使直接向执行器提交恢复计划，也必须跳过，不能把用户放好的文件搬回授权目录。
+        let restorePlan = OperationPlan(
+            grantID: grant.id,
+            action: .restoreFromTrash,
+            targetCategoryID: nil,
+            restoresRecordID: record.id,
+            items: [OperationItem(
+                fileID: record.fileID,
+                sourceRelativePath: trashURL.path,
+                targetRelativePath: "invoice.pdf",
+                expectedVersion: originalVersion,
+                trashBookmark: bookmark
+            )],
+            status: .confirmed,
+            createdAt: Date(),
+            confirmedAt: Date()
+        )
+        let outcome = try await executor.execute(plan: restorePlan, grant: grant)
+        #expect(outcome.plan.items.first?.status == .skipped)
+        #expect(outcome.plan.items.first?.issue == .sourceMissing)
+        #expect(!root.exists("invoice.pdf"))
+        #expect(FileManager.default.fileExists(atPath: userPlacedURL.path))
+    }
+
+    @Test("F13 isInsideTrash 判断路径是否位于 .Trash 或 .Trashes 目录内")
+    func isInsideTrashChecksPathComponents() {
+        #expect(RestoreService.isInsideTrash(URL(fileURLWithPath: "/Users/alice/.Trash/report.pdf")))
+        #expect(RestoreService.isInsideTrash(URL(fileURLWithPath: "/Users/alice/.Trash/subfolder/report.pdf")))
+        #expect(RestoreService.isInsideTrash(URL(fileURLWithPath: "/Volumes/External/.Trashes/501/report.pdf")))
+        #expect(FileIdentityCheck.isInsideTrash(URL(fileURLWithPath: "/private/tmp/test/.Trash/a.txt")))
+
+        #expect(!RestoreService.isInsideTrash(URL(fileURLWithPath: "/Users/alice/Downloads/report.pdf")))
+        #expect(!RestoreService.isInsideTrash(URL(fileURLWithPath: "/Users/alice/Documents/Taxes/invoice.pdf")))
+        #expect(!RestoreService.isInsideTrash(URL(fileURLWithPath: "/Users/alice/.Trash")))
+        #expect(!RestoreService.isInsideTrash(URL(fileURLWithPath: "/Users/alice/.Trash/../Documents/report.pdf")))
+        #expect(!RestoreService.isInsideTrash(URL(fileURLWithPath: "/Users/alice/.TrashCan/report.pdf")))
+    }
+
+    @Test("手动归档文件夹：移入「文件夹/」保留内部文件、同名冲突跳过、拒绝符号链接和 autoSort、支持恢复与旧 JSON 兼容解码")
+    func manualFolderArchiveRestoreAndSafety() async throws {
+        let directory = try TestDirectory(name: "folder-ops-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        try FileManager.default.createDirectory(at: directory.url("SYS5170_peer_reviews"), withIntermediateDirectories: true)
+        try directory.writeFile("SYS5170_peer_reviews/review.docx", contents: "peer-review-data")
+
+        let repository = InMemoryRepository()
+        let model = await MainActor.run {
+            AppModel(
+                repository: repository,
+                access: TemporaryDirectoryAccess(),
+                thresholds: .default,
+                classifier: FakeClassifier(),
+                extractor: FakeExtractor(),
+                settingsStore: InMemorySettingsStore(),
+                watcher: ManualDirectoryWatcher(),
+                loginItems: FakeLoginItemManager(),
+                notifications: FakeNotificationDeliverer(),
+                automaticallyBootstrap: false
+            )
+        }
+        await model.authorize(url: directory.root)
+        await MainActor.run { model.startScan() }
+        await model.waitUntilIdle(timeout: 10)
+
+        let folder = try #require(await MainActor.run { model.topLevelFolders.first { $0.displayName == "SYS5170_peer_reviews" } })
+        let plan = try await MainActor.run {
+            try model.makeFolderPlan(action: .archive, folderIDs: [folder.id])
+        }
+        #expect(plan.origin == .manual)
+        #expect(plan.items.first?.isDirectory == true)
+
+        let outcome = await model.execute(plan)
+        await model.waitUntilIdle(timeout: 10)
+        #expect(outcome?.plan.succeededCount == 1)
+        #expect(!directory.exists("SYS5170_peer_reviews"))
+        #expect(directory.contents(of: "文件夹/SYS5170_peer_reviews/review.docx") == "peer-review-data")
+
+        // 恢复回顶层，内容完整，且重复恢复被阻止
+        let candidate = try #require(await MainActor.run {
+            model.restoreCandidates.first { $0.displayName == "SYS5170_peer_reviews" }
+        })
+        #expect(candidate.availability == .available)
+        await model.restore(candidate)
+        await model.waitUntilIdle(timeout: 10)
+        #expect(directory.contents(of: "SYS5170_peer_reviews/review.docx") == "peer-review-data")
+        #expect(!directory.exists("文件夹/SYS5170_peer_reviews"))
+
+        let afterRestore = try #require(await MainActor.run {
+            model.restoreCandidates.first { $0.record.id == candidate.record.id }
+        })
+        #expect(afterRestore.availability == .unavailable(reason: "这份文件已经恢复过"))
+
+        // 同名目标已存在时跳过不覆盖
+        try FileManager.default.createDirectory(at: directory.url("文件夹/SYS5170_peer_reviews"), withIntermediateDirectories: true)
+        try directory.writeFile("文件夹/SYS5170_peer_reviews/existing.txt", contents: "existing")
+        let conflictFolder = try #require(await MainActor.run {
+            model.topLevelFolders.first { $0.displayName == "SYS5170_peer_reviews" }
+        })
+        let conflictPlan = try await MainActor.run {
+            try model.makeFolderPlan(action: .archive, folderIDs: [conflictFolder.id])
+        }
+        let conflictOutcome = await model.execute(conflictPlan)
+        await model.waitUntilIdle(timeout: 10)
+        #expect(conflictOutcome?.plan.items.first?.status == .skipped)
+        #expect(conflictOutcome?.plan.items.first?.issue == .targetExists)
+        #expect(directory.contents(of: "文件夹/SYS5170_peer_reviews/existing.txt") == "existing")
+        #expect(directory.contents(of: "SYS5170_peer_reviews/review.docx") == "peer-review-data")
+
+        // 自动整理来源的计划绝不允许移动文件夹
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let grant = makeGrant(for: directory)
+        let folderVersion = try FileInspection.version(at: directory.url("SYS5170_peer_reviews"))
+        let autoSortDirPlan = OperationPlan(
+            grantID: grant.id,
+            action: .archive,
+            targetCategoryID: FolderArchive.categoryID,
+            items: [OperationItem(
+                fileID: UUID(),
+                sourceRelativePath: "SYS5170_peer_reviews",
+                targetRelativePath: "文件夹/SYS5170_peer_reviews",
+                expectedVersion: folderVersion,
+                isDirectory: true
+            )],
+            status: .confirmed,
+            createdAt: Date(),
+            confirmedAt: Date(),
+            origin: .autoSort,
+            collisionPolicy: .appendSuffix
+        )
+        let autoOutcome = try await executor.execute(plan: autoSortDirPlan, grant: grant)
+        #expect(autoOutcome.plan.items.first?.status == .skipped)
+        #expect(autoOutcome.plan.items.first?.issue == .notRegularFile)
+
+        // 旧 JSON 不含 isDirectory 字段时默认解码为 false
+        let legacyVersion = FileVersion(
+            identity: FileIdentity(deviceID: 1, fileID: 2),
+            size: 10,
+            modifiedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            statusChangedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        )
+        let encodedItem = try JSONEncoder().encode(OperationItem(
+            fileID: UUID(),
+            sourceRelativePath: "a.txt",
+            targetRelativePath: "文档/a.txt",
+            expectedVersion: legacyVersion
+        ))
+        var itemDict = try #require(try JSONSerialization.jsonObject(with: encodedItem) as? [String: Any])
+        itemDict.removeValue(forKey: "isDirectory")
+        let legacyItemData = try JSONSerialization.data(withJSONObject: itemDict)
+        let decodedItem = try JSONDecoder().decode(OperationItem.self, from: legacyItemData)
+        #expect(decodedItem.isDirectory == false)
     }
 }
