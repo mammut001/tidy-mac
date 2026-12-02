@@ -34,6 +34,7 @@ struct MenuBarPanel: View {
                     }
                     .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
                     autoSortSection
+                    cleanupHint
                     recentActivitySection
                 }
                 .tidyAnimation(value: phase)
@@ -46,6 +47,8 @@ struct MenuBarPanel: View {
         }
         .frame(width: 360)
         .tidyAppearance()
+        .tidyAnimation(value: model.cleanupSummary?.count)
+        .task { await model.refreshCleanupSummaryIfStale() }
     }
 
     /// 面板主体处于哪个阶段：切换时整块滑入，而不是瞬间换掉。
@@ -462,6 +465,35 @@ struct MenuBarPanel: View {
             .map { "\($0.key) \($0.value)" }
             .joined(separator: String(localized: "、", comment: "list separator"))
         return detail.isEmpty ? "" : String(localized: "（\(detail)）", comment: "parenthesized per-category counts after the last sort summary")
+    }
+
+    // MARK: 清理提示
+
+    /// 有理由充分、默认会勾选的可清理文件时，显示一行入口。
+    @ViewBuilder private var cleanupHint: some View {
+        if let summary = model.cleanupSummary {
+            Button {
+                openWindow(id: WindowID.cleanup)
+                NSApp.activate(ignoringOtherApps: true)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "wand.and.sparkles")
+                        .foregroundStyle(.tint)
+                    Text("可清理 \(summary.count) 个文件 · \(FileInspection.formatBytes(summary.size))")
+                        .font(.caption)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(TidyActivityButtonStyle())
+            .help("重复的副本、已装好的安装包、已解压的压缩包等，确认后移到废纸篓")
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+            .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
+        }
     }
 
     // MARK: 最近整理

@@ -9444,6 +9444,88 @@
         }
       }
     },
+    "可清理 %lld 个文件 · %@": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld file to clean up · %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld files to clean up · %@"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld fichier à nettoyer · %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld fichiers à nettoyer · %@"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "साफ़ करने लायक %lld फ़ाइल · %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "साफ़ करने लायक %lld फ़ाइलें · %@"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理できるファイル %lld 個 · %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리할 수 있는 파일 %lld개 · %@"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "可清理 %lld 个文件 · %@"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "可能含敏感信息": {
       "localizations": {
         "en": {
@@ -30092,6 +30174,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "重复的副本"
+          }
+        }
+      }
+    },
+    "重复的副本、已装好的安装包、已解压的压缩包等，确认后移到废纸篓": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicate copies, installed installers, extracted archives and more; moved to the Trash after you confirm"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copies en double, programmes d'installation déjà installés, archives extraites, etc. ; mis à la Corbeille après confirmation"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डुप्लिकेट कॉपियाँ, इंस्टॉल हो चुके इंस्टॉलर, निकाले जा चुके आर्काइव वगैरह; पुष्टि के बाद ट्रैश में ले जाए जाते हैं"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重複したコピー、インストール済みのインストーラ、展開済みの圧縮ファイルなど。確認後にゴミ箱へ移動します"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중복 사본, 이미 설치한 설치 파일, 압축을 푼 압축 파일 등을 확인 후 휴지통으로 옮깁니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重复的副本、已装好的安装包、已解压的压缩包等，确认后移到废纸篓"
           }
         }
       }
