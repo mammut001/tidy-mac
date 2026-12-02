@@ -100,9 +100,13 @@ struct TidySidebarRow: View {
     var count: Int? = nil
     let isSelected: Bool
     let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button(action: action) {
+        // 切换分区时选中底色淡入淡出、右侧内容跟着过渡（内容侧用 `.id` + transition 接住这次动画）。
+        Button {
+            withAnimation(TidyMotion.animation(reduceMotion: reduceMotion)) { action() }
+        } label: {
             HStack(spacing: 10) {
                 Image(systemName: systemImage)
                     .font(.system(size: 15))
@@ -116,6 +120,7 @@ struct TidySidebarRow: View {
                 if let count {
                     Text("\(count)")
                         .font(.caption.monospacedDigit())
+                        .tidyNumeric(count)
                         .foregroundStyle(isSelected ? TidyPalette.accent : .secondary)
                 }
             }
@@ -159,5 +164,88 @@ struct TidyActivityButtonStyle: ButtonStyle {
                 .onHover { isHovered = $0 }
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
         }
+    }
+}
+
+// MARK: - 动效
+
+/// 全应用统一的动效节奏。
+///
+/// 原则：动画只用来说明「什么变了、东西去了哪」，不做装饰；
+/// 打开「减少动态效果」时一律退化成短暂的淡入淡出，不做位移、缩放和弹跳。
+enum TidyMotion {
+    /// 状态切换、列表增删：快而不弹。
+    static let snappy = Animation.spring(response: 0.34, dampingFraction: 0.86)
+    /// 数字变化、轻微强调。
+    static let gentle = Animation.easeInOut(duration: 0.22)
+    /// 减少动态效果时的替代：只做透明度变化。
+    static let reduced = Animation.easeOut(duration: 0.12)
+
+    static func animation(_ base: Animation = snappy, reduceMotion: Bool) -> Animation {
+        reduceMotion ? reduced : base
+    }
+
+    /// 内容从上方滑入（新状态、新提醒）；减少动态效果时只淡入。
+    static func slideIn(reduceMotion: Bool, edge: Edge = .top) -> AnyTransition {
+        reduceMotion ? .opacity : .move(edge: edge).combined(with: .opacity)
+    }
+
+    /// 列表里的一行出现／消失：插入时从上方轻推进来，移除时缩小淡出。
+    static func row(reduceMotion: Bool) -> AnyTransition {
+        reduceMotion
+            ? .opacity
+            : .asymmetric(
+                insertion: .push(from: .top).combined(with: .opacity),
+                removal: .scale(scale: 0.96, anchor: .leading).combined(with: .opacity)
+            )
+    }
+
+    /// 测试与离屏渲染时直接给出最终状态，避免快照拍到半透明的中间帧。
+    static var skipsEntrance: Bool { RuntimeEnvironment.isIsolated }
+}
+
+extension View {
+    /// 跟随 `value` 变化的动画，自动遵守「减少动态效果」。
+    func tidyAnimation<V: Equatable>(_ base: Animation = TidyMotion.snappy, value: V) -> some View {
+        modifier(TidyAnimationModifier(base: base, value: value))
+    }
+
+    /// 首次出现时按序淡入上浮：第 `index` 个延后一点，形成从上到下依次展开的节奏。
+    func tidyEntrance(index: Int = 0) -> some View {
+        modifier(TidyEntranceModifier(index: index))
+    }
+
+    /// 数字变化时逐位滚动，而不是整块闪变。
+    func tidyNumeric<V: Equatable>(_ value: V) -> some View {
+        contentTransition(.numericText()).tidyAnimation(TidyMotion.gentle, value: value)
+    }
+}
+
+private struct TidyAnimationModifier<V: Equatable>: ViewModifier {
+    let base: Animation
+    let value: V
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.animation(TidyMotion.animation(base, reduceMotion: reduceMotion), value: value)
+    }
+}
+
+private struct TidyEntranceModifier: ViewModifier {
+    let index: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = TidyMotion.skipsEntrance
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : 8)
+            .onAppear {
+                guard !shown else { return }
+                let delay = Double(min(index, 10)) * 0.04
+                withAnimation(TidyMotion.animation(reduceMotion: reduceMotion).delay(delay)) {
+                    shown = true
+                }
+            }
     }
 }

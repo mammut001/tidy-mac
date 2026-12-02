@@ -145,6 +145,35 @@ struct SnapshotTests {
         render(MenuBarPanel().environment(model), name: "panel-4-paused", width: 360)
     }
 
+    @Test("执行结果：先演示去向，再列明细")
+    func resultSheet() {
+        let now = Date()
+        let version = FileVersion(identity: FileIdentity(deviceID: 1, fileID: 1), size: 1, modifiedAt: now, statusChangedAt: now)
+        func item(_ name: String, status: ItemStatus, issue: OperationIssue? = nil) -> OperationItem {
+            var item = OperationItem(fileID: UUID(), sourceRelativePath: name, targetRelativePath: "文档/\(name)", expectedVersion: version)
+            item.status = status
+            item.issue = issue
+            if status == .succeeded { item.actualRelativePath = "文档/\(name)" }
+            return item
+        }
+        let plan = OperationPlan(
+            grantID: UUID(),
+            action: .archive,
+            targetCategoryID: FileKind.documents.categoryID,
+            items: [
+                item("季度报告.pdf", status: .succeeded),
+                item("发票-十月.pdf", status: .succeeded),
+                item("会议纪要.docx", status: .skipped, issue: .sourceChanged),
+            ],
+            status: .confirmed,
+            createdAt: now,
+            confirmedAt: now
+        )
+        let outcome = ExecutionOutcome(plan: plan, abortedByLoggingFailure: false, stoppedByUser: false)
+        render(ResultSheet(outcome: outcome, rootName: "下载") {}, name: "result-sheet", width: 520)
+        render(ResultSheet(outcome: outcome, rootName: "下载") {}, name: "result-sheet-dark", width: 520, dark: true)
+    }
+
     @Test("使用说明")
     func gettingStarted() {
         render(GettingStartedView(), name: "help", width: 580, height: 900)

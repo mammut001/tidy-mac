@@ -68,9 +68,12 @@ struct HistoryWindow: View {
                 badge: "\(model.records.count) 条记录"
             )
             Divider()
-            if let banner = model.banner {
-                BannerView(banner: banner) { model.banner = nil }
+            VStack(spacing: 0) {
+                if let banner = model.banner {
+                    BannerView(banner: banner) { model.banner = nil }
+                }
             }
+            .tidyAnimation(value: model.banner)
 
             if model.records.isEmpty {
                 ContentUnavailableView(

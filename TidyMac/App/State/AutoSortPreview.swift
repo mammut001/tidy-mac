@@ -49,3 +49,41 @@ struct AutoSortPreview: Equatable, Sendable {
             .joined(separator: "、")
     }
 }
+
+extension AutoSortPreview {
+    /// 把自动整理器对每个文件的判断汇总成预览：现在走、等时间、不会动。
+    /// 纯函数，AppModel 只负责取快照并调用自动整理器。
+    init(decisions: [AutoSortDecision]) {
+        var movable: [FileKind: Int] = [:]
+        var waiting = 0
+        var next: Date?
+        var held = 0
+        var statuses: [UUID: FileStatus] = [:]
+        var upcoming: [UpcomingMove] = []
+        for decision in decisions {
+            if decision.shouldMove {
+                movable[decision.kind, default: 0] += 1
+                statuses[decision.fileID] = .movesNow(decision.kind)
+                upcoming.append(.init(id: decision.fileID, displayName: decision.displayName, kind: decision.kind, eta: nil))
+            } else if let until = decision.waitUntil {
+                waiting += 1
+                next = min(next ?? until, until)
+                statuses[decision.fileID] = .waiting(until: until)
+                if decision.kind.isAutoMovable {
+                    upcoming.append(.init(id: decision.fileID, displayName: decision.displayName, kind: decision.kind, eta: until))
+                }
+            } else {
+                held += 1
+                statuses[decision.fileID] = .heldBack(reason: decision.reason)
+            }
+        }
+        self.init(
+            movableNow: movable,
+            waitingCount: waiting,
+            nextEligibleAt: next,
+            heldBackCount: held,
+            fileStatus: statuses,
+            upcoming: upcoming.sorted { ($0.eta ?? .distantPast) < ($1.eta ?? .distantPast) }
+        )
+    }
+}

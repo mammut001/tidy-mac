@@ -11,6 +11,7 @@ struct MenuBarPanel: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var updates = UpdateController.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 面板最多展示的最近整理条数。超出部分去「整理记录」看。
     private static let recentLimit = MenuBarActivity.limit
@@ -22,16 +23,21 @@ struct MenuBarPanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     updateReminder
-                    if model.grant == nil {
-                        needsAuthorization
-                    } else if model.isScanning {
-                        scanningState
-                    } else {
-                        statusRows
+                    Group {
+                        if model.grant == nil {
+                            needsAuthorization
+                        } else if model.isScanning {
+                            scanningState
+                        } else {
+                            statusRows
+                        }
                     }
+                    .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
                     autoSortSection
                     recentActivitySection
                 }
+                .tidyAnimation(value: phase)
+                .tidyAnimation(value: updates.pendingUpdateVersion)
             }
             .frame(height: 350)
             .scrollIndicators(.automatic)
@@ -42,12 +48,21 @@ struct MenuBarPanel: View {
         .tidyAppearance()
     }
 
+    /// 面板主体处于哪个阶段：切换时整块滑入，而不是瞬间换掉。
+    private var phase: Int {
+        if model.grant == nil { return 0 }
+        return model.isScanning ? 1 : 2
+    }
+
     // MARK: 头部
 
     private var header: some View {
         let iconState = MenuBarIconState.from(model)
         return HStack(spacing: 8) {
             TidyIconTile(systemImage: "tray.and.arrow.down.fill", size: 32)
+                // 刚搬完一批文件时托盘轻轻一跳；扫描或整理进行中时缓慢呼吸。
+                .symbolEffect(.bounce, value: model.lastMoveBatch?.id)
+                .symbolEffect(.pulse, isActive: model.isScanning || model.isExecuting)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Tidy Mac")
                     .font(.system(size: 15, weight: .semibold, design: .rounded))
@@ -113,7 +128,9 @@ struct MenuBarPanel: View {
             .help("打开更新窗口，看更新内容后再决定是否安装")
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
+            .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
             Divider()
+                .transition(.opacity)
         }
     }
 
@@ -152,6 +169,7 @@ struct MenuBarPanel: View {
                     .controlSize(.small)
                 Text(model.scanProgress > 0 ? "已发现 \(model.scanProgress) 个文件" : "正在读取目录…")
                     .font(.callout)
+                    .tidyNumeric(model.scanProgress)
             }
 
             Button("取消") {
@@ -192,12 +210,14 @@ struct MenuBarPanel: View {
                     Text("\(overview.reviewable)")
                         .font(.system(size: 32, weight: .semibold, design: .rounded))
                         .monospacedDigit()
+                        .tidyNumeric(overview.reviewable)
                     Text("个下载项可以检查")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
             } else {
                 Label("暂时没有需要处理的项目", systemImage: "checkmark.circle")
+                    .symbolEffect(.bounce, value: model.records.first?.id)
                     .font(.callout.weight(.medium))
                     .foregroundStyle(TidyPalette.accent)
                     .padding(.vertical, 6)
@@ -334,8 +354,13 @@ struct MenuBarPanel: View {
                 }
                 .buttonStyle(.plain)
                 .help("接下来会被自动整理的文件和它的去处")
+                // 「下一个」换人时，旧的向左让位、新的从右边推进来。
+                .id(next.id)
+                .transition(reduceMotion ? .opacity : .push(from: .trailing))
             }
         }
+        .tidyAnimation(value: model.autoSortPreview.upcoming.first?.id)
+        .tidyAnimation(value: model.isAutoSortActive)
         .tidyCard(padding: 12)
         .padding(.horizontal, 12)
         .padding(.bottom, 12)
@@ -449,8 +474,10 @@ struct MenuBarPanel: View {
                 VStack(spacing: 0) {
                     ForEach(recentRows) { row in
                         recentRow(row)
+                            .transition(TidyMotion.row(reduceMotion: reduceMotion))
                     }
                 }
+                .tidyAnimation(value: recentRows.map(\.id))
             }
         }
         .padding(.horizontal, 16)

@@ -196,7 +196,7 @@ struct ReviewWindow: View {
         }
         .sheet(isPresented: $showingResult) {
             if let outcome = lastOutcome {
-                ResultSheet(outcome: outcome) {
+                ResultSheet(outcome: outcome, rootName: model.rootDisplayName) {
                     showingResult = false
                     selection.removeAll()
                     selectedFolderIDs.removeAll()
@@ -303,11 +303,14 @@ struct ReviewWindow: View {
                 Label(issue, systemImage: "externaldrive.badge.exclamationmark")
                     .font(.callout).foregroundStyle(.red).padding(12)
             }
-            if let banner = model.banner {
-                BannerView(banner: banner) {
-                    model.banner = nil
+            VStack(spacing: 0) {
+                if let banner = model.banner {
+                    BannerView(banner: banner) {
+                        model.banner = nil
+                    }
                 }
             }
+            .tidyAnimation(value: model.banner)
 
             analysisStatusBar
             dueItemsBar
@@ -541,6 +544,8 @@ struct ReviewWindow: View {
         }
         .listStyle(.inset)
         .scrollContentBackground(.hidden)
+        // 处理掉的文件从列表里滑走、剩下的补位，而不是整张表瞬间重排。
+        .tidyAnimation(value: visibleItems.map(\.id))
         .onChange(of: focusedItemID) { _, _ in refreshPreview() }
     }
 
@@ -1489,12 +1494,31 @@ private struct FolderRow: View {
 
 struct ResultSheet: View {
     let outcome: ExecutionOutcome
+    var rootName: String = "下载"
     let onClose: () -> Void
+
+    /// 这次成功搬动的文件：结果页先演一遍「飞去了哪」，再列明细。
+    private var batch: MoveBatch? {
+        MoveBatch.from(plans: [outcome.plan], origin: .manual, rootName: rootName)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(summary)
-                .font(.headline)
+            HStack(spacing: 10) {
+                Image(systemName: headerSymbol)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(headerColor)
+                    .symbolEffect(.bounce, options: .nonRepeating, value: outcome.plan.id)
+                    .symbolRenderingMode(.hierarchical)
+                Text(summary)
+                    .font(.headline)
+            }
+
+            if let batch, outcome.plan.action == .archive {
+                MoveFlightView(batch: batch)
+                    .frame(height: 96)
+                    .tidyCard(padding: 8)
+            }
 
             if outcome.abortedByLoggingFailure {
                 Label("记录写入失败，已停止后续操作。", systemImage: "exclamationmark.triangle.fill")
@@ -1504,7 +1528,7 @@ struct ResultSheet: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(outcome.plan.items) { item in
+                    ForEach(Array(outcome.plan.items.enumerated()), id: \.element.id) { index, item in
                         HStack(spacing: 8) {
                             Image(systemName: icon(for: item.status))
                                 .foregroundStyle(color(for: item.status))
@@ -1525,6 +1549,7 @@ struct ResultSheet: View {
                             Spacer()
                         }
                         .padding(.vertical, 2)
+                        .tidyEntrance(index: index)
                     }
                 }
             }
@@ -1538,6 +1563,7 @@ struct ResultSheet: View {
         }
         .padding(20)
         .frame(width: 520)
+        .tint(TidyPalette.accent)
     }
 
     private var summary: String {
@@ -1553,6 +1579,20 @@ struct ResultSheet: View {
             parts.append("\(outcome.plan.pendingReconciliationCount) 项待核对")
         }
         return parts.isEmpty ? "没有执行任何操作" : parts.joined(separator: "，") + "。"
+    }
+
+    private var headerSymbol: String {
+        let plan = outcome.plan
+        if plan.failedCount > 0 || plan.pendingReconciliationCount > 0 || outcome.abortedByLoggingFailure {
+            return "exclamationmark.triangle.fill"
+        }
+        if plan.succeededCount == 0 { return "minus.circle.fill" }
+        return plan.action == .trash ? "trash.circle.fill" : "checkmark.circle.fill"
+    }
+
+    private var headerColor: Color {
+        headerSymbol == "exclamationmark.triangle.fill" ? .orange
+            : headerSymbol == "minus.circle.fill" ? .secondary : TidyPalette.accent
     }
 
     private func icon(for status: ItemStatus) -> String {
@@ -1581,11 +1621,13 @@ struct ResultSheet: View {
 struct BannerView: View {
     let banner: AppModel.Banner
     let onDismiss: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: icon)
                 .foregroundStyle(tint)
+                .symbolEffect(.bounce, value: banner.id)
             Text(banner.text)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1602,6 +1644,7 @@ struct BannerView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(tint.opacity(0.08))
+        .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
     }
 
     private var icon: String {

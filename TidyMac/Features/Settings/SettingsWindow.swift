@@ -84,11 +84,16 @@ struct SettingsWindow: View {
                     case .privacy: privacyTab
                     }
                 }
+                .id(selectedTab)
+                .transition(.opacity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if let banner = model.banner {
-                    Divider()
-                    BannerView(banner: banner) { model.banner = nil }
+                VStack(spacing: 0) {
+                    if let banner = model.banner {
+                        Divider()
+                        BannerView(banner: banner) { model.banner = nil }
+                    }
                 }
+                .tidyAnimation(value: model.banner)
             }
         }
         .frame(minWidth: 760, idealWidth: 760, minHeight: 600, idealHeight: 600)

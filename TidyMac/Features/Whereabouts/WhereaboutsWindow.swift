@@ -11,6 +11,7 @@ struct WhereaboutsWindow: View {
     @State private var replayToken = UUID()
     @State private var expandedFolders: Set<String> = []
     @State private var missingNotice: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollView {
@@ -36,13 +37,17 @@ struct WhereaboutsWindow: View {
                         Label(missingNotice, systemImage: "info.circle")
                             .font(.caption)
                             .foregroundStyle(.orange)
+                            .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
                     }
-                    recentSection
-                    mapSection
-                    upcomingSection
-                    rulesSection
+                    // 三段按「刚刚 → 现在 → 接下来 → 以后」的时间顺序依次展开。
+                    recentSection.tidyEntrance(index: 0)
+                    mapSection.tidyEntrance(index: 1)
+                    upcomingSection.tidyEntrance(index: 2)
+                    rulesSection.tidyEntrance(index: 3)
                 }
             }
+            .tidyAnimation(value: missingNotice)
+            .tidyAnimation(value: model.lastMoveBatch?.id)
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -71,6 +76,7 @@ struct WhereaboutsWindow: View {
                         replayToken = UUID()
                     } label: {
                         Label("再演示一次", systemImage: "play.circle")
+                            .symbolEffect(.bounce, value: replayToken)
                     }
                     Spacer()
                     Button("在 Finder 中显示这些文件") { reveal(batch.moves.compactMap(\.toRelativePath)) }
@@ -114,17 +120,19 @@ struct WhereaboutsWindow: View {
                 .help("在 Finder 中打开")
 
                 ForEach(Array(folders.enumerated()), id: \.element.id) { index, folder in
-                    folderBranch(folder, isLast: index == folders.count - 1)
+                    folderBranch(folder, index: index, isLast: index == folders.count - 1)
+                        .transition(TidyMotion.row(reduceMotion: reduceMotion))
                 }
             }
+            .tidyAnimation(value: folders.map(\.id))
         }
     }
 
-    private func folderBranch(_ folder: DestinationFolder, isLast: Bool) -> some View {
+    private func folderBranch(_ folder: DestinationFolder, index: Int, isLast: Bool) -> some View {
         let expanded = expandedFolders.contains(folder.id)
         let visible = expanded ? folder.files : Array(folder.files.prefix(3))
         return HStack(alignment: .top, spacing: 0) {
-            TreeConnector(isLast: isLast)
+            TreeConnector(isLast: isLast, index: index)
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
@@ -142,6 +150,7 @@ struct WhereaboutsWindow: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
+                        .tidyNumeric(folder.files.count)
                     Spacer()
                     Button("打开") { open(folder.relativePath) }
                         .buttonStyle(.borderless)
@@ -176,10 +185,11 @@ struct WhereaboutsWindow: View {
                     }
                     .buttonStyle(.plain)
                     .help("原来在 \(model.rootDisplayName)/\(file.originalRelativePath)，现在在 \(model.rootDisplayName)/\(file.currentRelativePath)")
+                    .transition(TidyMotion.row(reduceMotion: reduceMotion))
                 }
                 if folder.files.count > 3 {
                     Button(expanded ? "收起" : "还有 \(folder.files.count - 3) 个…") {
-                        withAnimation(.easeInOut(duration: 0.2)) {
+                        withAnimation(TidyMotion.animation(reduceMotion: reduceMotion)) {
                             if expanded { expandedFolders.remove(folder.id) } else { expandedFolders.insert(folder.id) }
                         }
                     }
@@ -207,6 +217,7 @@ struct WhereaboutsWindow: View {
             subtitle = "这些文件等够 \(AppSettings.delayText(minutes: model.settings.autoSortDelayMinutes))后会被移走。"
         }
         return SectionCard(title: "接下来", subtitle: subtitle, systemImage: "hourglass") {
+            // 一项被整理走时，它从列表里淡出，后面的往上补位。
             ForEach(upcoming.prefix(12)) { item in
                 HStack(spacing: 8) {
                     Image(nsImage: FileIcon.image(forFileName: item.displayName))
@@ -226,6 +237,7 @@ struct WhereaboutsWindow: View {
                         .monospacedDigit()
                         .frame(width: 78, alignment: .trailing)
                 }
+                .transition(TidyMotion.row(reduceMotion: reduceMotion))
             }
             if upcoming.count > 12 {
                 Text("还有 \(upcoming.count - 12) 个…")
@@ -233,6 +245,7 @@ struct WhereaboutsWindow: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .tidyAnimation(value: upcoming.prefix(12).map(\.id))
     }
 
     // MARK: 以后
@@ -330,19 +343,41 @@ private struct SectionCard<Content: View>: View {
 }
 
 /// 目录树的连接线：「├─」或「└─」。
+///
+/// 第一次出现时按分支顺序依次「画」出来：先竖线、再拐向文件夹，读起来像目录在长出枝杈。
 private struct TreeConnector: View {
     let isLast: Bool
+    var index: Int = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drawn = TidyMotion.skipsEntrance
 
     var body: some View {
-        GeometryReader { geo in
-            Path { path in
-                let x: CGFloat = 8
-                path.move(to: CGPoint(x: x, y: 0))
-                path.addLine(to: CGPoint(x: x, y: isLast ? 15 : geo.size.height))
-                path.move(to: CGPoint(x: x, y: 15))
-                path.addLine(to: CGPoint(x: geo.size.width, y: 15))
+        TreeConnectorShape(isLast: isLast)
+            .trim(from: 0, to: drawn || reduceMotion ? 1 : 0)
+            .stroke(.tertiary, style: StrokeStyle(lineWidth: 1, lineCap: .round))
+            .onAppear {
+                guard !drawn else { return }
+                let delay = 0.12 + Double(min(index, 10)) * 0.07
+                withAnimation(.easeOut(duration: 0.35).delay(delay)) { drawn = true }
             }
-            .stroke(.tertiary, lineWidth: 1)
+    }
+}
+
+private struct TreeConnectorShape: Shape {
+    let isLast: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let x: CGFloat = 8
+        let elbow: CGFloat = 15
+        var path = Path()
+        // 一笔画完：沿竖线下到拐点、拐向右边；非末尾分支再从拐点继续往下接下一枝。
+        path.move(to: CGPoint(x: x, y: 0))
+        path.addLine(to: CGPoint(x: x, y: elbow))
+        path.addLine(to: CGPoint(x: rect.width, y: elbow))
+        if !isLast {
+            path.move(to: CGPoint(x: x, y: elbow))
+            path.addLine(to: CGPoint(x: x, y: rect.height))
         }
+        return path
     }
 }
