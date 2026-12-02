@@ -236,6 +236,7 @@ struct SnapshotTests {
             requestAccess: { _ in false }
         )
         await dev.scan()
+        await dev.waitForNoticeSizes()
         render(DeveloperCleanupView().environment(dev), name: "cleanup-developer", width: 760, height: 1_100)
         render(DeveloperCleanupView().environment(dev), name: "cleanup-developer-dark", width: 760, height: 1_100, dark: true)
     }

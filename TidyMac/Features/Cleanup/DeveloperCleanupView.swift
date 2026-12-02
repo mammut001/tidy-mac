@@ -110,7 +110,7 @@ struct DeveloperCleanupView: View {
             }
             if !report.notices.isEmpty {
                 Section {
-                    ForEach(report.notices.sorted { $0.size > $1.size }) { notice($0) }
+                    ForEach(report.notices.sorted { ($0.size ?? -1) > ($1.size ?? -1) }) { notice($0) }
                 } header: {
                     Text("只给建议、或不会清理的位置")
                         .font(.callout.weight(.semibold))
@@ -142,6 +142,7 @@ struct DeveloperCleanupView: View {
         .listStyle(.inset)
         .scrollContentBackground(.hidden)
         .tidyAnimation(value: report.candidates.map(\.id))
+        .tidyAnimation(value: report.notices.map(\.size))
         .tidyAnimation(value: dev.lastResult?.moved)
     }
 
@@ -212,9 +213,19 @@ struct DeveloperCleanupView: View {
                 HStack {
                     Text(Self.noticeTitle(notice.targetID))
                     Spacer()
-                    Text(FileInspection.formatBytes(notice.size))
-                        .font(.callout.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                    if let size = notice.size {
+                        Text(FileInspection.formatBytes(size))
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .transition(.opacity)
+                    } else {
+                        HStack(spacing: 4) {
+                            ProgressView().controlSize(.mini)
+                            Text("计算中…")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
                 }
                 Text(Self.noticeExplanation(notice.targetID))
                     .font(.caption)

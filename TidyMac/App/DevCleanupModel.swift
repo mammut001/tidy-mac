@@ -8,6 +8,8 @@ final class DevCleanupModel {
     private(set) var report: DevCleanupReport = .empty
     private(set) var isScanning = false
     private(set) var isCleaning = false
+    /// 正在补算建议／受保护位置的大小。
+    private(set) var isMeasuringNotices = false
     private(set) var grantedRoots: Set<DevRoot> = []
     private(set) var log: [DevCleanupLogEntry] = []
     /// 上一次清理的结果，供界面说明（腾出多少、几项没动、为什么）。
@@ -19,6 +21,9 @@ final class DevCleanupModel {
     @ObservationIgnored private let runningApps: @Sendable () -> Set<String>
     @ObservationIgnored private let requestAccess: @MainActor (DevRoot) -> Bool
     @ObservationIgnored private let scanner: DevCacheScanner
+    /// 每次扫描加一：旧扫描补算出的大小不能写进新结果。
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var measureTask: Task<Void, Never>?
 
     init(
         access: any DevRootAccessing = BookmarkDevRootAccess(),
@@ -68,9 +73,41 @@ final class DevCleanupModel {
         let roots = session.roots
         let running = runningApps()
         let scanner = scanner
+        generation += 1
+        let current = generation
+        measureTask?.cancel()
+        // 先出可以清理的项；只给建议、受保护的大目录随后在后台补算大小。
         report = await Task.detached(priority: .userInitiated) {
-            scanner.scan(.init(roots: roots, runningBundleIDs: running, now: Date()))
+            scanner.scan(.init(roots: roots, runningBundleIDs: running, now: Date()), sizeNotices: false)
         }.value
+        measureNotices(generation: current)
+    }
+
+    private func measureNotices(generation current: Int) {
+        let notices = report.notices.filter { $0.size == nil }
+        guard !notices.isEmpty else { return }
+        isMeasuringNotices = true
+        let session = beginAll()
+        let roots = session.roots
+        let scanner = scanner
+        measureTask = Task { [weak self] in
+            let sizes = await Task.detached(priority: .utility) {
+                scanner.measureNotices(notices, home: roots, isCancelled: { Task.isCancelled })
+            }.value
+            session.end()
+            guard let self, self.generation == current, !Task.isCancelled else { return }
+            self.report.notices = self.report.notices.map { notice in
+                var copy = notice
+                if copy.size == nil { copy.size = sizes[notice.id] }
+                return copy
+            }
+            self.isMeasuringNotices = false
+        }
+    }
+
+    /// 等补算大小结束（测试与快照用）。
+    func waitForNoticeSizes() async {
+        await measureTask?.value
     }
 
     /// 把勾选的项移到废纸篓（移动前逐项再核对）。
