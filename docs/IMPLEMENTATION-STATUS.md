@@ -85,6 +85,12 @@ APP=~/Library/Developer/Xcode/DerivedData/TidyMac-*/Build/Products/Debug/TidyMac
 [6] 废纸篓恢复端到端：通过
 ```
 
+## 2026-12-02 迭代：开发者空间提速与运行中 App 保护；版本 0.3.0（未发布）
+
+- 扫描提速：可清理项并行计算大小并先显示，实测这台 Mac 从约 60 秒到 4.4 秒；模拟器（173 GB、61 万个文件）等只给建议的目录在后台补算（约 35 秒），界面先显示「计算中…」；重新扫描会作废上一轮的补算结果。
+- 运行中 App 保护补全：Antigravity（`com.google.antigravity`）、Codex 桌面版（`com.openai.codex`）运行时不清理它们的缓存；目录表新增规则「有桌面 App 的工具必须声明 App」，测试强制。
+- main 版本号改为 **0.3.0（4）**，包含多语言、Word／Pages 分析、清理两阶段、自动更新；**尚未发布**。全量 **396 个测试通过**。
+
 ## 2026-12-02 清理（第二阶段：开发者空间）
 
 分支 `feat/dev-cleanup`。清理窗口顶部切换「下载目录 / 开发者空间」。
