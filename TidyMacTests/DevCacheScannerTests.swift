@@ -68,37 +68,95 @@ struct DevCacheScannerTests {
                 == ["huggingface.models", "playwright.browsers", "xcode.archives"])
     }
 
-    @Test("目录表本身：可清理的位置与受保护的位置互不包含")
+    /// 可清理的规则会不会选中受保护的位置（或它里面的东西）。按布局判断，不只比路径前缀。
+    static func couldSelect(_ target: DevTarget, protectedPath p: String) -> Bool {
+        let base = target.path == "." ? target.root.homeRelativePath : target.root.homeRelativePath + "/" + target.path
+        if p == base || base.hasPrefix(p + "/") { return true }   // 就是它，或在受保护位置里面
+        guard p.hasPrefix(base + "/") else { return false }
+        let rest = p.dropFirst(base.count + 1).split(separator: "/").map(String.init)
+        switch target.layout {
+        case .directory, .eachChild, .deviceSupport:
+            return true
+        case let .childrenWithSuffix(suffix):
+            return rest[0].hasSuffix(suffix)
+        case let .matchingChildren(prefixes, subpath):
+            guard prefixes.contains(where: { rest[0].hasPrefix($0) }) else { return false }
+            return rest.count == 1 || rest[1] == subpath
+        }
+    }
+
+    @Test("目录表本身：可清理的规则选不到受保护的位置；ID 不重复")
     func catalogNeverOverlapsProtectedPaths() {
         let cleanable = DevTargetCatalog.all.filter { if case .cleanable = $0.handling { true } else { false } }
         let guarded = DevTargetCatalog.all.filter { if case .cleanable = $0.handling { false } else { true } }
         for a in cleanable {
-            let pa = a.root.homeRelativePath + "/" + a.path
             for b in guarded {
                 let pb = b.root.homeRelativePath + "/" + b.path
-                #expect(!pa.hasPrefix(pb + "/") && !pb.hasPrefix(pa + "/") && pa != pb, "\(a.id) 与 \(b.id) 重叠")
+                #expect(!Self.couldSelect(a, protectedPath: pb), "\(a.id) 可能选中 \(b.id)")
             }
         }
         #expect(Set(DevTargetCatalog.all.map(\.id)).count == DevTargetCatalog.all.count, "目录表 ID 重复")
     }
 
-    @Test("有桌面 App 的工具：每个可清理的缓存都声明了对应 App，运行时不能清理")
-    func desktopAppCachesDeclareTheirApp() {
-        for target in DevTargetCatalog.all {
-            guard case .cleanable = target.handling, let app = DevTargetCatalog.desktopAppOwners[target.owner] else { continue }
-            #expect(target.runningAppBundleIDs.contains(app), "\(target.id) 没有声明 \(app)")
-        }
+    @Test("重叠判断本身能发现问题")
+    func overlapCheckCatchesProblems() {
+        let sweep = DevTarget(id: "t", root: .library, path: "Caches", layout: .eachChild, owner: .yarn,
+                              handling: .cleanable(preselect: true, minimumAge: 0))
+        #expect(Self.couldSelect(sweep, protectedPath: "Library/Caches/ms-playwright"))
+        let suffix = DevTarget(id: "t", root: .library, path: "Caches", layout: .childrenWithSuffix("-updater"), owner: .appUpdates,
+                               handling: .cleanable(preselect: true, minimumAge: 0))
+        #expect(!Self.couldSelect(suffix, protectedPath: "Library/Caches/ms-playwright"))
+        #expect(Self.couldSelect(suffix, protectedPath: "Library/Caches/foo-updater"))
     }
 
-    @Test("Antigravity 或 Codex 正在运行：它们的缓存不能选")
-    func aiAppsBlockTheirCaches() throws {
+    // MARK: 其他 App
+
+    @Test("App 更新下载：一天以上的默认勾选；ShipIt 对应的 App 在运行时不能选；不相干的文件夹不碰")
+    func appUpdateDownloads() throws {
         let home = try FakeHome(); defer { home.dir.cleanup() }
-        try home.folder(".gemini/antigravity/cache", daysAgo: 3)
-        try home.folder(".codex/logs", daysAgo: 3)
-        let report = scan(home, running: ["com.google.antigravity", "com.openai.codex"])
-        #expect(candidate(report, ".gemini/antigravity/cache")?.blockedBy == "com.google.antigravity")
-        #expect(candidate(report, ".codex/logs")?.blockedBy == "com.openai.codex")
-        #expect(report.preselectedIDs.isEmpty)
+        try home.folder("Library/Caches/manus-updater", daysAgo: 3)
+        try home.folder("Library/Caches/orca-updater", daysAgo: 0.5)
+        try home.folder("Library/Caches/com.anthropic.claudefordesktop.ShipIt", daysAgo: 3)
+        try home.folder("Library/Caches/tm", daysAgo: 30)
+        try home.folder("Library/Caches/-updater", daysAgo: 30)   // 只有后缀、没有名字：不算
+        let report = scan(home, running: ["com.anthropic.claudefordesktop"])
+        #expect(candidate(report, "Library/Caches/manus-updater")?.isPreselected == true)
+        #expect(candidate(report, "Library/Caches/orca-updater")?.isPreselected == false, "刚下载的更新可能正等着安装")
+        let shipit = try #require(candidate(report, "Library/Caches/com.anthropic.claudefordesktop.ShipIt"))
+        #expect(shipit.blockedBy == "com.anthropic.claudefordesktop")
+        #expect(candidate(report, "Library/Caches/tm") == nil)
+        #expect(candidate(report, "Library/Caches/-updater") == nil)
+    }
+
+    @Test("浏览器：只碰磁盘缓存子目录；浏览器在运行时不能选")
+    func browserCaches() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        try home.folder("Library/Caches/Google/Chrome/Default/Cache", daysAgo: 2)
+        try home.folder("Library/Caches/Google/Chrome/Default/Code Cache", daysAgo: 2)
+        try home.folder("Library/Caches/Google/Chrome/Default/Storage", daysAgo: 2)
+        try home.folder("Library/Caches/Google/Chrome/Profile 1/Cache", daysAgo: 2)
+        try home.folder("Library/Caches/Firefox/Profiles/abc.default-release/cache2", daysAgo: 2)
+        try home.folder("Library/Caches/Firefox/Profiles/abc.default-release/startupCache", daysAgo: 2)
+        let paths = Set(scan(home).candidates.map(\.homeRelativePath))
+        #expect(paths == [
+            "Library/Caches/Google/Chrome/Default/Cache",
+            "Library/Caches/Google/Chrome/Default/Code Cache",
+            "Library/Caches/Google/Chrome/Profile 1/Cache",
+            "Library/Caches/Firefox/Profiles/abc.default-release/cache2",
+        ])
+        let running = scan(home, running: ["com.google.Chrome"])
+        #expect(running.candidates.filter { $0.owner == .chrome }.allSatisfy { $0.blockedBy == "com.google.Chrome" })
+        #expect(candidate(running, "Library/Caches/Firefox/Profiles/abc.default-release/cache2")?.blockedBy == nil)
+    }
+
+    @Test("Codex 内置浏览器受保护；SwiftPM 缓存可清理")
+    func codexBrowserProtectedSwiftPMCleanable() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        try home.folder("Library/Caches/Codex/codex-browser-app", daysAgo: 30)
+        try home.folder("Library/Caches/org.swift.swiftpm", daysAgo: 3)
+        let report = scan(home)
+        #expect(report.candidates.map(\.homeRelativePath) == ["Library/Caches/org.swift.swiftpm"])
+        #expect(report.notices.contains { $0.targetID == "codex.browser" && $0.isProtected })
     }
 
     // MARK: 2：只给建议

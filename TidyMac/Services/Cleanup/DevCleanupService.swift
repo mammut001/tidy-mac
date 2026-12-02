@@ -151,7 +151,8 @@ enum DevCleanupService {
                   case .cleanable = target.handling else {
                 result.skipped.append((candidate, .noLongerEligible)); continue
             }
-            if let running = target.runningAppBundleIDs.first(where: runningBundleIDs.contains) {
+            if let running = target.guardingApps(forItemNamed: (candidate.homeRelativePath as NSString).lastPathComponent)
+                .first(where: runningBundleIDs.contains) {
                 result.skipped.append((candidate, .appRunning(running))); continue
             }
             // 现在还在目录表给出的位置里（重新推一遍，而不是相信扫描时的结果）。

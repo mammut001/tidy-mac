@@ -46,7 +46,8 @@ struct DevCacheScanner: Sendable {
                 let size = sizes.get(index) ?? 0
                 guard size > 0 else { continue }   // 没有可腾的空间就不列
                 let modified = Self.latestModification(of: item.url)
-                let blocked = target.runningAppBundleIDs.first { input.runningBundleIDs.contains($0) }
+                let blocked = target.guardingApps(forItemNamed: item.url.lastPathComponent)
+                    .first { input.runningBundleIDs.contains($0) }
                 let oldEnough = input.now.timeIntervalSince(modified) >= minimumAge
                 candidates.append(DevCandidate(
                     targetID: target.id,
@@ -110,6 +111,10 @@ struct DevCacheScanner: Sendable {
                 .filter { child in prefixes.contains { child.lastPathComponent.hasPrefix($0) } }
                 .map { $0.appendingPathComponent(subpath, isDirectory: true) }
                 .filter { Self.isRealDirectoryPath($0, under: root) }
+        case let .childrenWithSuffix(suffix):
+            return Self.childDirectories(of: base).filter {
+                $0.lastPathComponent.hasSuffix(suffix) && $0.lastPathComponent.count > suffix.count
+            }
         }
     }
 
