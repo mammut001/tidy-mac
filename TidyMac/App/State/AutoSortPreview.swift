@@ -1,0 +1,51 @@
+import Foundation
+
+// MARK: - 自动整理预览
+
+/// 开启自动整理前的预览就绪状态。
+enum AutoSortPreviewReadiness: Equatable, Sendable {
+    case ready
+    case paused
+    case noActiveGrant
+    case scanIncomplete
+}
+
+/// 自动整理的当前状态：开启后会立刻移动什么、什么在等时间、什么不会动。
+struct AutoSortPreview: Equatable, Sendable {
+    /// 已经满足条件、下一次整理会立刻移动的文件，按类别计数。
+    var movableNow: [FileKind: Int]
+    /// 类型明确、只差「等够时间」的文件数。
+    var waitingCount: Int
+    /// 其中最早到点的时刻。
+    var nextEligibleAt: Date?
+    /// 不会自动移动的文件数（认不出类型、或你选择了保留／忽略）。
+    var heldBackCount: Int
+    /// 每个文件各自的情况，整理窗口据此直接告诉你「它什么时候会被整理」或「为什么不会」。
+    var fileStatus: [UUID: FileStatus] = [:]
+    /// 接下来会被自动整理的文件和它们的去处，最早的在前（`eta` 为 nil 表示下一次整理就走）。
+    var upcoming: [UpcomingMove] = []
+
+    struct UpcomingMove: Identifiable, Equatable, Sendable {
+        let id: UUID
+        let displayName: String
+        let kind: FileKind
+        let eta: Date?
+    }
+
+    enum FileStatus: Equatable, Sendable {
+        case movesNow(FileKind)
+        case waiting(until: Date)
+        case heldBack(reason: String)
+    }
+
+    var movableNowCount: Int { movableNow.values.reduce(0, +) }
+
+    static let empty = AutoSortPreview(movableNow: [:], waitingCount: 0, nextEligibleAt: nil, heldBackCount: 0)
+
+    /// 按固定顺序的类别摘要，例如「文档 12、图片 3」。
+    var movableSummary: String {
+        FileKind.allCases
+            .compactMap { kind in movableNow[kind].map { "\(kind.displayName) \($0)" } }
+            .joined(separator: "、")
+    }
+}
