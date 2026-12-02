@@ -85,6 +85,14 @@ APP=~/Library/Developer/Xcode/DerivedData/TidyMac-*/Build/Products/Debug/TidyMac
 [6] 废纸篓恢复端到端：通过
 ```
 
+## 2026-12-02 本地 AI 分析支持 Word 与 Pages
+
+- 内容分析新增 Word（.doc／.docx）、RTF、OpenDocument（.odt）与 Pages 文稿；之前只有 txt、md、文字型 PDF。
+- Word／RTF／ODT 用 macOS 自带的文档读取器；Pages（单文件格式）自己解：zip → `Index/Document.iwa`（snappy 分块）→ protobuf 里的正文存储（TSWP.StorageArchive 2001）。只读文字，不渲染、不执行；文件大小与解压后大小都有上限（防压缩炸弹）。
+- 提取器版本升到 2，旧的分析缓存失效、按新规则重算。
+- 测试 `RichDocumentTextTests`：Pages 样本由测试按格式自行拼出（stored 与 deflate 两种 zip、snappy 回溯复制、损坏与超大拒绝）；装了 Pages 时再用其自带模板验证真实文件；Word／RTF／ODT／Pages 经真实提取器端到端。全量 **347 个测试通过**。
+- 这台 Mac 上 Apple 本机模型状态为 `modelNotReady`（模型未下载完）：就绪前打开「本地内容分析」只会显示模型未就绪。
+
 ## 2026-12-02 多语言
 
 分支 `feat/i18n`。界面支持简体中文、English、Français、日本語、한국어、हिन्दी；规矩见 `docs/LOCALIZATION.md`，由测试强制。

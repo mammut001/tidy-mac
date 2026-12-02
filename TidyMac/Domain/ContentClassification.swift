@@ -250,5 +250,6 @@ enum ClassificationVersions {
     /// 提示词版本。修改提示词文本时必须递增，使缓存失效。
     static let prompt = 1
     /// 提取器版本。修改提取逻辑时必须递增。
-    static let extractor = 1
+    /// 2：新增 Word／RTF／OpenDocument／Pages。
+    static let extractor = 2
 }

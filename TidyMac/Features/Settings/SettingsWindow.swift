@@ -336,14 +336,14 @@ struct SettingsWindow: View {
     private var privacyTab: some View {
         Form {
             Section("本地内容分析") {
-                Toggle("用本机 AI 分析文本与 PDF，提供归档建议", isOn: Binding(
+                Toggle("用本机 AI 分析文档内容，提供归档建议", isOn: Binding(
                     get: { model.settings.contentAnalysisEnabled },
                     set: { value in
                         Task { await model.setContentAnalysisEnabled(value) }
                     }
                 ))
 
-                Text("仅在已授权的目录内按需读取支持的 txt／md／文字型 PDF。内容不上传，也不联网。")
+                Text("仅在已授权的目录内按需读取 txt、md、文字型 PDF、Word（doc／docx）、RTF、OpenDocument（odt）和 Pages 文稿的文字。内容不上传，也不联网。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 

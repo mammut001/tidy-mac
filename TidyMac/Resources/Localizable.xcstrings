@@ -4108,42 +4108,42 @@
         }
       }
     },
-    "仅在已授权的目录内按需读取支持的 txt／md／文字型 PDF。内容不上传，也不联网。": {
+    "仅在已授权的目录内按需读取 txt、md、文字型 PDF、Word（doc／docx）、RTF、OpenDocument（odt）和 Pages 文稿的文字。内容不上传，也不联网。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reads supported txt, md, and text-based PDF files only when needed, and only inside folders you've authorized. Content is never uploaded, and nothing goes online."
+            "value": "Reads text only when needed, only inside the authorized folder: txt, md, text-based PDF, Word (doc/docx), RTF, OpenDocument (odt) and Pages documents. Nothing is uploaded and nothing goes online."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lit à la demande uniquement les fichiers txt, md et PDF textuels pris en charge, dans les dossiers autorisés. Le contenu n’est pas envoyé et rien ne passe par Internet."
+            "value": "Lit le texte uniquement si nécessaire et seulement dans le dossier autorisé : txt, md, PDF textuels, Word (doc/docx), RTF, OpenDocument (odt) et documents Pages. Rien n'est envoyé, aucune connexion à Internet."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "केवल अधिकृत फ़ोल्डर के भीतर, ज़रूरत पड़ने पर समर्थित txt/md/टेक्स्ट वाले PDF पढ़े जाते हैं। सामग्री अपलोड नहीं होती, और इंटरनेट का उपयोग नहीं होता।"
+            "value": "केवल अनुमति वाले फ़ोल्डर के अंदर, ज़रूरत पड़ने पर txt, md, टेक्स्ट वाले PDF, Word (doc/docx), RTF, OpenDocument (odt) और Pages दस्तावेज़ों का टेक्स्ट पढ़ता है। कुछ भी अपलोड नहीं होता और इंटरनेट से नहीं जुड़ता।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "アクセスを許可したフォルダ内でのみ、対応する txt／md／テキスト形式の PDF を必要に応じて読み取ります。内容はアップロードされず、ネットワークにも接続しません。"
+            "value": "許可したフォルダ内でのみ、必要なときに txt、md、テキスト形式の PDF、Word（doc／docx）、RTF、OpenDocument（odt）、Pages 書類の文字を読み取ります。内容はアップロードされず、ネットにも接続しません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "승인한 폴더 안에서만 지원되는 txt/md/텍스트 PDF를 필요할 때 읽습니다. 내용은 업로드되지 않으며 인터넷에 연결하지 않습니다."
+            "value": "허용된 폴더 안에서만, 필요할 때 txt, md, 텍스트 PDF, Word(doc/docx), RTF, OpenDocument(odt), Pages 문서의 텍스트를 읽습니다. 내용은 업로드되지 않고 인터넷에도 연결하지 않습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "仅在已授权的目录内按需读取支持的 txt／md／文字型 PDF。内容不上传，也不联网。"
+            "value": "仅在已授权的目录内按需读取 txt、md、文字型 PDF、Word（doc／docx）、RTF、OpenDocument（odt）和 Pages 文稿的文字。内容不上传，也不联网。"
           }
         }
       }
@@ -20041,42 +20041,42 @@
         }
       }
     },
-    "用本机 AI 分析文本与 PDF，提供归档建议": {
+    "用本机 AI 分析文档内容，提供归档建议": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Use on-device AI to analyze text and PDFs and suggest archive categories"
+            "value": "Use on-device AI to analyze document content and suggest where to file it"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Analyser textes et PDF avec l’IA de l’appareil pour suggérer un classement"
+            "value": "Analyser le contenu des documents avec l'IA de l'appareil pour suggérer un classement"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "इस Mac के AI से टेक्स्ट और PDF का विश्लेषण करके संग्रह सुझाव दें"
+            "value": "डिवाइस पर AI से दस्तावेज़ की सामग्री का विश्लेषण करके रखने की जगह सुझाएँ"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この Mac の AI でテキストと PDF を分析し、振り分けを提案"
+            "value": "デバイス上の AI で書類の内容を分析し、振り分け先を提案"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 Mac의 AI로 텍스트와 PDF를 분석해 보관 제안 제공"
+            "value": "기기 내 AI로 문서 내용을 분석해 보관 위치 제안"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "用本机 AI 分析文本与 PDF，提供归档建议"
+            "value": "用本机 AI 分析文档内容，提供归档建议"
           }
         }
       }
