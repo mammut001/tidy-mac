@@ -1,0 +1,96 @@
+import Foundation
+import Observation
+
+/// 「开发者空间」清理的状态。与下载目录的 `AppModel` 分开：两者的位置、授权和记录都互不相干。
+@MainActor
+@Observable
+final class DevCleanupModel {
+    private(set) var report: DevCleanupReport = .empty
+    private(set) var isScanning = false
+    private(set) var isCleaning = false
+    private(set) var grantedRoots: Set<DevRoot> = []
+    private(set) var log: [DevCleanupLogEntry] = []
+    /// 上一次清理的结果，供界面说明（腾出多少、几项没动、为什么）。
+    private(set) var lastResult: (moved: Int, freed: Int64, skipped: Int)?
+
+    @ObservationIgnored private let access: any DevRootAccessing
+    @ObservationIgnored private let mutator: any FileSystemMutating
+    @ObservationIgnored private let logStore: DevCleanupLog
+    @ObservationIgnored private let runningApps: @Sendable () -> Set<String>
+    @ObservationIgnored private let requestAccess: @MainActor (DevRoot) -> Bool
+    @ObservationIgnored private let scanner: DevCacheScanner
+
+    init(
+        access: any DevRootAccessing = BookmarkDevRootAccess(),
+        mutator: any FileSystemMutating = POSIXFileSystemMutator(),
+        logStore: DevCleanupLog = .standard,
+        runningApps: @escaping @Sendable () -> Set<String> = { DevCleanupService.runningBundleIDs() },
+        requestAccess: @escaping @MainActor (DevRoot) -> Bool = { BookmarkDevRootAccess.request($0) },
+        scanner: DevCacheScanner = DevCacheScanner()
+    ) {
+        self.access = access
+        self.mutator = mutator
+        self.logStore = logStore
+        self.runningApps = runningApps
+        self.requestAccess = requestAccess
+        self.scanner = scanner
+        grantedRoots = access.grantedRoots()
+        log = logStore.load()
+    }
+
+    /// 请求一个位置的访问权；成功后重新扫描。
+    func grant(_ root: DevRoot) async {
+        guard requestAccess(root) else { return }
+        grantedRoots = access.grantedRoots()
+        await scan()
+    }
+
+    /// 开始访问所有已授权的位置；返回位置表和结束访问的闭包。
+    private func beginAll() -> (roots: [DevRoot: URL], end: () -> Void) {
+        var roots: [DevRoot: URL] = [:]
+        var ends: [@Sendable () -> Void] = []
+        for root in DevRoot.allCases {
+            if let session = access.begin(root) {
+                roots[root] = session.url
+                ends.append(session.end)
+            }
+        }
+        return (roots, { ends.forEach { $0() } })
+    }
+
+    func scan() async {
+        guard !isScanning, !isCleaning else { return }
+        isScanning = true
+        defer { isScanning = false }
+        grantedRoots = access.grantedRoots()
+        let session = beginAll()
+        defer { session.end() }
+        let roots = session.roots
+        let running = runningApps()
+        let scanner = scanner
+        report = await Task.detached(priority: .userInitiated) {
+            scanner.scan(.init(roots: roots, runningBundleIDs: running, now: Date()))
+        }.value
+    }
+
+    /// 把勾选的项移到废纸篓（移动前逐项再核对）。
+    func trash(ids: Set<String>) async {
+        guard !ids.isEmpty, !isCleaning, !isScanning else { return }
+        isCleaning = true
+        let selected = report.candidates.filter { ids.contains($0.id) && $0.blockedBy == nil }
+        let session = beginAll()
+        let roots = session.roots
+        let running = runningApps()
+        let mutator = mutator
+        let scanner = scanner
+        let result = await Task.detached(priority: .userInitiated) {
+            DevCleanupService.trash(selected, roots: roots, runningBundleIDs: running, mutator: mutator, scanner: scanner)
+        }.value
+        session.end()
+        logStore.append(result.moved)
+        log = logStore.load()
+        lastResult = (result.moved.count, result.freedSize, result.skipped.count)
+        isCleaning = false
+        await scan()
+    }
+}

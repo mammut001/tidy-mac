@@ -51,6 +51,18 @@ struct UIAppearanceTests {
         #expect(size.height <= 520)
     }
 
+    @Test("开发者空间在最小尺寸内可以布局")
+    func developerCleanupFits() {
+        let dev = DevCleanupModel(
+            access: FakeDevRootAccess(home: FileManager.default.temporaryDirectory, granted: []),
+            logStore: DevCleanupLog(url: FileManager.default.temporaryDirectory.appendingPathComponent("tm-\(UUID()).json")),
+            runningApps: { [] }, requestAccess: { _ in false }
+        )
+        let size = measure(DeveloperCleanupView().environment(dev), size: CGSize(width: 640, height: 420))
+        #expect(size.width <= 640)
+        #expect(size.height <= 420)
+    }
+
     @Test("整理窗口在最小尺寸内可以布局")
     func reviewFits() {
         let size = measure(ReviewWindow().environment(makeModel()), size: CGSize(width: 960, height: 600))

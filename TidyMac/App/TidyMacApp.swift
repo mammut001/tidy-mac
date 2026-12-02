@@ -6,6 +6,8 @@ import Combine
 struct TidyMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model: AppModel
+    /// 开发者空间清理：与下载目录的状态分开。
+    @State private var devCleanup = DevCleanupModel()
     @State private var didPresentInitialWindow = false
     @Environment(\.openWindow) private var openWindow
     @FocusedValue(\.reviewCommands) private var reviewCommands
@@ -178,6 +180,7 @@ struct TidyMacApp: App {
         Window("清理", id: WindowID.cleanup) {
             CleanupWindow()
                 .environment(model)
+                .environment(devCleanup)
         }
         .defaultSize(width: 760, height: 620)
 

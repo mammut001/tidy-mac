@@ -266,6 +266,46 @@
         }
       }
     },
+    "%@ 正在运行：退出后再清理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is running: quit it first"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ est ouvert : quittez-le d'abord"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ चल रहा है: पहले उसे बंद करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ が起動中です：終了してから整理してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 실행 중: 종료한 뒤 정리하세요"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 正在运行：退出后再清理"
+          }
+        }
+      }
+    },
     "%@ 等 %lld 种": {
       "comment": "%@ is a few example file extensions, %lld the total number of extensions",
       "localizations": {
@@ -345,6 +385,46 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%@ 缓存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ cache"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ कैश"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ キャッシュ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 캐시"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 缓存"
           }
         }
       }
@@ -2043,6 +2123,88 @@
         }
       }
     },
+    "%lld 项没有移动：对应的 App 正在运行，或者在确认后发生了变化。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item wasn't moved: its app is running, or it changed after you confirmed."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld items weren't moved: their app is running, or they changed after you confirmed."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément n'a pas été déplacé : son app est ouverte, ou il a changé après votre confirmation."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments n'ont pas été déplacés : leur app est ouverte, ou ils ont changé après votre confirmation."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम नहीं ले जाया गया: उसका ऐप चल रहा है, या पुष्टि के बाद वह बदल गया।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम नहीं ले जाए गए: उनका ऐप चल रहा है, या पुष्टि के बाद वे बदल गए।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 項目は移動しませんでした：対応するアプリが起動中か、確認後に変更されました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 항목을 옮기지 않았습니다: 해당 앱이 실행 중이거나 확인 후 변경되었습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 项没有移动：对应的 App 正在运行，或者在确认后发生了变化。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld 项被跳过或失败": {
       "localizations": {
         "en": {
@@ -2487,6 +2649,286 @@
         }
       }
     },
+    "AI 工具": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI tools"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outils d'IA"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI टूल"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI ツール"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 도구"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 工具"
+          }
+        }
+      }
+    },
+    "Antigravity 缓存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity cache"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache Antigravity"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity कैश"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity キャッシュ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 캐시"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 缓存"
+          }
+        }
+      }
+    },
+    "App 归档，用来分析崩溃报告。不会清理。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App archives, used to analyze crash reports. Never cleaned."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archives d'apps, utilisées pour analyser les rapports de plantage. Jamais nettoyées."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ऐप आर्काइव, क्रैश रिपोर्ट समझने के काम आते हैं। कभी साफ़ नहीं किए जाते।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラッシュレポートの解析に使う App のアーカイブです。整理しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "충돌 보고서 분석에 쓰는 앱 아카이브입니다. 정리하지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App 归档，用来分析崩溃报告。不会清理。"
+          }
+        }
+      }
+    },
+    "Claude 桌面版缓存：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude desktop cache: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache de Claude (bureau) : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude डेस्कटॉप कैश: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude デスクトップ版キャッシュ：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude 데스크톱 캐시: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude 桌面版缓存：%@"
+          }
+        }
+      }
+    },
+    "Codex 会话记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codex sessions"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessions Codex"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codex सेशन"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codex のセッション"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codex 세션"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codex 会话记录"
+          }
+        }
+      }
+    },
+    "Codex 日志": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codex logs"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Journaux Codex"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codex लॉग"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codex のログ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codex 로그"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codex 日志"
+          }
+        }
+      }
+    },
+    "Hugging Face 模型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hugging Face models"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modèles Hugging Face"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hugging Face मॉडल"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hugging Face のモデル"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hugging Face 모델"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hugging Face 模型"
+          }
+        }
+      }
+    },
     "PDF 文档，用途不明确": {
       "localizations": {
         "en": {
@@ -2523,6 +2965,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "PDF 文档，用途不明确"
+          }
+        }
+      }
+    },
+    "Playwright 浏览器": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playwright browsers"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navigateurs Playwright"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playwright ब्राउज़र"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playwright のブラウザ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playwright 브라우저"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playwright 浏览器"
+          }
+        }
+      }
+    },
+    "Playwright 运行测试用的浏览器，删了测试就跑不起来。不会清理。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsers Playwright runs tests with; deleting them breaks your tests. Never cleaned."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navigateurs utilisés par Playwright pour les tests ; les supprimer casse vos tests. Jamais nettoyés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playwright टेस्ट चलाने के लिए ये ब्राउज़र इस्तेमाल करता है; हटाने पर टेस्ट नहीं चलेंगे। कभी साफ़ नहीं किए जाते।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playwright がテストに使うブラウザで、削除するとテストが動かなくなります。整理しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playwright가 테스트에 쓰는 브라우저로, 지우면 테스트가 실행되지 않습니다. 정리하지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playwright 运行测试用的浏览器，删了测试就跑不起来。不会清理。"
           }
         }
       }
@@ -2723,6 +3245,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tidy Mac 使用说明"
+          }
+        }
+      }
+    },
+    "Tidy Mac 在沙盒里运行，只能访问你在弹窗里选过的文件夹。建议先授权 ~/Library：Xcode 和大多数缓存都在这里。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac runs in a sandbox and can only access folders you pick in a dialog. Start with ~/Library: Xcode and most caches live there."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac fonctionne dans un bac à sable et n'accède qu'aux dossiers que vous choisissez. Commencez par ~/Library : Xcode et la plupart des caches s'y trouvent."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac सैंडबॉक्स में चलता है और सिर्फ़ उन्हीं फ़ोल्डरों तक पहुँच सकता है जिन्हें आप डायलॉग में चुनते हैं। ~/Library से शुरू करें: Xcode और ज़्यादातर कैश यहीं हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac はサンドボックスで動作し、ダイアログで選んだフォルダにだけアクセスできます。まず ~/Library を許可してください。Xcode とほとんどのキャッシュはここにあります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac은 샌드박스에서 실행되어, 대화상자에서 선택한 폴더에만 접근할 수 있습니다. 먼저 ~/Library를 허용하세요. Xcode와 대부분의 캐시가 여기에 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac 在沙盒里运行，只能访问你在弹窗里选过的文件夹。建议先授权 ~/Library：Xcode 和大多数缓存都在这里。"
           }
         }
       }
@@ -3043,6 +3605,206 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tidy Mac 需要处理"
+          }
+        }
+      }
+    },
+    "Xcode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode"
+          }
+        }
+      }
+    },
+    "Xcode 归档": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode archives"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archives Xcode"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode आर्काइव"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode のアーカイブ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode 아카이브"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode 归档"
+          }
+        }
+      }
+    },
+    "Xcode 缓存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode cache"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache Xcode"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode कैश"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode キャッシュ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode 캐시"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode 缓存"
+          }
+        }
+      }
+    },
+    "Xcode、包管理器和 AI 工具留下的缓存。只处理目录表里写明的位置，只移到废纸篓。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caches left by Xcode, package managers and AI tools. Only locations in the catalog are handled, and only moved to the Trash."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caches laissés par Xcode, les gestionnaires de paquets et les outils d'IA. Seuls les emplacements du catalogue sont traités, et uniquement mis à la Corbeille."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode, पैकेज मैनेजर और AI टूल के छोड़े कैश। सिर्फ़ सूची में लिखी जगहें संभाली जाती हैं, और सिर्फ़ ट्रैश में ले जाई जाती हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode、パッケージマネージャ、AI ツールが残したキャッシュです。カタログに載っている場所だけを扱い、ゴミ箱に移すだけです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode, 패키지 관리자, AI 도구가 남긴 캐시입니다. 목록에 적힌 위치만 다루며 휴지통으로만 옮깁니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode、包管理器和 AI 工具留下的缓存。只处理目录表里写明的位置，只移到废纸篓。"
+          }
+        }
+      }
+    },
+    "~/%@ · 最后改动于 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · last changed %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · modifié le %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · आख़िरी बदलाव %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 最終変更 %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 마지막 변경 %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "~/%1$@ · 最后改动于 %2$@"
           }
         }
       }
@@ -4017,6 +4779,86 @@
         }
       }
     },
+    "下载的模型文件，删了要重新下载很久。不会清理。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloaded model files; re-downloading takes a long time. Never cleaned."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fichiers de modèles téléchargés ; les retélécharger prend longtemps. Jamais nettoyés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डाउनलोड की गई मॉडल फ़ाइलें; दोबारा डाउनलोड करने में बहुत समय लगता है। कभी साफ़ नहीं की जातीं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロードしたモデルファイルで、再ダウンロードに時間がかかります。整理しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내려받은 모델 파일로, 다시 받으려면 오래 걸립니다. 정리하지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载的模型文件，删了要重新下载很久。不会清理。"
+          }
+        }
+      }
+    },
+    "下载目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloads"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Téléchargements"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डाउनलोड"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロード"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다운로드"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载目录"
+          }
+        }
+      }
+    },
     "不会自动整理": {
       "localizations": {
         "en": {
@@ -4942,6 +5784,46 @@
         }
       }
     },
+    "会话记录里有用量数据。请在 Kanjo 里清理：它会先记下用量，再移到废纸篓。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessions contain usage data. Clean them in Kanjo: it records the usage first, then moves them to the Trash."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les sessions contiennent des données d'utilisation. Nettoyez-les dans Kanjo : il enregistre d'abord l'utilisation, puis les met à la Corbeille."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सेशन में इस्तेमाल का डेटा होता है। इन्हें Kanjo में साफ़ करें: वह पहले इस्तेमाल दर्ज करता है, फिर ट्रैश में ले जाता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セッションには使用量のデータが含まれます。Kanjo で整理してください。使用量を記録してからゴミ箱に移します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "세션에는 사용량 데이터가 들어 있습니다. Kanjo에서 정리하세요. 사용량을 먼저 기록한 뒤 휴지통으로 옮깁니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会话记录里有用量数据。请在 Kanjo 里清理：它会先记下用量，再移到废纸篓。"
+          }
+        }
+      }
+    },
     "会重新扫描后才能再次看到建议。你的文件不会被改动，保留／忽略的选择也会保留。": {
       "localizations": {
         "en": {
@@ -5620,6 +6502,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "允许自动整理"
+          }
+        }
+      }
+    },
+    "先授权要检查的位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authorize the locations to check"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez les emplacements à vérifier"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जाँचने वाली जगहों की अनुमति दें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認する場所を許可してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "확인할 위치를 허용하세요"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先授权要检查的位置"
           }
         }
       }
@@ -7472,6 +8394,46 @@
         }
       }
     },
+    "包管理器": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Package managers"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestionnaires de paquets"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पैकेज मैनेजर"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パッケージマネージャ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "패키지 관리자"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包管理器"
+          }
+        }
+      }
+    },
     "压缩包": {
       "comment": "file category: compressed archives",
       "localizations": {
@@ -8320,6 +9282,46 @@
         }
       }
     },
+    "只给建议、或不会清理的位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Advice only, or never cleaned"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conseils uniquement, ou jamais nettoyés"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिर्फ़ सलाह, या कभी साफ़ नहीं"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助言のみ、または整理しない場所"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "조언만 하거나 정리하지 않는 위치"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只给建议、或不会清理的位置"
+          }
+        }
+      }
+    },
     "可以先选测试目录。只检查顶层文件；手动整理每次移动前由你确认，自动整理需要你另外开启（开启前会先预览）。": {
       "localizations": {
         "en": {
@@ -9163,6 +10165,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "在设置的数据与隐私中开启。系统模型未就绪时继续使用规则和手动分类；应用不会自动切换云端。可以稍后重新检查。"
+          }
+        }
+      }
+    },
+    "复制": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कॉपी करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コピー"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "복사"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制"
           }
         }
       }
@@ -10303,6 +11345,46 @@
         }
       }
     },
+    "已复制": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copié"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कॉपी हो गया"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コピーしました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "복사됨"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制"
+          }
+        }
+      }
+    },
     "已开启": {
       "comment": "auto-sort status: on",
       "localizations": {
@@ -10874,6 +11956,88 @@
         }
       }
     },
+    "已把 %lld 项（%@）移到废纸篓，清空废纸篓后腾出空间。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Moved %lld item (%@) to the Trash; empty the Trash to free the space."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Moved %lld items (%@) to the Trash; empty the Trash to free the space."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément (%@) mis à la Corbeille ; videz la Corbeille pour libérer l'espace."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments (%@) mis à la Corbeille ; videz la Corbeille pour libérer l'espace."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम (%@) ट्रैश में ले जाया गया; जगह खाली करने के लिए ट्रैश ख़ाली करें।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम (%@) ट्रैश में ले जाए गए; जगह खाली करने के लिए ट्रैश ख़ाली करें।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 項目（%@）をゴミ箱に移しました。ゴミ箱を空にすると容量が空きます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 항목(%@)을 휴지통으로 옮겼습니다. 휴지통을 비우면 공간이 확보됩니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已把 %lld 项（%@）移到废纸篓，清空废纸篓后腾出空间。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "已按你的要求停止": {
       "localizations": {
         "en": {
@@ -10910,6 +12074,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "已按你的要求停止"
+          }
+        }
+      }
+    },
+    "已授权": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authorized"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अनुमति है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可済み"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "허용됨"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已授权"
+          }
+        }
+      }
+    },
+    "已授权的位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authorized locations"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emplacements autorisés"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अनुमति वाली जगहें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可した場所"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "허용된 위치"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已授权的位置"
           }
         }
       }
@@ -11723,6 +12967,88 @@
         }
       }
     },
+    "已选择 %lld 项 · %@": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item selected · %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld items selected · %@"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément sélectionné · %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments sélectionnés · %@"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम चुना गया · %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम चुने गए · %@"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 項目を選択 · %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 항목 선택 · %@"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已选择 %lld 项 · %@"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "已选择 %lld 项（共 %@）": {
       "comment": "selected count (total size)",
       "localizations": {
@@ -12204,6 +13530,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "建议归档的资料"
+          }
+        }
+      }
+    },
+    "开发者空间": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer space"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espace développeur"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डेवलपर स्पेस"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開発者スペース"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "개발자 공간"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发者空间"
           }
         }
       }
@@ -14060,6 +15426,88 @@
         }
       }
     },
+    "把 %lld 项（%@）移到废纸篓？": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Move %lld item (%@) to the Trash?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Move %lld items (%@) to the Trash?"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Mettre %lld élément (%@) à la Corbeille ?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Mettre %lld éléments (%@) à la Corbeille ?"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम (%@) ट्रैश में ले जाएँ?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम (%@) ट्रैश में ले जाएँ?"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 項目（%@）をゴミ箱に移しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 항목(%@)을 휴지통으로 옮길까요?"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "把 %lld 项（%@）移到废纸篓？"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "持续维护": {
       "localizations": {
         "en": {
@@ -14540,6 +15988,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "按类型移入「文档」「软件」「图片」等文件夹，只移动不删除。开启前会先预览会移动什么；你选择之前不会动任何文件。"
+          }
+        }
+      }
+    },
+    "授权": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authorize"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriser"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अनुमति दें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "허용"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权"
+          }
+        }
+      }
+    },
+    "授权 ~/Library…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authorize ~/Library…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriser ~/Library…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/Library की अनुमति दें…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/Library を許可…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/Library 허용…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权 ~/Library…"
           }
         }
       }
@@ -17519,6 +19047,46 @@
         }
       }
     },
+    "旧的设备支持文件：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Old device support files: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anciens fichiers de prise en charge des appareils : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पुरानी डिवाइस सपोर्ट फ़ाइलें: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "古いデバイスサポートファイル：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "오래된 기기 지원 파일: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧的设备支持文件：%@"
+          }
+        }
+      }
+    },
     "时间设置": {
       "localizations": {
         "en": {
@@ -18321,6 +19889,46 @@
         }
       }
     },
+    "最近移到废纸篓的缓存（在废纸篓里可以「放回原处」）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caches recently moved to the Trash (use “Put Back” in the Trash to restore)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caches récemment mis à la Corbeille (utilisez « Remettre » dans la Corbeille pour les restaurer)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हाल में ट्रैश में ले जाए गए कैश (ट्रैश में “वापस रखें” से लौटा सकते हैं)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近ゴミ箱に移したキャッシュ（ゴミ箱の「戻す」で元に戻せます）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "최근 휴지통으로 옮긴 캐시(휴지통에서 ‘되돌려 놓기’로 복원 가능)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近移到废纸篓的缓存（在废纸篓里可以「放回原处」）"
+          }
+        }
+      }
+    },
     "有 %lld 个下载项可以检查。": {
       "comment": "Digest notification body",
       "localizations": {
@@ -18808,6 +20416,46 @@
         }
       }
     },
+    "未选择缓存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No caches selected"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun cache sélectionné"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कोई कैश नहीं चुना"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャッシュが選択されていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 캐시 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未选择缓存"
+          }
+        }
+      }
+    },
     "未选目录": {
       "comment": "menu bar badge (short): no folder chosen",
       "localizations": {
@@ -19245,6 +20893,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "来自规则判断"
+          }
+        }
+      }
+    },
+    "构建缓存：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build cache: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache de build : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बिल्ड कैश: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビルドキャッシュ：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빌드 캐시: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "构建缓存：%@"
           }
         }
       }
@@ -19730,6 +21418,86 @@
         }
       }
     },
+    "模拟器": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simulator"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simulateur"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिम्युलेटर"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シミュレータ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시뮬레이터"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模拟器"
+          }
+        }
+      }
+    },
+    "模拟器设备": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simulator devices"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appareils du simulateur"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिम्युलेटर डिवाइस"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シミュレータのデバイス"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시뮬레이터 기기"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模拟器设备"
+          }
+        }
+      }
+    },
     "正在停止分析 %lld/%lld": {
       "localizations": {
         "en": {
@@ -20048,6 +21816,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在检查目录"
+          }
+        }
+      }
+    },
+    "正在计算各个缓存的大小…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Measuring each cache…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calcul de la taille de chaque cache…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हर कैश का आकार मापा जा रहा है…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各キャッシュのサイズを計算中…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "각 캐시 크기를 계산하는 중…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在计算各个缓存的大小…"
           }
         }
       }
@@ -21132,6 +22940,46 @@
         }
       }
     },
+    "测试用的设备副本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test device clones"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clones d'appareils de test"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "टेस्ट डिवाइस की कॉपियाँ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テスト用のデバイスのコピー"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "테스트용 기기 복제본"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "测试用的设备副本"
+          }
+        }
+      }
+    },
     "添加规则": {
       "localizations": {
         "en": {
@@ -21248,6 +23096,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "清理…"
+          }
+        }
+      }
+    },
+    "清理范围": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleanup scope"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Portée du nettoyage"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सफ़ाई का दायरा"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理の範囲"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리 범위"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理范围"
           }
         }
       }
@@ -21692,6 +23580,46 @@
         }
       }
     },
+    "点一下授权这个位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to authorize this location"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cliquez pour autoriser cet emplacement"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस जगह की अनुमति देने के लिए क्लिक करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリックしてこの場所を許可"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "클릭하여 이 위치 허용"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点一下授权这个位置"
+          }
+        }
+      }
+    },
     "版本": {
       "localizations": {
         "en": {
@@ -22131,6 +24059,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "由本地模型推测"
+          }
+        }
+      }
+    },
+    "由模拟器服务管理，直接删文件夹会让它的记录错乱。在终端运行下面的命令删掉已不可用的设备，或在 Xcode › 设置 › 组件里管理。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Managed by the simulator service; deleting the folders directly confuses its records. Run the command below in Terminal to delete unavailable devices, or manage them in Xcode › Settings › Components."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gérés par le service du simulateur ; supprimer les dossiers directement perturbe ses données. Exécutez la commande ci-dessous dans Terminal pour supprimer les appareils indisponibles, ou gérez-les dans Xcode › Réglages › Composants."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिम्युलेटर सेवा इन्हें संभालती है; फ़ोल्डर सीधे हटाने से उसके रिकॉर्ड गड़बड़ा जाते हैं। उपलब्ध न रहे डिवाइस हटाने के लिए टर्मिनल में नीचे का कमांड चलाएँ, या Xcode › सेटिंग्स › कंपोनेंट्स में संभालें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シミュレータサービスが管理しており、フォルダを直接削除すると記録が狂います。ターミナルで下のコマンドを実行して使えないデバイスを削除するか、Xcode › 設定 › コンポーネントで管理してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시뮬레이터 서비스가 관리하므로 폴더를 직접 지우면 기록이 꼬입니다. 터미널에서 아래 명령을 실행해 사용할 수 없는 기기를 삭제하거나, Xcode › 설정 › 구성 요소에서 관리하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由模拟器服务管理，直接删文件夹会让它的记录错乱。在终端运行下面的命令删掉已不可用的设备，或在 Xcode › 设置 › 组件里管理。"
           }
         }
       }
@@ -25918,6 +27886,46 @@
         }
       }
     },
+    "跑测试时 Xcode 临时复制的模拟器，通常可以全部删除。由模拟器服务管理，请在终端运行：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simulators Xcode clones temporarily while running tests; usually all can be deleted. They're managed by the simulator service, so run this in Terminal:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simulateurs qu'Xcode copie temporairement pendant les tests ; on peut généralement tous les supprimer. Ils sont gérés par le service du simulateur, exécutez donc dans Terminal :"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "टेस्ट चलाते समय Xcode के अस्थायी रूप से कॉपी किए सिम्युलेटर; आमतौर पर सब हटाए जा सकते हैं। सिम्युलेटर सेवा इन्हें संभालती है, इसलिए टर्मिनल में यह चलाएँ:"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テスト実行中に Xcode が一時的に複製したシミュレータで、通常はすべて削除できます。シミュレータサービスが管理しているので、ターミナルで次を実行してください："
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "테스트 중에 Xcode가 임시로 복제한 시뮬레이터로, 보통 모두 지워도 됩니다. 시뮬레이터 서비스가 관리하므로 터미널에서 다음을 실행하세요:"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跑测试时 Xcode 临时复制的模拟器，通常可以全部删除。由模拟器服务管理，请在终端运行："
+          }
+        }
+      }
+    },
     "跟随系统": {
       "comment": "language picker: use the macOS language",
       "localizations": {
@@ -26767,6 +28775,46 @@
         }
       }
     },
+    "这些都是工具会自己重建的缓存。移动前会再核对一遍；清空废纸篓后才会真正腾出空间，清空之前可以在废纸篓里「放回原处」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These are caches the tools rebuild themselves. Everything is checked again before moving; space is freed once you empty the Trash, and until then you can use “Put Back”."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce sont des caches que les outils reconstruisent eux-mêmes. Tout est revérifié avant le déplacement ; l'espace est libéré quand vous videz la Corbeille, et d'ici là vous pouvez utiliser « Remettre »."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ये ऐसे कैश हैं जिन्हें टूल ख़ुद दोबारा बना लेते हैं। ले जाने से पहले सब दोबारा जाँचा जाता है; ट्रैश ख़ाली करने पर जगह खाली होती है, उससे पहले “वापस रखें” से लौटा सकते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらはツールが自分で作り直すキャッシュです。移動前にもう一度確認し、ゴミ箱を空にすると容量が空きます。それまではゴミ箱の「戻す」で元に戻せます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "도구가 스스로 다시 만드는 캐시입니다. 옮기기 전에 한 번 더 확인하며, 휴지통을 비우면 공간이 확보됩니다. 그 전까지는 ‘되돌려 놓기’로 복원할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些都是工具会自己重建的缓存。移动前会再核对一遍；清空废纸篓后才会真正腾出空间，清空之前可以在废纸篓里「放回原处」。"
+          }
+        }
+      }
+    },
     "这份文件已经恢复过": {
       "localizations": {
         "en": {
@@ -27323,6 +29371,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "选择 %@"
+          }
+        }
+      }
+    },
+    "选择「%@」并点「授权」。Tidy Mac 只会读取这里目录表列出的缓存，移动前都会让你确认。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select “%@” and click Authorize. Tidy Mac only reads the caches listed in its catalog here and asks before moving anything."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélectionnez « %@ » et cliquez sur Autoriser. Tidy Mac ne lit ici que les caches de son catalogue et demande avant de déplacer quoi que ce soit."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” चुनें और अनुमति दें पर क्लिक करें। Tidy Mac यहाँ सिर्फ़ अपनी सूची वाले कैश पढ़ता है और कुछ भी ले जाने से पहले पूछता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」を選んで「許可」をクリックしてください。Tidy Mac はここにあるカタログ記載のキャッシュだけを読み取り、移動する前に必ず確認します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‘%@’을(를) 선택하고 ‘허용’을 클릭하세요. Tidy Mac은 여기에서 목록에 있는 캐시만 읽으며, 옮기기 전에 반드시 확인합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择「%@」并点「授权」。Tidy Mac 只会读取这里目录表列出的缓存，移动前都会让你确认。"
           }
         }
       }

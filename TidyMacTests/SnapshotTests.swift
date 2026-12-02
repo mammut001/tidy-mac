@@ -202,6 +202,44 @@ struct SnapshotTests {
         render(CleanupWindow().environment(model), name: "cleanup-window-dark", width: 760, height: 820, dark: true)
     }
 
+    @Test("清理窗口：开发者空间")
+    func developerCleanup() async throws {
+        let home = try TestDirectory(name: "snapshot-dev-\(UUID().uuidString)")
+        defer { home.cleanup() }
+        func folder(_ path: String, daysAgo: Double, bytes: Int) throws {
+            let url = home.root.appendingPathComponent(path, isDirectory: true)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            let file = url.appendingPathComponent("data.bin")
+            try Data(repeating: 1, count: bytes).write(to: file)
+            let date = Date().addingTimeInterval(-daysAgo * 86_400)
+            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+        }
+        try folder("Library/Developer/Xcode/DerivedData/TidyMac-abcdef", daysAgo: 12, bytes: 3_000_000)
+        try folder("Library/Developer/Xcode/DerivedData/Kanjo-ghijkl", daysAgo: 1, bytes: 1_200_000)
+        try folder("Library/Developer/Xcode/iOS DeviceSupport/iPhone15,2 17.4 (21E213)", daysAgo: 200, bytes: 9_000_000)
+        try folder("Library/Developer/Xcode/iOS DeviceSupport/iPhone16,1 18.1 (22B83)", daysAgo: 10, bytes: 9_000_000)
+        try folder("Library/Caches/Homebrew", daysAgo: 4, bytes: 2_000_000)
+        try folder("Library/Caches/Yarn", daysAgo: 4, bytes: 1_000_000)
+        try folder(".cache/uv", daysAgo: 4, bytes: 5_000_000)
+        try folder("Library/Application Support/Claude/Cache", daysAgo: 2, bytes: 1_500_000)
+        try folder("Library/Developer/CoreSimulator/Devices/UDID", daysAgo: 2, bytes: 8_000_000)
+        try folder("Library/Developer/XCTestDevices/UDID", daysAgo: 2, bytes: 6_000_000)
+        try folder(".cache/huggingface/hub", daysAgo: 2, bytes: 7_000_000)
+        let trash = try TestDirectory(name: "snapshot-dev-trash-\(UUID().uuidString)")
+        defer { trash.cleanup() }
+        let dev = DevCleanupModel(
+            access: FakeDevRootAccess(home: home.root, granted: [.library, .dotCache]),
+            mutator: FakeTrashMutator(trash: trash.root),
+            logStore: DevCleanupLog(url: trash.root.appendingPathComponent("log.json")),
+            runningApps: { ["com.anthropic.claudefordesktop"] },
+            requestAccess: { _ in false }
+        )
+        await dev.scan()
+        render(DeveloperCleanupView().environment(dev), name: "cleanup-developer", width: 760, height: 1_100)
+        render(DeveloperCleanupView().environment(dev), name: "cleanup-developer-dark", width: 760, height: 1_100, dark: true)
+    }
+
     @Test("使用说明")
     func gettingStarted() {
         render(GettingStartedView(), name: "help", width: 580, height: 900)

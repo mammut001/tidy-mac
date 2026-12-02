@@ -13,6 +13,9 @@ struct CleanupWindow: View {
     @State private var lastOutcome: ExecutionOutcome?
     @State private var showingResult = false
     @State private var notice: String?
+    @State private var section: CleanupScope = .downloads
+
+    enum CleanupScope: Hashable { case downloads, developer }
 
     private var report: CleanupReport { model.cleanupReport }
 
@@ -29,25 +32,30 @@ struct CleanupWindow: View {
         VStack(spacing: 0) {
             TidyPageHeader(
                 title: String(localized: "清理"),
-                subtitle: String(localized: "找出可以移到废纸篓的文件。只移到废纸篓，可以在「整理记录」里恢复。"),
+                subtitle: section == .downloads
+                    ? String(localized: "找出可以移到废纸篓的文件。只移到废纸篓，可以在「整理记录」里恢复。")
+                    : String(localized: "Xcode、包管理器和 AI 工具留下的缓存。只处理目录表里写明的位置，只移到废纸篓。"),
                 systemImage: "wand.and.sparkles",
-                badge: report.candidates.isEmpty
-                    ? nil
-                    : String(localized: "可腾出 \(FileInspection.formatBytes(report.totalSize(of: Set(report.candidates.map(\.id)))))")
+                badge: section == .downloads && !report.candidates.isEmpty
+                    ? String(localized: "可腾出 \(FileInspection.formatBytes(report.totalSize(of: Set(report.candidates.map(\.id)))))")
+                    : nil
             )
-            Divider()
-            if let notice {
-                Label(notice, systemImage: "info.circle")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
+            Picker(String(localized: "清理范围"), selection: $section.animation(TidyMotion.gentle)) {
+                Text("下载目录").tag(CleanupScope.downloads)
+                Text("开发者空间").tag(CleanupScope.developer)
             }
-            content
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 320)
+            .padding(.bottom, 10)
             Divider()
-            actionBar
+            if section == .developer {
+                DeveloperCleanupView()
+                    .transition(.opacity)
+            } else {
+                downloadsBody
+                    .transition(.opacity)
+            }
         }
         .tidyAnimation(value: notice)
         .frame(minWidth: 640, minHeight: 520)
@@ -66,6 +74,23 @@ struct CleanupWindow: View {
             if let lastOutcome {
                 ResultSheet(outcome: lastOutcome, rootName: model.rootDisplayName) { showingResult = false }
             }
+        }
+    }
+
+    private var downloadsBody: some View {
+        VStack(spacing: 0) {
+            if let notice {
+                Label(notice, systemImage: "info.circle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
+            }
+            content
+            Divider()
+            actionBar
         }
     }
 
