@@ -126,11 +126,12 @@ struct ReviewWindow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar.frame(width: 190)
+            sidebar.frame(width: 210)
             Divider()
             detailPane
         }
-        .frame(minWidth: 860, minHeight: 560)
+        .frame(minWidth: 960, minHeight: 600)
+        .tidyAppearance()
         .navigationTitle("整理建议")
         .toolbar { toolbarContent }
         .searchable(text: $searchText, prompt: "搜索文件名")
@@ -195,7 +196,7 @@ struct ReviewWindow: View {
         }
         .sheet(isPresented: $showingResult) {
             if let outcome = lastOutcome {
-                ResultSheet(outcome: outcome) {
+                ResultSheet(outcome: outcome, rootName: model.rootDisplayName) {
                     showingResult = false
                     selection.removeAll()
                     selectedFolderIDs.removeAll()
@@ -233,25 +234,47 @@ struct ReviewWindow: View {
     // MARK: 侧边栏
 
     private var sidebar: some View {
-        List(selection: $filter) {
-            Section("分类") {
-                ForEach(Filter.allCases) { value in
-                    Label {
-                        HStack {
-                            Text(value.title)
-                            Spacer()
-                            Text("\(count(for: value))")
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                    } icon: {
-                        Image(systemName: icon(for: value))
-                    }
-                    .tag(value)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                TidyIconTile(systemImage: "tray.and.arrow.down.fill", size: 34)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Tidy Mac")
+                        .font(.system(size: 17, weight: .semibold, design: .rounded))
+                    Text("下载整理助手")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
+            .padding(18)
+
+            List {
+                Section("整理建议") {
+                    ForEach(Filter.allCases) { value in
+                        TidySidebarRow(
+                            title: value.title,
+                            systemImage: icon(for: value),
+                            count: count(for: value),
+                            isSelected: filter == value
+                        ) {
+                            filter = value
+                        }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+
+            VStack(alignment: .leading, spacing: 7) {
+                Label(model.grant == nil ? "尚未选择目录" : model.rootDisplayName, systemImage: "folder")
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Label("文件与分类在本机处理", systemImage: "lock.shield")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(16)
         }
-        .listStyle(.sidebar)
+        .background(.regularMaterial)
     }
 
     private func icon(for filter: Filter) -> String {
@@ -269,15 +292,25 @@ struct ReviewWindow: View {
 
     private var detailPane: some View {
         VStack(spacing: 0) {
+            TidyPageHeader(
+                title: filter.title,
+                subtitle: model.grant == nil ? "先选择一个目录，整理之前由你确认。" : "\(model.rootDisplayName) · 勾选后选择去向，确认后再移动。",
+                systemImage: icon(for: filter),
+                badge: filter == .folders ? "\(visibleFolders.count) 个文件夹" : "\(visibleItems.count) 项 · \(FileInspection.formatBytes(totalVisibleBytes))"
+            )
+            Divider()
             if let issue = model.storageIssue {
                 Label(issue, systemImage: "externaldrive.badge.exclamationmark")
                     .font(.callout).foregroundStyle(.red).padding(12)
             }
-            if let banner = model.banner {
-                BannerView(banner: banner) {
-                    model.banner = nil
+            VStack(spacing: 0) {
+                if let banner = model.banner {
+                    BannerView(banner: banner) {
+                        model.banner = nil
+                    }
                 }
             }
+            .tidyAnimation(value: model.banner)
 
             analysisStatusBar
             dueItemsBar
@@ -328,7 +361,7 @@ struct ReviewWindow: View {
                         folderList.frame(minWidth: 320)
                     }
                     Divider()
-                    folderPreviewPane.frame(width: 300)
+                    folderPreviewPane.frame(width: 310)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if model.reviewItems.isEmpty {
@@ -361,7 +394,7 @@ struct ReviewWindow: View {
                         itemList.frame(minWidth: 320)
                     }
                     Divider()
-                    previewPane.frame(width: 300)
+                    previewPane.frame(width: 310)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -510,6 +543,9 @@ struct ReviewWindow: View {
             }
         }
         .listStyle(.inset)
+        .scrollContentBackground(.hidden)
+        // 处理掉的文件从列表里滑走、剩下的补位，而不是整张表瞬间重排。
+        .tidyAnimation(value: visibleItems.map(\.id))
         .onChange(of: focusedItemID) { _, _ in refreshPreview() }
     }
 
@@ -536,12 +572,21 @@ struct ReviewWindow: View {
             if let item = focusedItem {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text(item.file.displayName)
-                            .font(.headline)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 12) {
+                            Image(nsImage: FileIcon.image(forFileName: item.file.displayName))
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 46, height: 46)
+                                .accessibilityHidden(true)
+                            Text(item.file.displayName)
+                                .font(.headline)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
 
                         metadataGrid(for: item)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .tidyCard(padding: 12)
 
                         Divider()
 
@@ -554,6 +599,8 @@ struct ReviewWindow: View {
                                 .fixedSize(horizontal: false, vertical: true)
                             provenanceBadge(for: item.suggestion)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .tidyCard(padding: 12)
 
                         Divider()
 
@@ -578,7 +625,7 @@ struct ReviewWindow: View {
                     }
                     .padding(16)
                 }
-                .background(.background)
+                .background(TidyPalette.canvas)
             } else {
                 ContentUnavailableView(
                     "选择一个文件",
@@ -796,7 +843,7 @@ struct ReviewWindow: View {
                 }
                 HStack(spacing: 8) {
                     Spacer(minLength: 8)
-                    Button("移到废纸篓…") { prepareFolderTrashPlan() }
+                    Button("移到废纸篓…", role: .destructive) { prepareFolderTrashPlan() }
                         .disabled(selectedFolderIDs.isEmpty || model.storageIssue != nil)
                     Button("移入「文件夹」 \(selectedFolderIDs.count) 项") { prepareFolderArchivePlan() }
                         .buttonStyle(.borderedProminent)
@@ -848,7 +895,7 @@ struct ReviewWindow: View {
                     Button("始终忽略") { apply(.ignore) }
                         .disabled(selection.isEmpty)
                     Spacer(minLength: 8)
-                    Button("移到废纸篓…") { prepareTrashPlan() }
+                    Button("移到废纸篓…", role: .destructive) { prepareTrashPlan() }
                         .disabled(selection.isEmpty || model.storageIssue != nil)
                     Button("归档所选 \(selection.count) 项") { prepareArchivePlan() }
                         .buttonStyle(.borderedProminent)
@@ -858,7 +905,8 @@ struct ReviewWindow: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.vertical, 14)
+        .background(.bar)
     }
 
     // MARK: 工具栏
@@ -1010,6 +1058,7 @@ struct ReviewWindow: View {
             }
         }
         .listStyle(.inset)
+        .scrollContentBackground(.hidden)
     }
 
     private var folderPreviewPane: some View {
@@ -1307,9 +1356,15 @@ private struct ReviewRow: View {
             .disabled(item.suppression != nil)
             .help(isSelected ? "取消选择" : "选择这个文件")
 
-            VStack(alignment: .leading, spacing: 3) {
+            Image(nsImage: FileIcon.image(forFileName: item.file.displayName))
+                .resizable()
+                .scaledToFit()
+                .frame(width: 30, height: 30)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 5) {
                 Text(item.file.displayName)
-                    .font(.callout)
+                    .font(.callout.weight(isSelected ? .semibold : .medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
 
@@ -1336,7 +1391,8 @@ private struct ReviewRow: View {
                 .foregroundStyle(.tertiary)
                 .monospacedDigit()
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 8)
+        .listRowBackground(isSelected ? TidyPalette.accent.opacity(0.07) : Color.clear)
         .contentShape(Rectangle())
         .onTapGesture {
             onFocus()
@@ -1402,9 +1458,7 @@ private struct FolderRow: View {
             .labelsHidden()
             .accessibilityIdentifier("review.folderSelection.\(folder.displayName)")
 
-            Image(systemName: "folder")
-                .foregroundStyle(.secondary)
-                .padding(.top, 2)
+            TidyIconTile(systemImage: "folder.fill", size: 30)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(folder.displayName)
@@ -1440,12 +1494,31 @@ private struct FolderRow: View {
 
 struct ResultSheet: View {
     let outcome: ExecutionOutcome
+    var rootName: String = "下载"
     let onClose: () -> Void
+
+    /// 这次成功搬动的文件：结果页先演一遍「飞去了哪」，再列明细。
+    private var batch: MoveBatch? {
+        MoveBatch.from(plans: [outcome.plan], origin: .manual, rootName: rootName)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(summary)
-                .font(.headline)
+            HStack(spacing: 10) {
+                Image(systemName: headerSymbol)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(headerColor)
+                    .symbolEffect(.bounce, options: .nonRepeating, value: outcome.plan.id)
+                    .symbolRenderingMode(.hierarchical)
+                Text(summary)
+                    .font(.headline)
+            }
+
+            if let batch, outcome.plan.action == .archive {
+                MoveFlightView(batch: batch)
+                    .frame(height: 96)
+                    .tidyCard(padding: 8)
+            }
 
             if outcome.abortedByLoggingFailure {
                 Label("记录写入失败，已停止后续操作。", systemImage: "exclamationmark.triangle.fill")
@@ -1455,7 +1528,7 @@ struct ResultSheet: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(outcome.plan.items) { item in
+                    ForEach(Array(outcome.plan.items.enumerated()), id: \.element.id) { index, item in
                         HStack(spacing: 8) {
                             Image(systemName: icon(for: item.status))
                                 .foregroundStyle(color(for: item.status))
@@ -1476,6 +1549,7 @@ struct ResultSheet: View {
                             Spacer()
                         }
                         .padding(.vertical, 2)
+                        .tidyEntrance(index: index)
                     }
                 }
             }
@@ -1489,6 +1563,7 @@ struct ResultSheet: View {
         }
         .padding(20)
         .frame(width: 520)
+        .tint(TidyPalette.accent)
     }
 
     private var summary: String {
@@ -1504,6 +1579,20 @@ struct ResultSheet: View {
             parts.append("\(outcome.plan.pendingReconciliationCount) 项待核对")
         }
         return parts.isEmpty ? "没有执行任何操作" : parts.joined(separator: "，") + "。"
+    }
+
+    private var headerSymbol: String {
+        let plan = outcome.plan
+        if plan.failedCount > 0 || plan.pendingReconciliationCount > 0 || outcome.abortedByLoggingFailure {
+            return "exclamationmark.triangle.fill"
+        }
+        if plan.succeededCount == 0 { return "minus.circle.fill" }
+        return plan.action == .trash ? "trash.circle.fill" : "checkmark.circle.fill"
+    }
+
+    private var headerColor: Color {
+        headerSymbol == "exclamationmark.triangle.fill" ? .orange
+            : headerSymbol == "minus.circle.fill" ? .secondary : TidyPalette.accent
     }
 
     private func icon(for status: ItemStatus) -> String {
@@ -1532,11 +1621,13 @@ struct ResultSheet: View {
 struct BannerView: View {
     let banner: AppModel.Banner
     let onDismiss: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: icon)
                 .foregroundStyle(tint)
+                .symbolEffect(.bounce, value: banner.id)
             Text(banner.text)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1548,10 +1639,12 @@ struct BannerView: View {
                     .font(.caption)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("关闭提示")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(tint.opacity(0.08))
+        .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
     }
 
     private var icon: String {

@@ -841,14 +841,7 @@ final class AppModel {
 
     // MARK: 执行
 
-    enum PlanError: Error {
-        case nothingSelected
-        case mixedActions
-        case missingCategory
-        case notConfirmed
-        case unavailableSelection
-        case storageUnavailable
-    }
+    typealias PlanError = PlanBuilder.Failure
 
     /// 窗口以 ID 集合保存勾选状态，不能依赖 ReviewItem 初始为 false 的 isSelected。
     /// 同一入口同时用于归档和废纸篓，避免 UI 和执行计划维护两份不同的选择状态。
@@ -858,18 +851,11 @@ final class AppModel {
         categoryOverrides: [UUID: String] = [:]
     ) throws -> OperationPlan {
         guard storageIssue == nil else { throw PlanError.storageUnavailable }
-        guard !selectedIDs.isEmpty else { throw PlanError.nothingSelected }
-        let selected = reviewItems.filter { selectedIDs.contains($0.id) }
-        guard selected.count == selectedIDs.count,
-              selected.allSatisfy({ $0.suppression == nil }) else {
-            throw PlanError.unavailableSelection
-        }
-        let items = selected.map { item in
-            var copy = item
-            copy.isSelected = true
-            copy.overriddenCategoryID = categoryOverrides[item.id]
-            return copy
-        }
+        let items = try PlanBuilder.selection(
+            ids: selectedIDs,
+            from: reviewItems,
+            categoryOverrides: categoryOverrides
+        )
         return try makePlan(action: action, selected: items, categoryID: nil)
     }
 
@@ -881,68 +867,12 @@ final class AppModel {
     ) throws -> OperationPlan {
         guard storageIssue == nil else { throw PlanError.storageUnavailable }
         guard let grant else { throw PlanError.notConfirmed }
-        let actionable = items.filter { $0.isSelected }
-        guard !actionable.isEmpty else { throw PlanError.nothingSelected }
-
-        var operationItems: [OperationItem] = []
-        // 归档批次必须落在一个类别上，否则执行前无法确定目标目录。
-        var resolvedCategories: Set<String> = []
-
-        for item in actionable {
-            switch action {
-            case .archive:
-                let effectiveCategory: String?
-                if let override = item.overriddenCategoryID {
-                    effectiveCategory = override
-                } else if let category = item.suggestion.kind.categoryID {
-                    effectiveCategory = category
-                } else {
-                    effectiveCategory = categoryID
-                }
-                // needsReview 的文件必须由用户明确选择类别才能归档。
-                guard let effectiveCategory,
-                      let directoryName = Self.archiveDirectoryName(for: effectiveCategory)
-                else { throw PlanError.missingCategory }
-
-                resolvedCategories.insert(effectiveCategory)
-                let target = [directoryName, item.file.displayName].joined(separator: "/")
-
-                operationItems.append(OperationItem(
-                    fileID: item.file.id,
-                    sourceRelativePath: item.file.relativePath,
-                    targetRelativePath: target,
-                    expectedVersion: item.file.version
-                ))
-            case .trash:
-                operationItems.append(OperationItem(
-                    fileID: item.file.id,
-                    sourceRelativePath: item.file.relativePath,
-                    targetRelativePath: nil,
-                    expectedVersion: item.file.version
-                ))
-            case .restore, .restoreFromTrash:
-                throw PlanError.mixedActions
-            }
-        }
-
-        // 一批只能有一个归档类别，避免一次确认里出现多个去向难以复核。
-        guard resolvedCategories.count <= 1 else { throw PlanError.mixedActions }
-
-        // 类别必须能解析出目标目录，否则执行时会被跳过。
-        for category in resolvedCategories {
-            guard Self.archiveDirectoryName(for: category) != nil else {
-                throw PlanError.missingCategory
-            }
-        }
-
-        return OperationPlan(
-            grantID: grant.id,
+        return try PlanBuilder.reviewPlan(
             action: action,
-            targetCategoryID: action == .archive ? resolvedCategories.first : nil,
-            items: operationItems,
-            status: .confirmed,
-            createdAt: Date(),
-            confirmedAt: Date()
+            items: items,
+            fallbackCategoryID: categoryID,
+            grantID: grant.id,
+            now: Date()
         )
     }
 
@@ -953,55 +883,18 @@ final class AppModel {
     ) throws -> OperationPlan {
         guard storageIssue == nil else { throw PlanError.storageUnavailable }
         guard let grant else { throw PlanError.notConfirmed }
-        guard !folderIDs.isEmpty else { throw PlanError.nothingSelected }
-        guard action == .archive || action == .trash else { throw PlanError.mixedActions }
-
-        let selected = topLevelFolders.filter { folderIDs.contains($0.id) }
-        guard selected.count == folderIDs.count else {
-            throw PlanError.unavailableSelection
-        }
-
-        let items = selected.map { folder in
-            OperationItem(
-                fileID: UUID(),
-                sourceRelativePath: folder.relativePath,
-                targetRelativePath: action == .archive
-                    ? "\(FolderArchive.directoryName)/\(folder.displayName)"
-                    : nil,
-                expectedVersion: folder.version,
-                isDirectory: true
-            )
-        }
-
-        return OperationPlan(
-            grantID: grant.id,
+        return try PlanBuilder.folderPlan(
             action: action,
-            targetCategoryID: action == .archive ? FolderArchive.categoryID : nil,
-            items: items,
-            status: .confirmed,
-            createdAt: Date(),
-            confirmedAt: Date(),
-            origin: .manual,
-            collisionPolicy: .skip
+            folderIDs: folderIDs,
+            available: topLevelFolders,
+            grantID: grant.id,
+            now: Date()
         )
     }
 
-    /// 类别 ID → 目标目录相对路径（不含文件名）。
-    ///
-    /// 与 `OperationExecutor.performArchive` 使用同一套规则：
-    /// 直观类别（文档／软件／图片…）和文件夹归档直接放在根下；旧的手动类别保留在「已归档」下。
-    /// 抽成一处避免两处逻辑走偏导致"预览说的位置"与"实际移动到的位置"不一致。
+    /// 类别 ID → 目标目录相对路径。规则只在 `PlanBuilder` 里维护一份。
     static func archiveDirectoryName(for categoryID: String) -> String? {
-        if let kind = FileKind.from(categoryID: categoryID) {
-            return kind.directoryName
-        }
-        if categoryID == FolderArchive.categoryID {
-            return FolderArchive.directoryName
-        }
-        if let legacy = ArchiveCategories.category(id: categoryID) {
-            return "\(ArchiveCategories.archiveRootName)/\(legacy.directoryName)"
-        }
-        return nil
+        PlanBuilder.archiveDirectoryName(for: categoryID)
     }
 
     /// 用户在确认对话框中明确批准后调用。
@@ -1215,7 +1108,7 @@ final class AppModel {
             // 等待时间来自设置。以前 AutoSorter 读的是另一份默认值，设置里改了也不生效。
             delayMinutes: settings.autoSortDelayMinutes,
             backlogCutoff: backlogCutoff(for: grant),
-            sortedMediaStems: Self.mediaStems(inFolder: accessibleRootURL ?? URL(fileURLWithPath: grant.displayPath)),
+            sortedMediaStems: FiledFileIndex.mediaStems(inFolder: accessibleRootURL ?? URL(fileURLWithPath: grant.displayPath)),
             topLevelFolders: topLevelFolderNames,
             ignoreDelay: ignoreDelay
         )
@@ -1243,7 +1136,7 @@ final class AppModel {
         for (kind, group) in groups.sorted(by: { $0.key.directoryName < $1.key.directoryName }) {
             // 每一批开始前看一眼：用户暂停了、关掉了自动整理、换了目录、按了停止，就不再开始新的一批。
             guard shouldContinueAutoSort(grantID: grant.id) else { break }
-            if let root, Self.categoryFolderIsUnusable(root.appendingPathComponent(kind.directoryName)) {
+            if let root, FiledFileIndex.categoryFolderIsUnusable(root.appendingPathComponent(kind.directoryName)) {
                 unusable.insert(kind.directoryName)
                 finished += group.count
                 continue
@@ -1354,153 +1247,12 @@ final class AppModel {
     /// 名字被占用、放不进文件的分类文件夹（上一次自动整理时发现的）。
     private(set) var unusableCategoryFolders: Set<String> = []
 
-    /// 路径存在、却不是一个真正的文件夹（是普通文件，或是指向别处的符号链接）。
-    static func categoryFolderIsUnusable(_ url: URL) -> Bool {
-        var info = stat()
-        guard lstat(url.path, &info) == 0 else { return false }   // 不存在：执行器会创建
-        return (info.st_mode & S_IFMT) != S_IFDIR
-    }
-
-    /// 「音视频」分类目录里已有媒体文件的主干名（不递归；目录不存在时返回空集）。
-    static func mediaStems(inFolder url: URL) -> Set<String> {
-        let folder = url.lastPathComponent == FileKind.media.directoryName
-            ? url
-            : url.appendingPathComponent(FileKind.media.directoryName, isDirectory: true)
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else {
-            return []
-        }
-        return Set(names.compactMap { name -> String? in
-            guard !name.hasPrefix("."), !AutoSorter.isSubtitle(fileName: name) else { return nil }
-            let stem = AutoSorter.mediaStem(forFileName: name)
-            return stem.isEmpty ? nil : stem
-        })
-    }
-
-    /// 用户在记录里恢复过的文件身份。自动整理不再搬它们（不管恢复时自动整理开没开）。
-    static func restoredIdentities(in records: [OperationRecord], grantID: UUID) -> Set<FileIdentity> {
-        Set(records.lazy
-            .filter { $0.grantID == grantID && $0.status == .succeeded && $0.action.isRestore }
-            .map { ($0.versionAfter ?? $0.versionBefore).identity })
-    }
-
-    /// 已在分类目录里的文件中，用户表达过意图、不应再被「纠正」的文件身份。
-    ///
-    /// - 「始终忽略」，以及仍然有效的「这次保留」「稍后提醒」；
-    /// - 恢复过的文件（不管恢复时自动整理开没开）；
-    /// - 本应用放到某处、之后被用户自己挪到别处的文件：用户把它从安全箱拖回「文档」，
-    ///   就是在说「放这儿」。以前下一次扫描就又把它搬回安全箱，恢复也一样，来回拉锯。
-    static func identitiesUserPlaced(
-        filed: [FiledFile],
-        records: [OperationRecord],
-        decisions: [UserDecision],
-        now: Date
-    ) -> Set<FileIdentity> {
-        var result = ReviewComposer.ignoredIdentities(in: decisions)
-            .union(ReviewComposer.noAutoSortIdentities(in: decisions))
-        for decision in decisions where decision.kind != .ignore && decision.kind != .noAutoSort && decision.isActive(at: now) {
-            result.insert(decision.fileVersion.identity)
-        }
-        // 每个文件身份最近一次被本应用移动后所在的位置。
-        var lastPlacement: [FileIdentity: (at: Date, path: String?)] = [:]
-        for record in records where record.status == .succeeded {
-            let identity = (record.versionAfter ?? record.versionBefore).identity
-            if record.action.isRestore {
-                result.insert(identity)
-                continue
-            }
-            if let current = lastPlacement[identity], current.at > record.recordedAt { continue }
-            lastPlacement[identity] = (record.recordedAt, record.resultingRelativePath)
-        }
-        for file in filed {
-            guard let placement = lastPlacement[file.version.identity],
-                  let path = placement.path else { continue }
-            if path != file.relativePath { result.insert(file.version.identity) }
-        }
-        return result
-    }
-
-    /// 枚举分类目录里已归档的文件，用于纠正错误分类。
-    ///
-    /// 为什么必须单独枚举：扫描器只列顶层、不递归，因此移进分类目录的文件
-    /// 不会出现在 `snapshot.files` 的"在源位置"集合里。
-    /// 不补这一步，分类规则升级后旧的错误分类永远无法纠正。
-    ///
-    /// 只读顶层分类目录的一层，不递归进子目录。
-    private func collectFiledFiles(root: URL, records: [OperationRecord] = []) -> [FiledFile] {
-        let fm = FileManager.default
-        var result: [FiledFile] = []
-        // 有记录的文件沿用记录里的文件 ID：恢复时记下的「始终忽略」、历史里的同一文件才对得上。
-        var knownIDs: [FileIdentity: UUID] = [:]
-        for record in records.sorted(by: { $0.recordedAt < $1.recordedAt }) where record.status == .succeeded {
-            knownIDs[(record.versionAfter ?? record.versionBefore).identity] = record.fileID
-        }
-
-        for kind in FileKind.allCases where kind != .unsorted {
-            let directory = root.appendingPathComponent(kind.directoryName, isDirectory: true)
-            var isDir: ObjCBool = false
-            guard fm.fileExists(atPath: directory.path, isDirectory: &isDir),
-                  isDir.boolValue
-            else { continue }
-            // 分类目录本身不能是符号链接，避免越过授权范围读写。
-            guard (try? FileInspection.fileType(at: directory)) != .symlink else { continue }
-
-            guard let entries = try? fm.contentsOfDirectory(
-                at: directory,
-                includingPropertiesForKeys: [.isRegularFileKey],
-                options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]
-            ) else { continue }
-
-            for entry in entries {
-                guard let isRegular = try? entry.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile,
-                      isRegular == true
-                else { continue }
-                // 只处理普通文件，符号链接与包跳过。
-                guard (try? FileInspection.fileType(at: entry)) == .regular else { continue }
-                guard let version = try? FileInspection.version(at: entry) else { continue }
-
-                result.append(FiledFile(
-                    // 归档文件脱离了主索引：有操作记录的沿用记录里的 ID，没有记录的（旧版本或用户自己放进来的）
-                    // 才新生成。判断用户意图看的是文件身份，不靠这个 ID。
-                    fileID: knownIDs[version.identity] ?? UUID(),
-                    relativePath: "\(kind.directoryName)/\(entry.lastPathComponent)",
-                    displayName: entry.lastPathComponent,
-                    currentKind: kind,
-                    version: version
-                ))
-            }
-        }
-        return result
-    }
-
-    /// 廉价探针：检查分类目录里是否存在"看起来敏感、却不在安全箱"的文件。
-    ///
-    /// 只列文件名，不读版本、不比对内容，因此远比完整枚举便宜。
-    /// 目的是让"没有错误分类可纠正"的常见情况直接跳过重评估。
+    /// 廉价探针：只有分类目录里存在「看起来敏感、却不在安全箱」的文件时才值得做重评估。
     private func quickProbeForMisplacedSensitiveFiles() async -> Bool {
         guard let grant else { return false }
-        let grantAccess: GrantAccess
-        do {
-            grantAccess = try access.beginAccess(grant: grant)
-        } catch {
-            return false
-        }
+        guard let grantAccess = try? access.beginAccess(grant: grant) else { return false }
         defer { grantAccess.end() }
-
-        let fm = FileManager.default
-        let root = grantAccess.rootURL
-
-        for kind in FileKind.allCases where kind != .unsorted && kind != .safeBox {
-            let directory = root.appendingPathComponent(kind.directoryName, isDirectory: true)
-            guard let names = try? fm.contentsOfDirectory(atPath: directory.path) else { continue }
-            for name in names where !name.hasPrefix(".") {
-                // 与 AutoSorter.reclassification 保持一致：只关心高置信度的敏感文件。
-                let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
-                if detection.isHighConfidence {
-                    return true
-                }
-            }
-        }
-        return false
+        return FiledFileIndex.hasMisplacedSensitiveName(root: grantAccess.rootURL)
     }
 
     /// 纠正已归档文件里的明确错误分类（当前只处理"敏感文件放错位置"）。
@@ -1542,11 +1294,11 @@ final class AppModel {
         let root = grantAccess.rootURL
         let snapshot = await repository.snapshot()
         let records = snapshot.records.filter { $0.grantID == grant.id }
-        let filed = collectFiledFiles(root: root, records: records)
+        let filed = FiledFileIndex.collect(root: root, records: records)
         guard !filed.isEmpty else { return }
 
         // 用户表达过意图的文件（忽略、保留、恢复过、自己挪过位置的）不再纠正。
-        let userPlaced = Self.identitiesUserPlaced(
+        let userPlaced = FiledFileIndex.identitiesUserPlaced(
             filed: filed,
             records: records,
             decisions: snapshot.decisions,
@@ -1726,41 +1478,11 @@ final class AppModel {
             autoSortEnabled: true,
             delayMinutes: settings.autoSortDelayMinutes,
             backlogCutoff: backlogCutoff(for: grant),
-            sortedMediaStems: Self.mediaStems(inFolder: accessibleRootURL ?? URL(fileURLWithPath: grant.displayPath)),
+            sortedMediaStems: FiledFileIndex.mediaStems(inFolder: accessibleRootURL ?? URL(fileURLWithPath: grant.displayPath)),
             topLevelFolders: topLevelFolderNames
         )
 
-        var movable: [FileKind: Int] = [:]
-        var waiting = 0
-        var next: Date?
-        var held = 0
-        var statuses: [UUID: AutoSortPreview.FileStatus] = [:]
-        var upcoming: [AutoSortPreview.UpcomingMove] = []
-        for decision in decisions {
-            if decision.shouldMove {
-                movable[decision.kind, default: 0] += 1
-                statuses[decision.fileID] = .movesNow(decision.kind)
-                upcoming.append(.init(id: decision.fileID, displayName: decision.displayName, kind: decision.kind, eta: nil))
-            } else if let until = decision.waitUntil {
-                waiting += 1
-                next = min(next ?? until, until)
-                statuses[decision.fileID] = .waiting(until: until)
-                if decision.kind.isAutoMovable {
-                    upcoming.append(.init(id: decision.fileID, displayName: decision.displayName, kind: decision.kind, eta: until))
-                }
-            } else {
-                held += 1
-                statuses[decision.fileID] = .heldBack(reason: decision.reason)
-            }
-        }
-        return AutoSortPreview(
-            movableNow: movable,
-            waitingCount: waiting,
-            nextEligibleAt: next,
-            heldBackCount: held,
-            fileStatus: statuses,
-            upcoming: upcoming.sorted { ($0.eta ?? .distantPast) < ($1.eta ?? .distantPast) }
-        )
+        return AutoSortPreview(decisions: decisions)
     }
 
     func refreshAutoSortPreview() async {
@@ -2365,19 +2087,19 @@ final class AppModel {
                 let grantRecords = snapshot.records.filter { $0.grantID == grant.id }
                 var filed: [FiledFile] = []
                 if grant.status != .removed, let grantAccess = try? access.beginAccess(grant: grant) {
-                    filed = collectFiledFiles(root: grantAccess.rootURL, records: grantRecords)
+                    filed = FiledFileIndex.collect(root: grantAccess.rootURL, records: grantRecords)
                     grantAccess.end()
                 }
                 for item in filed {
                     knownByIdentity[item.version.identity] = (item.fileID, item.version)
                 }
-                let userPlaced = Self.identitiesUserPlaced(
+                let userPlaced = FiledFileIndex.identitiesUserPlaced(
                     filed: filed,
                     records: grantRecords,
                     decisions: [],
                     now: now
                 )
-                let restored = Self.restoredIdentities(in: grantRecords, grantID: grant.id)
+                let restored = FiledFileIndex.restoredIdentities(in: grantRecords, grantID: grant.id)
                 toProtect.formUnion(userPlaced)
                 toProtect.formUnion(restored)
             }
@@ -2438,108 +2160,6 @@ final class AppModel {
         formatter.locale = Locale(identifier: "zh_Hans_CN")
         formatter.unitsStyle = .full
         return formatter.localizedString(for: date, relativeTo: Date())
-    }
-}
-
-// MARK: - 分类器状态
-
-enum ClassifierStatus: Equatable, Sendable {
-    case disabled
-    case unavailable(reason: String)
-    case available
-}
-
-// MARK: - 设置持久化
-
-/// 设置存储。默认写 UserDefaults；测试可注入内存实现，避免用例之间互相污染。
-protocol SettingsStoring: Sendable {
-    func load() -> AppSettings
-    func save(_ settings: AppSettings)
-}
-
-struct UserDefaultsSettingsStore: SettingsStoring {
-    private let key = "TidyMac.AppSettings.v1"
-
-    func load() -> AppSettings {
-        guard let data = UserDefaults.standard.data(forKey: key),
-              let decoded = try? JSONDecoder().decode(AppSettings.self, from: data)
-        else {
-            return .default
-        }
-        return decoded
-    }
-
-    func save(_ settings: AppSettings) {
-        guard let data = try? JSONEncoder().encode(settings) else { return }
-        UserDefaults.standard.set(data, forKey: key)
-    }
-}
-
-/// 测试用。不写 UserDefaults，用例之间完全隔离。
-final class InMemorySettingsStore: SettingsStoring, @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: AppSettings
-
-    init(_ initial: AppSettings = .default) {
-        value = initial
-    }
-
-    func load() -> AppSettings {
-        lock.withLock { value }
-    }
-
-    func save(_ settings: AppSettings) {
-        lock.withLock { value = settings }
-    }
-}
-
-// MARK: - 自动整理预览
-
-/// 开启自动整理前的预览就绪状态。
-enum AutoSortPreviewReadiness: Equatable, Sendable {
-    case ready
-    case paused
-    case noActiveGrant
-    case scanIncomplete
-}
-
-/// 自动整理的当前状态：开启后会立刻移动什么、什么在等时间、什么不会动。
-struct AutoSortPreview: Equatable, Sendable {
-    /// 已经满足条件、下一次整理会立刻移动的文件，按类别计数。
-    var movableNow: [FileKind: Int]
-    /// 类型明确、只差「等够时间」的文件数。
-    var waitingCount: Int
-    /// 其中最早到点的时刻。
-    var nextEligibleAt: Date?
-    /// 不会自动移动的文件数（认不出类型、或你选择了保留／忽略）。
-    var heldBackCount: Int
-    /// 每个文件各自的情况，整理窗口据此直接告诉你「它什么时候会被整理」或「为什么不会」。
-    var fileStatus: [UUID: FileStatus] = [:]
-    /// 接下来会被自动整理的文件和它们的去处，最早的在前（`eta` 为 nil 表示下一次整理就走）。
-    var upcoming: [UpcomingMove] = []
-
-    struct UpcomingMove: Identifiable, Equatable, Sendable {
-        let id: UUID
-        let displayName: String
-        let kind: FileKind
-        let eta: Date?
-    }
-
-    enum FileStatus: Equatable, Sendable {
-        case movesNow(FileKind)
-        case waiting(until: Date)
-        case heldBack(reason: String)
-    }
-
-    var movableNowCount: Int { movableNow.values.reduce(0, +) }
-
-    static let empty = AutoSortPreview(movableNow: [:], waitingCount: 0, nextEligibleAt: nil, heldBackCount: 0)
-
-    /// 按固定顺序的类别摘要，例如「文档 12、图片 3」。
-    var movableSummary: String {
-        FileKind.allCases
-            .compactMap { kind in movableNow[kind].map { "\(kind.displayName) \($0)" } }
-            .joined(separator: "、")
     }
 }
 

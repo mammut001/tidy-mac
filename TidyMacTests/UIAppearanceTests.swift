@@ -1,0 +1,135 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import TidyMac
+
+@MainActor
+@Suite("UI 外观与布局", .serialized)
+struct UIAppearanceTests {
+    private func makeModel() -> AppModel {
+        AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            classifier: UnavailableClassifier(),
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+    }
+
+    private func measure<V: View>(_ view: V, size: CGSize) -> CGSize {
+        let host = NSHostingView(rootView: view)
+        host.frame = CGRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        return host.fittingSize
+    }
+
+    @Test("菜单栏在浅色和深色外观下保持 360 pt 宽、520 pt 高以内", arguments: [ColorScheme.light, .dark])
+    func menuAppearanceFits(scheme: ColorScheme) {
+        let size = measure(
+            MenuBarPanel().environment(makeModel()).preferredColorScheme(scheme),
+            size: CGSize(width: 360, height: 500)
+        )
+        #expect(size.width <= 361)
+        #expect(size.height <= 520)
+        #expect(size.height > 0)
+    }
+
+    @Test("整理窗口在最小尺寸内可以布局")
+    func reviewFits() {
+        let size = measure(ReviewWindow().environment(makeModel()), size: CGSize(width: 960, height: 600))
+        #expect(size.width <= 960)
+        #expect(size.height <= 600)
+    }
+
+    @Test("设置三个页面均可在最小尺寸内布局", arguments: SettingsWindow.Tab.allCases)
+    func settingsFits(tab: SettingsWindow.Tab) {
+        let size = measure(
+            SettingsWindow(initialTab: tab).environment(makeModel()),
+            size: CGSize(width: 760, height: 600)
+        )
+        #expect(size.width <= 760)
+        #expect(size.height <= 600)
+    }
+
+    @Test("记录与去向窗口空状态保持可用布局")
+    func auxiliaryWindowsFit() {
+        let model = makeModel()
+        let history = measure(HistoryWindow().environment(model), size: CGSize(width: 720, height: 480))
+        let whereabouts = measure(WhereaboutsWindow().environment(model), size: CGSize(width: 620, height: 560))
+        #expect(history.width <= 720)
+        #expect(history.height <= 480)
+        #expect(whereabouts.width <= 620)
+        #expect(whereabouts.height <= 560)
+    }
+
+    @Test("超长文件名与菜单栏记录不使面板越界")
+    func longNamesFit() async throws {
+        let directory = try TestDirectory(name: "ui-long-names-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("这是一份名称很长用于检查界面布局与截断方式的研究报告-2026-最终确认版.pdf")
+        try directory.writeFile("application-installer-with-a-long-name-and-version-number-2026.dmg")
+        let model = makeModel()
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await model.waitUntilIdle(timeout: 10)
+        #expect(model.records.isEmpty, "仅授权和扫描，不应移动样本")
+        let size = measure(MenuBarPanel().environment(model), size: CGSize(width: 360, height: 500))
+        #expect(size.width <= 361)
+        #expect(size.height <= 520)
+    }
+
+    @Test("显式要求时导出隔离样本的界面预览")
+    func exportPreviews() async throws {
+        guard let path = ProcessInfo.processInfo.environment["TIDYMAC_UI_PREVIEW_DIR"] else { return }
+        let output = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let directory = try TestDirectory(name: "ui-preview-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        let sampleRoot = directory.root.appendingPathComponent("示例下载", isDirectory: true)
+        try FileManager.default.createDirectory(at: sampleRoot, withIntermediateDirectories: true)
+        for name in ["项目方案.pdf", "会议记录.md", "界面稿.png", "压缩资料.zip", "AppInstaller.dmg", "旅途清单.txt"] {
+            try directory.writeFile("示例下载/\(name)")
+        }
+        let model = makeModel()
+        await model.authorize(url: sampleRoot)
+        model.startScan()
+        await model.waitUntilIdle(timeout: 10)
+
+        for scheme in [ColorScheme.light, .dark] {
+            let suffix = scheme == .dark ? "dark" : "light"
+            try export(ReviewWindow().environment(model), size: CGSize(width: 1000, height: 680), scheme: scheme, to: output.appendingPathComponent("review-\(suffix).png"))
+            try export(SettingsWindow().environment(model), size: CGSize(width: 800, height: 660), scheme: scheme, to: output.appendingPathComponent("settings-\(suffix).png"))
+        }
+
+        // 仅在本测试创建的临时目录中归位样本，用于展示记录与去向。
+        await model.setAutoSortDelay(minutes: 0)
+        await model.chooseAutoSort(true)
+        await model.waitUntilIdle(timeout: 10)
+        for scheme in [ColorScheme.light, .dark] {
+            let suffix = scheme == .dark ? "dark" : "light"
+            try export(MenuBarPanel().environment(model), size: CGSize(width: 360, height: 480), scheme: scheme, to: output.appendingPathComponent("menu-\(suffix).png"))
+            try export(HistoryWindow().environment(model), size: CGSize(width: 760, height: 560), scheme: scheme, to: output.appendingPathComponent("history-\(suffix).png"))
+            try export(WhereaboutsWindow().environment(model), size: CGSize(width: 660, height: 760), scheme: scheme, to: output.appendingPathComponent("whereabouts-\(suffix).png"))
+        }
+    }
+
+    private func export<V: View>(_ view: V, size: CGSize, scheme: ColorScheme, to url: URL) throws {
+        let root = view.preferredColorScheme(scheme).frame(width: size.width, height: size.height)
+        let host = NSHostingView(rootView: root)
+        host.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        window.contentView = host
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
+        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let png = try #require(bitmap.representation(using: .png, properties: [:]))
+        try png.write(to: url)
+    }
+}
