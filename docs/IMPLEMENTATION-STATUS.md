@@ -85,6 +85,18 @@ APP=~/Library/Developer/Xcode/DerivedData/TidyMac-*/Build/Products/Debug/TidyMac
 [6] 废纸篓恢复端到端：通过
 ```
 
+## 2026-12-02 清理（第二阶段：开发者空间）
+
+分支 `feat/dev-cleanup`。清理窗口顶部切换「下载目录 / 开发者空间」。
+
+- **目录表**（`Domain/DevCleanup.swift`）是唯一来源：可清理（DerivedData 每个项目、旧的设备支持文件、Xcode 缓存、npm／Yarn／pnpm／pip／Homebrew／CocoaPods／Go 缓存、uv、Claude 桌面版缓存、Codex 日志、Antigravity 缓存）；只给建议（模拟器设备、测试设备副本附官方 `xcrun simctl` 命令，Codex 会话交给 Kanjo）；受保护（Hugging Face 模型、Playwright 浏览器、Xcode 归档）。测试保证可清理与受保护的位置互不包含。
+- **借用 Kanjo 的 AI 清理规则**（`token-usage/cli/kanjo/disk.py`，MIT，同一作者）：缓存随时可删、会话要先由 Kanjo 记下用量、记忆永远不删、只移到废纸篓、对应工具在用时不动。实现用 Swift 重写以适配沙盒；会话与 worktree 需要 Kanjo 的用量账本与 git，留给 Kanjo。
+- **沙盒**：每个位置（~/Library、~/.npm、~/.cache、~/.codex、~/.gemini）单独授权，选择框只接受那个位置本身；用真实主目录（沙盒里 `homeDirectoryForCurrentUser` 指向容器）。
+- **执行**：移动前按目录表重新推一遍位置（被换成符号链接、成了最新版本、对应 App 刚打开的都跳过），只移到废纸篓（可「放回原处」），记录写在应用数据目录（最多 500 条）。
+- 默认勾选：一周没动的 DerivedData、30 天没动的旧设备支持文件、一小时内没动的包管理器缓存；uv 只列出；正在运行的 App 的缓存不能选。
+- 测试：`DevCacheScannerTests`（11）、`DevCleanupFlowTests`（5，假主目录与假废纸篓）、快照与最小尺寸。全量 **392 个测试通过**；中文、英文、法文快照通过。
+- 在这台 Mac 上可腾出的大头：iOS DeviceSupport 37 GB、DerivedData 3.4 GB、Claude 缓存 1.3 GB；模拟器 161 GB 与测试设备 74 GB 需要运行界面里给出的命令。
+
 ## 2026-12-02 自动更新：后台下载、空闲时安装
 
 - 默认开启「自动下载并安装更新」，每 6 小时检查一次（`SUAutomaticallyUpdate`、`SUScheduledCheckInterval = 21600`）。

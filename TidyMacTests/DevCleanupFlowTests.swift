@@ -1,0 +1,135 @@
+import Foundation
+import Testing
+@testable import TidyMac
+
+/// 测试用的位置授权：直接把假主目录里的文件夹当作已授权。
+struct FakeDevRootAccess: DevRootAccessing {
+    let home: URL
+    let granted: Set<DevRoot>
+
+    func grantedRoots() -> Set<DevRoot> { granted }
+
+    func begin(_ root: DevRoot) -> (url: URL, end: @Sendable () -> Void)? {
+        guard granted.contains(root) else { return nil }
+        let url = home.appendingPathComponent(root.homeRelativePath, isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return (url, {})
+    }
+}
+
+final class RunningAppsBox: @unchecked Sendable {
+    var ids: Set<String> = []
+}
+
+/// 开发者空间清理的完整链路：扫描 → 勾选 → 再核对 → 移到（假的）废纸篓 → 记录。
+@MainActor
+@Suite("开发者空间：完整链路")
+struct DevCleanupFlowTests {
+    private func folder(_ home: URL, _ path: String, daysAgo: Double = 60) throws {
+        let url = home.appendingPathComponent(path, isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let file = url.appendingPathComponent("data.bin")
+        try Data(repeating: 7, count: 32).write(to: file)
+        let date = Date().addingTimeInterval(-daysAgo * 86_400)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+    }
+
+    private func makeModel(home: TestDirectory, trash: TestDirectory, running: RunningAppsBox,
+                           granted: Set<DevRoot> = Set(DevRoot.allCases)) -> (DevCleanupModel, FakeTrashMutator) {
+        let mutator = FakeTrashMutator(trash: trash.root)
+        let model = DevCleanupModel(
+            access: FakeDevRootAccess(home: home.root, granted: granted),
+            mutator: mutator,
+            logStore: DevCleanupLog(url: trash.root.appendingPathComponent("log.json")),
+            runningApps: { running.ids },
+            requestAccess: { _ in false }
+        )
+        return (model, mutator)
+    }
+
+    @Test("勾选的缓存移到废纸篓并记录；受保护与只给建议的位置一样不动")
+    func trashesSelectedCaches() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try folder(home.root, "Library/Developer/Xcode/DerivedData/Old-abc", daysAgo: 30)
+        try folder(home.root, "Library/Caches/Homebrew", daysAgo: 3)
+        try folder(home.root, ".cache/huggingface/hub")
+        try folder(home.root, "Library/Developer/CoreSimulator/Devices/UDID")
+        let (model, mutator) = makeModel(home: home, trash: trash, running: RunningAppsBox())
+
+        await model.scan()
+        #expect(model.report.preselectedIDs == ["Library/Developer/Xcode/DerivedData/Old-abc", "Library/Caches/Homebrew"])
+        await model.trash(ids: model.report.preselectedIDs)
+
+        #expect(Set(mutator.trashed) == ["Old-abc", "Homebrew"])
+        #expect(model.lastResult?.moved == 2)
+        #expect(model.log.count == 2)
+        #expect(FileManager.default.fileExists(atPath: home.root.appendingPathComponent(".cache/huggingface/hub").path))
+        #expect(FileManager.default.fileExists(atPath: home.root.appendingPathComponent("Library/Developer/CoreSimulator/Devices/UDID").path))
+        #expect(model.report.candidates.isEmpty, "清理后重新扫描，已经没有可清理的项")
+    }
+
+    @Test("扫描后 Xcode 打开了：执行时它的缓存不动")
+    func appStartedAfterScanIsRespected() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try folder(home.root, "Library/Developer/Xcode/DerivedData/Old-abc", daysAgo: 30)
+        let running = RunningAppsBox()
+        let (model, mutator) = makeModel(home: home, trash: trash, running: running)
+        await model.scan()
+        running.ids = ["com.apple.dt.Xcode"]
+        await model.trash(ids: ["Library/Developer/Xcode/DerivedData/Old-abc"])
+        #expect(mutator.trashed.isEmpty)
+        #expect(model.lastResult?.skipped == 1)
+    }
+
+    @Test("扫描后换成了符号链接、或成了最新的设备支持文件：执行时不动")
+    func changedAfterScanIsSkipped() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let elsewhere = try TestDirectory(); defer { elsewhere.cleanup() }
+        let base = "Library/Developer/Xcode/iOS DeviceSupport"
+        try folder(home.root, "\(base)/17.4 (21E213)", daysAgo: 90)
+        try folder(home.root, "\(base)/18.1 (22B83)", daysAgo: 90)
+        try folder(home.root, "Library/Caches/Yarn", daysAgo: 3)
+        let (model, mutator) = makeModel(home: home, trash: trash, running: RunningAppsBox())
+        await model.scan()
+        let ids = model.report.preselectedIDs
+        #expect(ids == ["\(base)/17.4 (21E213)", "Library/Caches/Yarn"])
+
+        // 18.1 被删掉：17.4 变成了最新的，必须保留。
+        try FileManager.default.removeItem(at: home.root.appendingPathComponent("\(base)/18.1 (22B83)"))
+        // Yarn 缓存被换成指向别处的符号链接。
+        let yarn = home.root.appendingPathComponent("Library/Caches/Yarn")
+        try FileManager.default.removeItem(at: yarn)
+        try FileManager.default.createSymbolicLink(at: yarn, withDestinationURL: elsewhere.root)
+
+        await model.trash(ids: ids)
+        #expect(mutator.trashed.isEmpty)
+        #expect(model.lastResult?.skipped == 2)
+        #expect(FileManager.default.fileExists(atPath: elsewhere.root.path))
+    }
+
+    @Test("没授权的位置：扫描不到，也清理不了")
+    func ungrantedRootsAreUntouched() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try folder(home.root, "Library/Caches/Homebrew", daysAgo: 3)
+        try folder(home.root, ".npm/_cacache", daysAgo: 3)
+        let (model, _) = makeModel(home: home, trash: trash, running: RunningAppsBox(), granted: [.npm])
+        await model.scan()
+        #expect(model.report.candidates.map(\.homeRelativePath) == [".npm/_cacache"])
+    }
+
+    @Test func logKeepsNewestFirstAndCaps() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let log = DevCleanupLog(url: dir.root.appendingPathComponent("log.json"))
+        let make = { (n: Int) in DevCleanupLogEntry(id: UUID(), at: Date(), homeRelativePath: "p\(n)", size: 1, trashPath: "/t") }
+        log.append((0..<(DevCleanupLog.limit + 5)).map(make))
+        log.append([make(999)])
+        let entries = log.load()
+        #expect(entries.count == DevCleanupLog.limit)
+        #expect(entries.first?.homeRelativePath == "p999")
+    }
+}

@@ -1,0 +1,373 @@
+import AppKit
+import SwiftUI
+
+/// 清理窗口的「开发者空间」：Xcode、包管理器和 AI 工具的缓存。
+struct DeveloperCleanupView: View {
+    @Environment(DevCleanupModel.self) private var dev
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var chosen: Set<String>?
+    @State private var confirming = false
+    @State private var copiedCommand: String?
+
+    private var report: DevCleanupReport { dev.report }
+    private var selectable: Set<String> { Set(report.candidates.filter { $0.blockedBy == nil }.map(\.id)) }
+    private var selection: Set<String> {
+        get { (chosen ?? report.preselectedIDs).intersection(selectable) }
+        nonmutating set { chosen = newValue }
+    }
+    private var selectedSize: Int64 { report.totalSize(of: selection) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            locationsBar
+            Divider()
+            if dev.grantedRoots.isEmpty {
+                ContentUnavailableView {
+                    Label(String(localized: "先授权要检查的位置"), systemImage: "lock.open")
+                } description: {
+                    Text("Tidy Mac 在沙盒里运行，只能访问你在弹窗里选过的文件夹。建议先授权 ~/Library：Xcode 和大多数缓存都在这里。")
+                } actions: {
+                    Button(String(localized: "授权 ~/Library…")) { Task { await dev.grant(.library) } }
+                        .buttonStyle(.borderedProminent)
+                }
+                .frame(maxHeight: .infinity)
+            } else if dev.isScanning && report.candidates.isEmpty && report.notices.isEmpty {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text("正在计算各个缓存的大小…")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                list
+            }
+            Divider()
+            actionBar
+        }
+        .task { if dev.report.scannedAt == .distantPast { await dev.scan() } }
+        .onChange(of: report.scannedAt) { _, _ in chosen = nil }
+        .confirmationDialog(
+            String(localized: "把 \(selection.count) 项（\(FileInspection.formatBytes(selectedSize))）移到废纸篓？"),
+            isPresented: $confirming, titleVisibility: .visible
+        ) {
+            Button(String(localized: "移到废纸篓"), role: .destructive) {
+                let ids = selection
+                Task { await dev.trash(ids: ids) }
+            }
+            Button(String(localized: "取消"), role: .cancel) {}
+        } message: {
+            Text("这些都是工具会自己重建的缓存。移动前会再核对一遍；清空废纸篓后才会真正腾出空间，清空之前可以在废纸篓里「放回原处」。")
+        }
+    }
+
+    // MARK: 位置
+
+    private var locationsBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("已授权的位置")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(DevRoot.allCases) { root in
+                        let granted = dev.grantedRoots.contains(root)
+                        Button {
+                            if !granted { Task { await dev.grant(root) } }
+                        } label: {
+                            Label(root.displayPath, systemImage: granted ? "checkmark.circle.fill" : "plus.circle")
+                                .font(.caption.monospaced())
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(granted ? TidyPalette.accent : .secondary)
+                        .help(granted ? String(localized: "已授权") : String(localized: "点一下授权这个位置"))
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: 列表
+
+    private var list: some View {
+        List {
+            if let result = dev.lastResult {
+                Label(resultText(result), systemImage: "checkmark.circle")
+                    .font(.callout)
+                    .foregroundStyle(.tint)
+                    .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
+            }
+            let groups = Dictionary(grouping: report.candidates, by: \.group).sorted { $0.key < $1.key }
+            ForEach(groups, id: \.key) { group, items in
+                Section {
+                    ForEach(items.sorted { $0.size > $1.size }) { row($0) }
+                } header: {
+                    groupHeader(group, items: items)
+                }
+            }
+            if !report.notices.isEmpty {
+                Section {
+                    ForEach(report.notices.sorted { $0.size > $1.size }) { notice($0) }
+                } header: {
+                    Text("只给建议、或不会清理的位置")
+                        .font(.callout.weight(.semibold))
+                }
+            }
+            if !dev.log.isEmpty {
+                Section {
+                    ForEach(dev.log.prefix(5)) { entry in
+                        HStack {
+                            Text("~/" + entry.homeRelativePath)
+                                .font(.caption.monospaced())
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer()
+                            Text(FileInspection.formatBytes(entry.size))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(entry.at.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                } header: {
+                    Text("最近移到废纸篓的缓存（在废纸篓里可以「放回原处」）")
+                        .font(.callout.weight(.semibold))
+                }
+            }
+        }
+        .listStyle(.inset)
+        .scrollContentBackground(.hidden)
+        .tidyAnimation(value: report.candidates.map(\.id))
+        .tidyAnimation(value: dev.lastResult?.moved)
+    }
+
+    private func groupHeader(_ group: DevCandidate.Group, items: [DevCandidate]) -> some View {
+        let total = items.reduce(Int64(0)) { $0 + $1.size }
+        let ids = Set(items.filter { $0.blockedBy == nil }.map(\.id))
+        let allSelected = !ids.isEmpty && ids.isSubset(of: selection)
+        return HStack(spacing: 6) {
+            Image(systemName: Self.symbol(for: group)).foregroundStyle(.tint)
+            Text(Self.title(for: group)).font(.callout.weight(.semibold))
+            Text(String(localized: "\(items.count) 个 · \(FileInspection.formatBytes(total))"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+            if !ids.isEmpty {
+                Button(allSelected ? String(localized: "全不选") : String(localized: "全选")) {
+                    var current = selection
+                    if allSelected { current.subtract(ids) } else { current.formUnion(ids) }
+                    selection = current
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func row(_ candidate: DevCandidate) -> some View {
+        HStack(spacing: 10) {
+            Toggle(isOn: Binding(
+                get: { selection.contains(candidate.id) },
+                set: { on in
+                    var current = selection
+                    if on { current.insert(candidate.id) } else { current.remove(candidate.id) }
+                    selection = current
+                }
+            )) { EmptyView() }
+            .toggleStyle(.checkbox)
+            .labelsHidden()
+            .disabled(candidate.blockedBy != nil)
+            .accessibilityLabel(String(localized: "选择 \(Self.title(for: candidate))"))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Self.title(for: candidate))
+                    .lineLimit(1)
+                Text(Self.detail(for: candidate))
+                    .font(.caption)
+                    .foregroundStyle(candidate.blockedBy == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 8)
+            Text(FileInspection.formatBytes(candidate.size))
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
+        .opacity(candidate.blockedBy == nil ? 1 : 0.6)
+    }
+
+    private func notice(_ notice: DevNotice) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: notice.isProtected ? "lock.fill" : "lightbulb")
+                .foregroundStyle(notice.isProtected ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(Self.noticeTitle(notice.targetID))
+                    Spacer()
+                    Text(FileInspection.formatBytes(notice.size))
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Text(Self.noticeExplanation(notice.targetID))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let command = notice.command {
+                    HStack(spacing: 6) {
+                        Text(verbatim: command)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
+                        Button(copiedCommand == command ? String(localized: "已复制") : String(localized: "复制")) {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(command, forType: .string)
+                            copiedCommand = command
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 3)
+    }
+
+    // MARK: 底部
+
+    private var actionBar: some View {
+        HStack(spacing: 10) {
+            Text(selection.isEmpty
+                 ? String(localized: "未选择缓存")
+                 : String(localized: "已选择 \(selection.count) 项 · \(FileInspection.formatBytes(selectedSize))"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .tidyNumeric(selection.count)
+            Spacer()
+            if dev.isScanning || dev.isCleaning { ProgressView().controlSize(.small) }
+            Button(String(localized: "重新检查")) { Task { await dev.scan() } }
+                .disabled(dev.isScanning || dev.isCleaning || dev.grantedRoots.isEmpty)
+            Button(String(localized: "移到废纸篓…")) { confirming = true }
+                .buttonStyle(.borderedProminent)
+                .disabled(selection.isEmpty || dev.isCleaning || dev.isScanning)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(.bar)
+    }
+
+    private func resultText(_ result: (moved: Int, freed: Int64, skipped: Int)) -> String {
+        var sentences = [String(localized: "已把 \(result.moved) 项（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。")]
+        if result.skipped > 0 {
+            sentences.append(String(localized: "\(result.skipped) 项没有移动：对应的 App 正在运行，或者在确认后发生了变化。"))
+        }
+        return LocalizedText.sentences(sentences)
+    }
+
+    // MARK: 文案
+
+    static func title(for group: DevCandidate.Group) -> String {
+        switch group {
+        case .xcode: String(localized: "Xcode")
+        case .packageManagers: String(localized: "包管理器")
+        case .aiTools: String(localized: "AI 工具")
+        }
+    }
+
+    static func symbol(for group: DevCandidate.Group) -> String {
+        switch group {
+        case .xcode: "hammer"
+        case .packageManagers: "shippingbox"
+        case .aiTools: "sparkles"
+        }
+    }
+
+    static func title(for candidate: DevCandidate) -> String {
+        switch candidate.targetID {
+        case "xcode.derivedData": String(localized: "构建缓存：\(candidate.name)")
+        case let id where id.hasPrefix("xcode.deviceSupport"): String(localized: "旧的设备支持文件：\(candidate.name)")
+        case "xcode.cache": String(localized: "Xcode 缓存")
+        case "claude.desktopCache", "claude.desktopCodeCache", "claude.desktopGPUCache":
+            String(localized: "Claude 桌面版缓存：\(candidate.name)")
+        case "codex.logs": String(localized: "Codex 日志")
+        case "antigravity.cache": String(localized: "Antigravity 缓存")
+        default: String(localized: "\(ownerName(candidate.owner)) 缓存")
+        }
+    }
+
+    static func detail(for candidate: DevCandidate) -> String {
+        if let blocked = candidate.blockedBy {
+            return String(localized: "\(appName(blocked)) 正在运行：退出后再清理")
+        }
+        let modified = candidate.modifiedAt.formatted(date: .abbreviated, time: .omitted)
+        return String(localized: "~/\(candidate.homeRelativePath) · 最后改动于 \(modified)")
+    }
+
+    static func ownerName(_ owner: DevTarget.Owner) -> String {
+        switch owner {
+        case .xcode: "Xcode"
+        case .npm: "npm"
+        case .yarn: "Yarn"
+        case .pnpm: "pnpm"
+        case .pip: "pip"
+        case .homebrew: "Homebrew"
+        case .cocoapods: "CocoaPods"
+        case .go: "Go"
+        case .uv: "uv"
+        case .claude: "Claude"
+        case .codex: "Codex"
+        case .antigravity: "Antigravity"
+        case .simulator: String(localized: "模拟器")
+        case .huggingface: "Hugging Face"
+        case .playwright: "Playwright"
+        }
+    }
+
+    static func appName(_ bundleID: String) -> String {
+        switch bundleID {
+        case "com.apple.dt.Xcode": "Xcode"
+        case "com.anthropic.claudefordesktop": "Claude"
+        default: bundleID
+        }
+    }
+
+    static func noticeTitle(_ targetID: String) -> String {
+        switch targetID {
+        case "simulator.devices": String(localized: "模拟器设备")
+        case "simulator.testDevices": String(localized: "测试用的设备副本")
+        case "codex.sessions": String(localized: "Codex 会话记录")
+        case "huggingface.models": String(localized: "Hugging Face 模型")
+        case "playwright.browsers": String(localized: "Playwright 浏览器")
+        case "xcode.archives": String(localized: "Xcode 归档")
+        default: targetID
+        }
+    }
+
+    static func noticeExplanation(_ targetID: String) -> String {
+        switch targetID {
+        case "simulator.devices":
+            String(localized: "由模拟器服务管理，直接删文件夹会让它的记录错乱。在终端运行下面的命令删掉已不可用的设备，或在 Xcode › 设置 › 组件里管理。")
+        case "simulator.testDevices":
+            String(localized: "跑测试时 Xcode 临时复制的模拟器，通常可以全部删除。由模拟器服务管理，请在终端运行：")
+        case "codex.sessions":
+            String(localized: "会话记录里有用量数据。请在 Kanjo 里清理：它会先记下用量，再移到废纸篓。")
+        case "huggingface.models":
+            String(localized: "下载的模型文件，删了要重新下载很久。不会清理。")
+        case "playwright.browsers":
+            String(localized: "Playwright 运行测试用的浏览器，删了测试就跑不起来。不会清理。")
+        case "xcode.archives":
+            String(localized: "App 归档，用来分析崩溃报告。不会清理。")
+        default:
+            ""
+        }
+    }
+}
