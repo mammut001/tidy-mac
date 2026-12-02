@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import TidyMac
 
@@ -135,5 +137,41 @@ struct CleanupFlowTests {
         await model.scanForCleanup()
         await #expect(throws: AppModel.CleanupPlanError.nothingSelected) { try await model.makeCleanupPlan(ids: []) }
         await #expect(throws: AppModel.CleanupPlanError.unavailable) { try await model.makeCleanupPlan(ids: ["不存在.txt"]) }
+    }
+
+    @Test("面板提示：超过 30 分钟才重新检查；暂停时不检查")
+    func summaryRefreshIsThrottled() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(dir, "a.pdf", "same")
+        try write(dir, "a (1).pdf", "same")
+        let (model, _) = await makeModel(dir, trash: trash)
+
+        await model.refreshCleanupSummaryIfStale()
+        #expect(model.cleanupSummary?.count == 1)
+        try write(dir, "b.txt", "", daysAgo: 3)   // 新出现一个空文件
+        await model.refreshCleanupSummaryIfStale()
+        #expect(model.cleanupSummary?.count == 1, "30 分钟内不重复检查")
+        await model.refreshCleanupSummaryIfStale(maxAge: 0)
+        #expect(model.cleanupSummary?.count == 2)
+
+        await model.setPaused(true)
+        try write(dir, "c.txt", "", daysAgo: 3)
+        await model.refreshCleanupSummaryIfStale(maxAge: 0)
+        #expect(model.cleanupSummary?.count == 2, "暂停时不检查")
+    }
+
+    @Test("面板加上清理提示后仍在 520 pt 以内")
+    func panelWithHintFits() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(dir, "a.pdf", "same")
+        try write(dir, "a (1).pdf", "same")
+        let (model, _) = await makeModel(dir, trash: trash)
+        await model.scanForCleanup()
+        #expect(model.cleanupSummary != nil)
+        let size = NSHostingController(rootView: MenuBarPanel().environment(model)).sizeThatFits(in: CGSize(width: 360, height: 500))
+        #expect(size.width <= 361)
+        #expect(size.height <= 520)
     }
 }

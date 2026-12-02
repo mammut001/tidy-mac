@@ -2158,6 +2158,21 @@ final class AppModel {
     private(set) var cleanupReport: CleanupReport = .empty
     private(set) var isScanningCleanup = false
 
+    /// 菜单栏面板打开时调用：上次清理检查超过 `maxAge` 才重新检查（只读），
+    /// 面板据此显示「可清理 N 个文件」。忙着扫描、整理或已暂停时不检查。
+    func refreshCleanupSummaryIfStale(maxAge: TimeInterval = 30 * 60) async {
+        guard grant != nil, !settings.isPaused, !isScanning, !isExecuting, !isScanningCleanup else { return }
+        guard clock.now.timeIntervalSince(cleanupReport.scannedAt) >= maxAge else { return }
+        await scanForCleanup()
+    }
+
+    /// 面板里提示用：默认会勾选的那些（理由充分的）。
+    var cleanupSummary: (count: Int, size: Int64)? {
+        let ids = cleanupReport.preselectedIDs
+        guard !ids.isEmpty else { return nil }
+        return (ids.count, cleanupReport.totalSize(of: ids))
+    }
+
     /// 在授权目录顶层找可以清理的文件（只读）。
     func scanForCleanup() async {
         guard let grant, !isScanningCleanup else { return }
