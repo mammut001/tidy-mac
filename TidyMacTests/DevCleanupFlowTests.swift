@@ -132,4 +132,35 @@ struct DevCleanupFlowTests {
         #expect(entries.count == DevCleanupLog.limit)
         #expect(entries.first?.homeRelativePath == "p999")
     }
+
+    @Test("先列出可清理的项；只给建议、受保护的大目录随后补上大小")
+    func noticesAreSizedAfterCandidates() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try folder(home.root, "Library/Caches/Homebrew", daysAgo: 3)
+        try folder(home.root, "Library/Developer/CoreSimulator/Devices/UDID")
+        try folder(home.root, ".cache/huggingface/hub")
+        let (model, _) = makeModel(home: home, trash: trash, running: RunningAppsBox())
+
+        await model.scan()
+        #expect(model.report.candidates.map(\.homeRelativePath) == ["Library/Caches/Homebrew"])
+        #expect(model.report.candidates.allSatisfy { $0.size > 0 }, "可清理项的大小在第一步就算好")
+        await model.waitForNoticeSizes()
+        #expect(model.report.notices.count == 2)
+        #expect(model.report.notices.allSatisfy { ($0.size ?? 0) > 0 })
+        #expect(!model.isMeasuringNotices)
+    }
+
+    @Test("重新扫描时，上一轮补算的大小不会写进新结果")
+    func staleMeasurementIsDiscarded() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try folder(home.root, "Library/Developer/CoreSimulator/Devices/UDID")
+        let (model, _) = makeModel(home: home, trash: trash, running: RunningAppsBox())
+        await model.scan()
+        try FileManager.default.removeItem(at: home.root.appendingPathComponent("Library/Developer/CoreSimulator"))
+        await model.scan()
+        await model.waitForNoticeSizes()
+        #expect(model.report.notices.isEmpty)
+    }
 }

@@ -13,42 +13,83 @@ struct DevCacheScanner: Sendable {
     /// 计算文件夹占用（可注入，测试用确定的值）。
     var sizer: @Sendable (URL) -> Int64 = DevCacheScanner.allocatedSize
 
-    func scan(_ input: Input, isCancelled: @Sendable () -> Bool = { false }) -> DevCleanupReport {
-        var candidates: [DevCandidate] = []
-        var notices: [DevNotice] = []
+    /// 扫描。`sizeNotices` 为 false 时，只给建议／受保护的位置先不算大小（交给 `measureNotices`）。
+    /// 可清理项的大小并行计算。
+    func scan(_ input: Input, sizeNotices: Bool = true, isCancelled: @Sendable () -> Bool = { false }) -> DevCleanupReport {
+        struct Work { let target: DevTarget; let url: URL; let relative: String }
+        var work: [Work] = []
         for target in input.catalog {
-            if isCancelled() { break }
             guard let root = input.roots[target.root] else { continue }
             for url in locations(of: target, root: root) {
-                if isCancelled() { break }
-                let relative = homeRelativePath(url, root: root, target: target)
-                switch target.handling {
-                case let .cleanable(preselect, minimumAge):
-                    let size = sizer(url)
-                    guard size > 0 else { continue }   // 没有可腾的空间就不列
-                    let modified = Self.latestModification(of: url)
-                    let blocked = target.runningAppBundleIDs.first { input.runningBundleIDs.contains($0) }
-                    let oldEnough = input.now.timeIntervalSince(modified) >= minimumAge
-                    candidates.append(DevCandidate(
-                        targetID: target.id,
-                        root: target.root,
-                        homeRelativePath: relative,
-                        owner: target.owner,
-                        size: size,
-                        modifiedAt: modified,
-                        blockedBy: blocked,
-                        isPreselected: preselect && blocked == nil && oldEnough
-                    ))
-                case let .advisory(command):
-                    notices.append(DevNotice(targetID: target.id, homeRelativePath: relative, owner: target.owner,
-                                              size: sizer(url), isProtected: false, command: command))
-                case .protected:
-                    notices.append(DevNotice(targetID: target.id, homeRelativePath: relative, owner: target.owner,
-                                              size: sizer(url), isProtected: true, command: nil))
-                }
+                work.append(Work(target: target, url: url, relative: homeRelativePath(url, root: root, target: target)))
             }
         }
+        // 并行算大小：都是读元数据，SSD 上并行能快好几倍。
+        let sizes = SizeBox(count: work.count)
+        let sizer = sizer
+        DispatchQueue.concurrentPerform(iterations: work.count) { index in
+            if isCancelled() { return }
+            let item = work[index]
+            if case .cleanable = item.target.handling {
+                sizes.set(index, sizer(item.url))
+            } else if sizeNotices {
+                sizes.set(index, sizer(item.url))
+            }
+        }
+
+        var candidates: [DevCandidate] = []
+        var notices: [DevNotice] = []
+        for (index, item) in work.enumerated() {
+            let target = item.target
+            switch target.handling {
+            case let .cleanable(preselect, minimumAge):
+                let size = sizes.get(index) ?? 0
+                guard size > 0 else { continue }   // 没有可腾的空间就不列
+                let modified = Self.latestModification(of: item.url)
+                let blocked = target.runningAppBundleIDs.first { input.runningBundleIDs.contains($0) }
+                let oldEnough = input.now.timeIntervalSince(modified) >= minimumAge
+                candidates.append(DevCandidate(
+                    targetID: target.id,
+                    root: target.root,
+                    homeRelativePath: item.relative,
+                    owner: target.owner,
+                    size: size,
+                    modifiedAt: modified,
+                    blockedBy: blocked,
+                    isPreselected: preselect && blocked == nil && oldEnough
+                ))
+            case let .advisory(command):
+                notices.append(DevNotice(targetID: target.id, homeRelativePath: item.relative, owner: target.owner,
+                                          size: sizes.get(index), isProtected: false, command: command))
+            case .protected:
+                notices.append(DevNotice(targetID: target.id, homeRelativePath: item.relative, owner: target.owner,
+                                          size: sizes.get(index), isProtected: true, command: nil))
+            }
+        }
+        if isCancelled() { return DevCleanupReport(candidates: [], notices: [], scannedAt: input.now) }
         return DevCleanupReport(candidates: candidates, notices: notices, scannedAt: input.now)
+    }
+
+    /// 补算建议／受保护位置的大小（并行）。返回 ID → 大小。
+    func measureNotices(_ notices: [DevNotice], home: [DevRoot: URL], isCancelled: @Sendable () -> Bool = { false }) -> [String: Int64] {
+        let urls: [(String, URL?)] = notices.map { notice in
+            let rootKey = DevRoot.allCases.first { notice.homeRelativePath == $0.homeRelativePath
+                || notice.homeRelativePath.hasPrefix($0.homeRelativePath + "/") }
+            guard let rootKey, let root = home[rootKey] else { return (notice.id, nil) }
+            let inside = String(notice.homeRelativePath.dropFirst(rootKey.homeRelativePath.count)).trimmingCharacters(in: ["/"])
+            return (notice.id, inside.isEmpty ? root : root.appendingPathComponent(inside, isDirectory: true))
+        }
+        let sizes = SizeBox(count: urls.count)
+        let sizer = sizer
+        DispatchQueue.concurrentPerform(iterations: urls.count) { index in
+            guard !isCancelled(), let url = urls[index].1 else { return }
+            sizes.set(index, sizer(url))
+        }
+        var result: [String: Int64] = [:]
+        for (index, entry) in urls.enumerated() {
+            if let size = sizes.get(index) { result[entry.0] = size }
+        }
+        return result
     }
 
     // MARK: 位置
@@ -153,4 +194,15 @@ struct DevCacheScanner: Sendable {
         }
         return total
     }
+}
+
+/// 并行写入的大小表。
+private final class SizeBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [Int64?]
+
+    init(count: Int) { values = Array(repeating: nil, count: count) }
+
+    func set(_ index: Int, _ value: Int64) { lock.withLock { values[index] = value } }
+    func get(_ index: Int) -> Int64? { lock.withLock { values[index] } }
 }

@@ -104,7 +104,9 @@ struct DevNotice: Identifiable, Sendable, Equatable {
     let targetID: String
     let homeRelativePath: String
     let owner: DevTarget.Owner
-    let size: Int64
+    /// nil：还在计算。这些位置往往极大（模拟器上百 GB、几十万个文件），算完要几十秒，
+    /// 不能挡住可以清理的那些先显示出来。
+    var size: Int64?
     let isProtected: Bool
     let command: String?
 }
