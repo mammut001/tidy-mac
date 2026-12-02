@@ -27,6 +27,15 @@ struct TidyMacApp: App {
         // 同一个应用只运行一份。两份进程共用同一个状态文件，各自从启动时的缓存整文件改写，
         // 后写的会悄悄丢掉另一份的操作记录与日志；还会对同一目录重复整理。
         // （例如 Finder 里双击了另一份构建出来的副本，bundle ID 相同。）
+        // 从只有中文的旧版升级：保持中文界面（系统是英文也不突然换语言）。必须在读任何界面文字之前。
+        if !AppDelegate.isProbe {
+            InterfaceLanguage.migrateFromChineseOnlyVersion()
+        }
+
+        // 换界面语言后的重新启动：先等旧的那一份退出，再做「只运行一份」的检查。
+        if ProcessInfo.processInfo.arguments.contains(SingleInstance.relaunchArgument) {
+            SingleInstance.waitForOtherInstancesToExit(timeout: 10)
+        }
         if !AppDelegate.isProbe, SingleInstance.anotherInstanceIsRunning() {
             SingleInstance.activateExistingAndExit()
         }
@@ -297,6 +306,16 @@ enum DirectoryPicker {
 
 /// 单实例保护。
 enum SingleInstance {
+    /// 换语言后自己重新启动时带上的参数（见 `InterfaceLanguage.relaunch`）。
+    static let relaunchArgument = "--tidymac-relaunch"
+
+    static func waitForOtherInstancesToExit(timeout: TimeInterval) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while anotherInstanceIsRunning(), Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+    }
+
     static func anotherInstanceIsRunning() -> Bool {
         guard let bundleID = Bundle.main.bundleIdentifier else { return false }
         let me = ProcessInfo.processInfo.processIdentifier

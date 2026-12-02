@@ -38,7 +38,28 @@ python3 scripts/l10n_tool.py apply fr build/l10n/fr.json   # key → "译文" �
 scripts/l10n-snapshots.sh       # 产物在 build/L10n-Previews/<lang>/
 ```
 
-普通测试固定用简体中文跑（scheme 里 `language: zh-Hans`），断言写中文原文即可。
+普通测试固定用简体中文跑：scheme 把 `-AppleLanguages (zh-Hans)` 作为启动参数传给测试宿主
+（xcodebuild 跑 macOS 单元测试时不理会 scheme 的 language 和 `-testLanguage`），断言写中文原文即可。
+`scripts/l10n-snapshots.sh` 为每种语言临时复制一份 scheme、改掉这个参数。
+
+## 语言怎么选
+
+- 应用开发语言（`CFBundleDevelopmentRegion`）是 **en**：系统语言不在六种之内时回落到英文。
+- 因此中文也必须有自己的字符串表：目录里每条都带显式的 `zh-Hans` 条目（`scripts/l10n-sync.sh` 自动补），
+  否则中文用户查表落空、回落到英文。harness 有测试守着。
+- 设置 › 通用 › 界面语言：跟随系统或单独指定，写入应用自己的 `AppleLanguages`，重新启动生效。
+- 从只有中文的旧版升级的用户：第一次启动时自动固定为中文（只做一次，之后可以在设置里改）。
+
+## 磁盘上的文件夹名
+
+分类文件夹名是数据，不随界面语言变（见 `TidyMac/Domain/FolderNaming.swift`）：
+授权目录时按当时的界面语言定下，记在授权里；目录里已有某种语言的分类文件夹就沿用那种；
+旧版本的授权一律是中文。换界面语言不会改名、也不会另起一套文件夹。
+
+## 已知限制
+
+- 整理建议的理由（`Suggestion.rationale`）在生成时写入记录：换语言后，已有建议的理由仍是旧语言，重新扫描后更新。
+- 文件名、路径是用户数据，原样显示。
 
 ## 翻译风格
 

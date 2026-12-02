@@ -54,4 +54,23 @@ struct FolderNamingTests {
         let decoded = try JSONDecoder().decode(DirectoryGrant.self, from: JSONSerialization.data(withJSONObject: json))
         #expect(decoded.folderNaming == .legacy)
     }
+
+    @Test func detectKeepsExistingFoldersLanguage() throws {
+        let dir = try TestDirectory()
+        defer { dir.cleanup() }
+        let fm = FileManager.default
+        // 空目录：用界面语言。
+        #expect(FolderNaming.detect(in: dir.root, fallback: FolderNaming(language: .en)).language == .en)
+        // 已经有中文分类文件夹：即使界面是英文，也沿用中文，不另起一套。
+        try fm.createDirectory(at: dir.root.appendingPathComponent("文档"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: dir.root.appendingPathComponent("图片"), withIntermediateDirectories: true)
+        #expect(FolderNaming.detect(in: dir.root, fallback: FolderNaming(language: .en)) == .legacy)
+        // 同名的普通文件不算文件夹。
+        let other = try TestDirectory()
+        defer { other.cleanup() }
+        try other.writeFile("書類")
+        #expect(FolderNaming.detect(in: other.root, fallback: .legacy) == .legacy)
+        try fm.createDirectory(at: other.root.appendingPathComponent("画像"), withIntermediateDirectories: true)
+        #expect(FolderNaming.detect(in: other.root, fallback: .legacy).language == .ja)
+    }
 }

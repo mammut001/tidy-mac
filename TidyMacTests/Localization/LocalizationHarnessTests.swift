@@ -122,9 +122,20 @@ struct LocalizationHarnessTests {
 
     // MARK: 规矩 3：译文齐全、占位符一致
 
-    @Test("字符串目录的源语言是简体中文")
+    @Test("字符串目录的源语言是简体中文，且每条都有显式的中文条目")
     func sourceLanguageIsSimplifiedChinese() throws {
-        #expect(try Self.loadCatalog().sourceLanguage == "zh-Hans")
+        let catalog = try Self.loadCatalog()
+        #expect(catalog.sourceLanguage == "zh-Hans")
+        // 应用的开发语言是英文（不支持的语言回落到英文）。中文因此必须有自己的字符串表，
+        // 否则中文用户查表落空、回落到英文。scripts/l10n-sync.sh 会自动补齐。
+        let missing = catalog.entries.filter { $0.localizations["zh-Hans"] == nil }.map(\.key)
+        #expect(missing.isEmpty, "缺中文条目（运行 scripts/l10n-sync.sh 补齐）：\(missing.prefix(20))")
+    }
+
+    @Test("测试宿主以简体中文运行，中文界面能查到中文")
+    func testHostRunsInChinese() {
+        #expect(Bundle.main.preferredLocalizations.first == "zh-Hans")
+        #expect(String(localized: "刚刚") == "刚刚")
     }
 
     /// 取出某语言的译文；有单复数变体时返回各变体。
@@ -166,7 +177,7 @@ struct LocalizationHarnessTests {
                     problems.append("译文里还有汉字：\(entry.key) → \(value)")
                 }
             }
-            if language == "ja", found.values.contains(entry.key), entry.key.count > 4, !LocalizationText.containsKana(entry.key) {
+            if language == "ja", found.values.contains(entry.key), entry.key.count > 4, LocalizationText.containsHan(entry.key) {
                 // 日文与中文写法完全相同且较长，几乎可以肯定是没翻译。
                 problems.append("日文与中文完全相同：\(entry.key)")
             }
@@ -209,6 +220,29 @@ struct LocalizationHarnessTests {
         #expect(stale.isEmpty, "这些条目源码里已经不用了，请从目录删掉（scripts/l10n-sync.sh --prune）：\n\(stale.joined(separator: "\n"))")
     }
 
+    // MARK: 系统会选中哪种语言
+
+    /// 用户的语言偏好 → 系统实际给 Tidy Mac 选的界面语言。
+    /// 中文用户必须拿到中文（应用包里要有 zh-Hans.lproj）；不支持的语言回落到英文，而不是中文。
+    @Test("系统按用户偏好选中正确的界面语言", arguments: [
+        (["zh-Hans-CN"], "zh-Hans"),
+        (["zh-Hans"], "zh-Hans"),
+        (["en-US"], "en"),
+        (["en-GB"], "en"),
+        (["fr-FR"], "fr"),
+        (["fr-CA"], "fr"),
+        (["ja-JP"], "ja"),
+        (["ko-KR"], "ko"),
+        (["hi-IN"], "hi"),
+        (["de-DE"], "en"),
+        (["de-DE", "fr-FR"], "fr"),
+    ])
+    func systemPicksExpectedLanguage(preferences: [String], expected: String) {
+        let bundle = Bundle(for: AppModel.self)
+        let picked = Bundle.preferredLocalizations(from: bundle.localizations, forPreferences: preferences).first
+        #expect(picked == expected, "偏好 \(preferences) 选中了 \(picked ?? "nil")；应用包语言：\(bundle.localizations)")
+    }
+
     // MARK: 产物：每种语言都真的编进了应用
 
     @Test("应用包里有六种语言", arguments: ["zh-Hans"] + targetLanguages)
@@ -216,7 +250,7 @@ struct LocalizationHarnessTests {
         let bundle = Bundle(for: AppModel.self)
         let path = try #require(bundle.path(forResource: language, ofType: "lproj"), "应用包里没有 \(language).lproj")
         let localized = try #require(Bundle(path: path))
-        // 一条一定存在的界面文字：在该语言里能取到（非源语言时不应等于中文原文）。
+        // 一条一定存在的界面文字：每种语言的表里都取得到；非中文时不等于中文原文。
         let value = localized.localizedString(forKey: "文件去哪了", value: "<missing>", table: nil)
         #expect(value != "<missing>")
         if language != "zh-Hans" { #expect(value != "文件去哪了") }

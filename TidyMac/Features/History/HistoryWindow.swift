@@ -145,22 +145,40 @@ struct HistoryWindow: View {
         .frame(minWidth: 720, minHeight: 480)
     }
 
-    private var filterBar: some View {
-        HStack(spacing: 8) {
-            Picker("筛选", selection: $filter) {
-                ForEach(HistoryFilter.allCases) { item in
-                    Text(item.title).tag(item)
-                }
+    private var filterPicker: some View {
+        Picker("筛选", selection: $filter) {
+            ForEach(HistoryFilter.allCases) { item in
+                Text(item.title).tag(item)
             }
-            .labelsHidden()
-            .pickerStyle(.segmented)
+        }
+        .labelsHidden()
+    }
 
-            Spacer()
+    private var filterCount: some View {
+        Text("\(filteredRecords.count) 条")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+    }
 
-            Text("\(filteredRecords.count) 条")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
+    private var filterBar: some View {
+        // 译文长短差别很大（法语的分段比中文宽一倍）：放得下就用分段控件加计数，
+        // 放不下先省掉计数（标题徽章里已有），再不行改成下拉菜单，窗口永远不被撑宽。
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                filterPicker.pickerStyle(.segmented)
+                Spacer()
+                filterCount
+            }
+            HStack(spacing: 8) {
+                filterPicker.pickerStyle(.segmented)
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 8) {
+                filterPicker.pickerStyle(.menu).fixedSize()
+                Spacer()
+                filterCount
+            }
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 12)

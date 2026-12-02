@@ -823,6 +823,31 @@ struct ReviewWindow: View {
 
     // MARK: 操作栏
 
+    @ViewBuilder private var decisionButtons: some View {
+        Button("这次保留") { apply(.keep) }
+            .disabled(selection.isEmpty)
+        Menu("稍后提醒") {
+            ForEach(model.thresholds.snoozePresets, id: \.self) { days in
+                Button("\(days) 天后") {
+                    apply(.snooze, snoozeDays: days)
+                }
+            }
+        }
+        .fixedSize()
+        .disabled(selection.isEmpty)
+        .help("到期后重新检查，不执行当前建议")
+        Button("始终忽略") { apply(.ignore) }
+            .disabled(selection.isEmpty)
+    }
+
+    @ViewBuilder private var moveButtons: some View {
+        Button("移到废纸篓…", role: .destructive) { prepareTrashPlan() }
+            .disabled(selection.isEmpty || model.storageIssue != nil)
+        Button("归档所选 \(selection.count) 项") { prepareArchivePlan() }
+            .buttonStyle(.borderedProminent)
+            .disabled(!canArchiveNow)
+    }
+
     private var actionBar: some View {
         VStack(alignment: .leading, spacing: 8) {
             if model.isExecuting {
@@ -880,26 +905,23 @@ struct ReviewWindow: View {
                     .help("为勾选的文件统一选择归档类别")
                     .accessibilityLabel("为所选 \(selection.count) 项设置归档类别")
                 }
-                HStack(spacing: 8) {
-                    Button("这次保留") { apply(.keep) }
-                        .disabled(selection.isEmpty)
-                    Menu("稍后提醒") {
-                        ForEach(model.thresholds.snoozePresets, id: \.self) { days in
-                            Button("\(days) 天后") {
-                                apply(.snooze, snoozeDays: days)
-                            }
+                // 译文长的语言放不进一行时分成两行：决定类按钮在上，移动类按钮在下，窗口不被撑宽。
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        decisionButtons
+                        Spacer(minLength: 8)
+                        moveButtons
+                    }
+                    VStack(alignment: .trailing, spacing: 8) {
+                        HStack(spacing: 8) {
+                            decisionButtons
+                            Spacer(minLength: 0)
+                        }
+                        HStack(spacing: 8) {
+                            Spacer(minLength: 0)
+                            moveButtons
                         }
                     }
-                    .disabled(selection.isEmpty)
-                    .help("到期后重新检查，不执行当前建议")
-                    Button("始终忽略") { apply(.ignore) }
-                        .disabled(selection.isEmpty)
-                    Spacer(minLength: 8)
-                    Button("移到废纸篓…", role: .destructive) { prepareTrashPlan() }
-                        .disabled(selection.isEmpty || model.storageIssue != nil)
-                    Button("归档所选 \(selection.count) 项") { prepareArchivePlan() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!canArchiveNow)
                 }
                 .controlSize(.small)
             }

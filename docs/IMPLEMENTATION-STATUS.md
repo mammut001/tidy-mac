@@ -1,6 +1,6 @@
 # 实施状态
 
-最后更新：2026-12-02（本次变更见下方「2026-12-02 分层与动效」；之前的记录保留作历史）
+最后更新：2026-12-02（本次变更见下方「2026-12-02 多语言」；之前的记录保留作历史）
 
 ## 总体进度
 
@@ -84,6 +84,19 @@ APP=~/Library/Developer/Xcode/DerivedData/TidyMac-*/Build/Products/Debug/TidyMac
 [5] 跨重启访问废纸篓位置：通过
 [6] 废纸篓恢复端到端：通过
 ```
+
+## 2026-12-02 多语言
+
+分支 `feat/i18n`。界面支持简体中文、English、Français、日本語、한국어、हिन्दी；规矩见 `docs/LOCALIZATION.md`，由测试强制。
+
+- **字符串目录** `TidyMac/Resources/Localizable.xcstrings`：604 条，五种译文齐全（单复数、占位符、术语都过检）。约 370 处界面文字改为 `String(localized:)`，拼接的句子改写成整句。
+- **本地化 harness**（`TidyMacTests/Localization/`）：源码扫描（给人看的中文必须进目录、数据要标 `l10n:data`）、译文完整性、占位符一致、en/fr/hi 单复数、残留汉字、术语表、无 stale 条目、六种语言都编进应用包、系统按偏好选中正确语言（不支持的语言回落英文）、测试宿主确实以中文运行。
+- **布局 harness**：`scripts/l10n-snapshots.sh` 六种语言各跑一遍快照与尺寸测试；测量改为「按窗口最小尺寸求大小」，并有自检测试保证它能发现撑破。法语因此暴露的两处撑宽（记录窗口筛选条、整理窗口按钮行）改为 `ViewThatFits` 自适应。
+- **分类文件夹名**按授权时的界面语言固定（`FolderNaming`），旧授权保持中文，已有文件夹沿用其语言；不会因换语言分裂成两套目录。
+- **界面语言设置**：设置 › 通用 › 界面语言，可跟随系统或单独指定，带「立即重新启动」；从旧版升级的用户首次启动自动固定为中文。
+- 工具：`scripts/l10n-sync.sh`（编译 + xcstringstool 同步 + 报告）、`scripts/l10n_tool.py`（lint / export / check / apply）。`CLAUDE.md`、`AGENTS.md` 写明规矩。
+
+验证：全量 **341 个测试、37 个套件通过**（中文）；六种语言快照与布局测试全部通过，预览在 `build/L10n-Previews/<lang>/`。
 
 ## 2026-12-02 分层与动效
 

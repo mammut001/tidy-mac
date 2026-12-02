@@ -196,6 +196,8 @@ struct SettingsWindow: View {
                 }
             }
 
+            InterfaceLanguageSection()
+
             Section("运行") {
                 Toggle("暂停新的扫描与提醒", isOn: Binding(
                     get: { model.settings.isPaused },
@@ -489,6 +491,39 @@ private struct UpdateSettingsSection: View {
                 }
             } else {
                 Text("这是本机构建的试用版，没有带发布签名公钥，应用内更新未启用。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// 界面语言：跟随系统，或为 Tidy Mac 单独指定。重新启动后生效。
+private struct InterfaceLanguageSection: View {
+    @State private var selection = InterfaceLanguage.current()
+    /// 本次启动时实际生效的选择；和它不同说明需要重新启动。
+    @State private var launchedWith = InterfaceLanguage.current()
+
+    var body: some View {
+        Section("界面语言") {
+            Picker("语言", selection: $selection) {
+                ForEach(InterfaceLanguage.allCases) { language in
+                    Text(verbatim: language.nativeName).tag(language)
+                }
+            }
+            .onChange(of: selection) { _, value in InterfaceLanguage.select(value) }
+
+            if selection != launchedWith {
+                HStack {
+                    Text("重新启动 Tidy Mac 后生效。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("立即重新启动") { InterfaceLanguage.relaunch() }
+                        .controlSize(.small)
+                }
+            } else {
+                Text("磁盘上已有的分类文件夹名不会随界面语言改变。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

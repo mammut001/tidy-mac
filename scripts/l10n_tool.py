@@ -164,6 +164,17 @@ def main(argv):
         print(f"pruned {len(stale)} stale entries")
     cmd = argv[0] if argv else "report"
     strings = d["strings"]
+    # 源语言（中文）也写成显式条目，编译后 zh-Hans.lproj 里才有字符串表。
+    # 否则系统把应用开发语言（en）当兜底：中文用户查不到中文表，会看到英文。
+    filled = 0
+    for k, v in strings.items():
+        loc = v.setdefault("localizations", {})
+        if "zh-Hans" not in loc:
+            loc["zh-Hans"] = {"stringUnit": {"state": "translated", "value": k}}
+            filled += 1
+    if filled:
+        save(d)
+        print(f"filled {filled} source-language (zh-Hans) entries")
     if cmd == "report":
         total = sum(1 for k, v in strings.items() if needs(k, v))
         stale = sum(1 for v in strings.values() if v.get("extractionState") == "stale")
