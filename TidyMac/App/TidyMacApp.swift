@@ -12,6 +12,8 @@ struct TidyMacApp: App {
     @State private var overview: CleanupOverviewModel
     /// AI 会话（Claude Code、Codex 的对话记录）。
     @State private var agentSessions: AgentSessionsModel
+    @State private var worktrees: WorktreesModel
+    @State private var tempFiles: TempFilesModel
     @State private var didPresentInitialWindow = false
     @Environment(\.openWindow) private var openWindow
     @FocusedValue(\.reviewCommands) private var reviewCommands
@@ -32,6 +34,8 @@ struct TidyMacApp: App {
             _devCleanup = State(initialValue: cleanup.dev)
             _overview = State(initialValue: cleanup.overview)
             _agentSessions = State(initialValue: cleanup.sessions)
+            _worktrees = State(initialValue: cleanup.worktrees)
+            _tempFiles = State(initialValue: cleanup.tempFiles)
             return
         }
 
@@ -76,6 +80,8 @@ struct TidyMacApp: App {
         _devCleanup = State(initialValue: cleanup.dev)
         _overview = State(initialValue: cleanup.overview)
         _agentSessions = State(initialValue: cleanup.sessions)
+        _worktrees = State(initialValue: cleanup.worktrees)
+        _tempFiles = State(initialValue: cleanup.tempFiles)
         // 自动更新只在空闲时安装：正在扫描、移动文件或清理检查时不打断。
         UpdateController.isAppBusy = { [weak appModel] in
             guard let appModel else { return false }
@@ -144,6 +150,8 @@ struct TidyMacApp: App {
                 .environment(devCleanup)
                 .environment(overview)
                 .environment(agentSessions)
+                .environment(worktrees)
+                .environment(tempFiles)
         }
         .defaultSize(width: 1_000, height: 680)
         .commands {
@@ -216,15 +224,20 @@ struct TidyMacApp: App {
 
     @MainActor
     private static func makeCleanupModels(app model: AppModel)
-        -> (dev: DevCleanupModel, overview: CleanupOverviewModel, sessions: AgentSessionsModel) {
+        -> (dev: DevCleanupModel, overview: CleanupOverviewModel, sessions: AgentSessionsModel,
+            worktrees: WorktreesModel, tempFiles: TempFilesModel) {
         let dev = DevCleanupModel()
         let sessions = AgentSessionsModel(access: dev.rootAccess)
+        let worktrees = WorktreesModel(access: dev.rootAccess)
+        let tempFiles = TempFilesModel()
         let overview = CleanupOverviewModel(
             dev: dev,
             sessions: sessions,
+            worktrees: worktrees,
+            tempFiles: tempFiles,
             scanDownloads: { [weak model] in await model?.scanForCleanup() }
         )
-        return (dev, overview, sessions)
+        return (dev, overview, sessions, worktrees, tempFiles)
     }
 
     /// 清理在主窗口里：切到「清理 › 概览」并打开主窗口。
@@ -272,6 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if DevDriver.runIfRequested() {
             return
         }
+
 
         if CommandLine.arguments.contains("--toast-demo") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {

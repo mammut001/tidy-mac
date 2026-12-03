@@ -1,0 +1,114 @@
+import Foundation
+import Observation
+
+/// 「Git 工作树」的状态。找工作树要读个人文件夹；删除交给终端里的 git。
+@MainActor
+@Observable
+final class WorktreesModel {
+    private(set) var worktrees: [Worktree] = []
+    private(set) var scannedAt: Date = .distantPast
+    private(set) var isScanning = false
+
+    @ObservationIgnored private let access: any DevRootAccessing
+    @ObservationIgnored private let scanner: WorktreeScanner
+
+    init(access: any DevRootAccessing, scanner: WorktreeScanner = WorktreeScanner()) {
+        self.access = access
+        self.scanner = scanner
+    }
+
+    var hasAccess: Bool { access.hasHomeAccess }
+    var totalSize: Int64 { worktrees.reduce(0) { $0 + $1.size } }
+
+    func scan() async {
+        guard !isScanning, let home = access.beginHome() else { return }
+        isScanning = true
+        defer { isScanning = false }
+        let scanner = scanner
+        worktrees = await Task.detached(priority: .userInitiated) { scanner.scan(home: home.url) }.value
+        home.end()
+        scannedAt = Date()
+    }
+}
+
+/// 「临时文件」的状态：/tmp 与系统临时文件夹，各授权一次。
+@MainActor
+@Observable
+final class TempFilesModel {
+    private(set) var items: [TempItem] = []
+    private(set) var grantedRoots: Set<TempRoot> = []
+    private(set) var scannedAt: Date = .distantPast
+    private(set) var isScanning = false
+    private(set) var isCleaning = false
+    private(set) var lastResult: (moved: Int, freed: Int64, skipped: Int)?
+
+    @ObservationIgnored private let access: any TempRootAccessing
+    @ObservationIgnored private let requestAccess: @MainActor (TempRoot) -> Bool
+    @ObservationIgnored private let mutator: any FileSystemMutating
+    @ObservationIgnored private let scanner: TempScanner
+
+    init(
+        access: any TempRootAccessing = BookmarkTempRootAccess(),
+        requestAccess: @escaping @MainActor (TempRoot) -> Bool = { BookmarkTempRootAccess.request($0) },
+        mutator: any FileSystemMutating = POSIXFileSystemMutator(),
+        scanner: TempScanner = TempScanner()
+    ) {
+        self.access = access
+        self.requestAccess = requestAccess
+        self.mutator = mutator
+        self.scanner = scanner
+        grantedRoots = access.grantedRoots()
+    }
+
+    var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
+    var preselectedIDs: Set<String> { Set(items.filter(\.isPreselected).map(\.id)) }
+
+    func grant(_ root: TempRoot) async {
+        guard requestAccess(root) else { return }
+        grantedRoots = access.grantedRoots()
+        await scan()
+    }
+
+    private func beginAll() -> (roots: [TempRoot: URL], end: () -> Void) {
+        var roots: [TempRoot: URL] = [:]
+        var ends: [@Sendable () -> Void] = []
+        for root in TempRoot.allCases {
+            if let session = access.begin(root) {
+                roots[root] = session.url
+                ends.append(session.end)
+            }
+        }
+        return (roots, { ends.forEach { $0() } })
+    }
+
+    func scan() async {
+        guard !isScanning, !isCleaning else { return }
+        grantedRoots = access.grantedRoots()
+        let session = beginAll()
+        guard !session.roots.isEmpty else { session.end(); return }
+        isScanning = true
+        defer { isScanning = false }
+        let roots = session.roots
+        let scanner = scanner
+        items = await Task.detached(priority: .userInitiated) { scanner.scan(roots: roots, now: Date()) }.value
+        session.end()
+        scannedAt = Date()
+    }
+
+    func trash(ids: Set<String>) async {
+        guard !ids.isEmpty, !isCleaning, !isScanning else { return }
+        isCleaning = true
+        let selected = items.filter { ids.contains($0.id) && !$0.isRecent }
+        let session = beginAll()
+        let roots = session.roots
+        let scanner = scanner
+        let mutator = mutator
+        let result = await Task.detached(priority: .userInitiated) {
+            scanner.trash(selected, roots: roots, now: Date(), mutator: mutator)
+        }.value
+        session.end()
+        lastResult = (result.moved.count, result.moved.reduce(0) { $0 + $1.size }, result.skipped)
+        isCleaning = false
+        await scan()
+    }
+}

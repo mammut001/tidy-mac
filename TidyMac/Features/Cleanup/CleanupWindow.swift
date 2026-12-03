@@ -41,6 +41,8 @@ struct CleanupWindow: View {
         case .downloads: String(localized: "下载目录")
         case .developer: String(localized: "开发者空间")
         case .aiSessions: String(localized: "AI 会话")
+        case .worktrees: String(localized: "Git 工作树")
+        case .tempFiles: String(localized: "临时文件")
         }
     }
 
@@ -50,17 +52,21 @@ struct CleanupWindow: View {
         case .downloads: "arrow.down.circle"
         case .developer: "hammer"
         case .aiSessions: "bubble.left.and.text.bubble.right"
+        case .worktrees: "arrow.triangle.branch"
+        case .tempFiles: "clock.arrow.circlepath"
         }
     }
 
-    enum CleanupScope: Hashable, CaseIterable { case overview, downloads, developer, aiSessions }
+    enum CleanupScope: Hashable, CaseIterable { case overview, downloads, developer, aiSessions, worktrees, tempFiles }
 
     private var subtitle: String {
         switch section {
         case .overview: String(localized: "磁盘用了多少、空间都在哪、现在能腾出多少。打开就自动检查，只读不动。")
         case .downloads: String(localized: "找出可以移到废纸篓的文件。只移到废纸篓，可以在「整理记录」里恢复。")
         case .developer: String(localized: "Xcode、包管理器和 AI 工具留下的缓存。只处理目录表里写明的位置，只移到废纸篓。")
-        case .aiSessions: String(localized: "Claude Code、Codex 留在本机的对话记录。看清每个会话聊了什么、聊了多少，由你决定移走哪些。")
+        case .aiSessions: String(localized: "Claude Code、Codex、Grok、Antigravity 等 AI 助手留在本机的对话记录。看清每个会话聊了什么、聊了多少，由你决定移走哪些。")
+        case .worktrees: String(localized: "AI 助手和并行开发留下的 git 工作树。只清理已经合并、没有改动的，由 git 在终端里核对。")
+        case .tempFiles: String(localized: "/tmp 和系统临时文件夹里，AI 助手、构建脚本和 App 更新留下的临时文件。")
         }
     }
 
@@ -108,6 +114,12 @@ struct CleanupWindow: View {
                     .transition(.opacity)
             case .aiSessions:
                 AgentSessionsView()
+                    .transition(.opacity)
+            case .worktrees:
+                WorktreesView()
+                    .transition(.opacity)
+            case .tempFiles:
+                TempFilesView()
                     .transition(.opacity)
             case .downloads:
                 downloadsBody

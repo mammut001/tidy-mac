@@ -6,6 +6,7 @@ import Foundation
 /// 沙盒应用不能自己执行这些命令，也不该假装能做到：交给终端运行，你能看到全过程和输出。
 /// 规矩：
 /// - 只运行目录表里写死的命令（`allowedCommands`），任何别的字符串都拒绝，不拼接、不带参数；
+/// - 例外只有一个：Tidy Mac 自己生成的工作树清理脚本（`runWorktreeCleanup`），删除前由 git 逐个核对；
 /// - 调用方必须先让你确认；
 /// - 第一次会弹出系统的「允许 Tidy Mac 控制终端」，拒绝也没关系：退回到「复制命令 + 打开终端」。
 enum TerminalLauncher {
@@ -72,5 +73,26 @@ enum TerminalLauncher {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: terminalBundleID) {
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
         }
+    }
+
+    /// 把工作树清理脚本写进应用自己的临时目录，在终端里运行（规则见 WorktreeScanner）。
+    @MainActor
+    static func runWorktreeCleanup(
+        _ worktrees: [Worktree],
+        execute: @MainActor (String) -> Bool = executeAppleScript,
+        fallback: @MainActor (String) -> Void = copyAndOpenTerminal
+    ) -> Outcome {
+        guard !worktrees.isEmpty else { return .refused }
+        let url = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("tidymac-worktrees-\(UUID().uuidString).sh")
+        do {
+            try WorktreeCleanupScript.make(worktrees).write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            return .refused
+        }
+        let command = "bash " + WorktreeCleanupScript.quote(url.path)
+        if execute(appleScriptSource(for: command)) { return .ranInTerminal }
+        fallback(command)
+        return .copiedAndOpenedTerminal
     }
 }

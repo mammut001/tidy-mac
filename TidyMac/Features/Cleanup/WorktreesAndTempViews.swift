@@ -1,0 +1,311 @@
+import AppKit
+import SwiftUI
+
+/// 清理里的「Git 工作树」：列出来由你勾选，删除交给终端里的 git（只删已合并、没改动的）。
+struct WorktreesView: View {
+    @Environment(WorktreesModel.self) private var model
+    @Environment(CleanupOverviewModel.self) private var overview
+    @State private var selection: Set<String> = []
+    @State private var confirming = false
+    @State private var note: String?
+    @State private var rescanOnActivate = false
+
+    /// 一天内还在改的不默认勾选。
+    static let recentWindow: TimeInterval = 86_400
+
+    private var selectable: [Worktree] { model.worktrees.filter { !$0.isLocked } }
+    private var effective: [Worktree] { selectable.filter { selection.contains($0.id) } }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !overview.dev.hasHomeAccess {
+                HomeAccessPrompt()
+            } else if model.isScanning && model.worktrees.isEmpty {
+                ScanningPlaceholder(text: String(localized: "正在找仓库里登记的工作树…"))
+            } else if model.worktrees.isEmpty {
+                ContentUnavailableView(String(localized: "没有找到工作树"), systemImage: "arrow.triangle.branch",
+                                       description: Text("会在个人文件夹里的 git 仓库中找登记过的工作树。"))
+                    .frame(maxHeight: .infinity)
+            } else {
+                List {
+                    if let note {
+                        Label(note, systemImage: "terminal").font(.callout).foregroundStyle(.tint)
+                    }
+                    Section {
+                        ForEach(model.worktrees) { row($0) }
+                    } header: {
+                        Text("删除时在「终端」里由 git 逐个核对：没有未提交的改动、已经合并进主分支，才会移除工作树并删除分支；不满足的会跳过并说明原因。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .listStyle(.inset)
+                .scrollContentBackground(.hidden)
+            }
+            Divider()
+            HStack(spacing: 10) {
+                Text(effective.isEmpty
+                     ? String(localized: "未选择工作树")
+                     : String(localized: "已选择 \(effective.count) 个 · \(FileInspection.formatBytes(effective.reduce(0) { $0 + $1.size }))"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(String(localized: "勾选一天没改过的")) {
+                    let now = Date()
+                    selection.formUnion(selectable.filter { now.timeIntervalSince($0.lastModified) >= Self.recentWindow }.map(\.id))
+                }
+                .buttonStyle(.borderless)
+                Button(String(localized: "重新检查")) { Task { await model.scan() } }
+                    .disabled(model.isScanning || !overview.dev.hasHomeAccess)
+                Button(String(localized: "在终端中清理…")) { confirming = true }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(effective.isEmpty)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(.bar)
+        }
+        .task { if overview.dev.hasHomeAccess, model.scannedAt == .distantPast { await model.scan() } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            guard rescanOnActivate else { return }
+            rescanOnActivate = false
+            selection.removeAll()
+            Task { await model.scan() }
+        }
+        .confirmationDialog(String(localized: "在「终端」里清理 \(effective.count) 个工作树？"),
+                            isPresented: $confirming, titleVisibility: .visible) {
+            Button(String(localized: "在终端中运行")) { run() }
+            Button(String(localized: "取消"), role: .cancel) {}
+        } message: {
+            Text("git 会逐个核对：有没提交的改动、或者还没合并进主分支的，一律跳过。通过核对的工作树会被移除（不经过废纸篓），分支用 git branch -d 删除。")
+        }
+    }
+
+    private func row(_ worktree: Worktree) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Toggle(isOn: Binding(
+                get: { selection.contains(worktree.id) },
+                set: { on in if on { selection.insert(worktree.id) } else { selection.remove(worktree.id) } }
+            )) { EmptyView() }
+            .toggleStyle(.checkbox)
+            .labelsHidden()
+            .disabled(worktree.isLocked)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(verbatim: worktree.name).font(.callout.weight(.medium))
+                    if let branch = worktree.branch {
+                        Text(verbatim: branch)
+                            .font(.caption.monospaced())
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(.quaternary, in: Capsule())
+                    }
+                }
+                Text(Self.detail(worktree))
+                    .font(.caption)
+                    .foregroundStyle(worktree.isLocked || worktree.isMissing ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            Text(FileInspection.formatBytes(worktree.size))
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+            Button {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: worktree.path)])
+            } label: { Image(systemName: "magnifyingglass") }
+            .buttonStyle(.borderless)
+            .disabled(worktree.isMissing)
+            .help(String(localized: "在 Finder 中显示"))
+        }
+        .padding(.vertical, 3)
+        .opacity(worktree.isLocked ? 0.6 : 1)
+    }
+
+    static func detail(_ worktree: Worktree) -> String {
+        if worktree.isLocked { return String(localized: "\(worktree.repositoryName) · 已锁定，不能选") }
+        if worktree.isMissing { return String(localized: "\(worktree.repositoryName) · 文件夹已经不在，只剩登记") }
+        let when = worktree.lastModified.formatted(.relative(presentation: .named))
+        return String(localized: "\(worktree.repositoryName) · 最后改动 \(when) · \(worktree.path)")
+    }
+
+    private func run() {
+        switch TerminalLauncher.runWorktreeCleanup(effective) {
+        case .ranInTerminal:
+            note = String(localized: "已在「终端」中运行。命令结束后回到 Tidy Mac，会自动重新检查。")
+            rescanOnActivate = true
+        case .copiedAndOpenedTerminal:
+            note = String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。完成后回到这里会自动重新检查。")
+            rescanOnActivate = true
+        case .refused:
+            note = nil
+        }
+    }
+}
+
+/// 清理里的「临时文件」：/tmp 与系统临时文件夹里你自己的、三天以上没动过的东西。
+struct TempFilesView: View {
+    @Environment(TempFilesModel.self) private var model
+    @State private var chosen: Set<String>?
+    @State private var confirming = false
+
+    private var selectable: Set<String> { Set(model.items.filter { !$0.isRecent }.map(\.id)) }
+    private var selection: Set<String> {
+        get { (chosen ?? model.preselectedIDs).intersection(selectable) }
+        nonmutating set { chosen = newValue }
+    }
+    private var selectedSize: Int64 { model.items.filter { selection.contains($0.id) }.reduce(0) { $0 + $1.size } }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text("已授权的位置").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                ForEach(TempRoot.allCases) { root in
+                    let granted = model.grantedRoots.contains(root)
+                    Button {
+                        if !granted { Task { await model.grant(root) } }
+                    } label: {
+                        Label(root.displayPath, systemImage: granted ? "checkmark.circle.fill" : "plus.circle")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(granted ? TidyPalette.accent : .secondary)
+                }
+                Spacer()
+                if model.isScanning { ProgressView().controlSize(.small) }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            Divider()
+            if model.grantedRoots.isEmpty {
+                ContentUnavailableView {
+                    Label(String(localized: "授权临时文件夹"), systemImage: "lock.open")
+                } description: {
+                    Text("/tmp 和系统临时文件夹不在个人文件夹里，要各授权一次。AI 助手的临时目录、构建脚本和 App 更新的残留常常堆在这里。")
+                } actions: {
+                    Button(String(localized: "授权 /tmp…")) { Task { await model.grant(.shared) } }
+                        .buttonStyle(.borderedProminent)
+                    Button(String(localized: "授权系统临时文件夹…")) { Task { await model.grant(.user) } }
+                }
+                .frame(maxHeight: .infinity)
+            } else if model.items.isEmpty {
+                if model.isScanning {
+                    ScanningPlaceholder(text: String(localized: "正在检查临时文件…"))
+                } else {
+                    ContentUnavailableView(String(localized: "没有可以清理的临时文件"), systemImage: "checkmark.seal")
+                        .frame(maxHeight: .infinity)
+                }
+            } else {
+                List {
+                    if let result = model.lastResult {
+                        Label(String(localized: "已把 \(result.moved) 项（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。"),
+                              systemImage: "checkmark.circle")
+                            .font(.callout).foregroundStyle(.tint)
+                    }
+                    ForEach(model.items) { row($0) }
+                }
+                .listStyle(.inset)
+                .scrollContentBackground(.hidden)
+            }
+            Divider()
+            HStack(spacing: 10) {
+                Text(selection.isEmpty
+                     ? String(localized: "未选择")
+                     : String(localized: "已选择 \(selection.count) 项 · \(FileInspection.formatBytes(selectedSize))"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(String(localized: "重新检查")) { Task { await model.scan() } }
+                    .disabled(model.isScanning || model.isCleaning || model.grantedRoots.isEmpty)
+                Button(String(localized: "移到废纸篓…")) { confirming = true }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(selection.isEmpty || model.isScanning || model.isCleaning)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(.bar)
+        }
+        .task { if !model.grantedRoots.isEmpty, model.scannedAt == .distantPast { await model.scan() } }
+        .onChange(of: model.scannedAt) { _, _ in chosen = nil }
+        .confirmationDialog(String(localized: "把 \(selection.count) 项（\(FileInspection.formatBytes(selectedSize))）移到废纸篓？"),
+                            isPresented: $confirming, titleVisibility: .visible) {
+            Button(String(localized: "移到废纸篓"), role: .destructive) {
+                let ids = selection
+                Task { await model.trash(ids: ids) }
+            }
+            Button(String(localized: "取消"), role: .cancel) {}
+        } message: {
+            Text("都是三天以上没动过的临时文件。移动前会再核对一遍；清空废纸篓之前可以「放回原处」。")
+        }
+    }
+
+    private func row(_ item: TempItem) -> some View {
+        HStack(spacing: 10) {
+            Toggle(isOn: Binding(
+                get: { selection.contains(item.id) },
+                set: { on in
+                    var current = selection
+                    if on { current.insert(item.id) } else { current.remove(item.id) }
+                    selection = current
+                }
+            )) { EmptyView() }
+            .toggleStyle(.checkbox)
+            .labelsHidden()
+            .disabled(item.isRecent)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: item.name).lineLimit(1).truncationMode(.middle)
+                Text(Self.detail(item))
+                    .font(.caption)
+                    .foregroundStyle(item.isRecent ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Text(FileInspection.formatBytes(item.size))
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
+        .opacity(item.isRecent ? 0.6 : 1)
+    }
+
+    static func detail(_ item: TempItem) -> String {
+        let kind: String = switch item.kind {
+        case .claudeScratch: String(localized: "Claude Code 临时目录")
+        case .appUpdate: String(localized: "App 更新残留")
+        case .buildCache: String(localized: "构建缓存")
+        case .other: item.root.displayPath
+        }
+        if item.isRecent { return String(localized: "\(kind) · 三天内还在用，不能选") }
+        let when = item.lastModified.formatted(.relative(presentation: .named))
+        return String(localized: "\(kind) · 最后改动 \(when)")
+    }
+}
+
+/// 还没授权个人文件夹时的提示（AI 会话、工作树共用）。
+struct HomeAccessPrompt: View {
+    @Environment(CleanupOverviewModel.self) private var overview
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(String(localized: "授权一次，分析整个个人文件夹"), systemImage: "lock.open")
+        } description: {
+            Text("Tidy Mac 在沙盒里运行，只能读你选过的文件夹。选一次你的个人文件夹，就能看到空间都在哪、找出所有可以清理的缓存，以后不用再选。只读取和计算大小，移动任何东西前都会让你确认。")
+        } actions: {
+            Button(String(localized: "授权个人文件夹…")) { Task { await overview.grantHome() } }
+                .buttonStyle(.borderedProminent)
+        }
+        .frame(maxHeight: .infinity)
+    }
+}
+
+struct ScanningPlaceholder: View {
+    let text: String
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ProgressView()
+            Text(text).font(.callout).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}

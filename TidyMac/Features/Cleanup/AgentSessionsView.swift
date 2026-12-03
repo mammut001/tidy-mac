@@ -20,6 +20,10 @@ struct AgentSessionsView: View {
         let filtered = report.sessions.filter { agentFilter == nil || $0.agent == agentFilter }
         return sortByRecent ? filtered.sorted { $0.lastActiveAt > $1.lastActiveAt } : filtered
     }
+    /// 本机上真的有会话的助手。
+    private var presentAgents: [AgentKind] {
+        AgentKind.allCases.filter { agent in report.sessions.contains { $0.agent == agent } }
+    }
     private var selectable: Set<String> { Set(report.sessions.filter { !$0.isActive }.map(\.id)) }
     private var effectiveSelection: Set<String> { selection.intersection(selectable) }
     private var selectedSize: Int64 { report.totalSize(of: effectiveSelection) }
@@ -54,7 +58,7 @@ struct AgentSessionsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if report.sessions.isEmpty {
                     ContentUnavailableView(String(localized: "没有找到 AI 会话记录"), systemImage: "bubble.left.and.bubble.right",
-                                           description: Text("会在 ~/.claude 和 ~/.codex 里找 Claude Code、Codex 的对话记录。"))
+                                           description: Text("会在 ~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder 里找对话记录。"))
                         .frame(maxHeight: .infinity)
                 } else {
                     list
@@ -80,7 +84,7 @@ struct AgentSessionsView: View {
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
-            Text("移走后，在 Claude Code、Codex 里就不能再继续这些对话了。标题和用量会留在清理记录里；清空废纸篓之前可以在废纸篓里「放回原处」。项目记忆、设置不会动。")
+            Text("移走后，在对应的 AI 助手里就不能再继续这些对话了。标题和用量会留在清理记录里；清空废纸篓之前可以在废纸篓里「放回原处」。项目记忆、设置不会动。")
         }
     }
 
@@ -89,20 +93,22 @@ struct AgentSessionsView: View {
     private var toolbar: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                ForEach(AgentKind.allCases) { agent in
-                    let items = report.sessions.filter { $0.agent == agent }
-                    summaryChip(agent.displayName,
-                                detail: String(localized: "\(items.count) 个 · \(FileInspection.formatBytes(report.size(of: agent)))"))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(presentAgents) { agent in
+                            let items = report.sessions.filter { $0.agent == agent }
+                            summaryChip(agent.displayName,
+                                        detail: String(localized: "\(items.count) 个 · \(FileInspection.formatBytes(report.size(of: agent)))"))
+                        }
+                    }
                 }
-                Spacer()
                 if sessions.isScanning { ProgressView().controlSize(.small) }
             }
             HStack(spacing: 10) {
                 Picker(String(localized: "来源"), selection: $agentFilter) {
-                    Text("全部").tag(AgentKind?.none)
-                    ForEach(AgentKind.allCases) { Text($0.displayName).tag(AgentKind?.some($0)) }
+                    Text("全部来源").tag(AgentKind?.none)
+                    ForEach(presentAgents) { Text(verbatim: $0.displayName).tag(AgentKind?.some($0)) }
                 }
-                .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
                 Picker(String(localized: "排序方式"), selection: $sortByRecent) {
@@ -147,6 +153,35 @@ struct AgentSessionsView: View {
             }
             ForEach(visible) { session in
                 row(session)
+            }
+            if !report.databases.isEmpty {
+                Section {
+                    ForEach(report.databases) { database in
+                        HStack(spacing: 10) {
+                            Image(systemName: "lock.fill").foregroundStyle(.secondary).frame(width: 18)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: database.name)
+                                Text(verbatim: "~/" + database.homeRelativePath)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Spacer()
+                            Text(FileInspection.formatBytes(database.size))
+                                .font(.callout.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("存在数据库里的会话（只列出，不清理）")
+                            .font(.callout.weight(.semibold))
+                        Text("这些助手把所有会话放在一个数据库里，没法只删其中几个；整个删掉会丢掉全部记录。请在各自的 App 里删除。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
         }
         .listStyle(.inset)
@@ -285,6 +320,7 @@ struct AgentSessionsView: View {
     }
 
     static func counts(_ stats: AgentSessionStats) -> String {
+        guard stats.countsKnown else { return String(localized: "存在数据库里，读不出提问和用量") }
         let tokens = stats.tokens.formatted(.number.notation(.compactName))
         return String(localized: "提问 \(stats.prompts) · 回复 \(stats.replies) · \(tokens) tokens")
     }

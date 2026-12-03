@@ -14,7 +14,13 @@ struct CleanupOverviewView: View {
     private var downloadsReclaimable: ReclaimableSummary { model.cleanupReport.reclaimable }
     private var reclaimable: ReclaimableSummary {
         // AI 会话一律要你自己确认，算进「需要你确认」。
-        devReclaimable + downloadsReclaimable + ReclaimableSummary(review: overview.sessions?.report.totalSize ?? 0)
+        let temp = overview.tempFiles
+        let tempSafe = temp.map { model in model.items.filter(\.isPreselected).reduce(Int64(0)) { $0 + $1.size } } ?? 0
+        return devReclaimable + downloadsReclaimable + ReclaimableSummary(
+            safe: tempSafe,
+            review: (overview.sessions?.report.totalSize ?? 0) + (overview.worktrees?.totalSize ?? 0)
+                + (temp?.totalSize ?? 0) - tempSafe
+        )
     }
     /// 什么都还没授权：没有数字可算，不显示「0」免得误会。
     private var nothingAuthorized: Bool { !dev.hasHomeAccess && dev.grantedRoots.isEmpty && model.grant == nil }
@@ -158,6 +164,14 @@ struct CleanupOverviewView: View {
                 if let sessions = overview.sessions, sessions.report.totalSize > 0 {
                     sourceRow(title: String(localized: "AI 会话记录（由你确认）"), symbol: "bubble.left.and.text.bubble.right",
                               size: sessions.report.totalSize, scope: .aiSessions)
+                }
+                if let worktrees = overview.worktrees, worktrees.totalSize > 0 {
+                    sourceRow(title: String(localized: "Git 工作树（已合并的才清理）"), symbol: "arrow.triangle.branch",
+                              size: worktrees.totalSize, scope: .worktrees)
+                }
+                if let temp = overview.tempFiles, temp.totalSize > 0 {
+                    sourceRow(title: String(localized: "临时文件"), symbol: "clock.arrow.circlepath",
+                              size: temp.totalSize, scope: .tempFiles)
                 }
                 downloadsRow
                 if !dev.hasHomeAccess && dev.grantedRoots.isEmpty {

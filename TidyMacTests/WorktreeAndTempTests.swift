@@ -1,0 +1,241 @@
+import Darwin
+import Foundation
+import Testing
+@testable import TidyMac
+
+@discardableResult
+private func shell(_ command: String, in directory: URL) throws -> (status: Int32, output: String) {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/bash")
+    process.arguments = ["-c", command]
+    process.currentDirectoryURL = directory
+    var environment = ProcessInfo.processInfo.environment
+    environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
+    environment["GIT_AUTHOR_NAME"] = "t"; environment["GIT_AUTHOR_EMAIL"] = "t@t"
+    environment["GIT_COMMITTER_NAME"] = "t"; environment["GIT_COMMITTER_EMAIL"] = "t@t"
+    process.environment = environment
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = pipe
+    try process.run()
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+}
+
+@Suite("Git 工作树：查找与清理脚本")
+struct WorktreeTests {
+    private func fakeRepo(_ home: URL, repo: String, worktrees: [(name: String, path: String, branch: String?, locked: Bool)]) throws {
+        let admin = home.appendingPathComponent(repo + "/.git/worktrees")
+        for tree in worktrees {
+            let folder = admin.appendingPathComponent(tree.name)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try (tree.path + "/.git\n").write(to: folder.appendingPathComponent("gitdir"), atomically: true, encoding: .utf8)
+            try (tree.branch.map { "ref: refs/heads/\($0)\n" } ?? "abc123\n")
+                .write(to: folder.appendingPathComponent("HEAD"), atomically: true, encoding: .utf8)
+            if tree.locked { try "".write(to: folder.appendingPathComponent("locked"), atomically: true, encoding: .utf8) }
+        }
+    }
+
+    @Test("从仓库的登记里找工作树：分支、锁定、文件夹不在了；node_modules、Library 里的不找")
+    func findsRegisteredWorktrees() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let wtA = home.root.appendingPathComponent("Documents/GitHub/app-wt/feature-a").path
+        let wtB = home.root.appendingPathComponent("Documents/GitHub/app-wt/locked-b").path
+        try FileManager.default.createDirectory(atPath: wtA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: wtB, withIntermediateDirectories: true)
+        try Data(count: 5_000).write(to: URL(fileURLWithPath: wtA + "/big.bin"))
+        try fakeRepo(home.root, repo: "Documents/GitHub/app", worktrees: [
+            ("feature-a", wtA, "feat/a", false),
+            ("locked-b", wtB, "feat/b", true),
+            ("gone", home.root.appendingPathComponent("nowhere").path, nil, false),
+        ])
+        try fakeRepo(home.root, repo: "Documents/GitHub/app/node_modules/dep", worktrees: [("x", wtA + "x", "x", false)])
+        try fakeRepo(home.root, repo: "Library/Something", worktrees: [("y", wtA + "y", "y", false)])
+
+        let found = WorktreeScanner().scan(home: home.root)
+        #expect(found.count == 3)
+        let byName = Dictionary(uniqueKeysWithValues: found.map { ($0.name, $0) })
+        #expect(byName["feature-a"]?.branch == "feat/a")
+        #expect(byName["feature-a"]?.repositoryName == "app")
+        #expect((byName["feature-a"]?.size ?? 0) > 0)
+        #expect(byName["locked-b"]?.isLocked == true)
+        #expect(byName["nowhere"]?.isMissing == true)
+    }
+
+    @Test("清理脚本：路径里的引号安全；锁定的不进脚本；不在了的用 prune")
+    func scriptQuoting() {
+        let trees = [
+            Worktree(repository: "/r/it's", path: "/r/wt's", branch: "feat/x", isLocked: false, isMissing: false, size: 1, lastModified: .now),
+            Worktree(repository: "/r/a", path: "/r/locked", branch: "l", isLocked: true, isMissing: false, size: 1, lastModified: .now),
+            Worktree(repository: "/r/b", path: "/r/gone", branch: nil, isLocked: false, isMissing: true, size: 0, lastModified: .now),
+        ]
+        let script = WorktreeCleanupScript.make(trees, messages: .init(removed: "R", dirty: "D", unmerged: "U", failed: "F",
+                                                                         pruned: "P'q", done: "OK"))
+        #expect(script.contains(#"tidy_clean '/r/it'\''s' '/r/wt'\''s' 'feat/x'"#))
+        #expect(!script.contains("/r/locked"))
+        #expect(script.contains("git -C '/r/b' worktree prune"))
+        #expect(script.contains(#"M_DIRTY='D'"#))
+    }
+
+    @Test("真的跑一遍：已合并且干净的移除并删分支；有改动的、没合并的都跳过")
+    func scriptRunsAgainstRealGit() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let repo = dir.root.appendingPathComponent("repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        let setup = try shell("""
+        git init -q -b main && echo a > a.txt && git add . && git commit -qm one &&
+        git worktree add -q -b merged ../wt-merged &&
+        git worktree add -q -b dirty ../wt-dirty && echo change >> ../wt-dirty/a.txt &&
+        git worktree add -q -b ahead ../wt-ahead && (cd ../wt-ahead && echo b > b.txt && git add . && git commit -qm two)
+        """, in: repo)
+        let real = { (name: String) in dir.root.appendingPathComponent(name).resolvingSymlinksInPath().path }
+        let trees = ["merged", "dirty", "ahead"].map { (name: String) -> Worktree in
+            Worktree(repository: repo.resolvingSymlinksInPath().path, path: real("wt-" + name), branch: name,
+                     isLocked: false, isMissing: false, size: 1, lastModified: .now)
+        }
+        let scriptURL = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make(trees, messages: .init(removed: "REMOVED", dirty: "DIRTY", unmerged: "UNMERGED",
+                                                             failed: "FAILED", pruned: "P", done: "DONE"))
+            .write(to: scriptURL, atomically: true, encoding: .utf8)
+        let result = try shell("bash '\(scriptURL.path)'", in: dir.root)
+        #expect(result.output.contains("wt-merged: REMOVED"), "\(setup.output)\n---\n\(result.output)")
+        #expect(result.output.contains("wt-dirty: DIRTY"))
+        #expect(result.output.contains("wt-ahead: UNMERGED"))
+        #expect(!FileManager.default.fileExists(atPath: real("wt-merged")))
+        #expect(FileManager.default.fileExists(atPath: real("wt-dirty") + "/a.txt"))
+        #expect(FileManager.default.fileExists(atPath: real("wt-ahead") + "/b.txt"))
+        let branches = try shell("git branch --format='%(refname:short)'", in: repo).output
+        #expect(!branches.contains("merged"))
+        #expect(branches.contains("dirty") && branches.contains("ahead"))
+    }
+}
+
+@Suite("临时文件：查找与清理")
+struct TempCleanupTests {
+    private func make(_ root: URL, _ path: String, daysAgo: Double, bytes: Int = 2_000, directory: Bool = true) throws {
+        let url = root.appendingPathComponent(path)
+        let file = directory ? url.appendingPathComponent("data.bin") : url
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(count: bytes).write(to: file)
+        let date = Date().addingTimeInterval(-daysAgo * 86_400)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+        if directory { try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path) }
+    }
+
+    @Test("只列第一层；Claude Code 的临时目录按项目列；系统的、隐藏的不列；按新旧决定能不能选、默认勾不勾")
+    func scanRules() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let scanner = TempScanner()
+        try make(tmp.root, "gaokao-ci.abc", daysAgo: 20)
+        try make(tmp.root, "resume-fix.x", daysAgo: 5)
+        try make(tmp.root, "fresh-work", daysAgo: 0)
+        try make(tmp.root, "com.apple.something", daysAgo: 30)
+        try make(tmp.root, ".hidden", daysAgo: 30)
+        try make(tmp.root, "com.anysphere.sand.ShipIt.abc", daysAgo: 10)
+        try make(tmp.root, "claude-\(getuid())/-Users-me-old", daysAgo: 15)
+        try make(tmp.root, "claude-\(getuid())/-Users-me-now", daysAgo: 0)
+        try make(tmp.root, "api.tar.gz", daysAgo: 9, directory: false)
+
+        let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
+        let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
+        #expect(Set(byPath.keys) == ["gaokao-ci.abc", "resume-fix.x", "fresh-work", "com.anysphere.sand.ShipIt.abc",
+                                    "claude-\(getuid())/-Users-me-old", "claude-\(getuid())/-Users-me-now", "api.tar.gz"])
+        #expect(byPath["gaokao-ci.abc"]?.isPreselected == true)
+        #expect(byPath["resume-fix.x"]?.isPreselected == false)
+        #expect(byPath["resume-fix.x"]?.isRecent == false)
+        #expect(byPath["fresh-work"]?.isRecent == true)
+        #expect(byPath["claude-\(getuid())/-Users-me-now"]?.isRecent == true)
+        #expect(byPath["claude-\(getuid())/-Users-me-old"]?.kind == .claudeScratch)
+        #expect(byPath["com.anysphere.sand.ShipIt.abc"]?.kind == .appUpdate)
+    }
+
+    @Test("别人的文件不列")
+    func ownerOnly() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        try make(tmp.root, "mine", daysAgo: 20)
+        var scanner = TempScanner()
+        scanner.ownerID = getuid() &+ 1
+        #expect(scanner.scan(roots: [.shared: tmp.root], now: Date()).isEmpty)
+    }
+
+    @Test("移到废纸篓：再核对一遍；三天内又被改过的不动")
+    func trashRechecks() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try make(tmp.root, "old-a", daysAgo: 20)
+        try make(tmp.root, "old-b", daysAgo: 20)
+        let scanner = TempScanner()
+        let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
+        // 扫描之后 old-b 里又写了东西。
+        try Data(count: 10).write(to: tmp.root.appendingPathComponent("old-b/new.bin"))
+        let result = scanner.trash(items, roots: [.shared: tmp.root], now: Date(), mutator: FakeTrashMutator(trash: trash.root))
+        #expect(result.moved.map(\.relativePath) == ["old-a"])
+        #expect(result.skipped == 1)
+        #expect(!tmp.exists("old-a"))
+        #expect(tmp.exists("old-b/new.bin"))
+    }
+}
+
+@Suite("AI 会话：更多助手")
+struct MoreAgentsTests {
+    private func write(_ home: URL, _ path: String, _ text: String, daysAgo: Double = 30) throws {
+        let url = home.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try text.write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-daysAgo * 86_400)], ofItemAtPath: url.path)
+    }
+
+    private static let id = "9a7c5af1-cd44-4c42-9a34-5563146c29da"
+
+    @Test("WorkBuddy、Grok、Antigravity：标题、提问、用量；数据库型只列出；记忆（brain、memory）不碰")
+    func moreAgents() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let id = Self.id
+        try write(home.root, ".workbuddy/projects/Users-me-Conveyor/\(id).jsonl", [
+            #"{"type":"message","role":"user","id":"u1","timestamp":"1783455642999","cwd":"/Users/me/Conveyor","content":[{"type":"input_text","text":"<system-reminder>x</system-reminder>"},{"type":"input_text","text":"加上 computer use"}]}"#,
+            #"{"type":"ai-title","aiTitle":"为项目添加 computer use"}"#,
+            #"{"type":"message","role":"assistant","id":"a1","content":[{"type":"output_text","text":"好"}],"providerData":{"usage":{"prompt_tokens":100,"completion_tokens":20}}}"#,
+        ].joined(separator: "\n"))
+        try write(home.root, ".workbuddy/projects/Users-me-Conveyor/memory/MEMORY.md", "记忆")
+        let grok = ".grok/sessions/%2FUsers%2Fme%2Fdogether/\(id)"
+        try write(home.root, grok + "/summary.json",
+                  #"{"generated_title":"Adversarial Verifier","num_chat_messages":64,"created_at":"2026-09-13T11:44:37.309415Z","info":{"cwd":"/Users/me/dogether"}}"#)
+        try write(home.root, grok + "/usage.json", #"{"session":{"totalTokens":875341,"outputTokens":58179}}"#)
+        try write(home.root, grok + "/updates.jsonl", "{}")
+        try write(home.root, ".gemini/antigravity/conversations/\(id).db", "sqlite")
+        try write(home.root, ".gemini/antigravity/conversations/\(id).db-wal", "wal", daysAgo: 0)
+        try write(home.root, ".gemini/antigravity/annotations/\(id).pbtxt",
+                  #"title:"Full-Stack \"Refactor\" Plan"  last_user_view_time:{seconds:1}"#)
+        try write(home.root, ".gemini/antigravity/brain/\(id)/task.md", "记忆")
+        try write(home.root, ".minimax/sqlite.db", "db")
+
+        let report = AgentSessionScanner().scan(home: home.root, now: Date(), running: [])
+        let byAgent = Dictionary(grouping: report.sessions, by: \.agent)
+
+        let work = try #require(byAgent[.workBuddy]?.first)
+        #expect(work.displayTitle == "为项目添加 computer use")
+        #expect(work.stats.prompts == 1)
+        #expect(work.stats.firstPrompts == ["加上 computer use"])
+        #expect(work.stats.replies == 1)
+        #expect(work.stats.tokens == 120)
+
+        let g = try #require(byAgent[.grok]?.first)
+        #expect(g.displayTitle == "Adversarial Verifier")
+        #expect(g.stats.tokens == 875_341)
+        #expect(g.stats.replies == 32)
+        #expect(g.mainPath == grok)
+        #expect(AgentSessionCleanupService.isAllowedPath(grok, for: g))
+
+        let ag = try #require(byAgent[.antigravity]?.first)
+        #expect(ag.displayTitle == #"Full-Stack "Refactor" Plan"#)
+        #expect(!ag.stats.countsKnown)
+        #expect(ag.extraPaths == [".gemini/antigravity/conversations/\(id).db-wal"])
+        // -wal 刚写过：正在进行。
+        #expect(ag.isActive)
+        #expect(!AgentSessionCleanupService.isAllowedPath(".gemini/antigravity/brain/\(id)", for: ag))
+
+        #expect(report.databases.map(\.name) == ["MiniMax"])
+        #expect(!report.sessions.flatMap(\.allPaths).contains { $0.contains("memory") || $0.contains("brain") })
+    }
+}

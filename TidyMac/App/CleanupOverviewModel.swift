@@ -28,6 +28,8 @@ final class CleanupOverviewModel {
     @ObservationIgnored let dev: DevCleanupModel
     /// AI 会话（可选：测试里可以不提供）。
     @ObservationIgnored let sessions: AgentSessionsModel?
+    @ObservationIgnored let worktrees: WorktreesModel?
+    @ObservationIgnored let tempFiles: TempFilesModel?
     @ObservationIgnored private let scanDownloads: @MainActor () async -> Void
     @ObservationIgnored private let analyzer: SpaceAnalyzer
     @ObservationIgnored private let store: SpaceBreakdownStore
@@ -40,6 +42,8 @@ final class CleanupOverviewModel {
     init(
         dev: DevCleanupModel,
         sessions: AgentSessionsModel? = nil,
+        worktrees: WorktreesModel? = nil,
+        tempFiles: TempFilesModel? = nil,
         scanDownloads: @escaping @MainActor () async -> Void,
         analyzer: SpaceAnalyzer = SpaceAnalyzer(),
         store: SpaceBreakdownStore = .standard,
@@ -49,6 +53,8 @@ final class CleanupOverviewModel {
     ) {
         self.dev = dev
         self.sessions = sessions
+        self.worktrees = worktrees
+        self.tempFiles = tempFiles
         self.scanDownloads = scanDownloads
         self.analyzer = analyzer
         self.store = store
@@ -87,6 +93,8 @@ final class CleanupOverviewModel {
         await dev.scan()
         await scanDownloads()
         await sessions?.scan()
+        await worktrees?.scan()
+        await tempFiles?.scan()
         lastCheckedAt = now()
         defaults.set(lastCheckedAt, forKey: Self.lastCheckKey)
         if remeasure || needsBreakdown { measureBreakdown() }

@@ -45,8 +45,11 @@ enum AgentSessionParser {
     }()
     nonisolated(unsafe) private static let iso: ISO8601DateFormatter = ISO8601DateFormatter()
 
+    /// ISO 8601 文本，或者毫秒时间戳（数字或数字字符串）。
     static func date(_ value: Any?) -> Date? {
+        if let number = value as? NSNumber { return Date(timeIntervalSince1970: number.doubleValue / 1_000) }
         guard let text = value as? String else { return nil }
+        if let millis = Double(text), millis > 1e11 { return Date(timeIntervalSince1970: millis / 1_000) }
         return isoFull.date(from: text) ?? iso.date(from: text)
     }
 
@@ -59,7 +62,7 @@ enum AgentSessionParser {
         (try? JSONSerialization.jsonObject(with: line)) as? [String: Any]
     }
 
-    // MARK: Claude Code
+    // MARK: Claude Code 一类（Claude Code、Qoder、WorkBuddy、CodeBuddy）
 
     static func claudeCode(_ url: URL) -> AgentSessionStats {
         var stats = AgentSessionStats()
@@ -73,6 +76,24 @@ enum AgentSessionParser {
             switch entry["type"] as? String {
             case "custom-title":
                 if let title = entry["customTitle"] as? String, !title.isEmpty { stats.title = title }
+            case "ai-title":
+                if stats.title == nil, let title = entry["aiTitle"] as? String, !title.isEmpty { agentName = title }
+            case "message":
+                // WorkBuddy、CodeBuddy：Responses 风格，一行一条消息。
+                let texts = (entry["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }
+                switch entry["role"] as? String {
+                case "user":
+                    if let text = texts.first(where: { !isInjected($0) }) { stats.addPrompt(text) }
+                case "assistant":
+                    if !texts.isEmpty { repliedMessages.insert(entry["id"] as? String ?? UUID().uuidString) }
+                default: break
+                }
+                if let provider = entry["providerData"] as? [String: Any], let usage = provider["usage"] as? [String: Any] {
+                    func int(_ keys: String...) -> Int64 { keys.lazy.compactMap { (usage[$0] as? NSNumber)?.int64Value }.first ?? 0 }
+                    let output = int("output_tokens", "completion_tokens", "outputTokens")
+                    let total = int("input_tokens", "prompt_tokens", "inputTokens") + output
+                    usageByMessage[entry["id"] as? String ?? UUID().uuidString] = (total, output)
+                }
             case "agent-name":
                 if let name = entry["agentName"] as? String, !name.isEmpty { agentName = name }
             case "summary":
@@ -114,6 +135,57 @@ enum AgentSessionParser {
         return stats
     }
 
+    // MARK: Grok
+
+    /// Grok 的会话文件夹：「summary.json」有标题、消息数，「usage.json」有用量。
+    static func grok(_ folder: URL) -> AgentSessionStats {
+        var stats = AgentSessionStats()
+        if let data = try? Data(contentsOf: folder.appendingPathComponent("summary.json")), let summary = object(data) {
+            let info = summary["info"] as? [String: Any] ?? [:]
+            stats.title = (summary["generated_title"] as? String) ?? (summary["session_summary"] as? String)
+            stats.workingDirectory = (info["cwd"] as? String) ?? (summary["git_root_dir"] as? String)
+            stats.startedAt = date(summary["created_at"])
+            let chat = (summary["num_chat_messages"] as? NSNumber)?.intValue ?? 0
+            // 聊天消息一问一答：大致对半分。
+            stats.prompts = (chat + 1) / 2
+            stats.replies = chat / 2
+            if let title = stats.title { stats.firstPrompts = [title] }
+        }
+        if let data = try? Data(contentsOf: folder.appendingPathComponent("usage.json")), let usage = object(data),
+           let session = usage["session"] as? [String: Any] {
+            stats.tokens = (session["totalTokens"] as? NSNumber)?.int64Value ?? 0
+            stats.outputTokens = (session["outputTokens"] as? NSNumber)?.int64Value ?? 0
+        }
+        // 第一条提问在 chat_history.jsonl 里（可能很大：只读前面几行）。
+        var read = 0
+        JSONLineReader.forEachLine(folder.appendingPathComponent("chat_history.jsonl")) { line in
+            read += 1
+            guard read < 400, stats.firstPrompts.count < 2 || stats.title == nil, let line, let entry = object(line),
+                  entry["role"] as? String == "user" else { return }
+            let text = (entry["content"] as? String)
+                ?? (entry["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.first
+            if let text, !isInjected(text) {
+                let short = String(text.prefix(AgentSessionStats.promptPreviewLength))
+                if !stats.firstPrompts.contains(short) { stats.firstPrompts.append(short) }
+            }
+        }
+        return stats
+    }
+
+    // MARK: Antigravity
+
+    /// Antigravity 的会话存在数据库里，只读标题（「annotations/<ID>.pbtxt」里的 title:"…"）。
+    static func antigravity(annotation: URL) -> AgentSessionStats {
+        var stats = AgentSessionStats()
+        stats.countsKnown = false
+        if let text = try? String(contentsOf: annotation, encoding: .utf8),
+           let range = text.range(of: #"title:"((?:[^"\\]|\\.)*)""#, options: .regularExpression) {
+            let raw = String(text[range]).dropFirst("title:\"".count).dropLast()
+            stats.title = raw.replacingOccurrences(of: "\\\"", with: "\"")
+        }
+        return stats
+    }
+
     // MARK: Codex
 
     static func codex(_ url: URL) -> AgentSessionStats {
@@ -149,10 +221,12 @@ enum AgentSessionParser {
     }
 }
 
-/// 找出 Claude Code、Codex 的会话并读出统计。只读。
+/// 找出各个 AI 助手的会话并读出统计。只读。
 struct AgentSessionScanner: Sendable {
     /// 一小时内还在写的会话当作正在进行（规则 2）。
     static let activeWindow: TimeInterval = 3_600
+
+    var agents: [AgentKind] = AgentKind.allCases
 
     var sizer: @Sendable (URL) -> Int64 = { url in
         (try? FileInspection.fileType(at: url)) == .directory
@@ -165,33 +239,44 @@ struct AgentSessionScanner: Sendable {
         let sessionID: String
         let main: String
         let extras: [String]
+        /// 核对用的文件。
+        let version: String
+        /// Antigravity：标题所在的文件。
+        var annotation: String? = nil
     }
 
-    // MARK: 找文件
+    func find(_ agent: AgentKind, home: URL) -> [Found] {
+        switch agent.layout {
+        case let .projectFiles(roots): roots.flatMap { findProjectFiles(agent, root: $0, home: home) }
+        case .codexRollouts: findCodex(home: home)
+        case .grokFolders: findGrok(home: home)
+        case let .antigravityDatabases(roots): roots.flatMap { findAntigravity(root: $0, home: home) }
+        }
+    }
 
-    /// Claude Code：「.claude/projects/<项目>/<会话 ID>.jsonl」，加上同名附件文件夹和文件历史。
-    func findClaudeCode(home: URL) -> [Found] {
-        let projects = home.appendingPathComponent(".claude/projects", isDirectory: true)
+    private func isDirectory(_ home: URL, _ path: String) -> Bool {
+        (try? FileInspection.fileType(at: home.appendingPathComponent(path))) == .directory
+    }
+
+    /// 「<根>/projects/<项目>/<会话 ID>.jsonl」加上同名附件文件夹；Claude Code 还有文件历史。
+    func findProjectFiles(_ agent: AgentKind, root: String, home: URL) -> [Found] {
+        let projects = home.appendingPathComponent(root + "/projects", isDirectory: true)
         guard DevCacheScanner.isRealDirectoryPath(projects, under: home) else { return [] }
         var found: [Found] = []
-        for project in SpaceAnalyzer.children(of: projects) {
+        for project in SpaceAnalyzer.children(of: projects) where project != "memory" {
             let folder = projects.appendingPathComponent(project, isDirectory: true)
             let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
             for name in names.sorted() where name.hasSuffix(".jsonl") {
                 let id = String(name.dropLast(".jsonl".count))
                 guard Self.isSessionID(id),
                       (try? FileInspection.fileType(at: folder.appendingPathComponent(name))) == .regular else { continue }
+                let main = "\(root)/projects/\(project)/\(name)"
                 var extras: [String] = []
-                let sibling = ".claude/projects/\(project)/\(id)"
-                if (try? FileInspection.fileType(at: home.appendingPathComponent(sibling))) == .directory {
-                    extras.append(sibling)
-                }
-                let history = ".claude/file-history/\(id)"
-                if (try? FileInspection.fileType(at: home.appendingPathComponent(history))) == .directory {
-                    extras.append(history)
-                }
-                found.append(Found(agent: .claudeCode, sessionID: id,
-                                   main: ".claude/projects/\(project)/\(name)", extras: extras))
+                let sibling = "\(root)/projects/\(project)/\(id)"
+                if isDirectory(home, sibling) { extras.append(sibling) }
+                let history = "\(root)/file-history/\(id)"
+                if isDirectory(home, history) { extras.append(history) }
+                found.append(Found(agent: agent, sessionID: id, main: main, extras: extras, version: main))
             }
         }
         return found
@@ -212,9 +297,45 @@ struct AgentSessionScanner: Sendable {
                 let root = home.standardizedFileURL.path + "/"
                 let path = url.standardizedFileURL.path
                 guard path.hasPrefix(root) else { continue }
+                let relative = String(path.dropFirst(root.count))
                 found.append(Found(agent: .codex, sessionID: String(name.dropLast(".jsonl".count)),
-                                   main: String(path.dropFirst(root.count)), extras: []))
+                                   main: relative, extras: [], version: relative))
             }
+        }
+        return found
+    }
+
+    /// Grok：「.grok/sessions/<目录>/<会话 ID>/」，有 summary.json 的才算。
+    func findGrok(home: URL) -> [Found] {
+        let base = home.appendingPathComponent(".grok/sessions", isDirectory: true)
+        guard DevCacheScanner.isRealDirectoryPath(base, under: home) else { return [] }
+        var found: [Found] = []
+        for group in SpaceAnalyzer.children(of: base) {
+            for id in SpaceAnalyzer.children(of: base.appendingPathComponent(group, isDirectory: true)) {
+                let folder = ".grok/sessions/\(group)/\(id)"
+                let summary = folder + "/summary.json"
+                guard (try? FileInspection.fileType(at: home.appendingPathComponent(summary))) == .regular else { continue }
+                found.append(Found(agent: .grok, sessionID: id, main: folder, extras: [], version: summary))
+            }
+        }
+        return found
+    }
+
+    /// Antigravity：「<根>/conversations/<会话 ID>.db」和它的 -wal、-shm。「brain」是记忆，不碰。
+    func findAntigravity(root: String, home: URL) -> [Found] {
+        let base = home.appendingPathComponent(root + "/conversations", isDirectory: true)
+        guard DevCacheScanner.isRealDirectoryPath(base, under: home) else { return [] }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? []
+        var found: [Found] = []
+        for name in names.sorted() where name.hasSuffix(".db") {
+            let id = String(name.dropLast(".db".count))
+            let main = "\(root)/conversations/\(name)"
+            guard Self.isSessionID(id),
+                  (try? FileInspection.fileType(at: home.appendingPathComponent(main))) == .regular else { continue }
+            let extras = ["-wal", "-shm"].map { main + $0 }
+                .filter { (try? FileInspection.fileType(at: home.appendingPathComponent($0))) == .regular }
+            found.append(Found(agent: .antigravity, sessionID: id, main: main, extras: extras, version: main,
+                               annotation: "\(root)/annotations/\(id).pbtxt"))
         }
         return found
     }
@@ -245,38 +366,62 @@ struct AgentSessionScanner: Sendable {
         return ids
     }
 
+    /// 最后活动时间：文件型看主文件；文件夹型和数据库看核对文件与附件里最新的。
+    static func lastActive(_ item: Found, home: URL) -> Date? {
+        let paths: [String] = switch item.agent {
+        case .antigravity: [item.main] + item.extras
+        case .grok: [item.version, item.main]
+        default: [item.main]
+        }
+        return paths.compactMap {
+            (try? FileManager.default.attributesOfItem(atPath: home.appendingPathComponent($0).path))?[.modificationDate] as? Date
+        }.max()
+    }
+
     // MARK: 扫描
 
     func scan(home: URL, now: Date, running: Set<String>, cache: AgentSessionCache? = nil,
               isCancelled: @escaping @Sendable () -> Bool = { false }) -> AgentSessionReport {
-        let found = findClaudeCode(home: home) + findCodex(home: home)
+        let found = agents.flatMap { find($0, home: home) }
         let box = AgentSessionBox(count: found.count)
         let sizer = sizer
         let cached = cache?.load() ?? [:]
         DispatchQueue.concurrentPerform(iterations: found.count) { index in
             guard !isCancelled() else { return }
             let item = found[index]
-            let mainURL = home.appendingPathComponent(item.main)
-            guard let attributes = try? FileManager.default.attributesOfItem(atPath: mainURL.path),
-                  let modified = attributes[.modificationDate] as? Date else { return }
+            let versionURL = home.appendingPathComponent(item.version)
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: versionURL.path),
+                  let modified = attributes[.modificationDate] as? Date,
+                  let lastActive = Self.lastActive(item, home: home) else { return }
             let fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
             let stats: AgentSessionStats
             if let hit = cached[item.main], hit.fileSize == fileSize, hit.modifiedAt == modified {
                 stats = hit.stats
             } else {
-                stats = item.agent == .claudeCode
-                    ? AgentSessionParser.claudeCode(mainURL) : AgentSessionParser.codex(mainURL)
+                switch item.agent {
+                case .codex: stats = AgentSessionParser.codex(versionURL)
+                case .grok: stats = AgentSessionParser.grok(home.appendingPathComponent(item.main, isDirectory: true))
+                case .antigravity:
+                    stats = AgentSessionParser.antigravity(annotation: home.appendingPathComponent(item.annotation ?? ""))
+                default: stats = AgentSessionParser.claudeCode(versionURL)
+                }
             }
             let size = ([item.main] + item.extras).reduce(Int64(0)) { $0 + sizer(home.appendingPathComponent($1)) }
             let active = (item.agent == .claudeCode && running.contains(item.sessionID))
-                || now.timeIntervalSince(modified) < Self.activeWindow
+                || now.timeIntervalSince(lastActive) < Self.activeWindow
             box.set(index, AgentSession(agent: item.agent, sessionID: item.sessionID, mainPath: item.main,
-                                        extraPaths: item.extras, size: size, mainFileSize: fileSize,
-                                        lastActiveAt: modified, stats: stats, isActive: active))
+                                        extraPaths: item.extras, size: size, versionPath: item.version,
+                                        mainFileSize: fileSize, lastActiveAt: modified, stats: stats, isActive: active))
         }
         let sessions = box.values.compactMap { $0 }.sorted { $0.size > $1.size }
         cache?.save(sessions)
-        return AgentSessionReport(sessions: isCancelled() ? [] : sessions, scannedAt: now)
+        let databases = AgentDatabase.known.compactMap { entry -> AgentDatabase? in
+            let url = home.appendingPathComponent(entry.path)
+            guard (try? FileInspection.fileType(at: url)) == .regular else { return nil }
+            let size = ["", "-wal", "-shm"].reduce(Int64(0)) { $0 + sizer(URL(fileURLWithPath: url.path + $1)) }
+            return AgentDatabase(name: entry.name, homeRelativePath: entry.path, size: size)
+        }
+        return AgentSessionReport(sessions: isCancelled() ? [] : sessions, databases: databases, scannedAt: now)
     }
 }
 
@@ -337,17 +482,32 @@ enum AgentSessionCleanupService {
 
     /// 允许移走的路径：只能是会话文件本身和它的附件（规则 1）。
     static func isAllowedPath(_ path: String, for session: AgentSession) -> Bool {
-        guard !path.contains(".."), !path.split(separator: "/").contains("memory") else { return false }
-        switch session.agent {
-        case .claudeCode:
-            let parts = path.split(separator: "/").map(String.init)
-            if parts.count == 4, parts[0] == ".claude", parts[1] == "projects" {
-                return parts[3] == session.sessionID + ".jsonl" || parts[3] == session.sessionID
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard !parts.contains(".."), !parts.contains("."), !parts.contains(""), !parts.contains("memory"),
+              !parts.contains("brain") else { return false }
+        let id = session.sessionID
+        switch session.agent.layout {
+        case let .projectFiles(roots):
+            return roots.contains { root in
+                let rootParts = root.split(separator: "/").map(String.init)
+                guard parts.starts(with: rootParts) else { return false }
+                let rest = Array(parts.dropFirst(rootParts.count))
+                if rest.count == 3, rest[0] == "projects" { return rest[2] == id + ".jsonl" || rest[2] == id }
+                return rest == ["file-history", id]
             }
-            return parts == [".claude", "file-history", session.sessionID]
-        case .codex:
+        case .codexRollouts:
             return (path.hasPrefix(".codex/sessions/") || path.hasPrefix(".codex/archived_sessions/"))
-                && path.hasSuffix("/" + session.sessionID + ".jsonl")
+                && parts.last == id + ".jsonl"
+        case .grokFolders:
+            return parts.count == 4 && parts[0] == ".grok" && parts[1] == "sessions" && parts[3] == id
+        case let .antigravityDatabases(roots):
+            return roots.contains { root in
+                let rootParts = root.split(separator: "/").map(String.init)
+                guard parts.starts(with: rootParts) else { return false }
+                let rest = Array(parts.dropFirst(rootParts.count))
+                return rest.count == 2 && rest[0] == "conversations"
+                    && [id + ".db", id + ".db-wal", id + ".db-shm"].contains(rest[1])
+            }
         }
     }
 
@@ -356,16 +516,20 @@ enum AgentSessionCleanupService {
                       now: Date = Date()) -> Result {
         var result = Result()
         for session in sessions {
-            let mainURL = home.appendingPathComponent(session.mainPath)
-            guard let attributes = try? FileManager.default.attributesOfItem(atPath: mainURL.path),
+            let versionURL = home.appendingPathComponent(session.versionPath)
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: versionURL.path),
                   let modified = attributes[.modificationDate] as? Date,
                   (attributes[.size] as? NSNumber)?.int64Value == session.mainFileSize,
                   modified == session.lastActiveAt,
-                  (try? FileInspection.fileType(at: mainURL)) == .regular,
+                  (try? FileInspection.fileType(at: versionURL)) == .regular,
                   session.allPaths.allSatisfy({ isAllowedPath($0, for: session) })
             else { result.skipped.append((session, .changed)); continue }
+            // 附件（例如 Antigravity 的 -wal）可能比主文件新：取最新的。
+            let latest = session.activityPaths.compactMap {
+                (try? FileManager.default.attributesOfItem(atPath: home.appendingPathComponent($0).path))?[.modificationDate] as? Date
+            }.max() ?? modified
             if (session.agent == .claudeCode && running.contains(session.sessionID))
-                || now.timeIntervalSince(modified) < AgentSessionScanner.activeWindow {
+                || now.timeIntervalSince(max(latest, modified)) < AgentSessionScanner.activeWindow {
                 result.skipped.append((session, .active)); continue
             }
             var trashed: [String] = []

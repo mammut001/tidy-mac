@@ -63,7 +63,9 @@ struct UIAppearanceTests {
                                               .appendingPathComponent("tm-\(UUID()).json")), cache: nil)
         for scope in CleanupWindow.CleanupScope.allCases {
             let size = measure(ReviewWindow(initialCleanup: scope).environment(makeModel())
-                .environment(overview).environment(overview.dev).environment(sessions), size: CGSize(width: 960, height: 600))
+                .environment(overview).environment(overview.dev).environment(sessions)
+                .environment(WorktreesModel(access: overview.dev.rootAccess)).environment(TempFilesModel()),
+                size: CGSize(width: 960, height: 600))
             #expect(size.width <= 960)
             #expect(size.height <= 600)
         }

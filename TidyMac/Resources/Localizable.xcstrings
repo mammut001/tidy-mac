@@ -226,6 +226,46 @@
         }
       }
     },
+    "%@ · 三天内还在用，不能选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · used in the last 3 days, can't be selected"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · utilisé ces 3 derniers jours, impossible à sélectionner"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · पिछले 3 दिनों में इस्तेमाल हुआ, चुना नहीं जा सकता"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 3 日以内に使用中のため選択できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 최근 3일 안에 사용되어 선택할 수 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 三天内还在用，不能选"
+          }
+        }
+      }
+    },
     "%@ · 勾选后选择去向，确认后再移动。": {
       "localizations": {
         "en": {
@@ -266,6 +306,86 @@
         }
       }
     },
+    "%@ · 已锁定，不能选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · locked, can't be selected"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · verrouillé, impossible à sélectionner"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · लॉक है, चुना नहीं जा सकता"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · ロック中のため選択できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 잠겨 있어 선택할 수 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 已锁定，不能选"
+          }
+        }
+      }
+    },
+    "%@ · 文件夹已经不在，只剩登记": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · folder is gone, only the record remains"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · le dossier n'existe plus, seule l'entrée reste"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · फ़ोल्डर नहीं है, सिर्फ़ रिकॉर्ड बचा है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · フォルダはなく、登録だけが残っています"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 폴더는 없고 등록만 남아 있음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 文件夹已经不在，只剩登记"
+          }
+        }
+      }
+    },
     "%@ · 最后使用 %@": {
       "localizations": {
         "en": {
@@ -302,6 +422,86 @@
           "stringUnit": {
             "state": "new",
             "value": "%1$@ · 最后使用 %2$@"
+          }
+        }
+      }
+    },
+    "%@ · 最后改动 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · last changed %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · dernière modification %2$@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · आख़िरी बदलाव %2$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 最終変更 %2$@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 마지막 변경 %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ · 最后改动 %2$@"
+          }
+        }
+      }
+    },
+    "%@ · 最后改动 %@ · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · last changed %2$@ · %3$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · dernière modification %2$@ · %3$@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · आख़िरी बदलाव %2$@ · %3$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 最終変更 %2$@ · %3$@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 마지막 변경 %2$@ · %3$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ · 最后改动 %2$@ · %3$@"
           }
         }
       }
@@ -2611,6 +2811,86 @@
         }
       }
     },
+    "/tmp 和系统临时文件夹不在个人文件夹里，要各授权一次。AI 助手的临时目录、构建脚本和 App 更新的残留常常堆在这里。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/tmp and the system temporary folder aren't inside your home folder, so each needs to be authorized once. Temporary folders from AI assistants, build scripts and leftover app updates often pile up here."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/tmp et le dossier temporaire du système ne sont pas dans votre dossier personnel : chacun doit être autorisé une fois. Les dossiers temporaires des assistants IA, des scripts de compilation et les restes de mises à jour s'y accumulent souvent."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/tmp और सिस्टम का अस्थायी फ़ोल्डर आपके होम फ़ोल्डर में नहीं हैं, इसलिए दोनों की एक-एक बार अनुमति चाहिए। AI असिस्टेंट के अस्थायी फ़ोल्डर, बिल्ड स्क्रिप्ट और ऐप अपडेट के बचे हिस्से अक्सर यहीं जमा होते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/tmp とシステムの一時フォルダはホームフォルダの外にあるため、それぞれ一度ずつ許可が必要です。AI アシスタントの一時フォルダ、ビルドスクリプト、App のアップデートの残りがよくたまります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/tmp와 시스템 임시 폴더는 홈 폴더 밖에 있어 각각 한 번씩 허용해야 합니다. AI 도우미의 임시 폴더, 빌드 스크립트, 앱 업데이트 잔여물이 자주 쌓입니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/tmp 和系统临时文件夹不在个人文件夹里，要各授权一次。AI 助手的临时目录、构建脚本和 App 更新的残留常常堆在这里。"
+          }
+        }
+      }
+    },
+    "/tmp 和系统临时文件夹里，AI 助手、构建脚本和 App 更新留下的临时文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temporary files left in /tmp and the system temporary folder by AI assistants, build scripts and app updates."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fichiers temporaires laissés dans /tmp et le dossier temporaire du système par les assistants IA, les scripts de compilation et les mises à jour."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/tmp और सिस्टम के अस्थायी फ़ोल्डर में AI असिस्टेंट, बिल्ड स्क्रिप्ट और ऐप अपडेट की छोड़ी अस्थायी फ़ाइलें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/tmp とシステムの一時フォルダに、AI アシスタントやビルドスクリプト、App のアップデートが残した一時ファイル。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/tmp와 시스템 임시 폴더에 AI 도우미, 빌드 스크립트, 앱 업데이트가 남긴 임시 파일."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/tmp 和系统临时文件夹里，AI 助手、构建脚本和 App 更新留下的临时文件。"
+          }
+        }
+      }
+    },
     "0 字节": {
       "localizations": {
         "en": {
@@ -2971,6 +3251,46 @@
         }
       }
     },
+    "AI 助手和并行开发留下的 git 工作树。只清理已经合并、没有改动的，由 git 在终端里核对。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git worktrees left by AI assistants and parallel work. Only merged worktrees with no changes are cleaned, checked by git in Terminal."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktrees git laissés par les assistants IA et le travail en parallèle. Seuls ceux fusionnés et sans modification sont nettoyés, vérifiés par git dans Terminal."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI असिस्टेंट और साथ-साथ चल रहे काम से बचे git वर्कट्री। सिर्फ़ मर्ज हो चुके और बिना बदलाव वाले साफ़ होते हैं, जिनकी जाँच टर्मिनल में git करता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI アシスタントや並行作業が残した git ワークツリー。マージ済みで変更のないものだけを、ターミナルで git が確認してから整理します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 도우미와 병렬 작업이 남긴 git 워크트리. 병합되었고 변경 사항이 없는 것만 터미널에서 git이 확인한 뒤 정리합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 助手和并行开发留下的 git 工作树。只清理已经合并、没有改动的，由 git 在终端里核对。"
+          }
+        }
+      }
+    },
     "AI 工具": {
       "localizations": {
         "en": {
@@ -3131,6 +3451,46 @@
         }
       }
     },
+    "App 更新残留": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leftover app update"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reste de mise à jour"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ऐप अपडेट का बचा हिस्सा"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App アップデートの残り"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱 업데이트 잔여물"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App 更新残留"
+          }
+        }
+      }
+    },
     "Chrome 缓存：%@": {
       "localizations": {
         "en": {
@@ -3171,42 +3531,82 @@
         }
       }
     },
-    "Claude Code、Codex 留在本机的对话记录。看清每个会话聊了什么、聊了多少，由你决定移走哪些。": {
+    "Claude Code 临时目录": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conversation history that Claude Code and Codex keep on this Mac. See what each session was about and how much it used, then decide which to remove."
+            "value": "Claude Code temporary folder"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Historique des conversations que Claude Code et Codex conservent sur ce Mac. Voyez le sujet et la consommation de chaque session, puis décidez lesquelles retirer."
+            "value": "Dossier temporaire de Claude Code"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude Code और Codex इस Mac पर जो बातचीत का इतिहास रखते हैं। हर सेशन में क्या बात हुई और कितना इस्तेमाल हुआ, यह देखकर तय करें कि कौन-से हटाने हैं।"
+            "value": "Claude Code का अस्थायी फ़ोल्डर"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude Code と Codex がこの Mac に残している会話の履歴です。各セッションの内容と使用量を確認してから、移動するものを決められます。"
+            "value": "Claude Code の一時フォルダ"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude Code와 Codex가 이 Mac에 남긴 대화 기록입니다. 각 세션에서 무엇을 이야기했고 얼마나 사용했는지 보고, 옮길 것을 직접 정하세요."
+            "value": "Claude Code 임시 폴더"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude Code、Codex 留在本机的对话记录。看清每个会话聊了什么、聊了多少，由你决定移走哪些。"
+            "value": "Claude Code 临时目录"
+          }
+        }
+      }
+    },
+    "Claude Code、Codex、Grok、Antigravity 等 AI 助手留在本机的对话记录。看清每个会话聊了什么、聊了多少，由你决定移走哪些。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversation history that AI assistants such as Claude Code, Codex, Grok and Antigravity keep on this Mac. See what each session was about and how much it used, then decide which to remove."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historique des conversations que les assistants IA comme Claude Code, Codex, Grok et Antigravity conservent sur ce Mac. Voyez le sujet et la consommation de chaque session, puis décidez lesquelles retirer."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code, Codex, Grok, Antigravity जैसे AI असिस्टेंट इस Mac पर जो बातचीत का इतिहास रखते हैं। हर सेशन में क्या बात हुई और कितना इस्तेमाल हुआ, यह देखकर तय करें कि कौन-से हटाने हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code、Codex、Grok、Antigravity などの AI アシスタントがこの Mac に残している会話の履歴です。各セッションの内容と使用量を確認してから、移動するものを決められます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code, Codex, Grok, Antigravity 등 AI 도우미가 이 Mac에 남긴 대화 기록입니다. 각 세션에서 무엇을 이야기했고 얼마나 사용했는지 보고, 옮길 것을 직접 정하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code、Codex、Grok、Antigravity 等 AI 助手留在本机的对话记录。看清每个会话聊了什么、聊了多少，由你决定移走哪些。"
           }
         }
       }
@@ -3447,6 +3847,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "Firefox 缓存：%@"
+          }
+        }
+      }
+    },
+    "Git 工作树": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git Worktrees"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktrees Git"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git वर्कट्री"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git ワークツリー"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 워크트리"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 工作树"
+          }
+        }
+      }
+    },
+    "Git 工作树（已合并的才清理）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git worktrees (only merged ones are cleaned)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktrees Git (seuls ceux fusionnés sont nettoyés)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git वर्कट्री (सिर्फ़ मर्ज हुए साफ़ होते हैं)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git ワークツリー（マージ済みのみ整理）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 워크트리(병합된 것만 정리)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 工作树（已合并的才清理）"
           }
         }
       }
@@ -4407,6 +4887,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Xcode、包管理器和 AI 工具留下的缓存。只处理目录表里写明的位置，只移到废纸篓。"
+          }
+        }
+      }
+    },
+    "git 会逐个核对：有没提交的改动、或者还没合并进主分支的，一律跳过。通过核对的工作树会被移除（不经过废纸篓），分支用 git branch -d 删除。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git checks each one: anything with uncommitted changes or not yet merged into the main branch is skipped. Worktrees that pass are removed (not via the Trash), and their branches are deleted with git branch -d."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git vérifie chacun : tout ce qui a des modifications non validées ou n'est pas encore fusionné dans la branche principale est ignoré. Les worktrees validés sont supprimés (sans passer par la Corbeille) et leurs branches supprimées avec git branch -d."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git हर एक की जाँच करता है: जिनमें बिना कमिट किए बदलाव हैं या जो अभी मुख्य ब्रांच में मर्ज नहीं हुए, वे छोड़ दिए जाते हैं। जाँच में पास वर्कट्री हटा दिए जाते हैं (ट्रैश से होकर नहीं), और उनकी ब्रांच git branch -d से हटाई जाती है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git が 1 つずつ確認します。コミットしていない変更があるもの、メインブランチにまだマージされていないものはすべてスキップします。確認を通ったワークツリーは削除され（ゴミ箱は経由しません）、ブランチは git branch -d で削除されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git이 하나씩 확인합니다. 커밋하지 않은 변경이 있거나 아직 메인 브랜치에 병합되지 않은 것은 모두 건너뜁니다. 확인을 통과한 워크트리는 삭제되며(휴지통을 거치지 않음), 브랜치는 git branch -d로 삭제됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git 会逐个核对：有没提交的改动、或者还没合并进主分支的，一律跳过。通过核对的工作树会被移除（不经过废纸篓），分支用 git branch -d 删除。"
           }
         }
       }
@@ -6182,6 +6702,46 @@
         }
       }
     },
+    "临时文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temporary Files"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fichiers temporaires"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अस्थायी फ़ाइलें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一時ファイル"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "임시 파일"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "临时文件"
+          }
+        }
+      }
+    },
     "为「%@」开启自动整理？": {
       "localizations": {
         "en": {
@@ -6666,42 +7226,82 @@
         }
       }
     },
-    "会在 ~/.claude 和 ~/.codex 里找 Claude Code、Codex 的对话记录。": {
+    "会在 ~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder 里找对话记录。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Looks in ~/.claude and ~/.codex for Claude Code and Codex conversation history."
+            "value": "Looks for conversation history in ~/.claude, ~/.codex, ~/.grok, ~/.gemini, ~/.workbuddy, ~/.codebuddy and ~/.qoder."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recherche l'historique des conversations Claude Code et Codex dans ~/.claude et ~/.codex."
+            "value": "Recherche l'historique des conversations dans ~/.claude, ~/.codex, ~/.grok, ~/.gemini, ~/.workbuddy, ~/.codebuddy et ~/.qoder."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/.claude और ~/.codex में Claude Code और Codex का बातचीत इतिहास ढूँढता है।"
+            "value": "~/.claude, ~/.codex, ~/.grok, ~/.gemini, ~/.workbuddy, ~/.codebuddy और ~/.qoder में बातचीत का इतिहास ढूँढता है।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/.claude と ~/.codex から Claude Code と Codex の会話履歴を探します。"
+            "value": "~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder から会話の履歴を探します。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/.claude와 ~/.codex에서 Claude Code와 Codex 대화 기록을 찾습니다."
+            "value": "~/.claude, ~/.codex, ~/.grok, ~/.gemini, ~/.workbuddy, ~/.codebuddy, ~/.qoder에서 대화 기록을 찾습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "会在 ~/.claude 和 ~/.codex 里找 Claude Code、Codex 的对话记录。"
+            "value": "会在 ~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder 里找对话记录。"
+          }
+        }
+      }
+    },
+    "会在个人文件夹里的 git 仓库中找登记过的工作树。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looks for registered worktrees in the git repositories in your home folder."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche les worktrees enregistrés dans les dépôts git de votre dossier personnel."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आपके होम फ़ोल्डर के git रिपॉज़िटरी में दर्ज वर्कट्री ढूँढता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームフォルダ内の git リポジトリに登録されたワークツリーを探します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 폴더의 git 저장소에 등록된 워크트리를 찾습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会在个人文件夹里的 git 仓库中找登记过的工作树。"
           }
         }
       }
@@ -7789,6 +8389,46 @@
         }
       }
     },
+    "全部来源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Sources"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toutes les sources"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सभी स्रोत"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべてのソース"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모든 출처"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部来源"
+          }
+        }
+      }
+    },
     "共 %@": {
       "localizations": {
         "en": {
@@ -8793,6 +9433,46 @@
         }
       }
     },
+    "删除时在「终端」里由 git 逐个核对：没有未提交的改动、已经合并进主分支，才会移除工作树并删除分支；不满足的会跳过并说明原因。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When cleaning, git checks each one in Terminal: only worktrees with no uncommitted changes that are merged into the main branch are removed, along with their branches. Others are skipped with the reason shown."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Au nettoyage, git vérifie chacun dans Terminal : seuls les worktrees sans modification non validée et fusionnés dans la branche principale sont supprimés, avec leur branche. Les autres sont ignorés, avec la raison affichée."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "साफ़ करते समय टर्मिनल में git हर एक की जाँच करता है: सिर्फ़ वे वर्कट्री जिनमें बिना कमिट किए बदलाव नहीं हैं और जो मुख्य ब्रांच में मर्ज हो चुके हैं, अपनी ब्रांच के साथ हटते हैं। बाक़ी कारण बताकर छोड़ दिए जाते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除するときはターミナルで git が 1 つずつ確認します。コミットしていない変更がなく、メインブランチにマージ済みのものだけワークツリーとブランチを削除し、そうでないものは理由を表示してスキップします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리할 때 터미널에서 git이 하나씩 확인합니다. 커밋하지 않은 변경이 없고 메인 브랜치에 병합된 것만 워크트리와 브랜치를 삭제하고, 나머지는 이유를 보여 주며 건너뜁니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除时在「终端」里由 git 逐个核对：没有未提交的改动、已经合并进主分支，才会移除工作树并删除分支；不满足的会跳过并说明原因。"
+          }
+        }
+      }
+    },
     "到期后重新检查，不执行当前建议": {
       "localizations": {
         "en": {
@@ -8909,6 +9589,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "勾选 30 天没用过的"
+          }
+        }
+      }
+    },
+    "勾选一天没改过的": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select Unchanged for a Day"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélectionner ceux inchangés depuis un jour"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "एक दिन से न बदले चुनें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 日変更のないものを選択"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "하루 동안 변경 없는 것 선택"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "勾选一天没改过的"
           }
         }
       }
@@ -11493,6 +12213,88 @@
         }
       }
     },
+    "在「终端」里清理 %lld 个工作树？": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Clean up %lld worktree in Terminal?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Clean up %lld worktrees in Terminal?"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Nettoyer %lld worktree dans Terminal ?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Nettoyer %lld worktrees dans Terminal ?"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld वर्कट्री टर्मिनल में साफ़ करें?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld वर्कट्री टर्मिनल में साफ़ करें?"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個のワークツリーをターミナルで整理しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "워크트리 %lld개를 터미널에서 정리할까요?"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "在「终端」里清理 %lld 个工作树？"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "在下方添加扩展名和去向，例如 pdf → 文档。": {
       "localizations": {
         "en": {
@@ -11649,6 +12451,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "在整理窗口可按默认分组、大小、发现时间或名称排序。点击文件查看详情和自动整理状态，再点击左侧复选框勾选。方向键浏览列表，⌘⇧Return 切换当前文件勾选，⌘⇧A 勾选可见项，⌘⇧D 清除勾选。搜索或切换分类会清除勾选。"
+          }
+        }
+      }
+    },
+    "在终端中清理…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean Up in Terminal…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettoyer dans Terminal…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "टर्मिनल में साफ़ करें…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルで整理…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "터미널에서 정리…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在终端中清理…"
           }
         }
       }
@@ -11971,6 +12813,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "始终忽略这个文件"
+          }
+        }
+      }
+    },
+    "存在数据库里的会话（只列出，不清理）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessions stored in databases (listed only, never cleaned)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessions stockées dans des bases de données (listées, jamais nettoyées)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डेटाबेस में रखे सेशन (सिर्फ़ सूची, कभी साफ़ नहीं)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "データベースに保存されたセッション（表示のみ、整理しません）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "데이터베이스에 저장된 세션(목록만, 정리하지 않음)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存在数据库里的会话（只列出，不清理）"
+          }
+        }
+      }
+    },
+    "存在数据库里，读不出提问和用量": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stored in a database; prompts and usage can't be read"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stockée dans une base de données ; questions et consommation illisibles"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डेटाबेस में है; सवाल और इस्तेमाल पढ़े नहीं जा सकते"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "データベースに保存されていて、質問と使用量は読み取れません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "데이터베이스에 저장되어 질문과 사용량을 읽을 수 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存在数据库里，读不出提问和用量"
           }
         }
       }
@@ -12337,6 +13259,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "安装包或应用，归入「软件」"
+          }
+        }
+      }
+    },
+    "完成。回到 Tidy Mac 会自动重新检查。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done. Tidy Mac checks again when you switch back to it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminé. Tidy Mac revérifie quand vous y revenez."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हो गया। Tidy Mac पर लौटने पर यह अपने आप फिर से जाँच करेगा।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完了しました。Tidy Mac に戻ると自動的にもう一度確認します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "완료했습니다. Tidy Mac으로 돌아오면 자동으로 다시 확인합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成。回到 Tidy Mac 会自动重新检查。"
           }
         }
       }
@@ -14165,6 +15127,46 @@
         }
       }
     },
+    "已清掉不存在的工作树登记": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleared records of worktrees that no longer exist"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrées de worktrees inexistants supprimées"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जो वर्कट्री अब नहीं हैं, उनके रिकॉर्ड साफ़ किए"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存在しないワークツリーの登録を消しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "존재하지 않는 워크트리 등록을 정리했습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已清掉不存在的工作树登记"
+          }
+        }
+      }
+    },
     "已清除建议缓存。你的保留／忽略选择和操作记录仍然保留。": {
       "localizations": {
         "en": {
@@ -14525,6 +15527,46 @@
           "stringUnit": {
             "state": "new",
             "value": "已移到废纸篓 %1$lld 项，%2$lld 项被跳过或失败。"
+          }
+        }
+      }
+    },
+    "已移除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "removed"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "supprimé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हटाया गया"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제됨"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已移除"
           }
         }
       }
@@ -18280,6 +19322,46 @@
         }
       }
     },
+    "授权 /tmp…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authorize /tmp…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriser /tmp…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/tmp की अनुमति दें…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/tmp を許可…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/tmp 허용…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权 /tmp…"
+          }
+        }
+      }
+    },
     "授权一次，分析整个个人文件夹": {
       "localizations": {
         "en": {
@@ -18360,6 +19442,46 @@
         }
       }
     },
+    "授权临时文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authorize temporary folders"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriser les dossiers temporaires"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अस्थायी फ़ोल्डरों की अनुमति दें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一時フォルダを許可"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "임시 폴더 허용"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权临时文件夹"
+          }
+        }
+      }
+    },
     "授权后这里会列出 Xcode、包管理器、AI 工具和其他 App 的缓存。": {
       "localizations": {
         "en": {
@@ -18436,6 +19558,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "授权已失效，需要重新选择目录"
+          }
+        }
+      }
+    },
+    "授权系统临时文件夹…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authorize System Temporary Folder…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriser le dossier temporaire du système…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिस्टम के अस्थायी फ़ोल्डर की अनुमति दें…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システムの一時フォルダを許可…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 임시 폴더 허용…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权系统临时文件夹…"
           }
         }
       }
@@ -22824,6 +23986,46 @@
         }
       }
     },
+    "未选择": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing selected"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune sélection"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कुछ नहीं चुना"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未選択"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택 안 함"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未选择"
+          }
+        }
+      }
+    },
     "未选择会话": {
       "localizations": {
         "en": {
@@ -22860,6 +24062,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "未选择会话"
+          }
+        }
+      }
+    },
+    "未选择工作树": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No worktrees selected"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun worktree sélectionné"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कोई वर्कट्री नहीं चुना"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークツリーが選択されていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 워크트리 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未选择工作树"
           }
         }
       }
@@ -23461,6 +24703,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "来自规则判断"
+          }
+        }
+      }
+    },
+    "构建缓存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build cache"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache de compilation"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बिल्ड कैश"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビルドキャッシュ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빌드 캐시"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "构建缓存"
           }
         }
       }
@@ -24428,6 +25710,46 @@
         }
       }
     },
+    "正在找仓库里登记的工作树…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looking for worktrees registered in repositories…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche des worktrees enregistrés dans les dépôts…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "रिपॉज़िटरी में दर्ज वर्कट्री ढूँढ रहे हैं…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リポジトリに登録されたワークツリーを探しています…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "저장소에 등록된 워크트리를 찾는 중…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在找仓库里登记的工作树…"
+          }
+        }
+      }
+    },
     "正在整理文件，请等这一批完成后再操作。": {
       "localizations": {
         "en": {
@@ -24504,6 +25826,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在检查…"
+          }
+        }
+      }
+    },
+    "正在检查临时文件…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking temporary files…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérification des fichiers temporaires…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अस्थायी फ़ाइलें जाँच रहे हैं…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一時ファイルを確認しています…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "임시 파일을 확인하는 중…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查临时文件…"
           }
         }
       }
@@ -25188,6 +26550,46 @@
         }
       }
     },
+    "没有可以清理的临时文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No temporary files to clean up"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun fichier temporaire à nettoyer"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "साफ़ करने लायक कोई अस्थायी फ़ाइल नहीं"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理できる一時ファイルはありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리할 임시 파일이 없습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可以清理的临时文件"
+          }
+        }
+      }
+    },
     "没有可归档的选中项。": {
       "localizations": {
         "en": {
@@ -25544,6 +26946,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有找到对应的已安装 App"
+          }
+        }
+      }
+    },
+    "没有找到工作树": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No worktrees found"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun worktree trouvé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कोई वर्कट्री नहीं मिला"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークツリーが見つかりません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "워크트리를 찾지 못했습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有找到工作树"
           }
         }
       }
@@ -25984,6 +27426,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "没能更新这个文件的自动整理设置。"
+          }
+        }
+      }
+    },
+    "没能移除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "couldn't be removed"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "suppression impossible"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हटाया नहीं जा सका"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除できませんでした"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제하지 못함"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能移除"
           }
         }
       }
@@ -28644,42 +30126,42 @@
         }
       }
     },
-    "移走后，在 Claude Code、Codex 里就不能再继续这些对话了。标题和用量会留在清理记录里；清空废纸篓之前可以在废纸篓里「放回原处」。项目记忆、设置不会动。": {
+    "移走后，在对应的 AI 助手里就不能再继续这些对话了。标题和用量会留在清理记录里；清空废纸篓之前可以在废纸篓里「放回原处」。项目记忆、设置不会动。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "After they're removed, you can't continue these conversations in Claude Code or Codex. Titles and usage stay in the cleanup history; until you empty the Trash you can use Put Back. Project memory and settings aren't touched."
+            "value": "After they're removed, you can't continue these conversations in their AI assistants. Titles and usage stay in the cleanup history; until you empty the Trash you can use Put Back. Project memory and settings aren't touched."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Une fois retirées, ces conversations ne peuvent plus être poursuivies dans Claude Code ou Codex. Les titres et la consommation restent dans l'historique de nettoyage ; tant que la Corbeille n'est pas vidée, vous pouvez utiliser « Remettre ». La mémoire des projets et les réglages ne sont pas touchés."
+            "value": "Une fois retirées, ces conversations ne peuvent plus être poursuivies dans leurs assistants IA. Les titres et la consommation restent dans l'historique de nettoyage ; tant que la Corbeille n'est pas vidée, vous pouvez utiliser « Remettre ». La mémoire des projets et les réglages ne sont pas touchés."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "हटाने के बाद Claude Code या Codex में ये बातचीत आगे नहीं बढ़ा सकेंगे। टाइटल और इस्तेमाल साफ़-सफ़ाई के इतिहास में रहेंगे; ट्रैश खाली करने से पहले 'वापस रखें' से लौटा सकते हैं। प्रोजेक्ट मेमोरी और सेटिंग्स को छुआ नहीं जाता।"
+            "value": "हटाने के बाद इन बातचीत को उनके AI असिस्टेंट में आगे नहीं बढ़ा सकेंगे। टाइटल और इस्तेमाल साफ़-सफ़ाई के इतिहास में रहेंगे; ट्रैश खाली करने से पहले 'वापस रखें' से लौटा सकते हैं। प्रोजेक्ट मेमोरी और सेटिंग्स को छुआ नहीं जाता।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "移動すると、Claude Code や Codex でこれらの会話を続けられなくなります。タイトルと使用量は整理の履歴に残ります。ゴミ箱を空にするまでは「戻す」で元に戻せます。プロジェクトのメモリと設定には触れません。"
+            "value": "移動すると、対応する AI アシスタントでこれらの会話を続けられなくなります。タイトルと使用量は整理の履歴に残ります。ゴミ箱を空にするまでは「戻す」で元に戻せます。プロジェクトのメモリと設定には触れません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "옮기고 나면 Claude Code나 Codex에서 이 대화를 이어 갈 수 없습니다. 제목과 사용량은 정리 기록에 남으며, 휴지통을 비우기 전에는 '되돌려 놓기'로 복원할 수 있습니다. 프로젝트 메모리와 설정은 건드리지 않습니다."
+            "value": "옮기고 나면 해당 AI 도우미에서 이 대화를 이어 갈 수 없습니다. 제목과 사용량은 정리 기록에 남으며, 휴지통을 비우기 전에는 '되돌려 놓기'로 복원할 수 있습니다. 프로젝트 메모리와 설정은 건드리지 않습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "移走后，在 Claude Code、Codex 里就不能再继续这些对话了。标题和用量会留在清理记录里；清空废纸篓之前可以在废纸篓里「放回原处」。项目记忆、设置不会动。"
+            "value": "移走后，在对应的 AI 助手里就不能再继续这些对话了。标题和用量会留在清理记录里；清空废纸篓之前可以在废纸篓里「放回原处」。项目记忆、设置不会动。"
           }
         }
       }
@@ -29364,6 +30846,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "系统、应用程序和其他 App 的数据"
+          }
+        }
+      }
+    },
+    "系统临时文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System temporary folder"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dossier temporaire du système"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिस्टम का अस्थायी फ़ोल्डर"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システムの一時フォルダ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 임시 폴더"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统临时文件夹"
           }
         }
       }
@@ -31455,6 +32977,86 @@
         }
       }
     },
+    "跳过：有没提交的改动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "skipped: has uncommitted changes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ignoré : modifications non validées"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा: बिना कमिट किए बदलाव हैं"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：コミットしていない変更があります"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: 커밋하지 않은 변경 있음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：有没提交的改动"
+          }
+        }
+      }
+    },
+    "跳过：还没合并进主分支": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "skipped: not merged into the main branch yet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ignoré : pas encore fusionné dans la branche principale"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा: अभी मुख्य ब्रांच में मर्ज नहीं हुआ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：まだメインブランチにマージされていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: 아직 메인 브랜치에 병합되지 않음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：还没合并进主分支"
+          }
+        }
+      }
+    },
     "软件": {
       "comment": "file category: apps and installers",
       "localizations": {
@@ -32223,6 +33825,46 @@
         }
       }
     },
+    "这些助手把所有会话放在一个数据库里，没法只删其中几个；整个删掉会丢掉全部记录。请在各自的 App 里删除。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These assistants keep all sessions in one database, so individual sessions can't be removed; deleting the whole database loses every record. Delete them in each app instead."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ces assistants gardent toutes les sessions dans une seule base de données : impossible d'en retirer quelques-unes, et supprimer la base efface tout. Supprimez-les dans chaque app."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ये असिस्टेंट सारे सेशन एक ही डेटाबेस में रखते हैं, इसलिए कुछ सेशन अलग से नहीं हटाए जा सकते; पूरा डेटाबेस हटाने से सारा रिकॉर्ड चला जाएगा। हर ऐप में ही हटाएँ।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらのアシスタントはすべてのセッションを 1 つのデータベースに保存しているため、一部だけを削除できません。データベースごと削除するとすべての記録が消えます。それぞれの App で削除してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 도우미들은 모든 세션을 하나의 데이터베이스에 저장하므로 일부만 지울 수 없고, 통째로 지우면 모든 기록이 사라집니다. 각 앱에서 삭제하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些助手把所有会话放在一个数据库里，没法只删其中几个；整个删掉会丢掉全部记录。请在各自的 App 里删除。"
+          }
+        }
+      }
+    },
     "这些文件等够 %@后会被移走。": {
       "localizations": {
         "en": {
@@ -32903,6 +34545,46 @@
         }
       }
     },
+    "选择「%@」并点「授权」。Tidy Mac 只列出你自己的、三天以上没动过的临时文件，移动前都会让你确认。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose “%@” and click Authorize. Tidy Mac only lists your own temporary files that haven't changed for over three days, and asks before moving anything."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez « %@ » et cliquez sur Autoriser. Tidy Mac ne liste que vos propres fichiers temporaires inchangés depuis plus de trois jours, et vous demande avant de déplacer quoi que ce soit."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” चुनें और 'अनुमति दें' पर क्लिक करें। Tidy Mac सिर्फ़ आपकी वे अस्थायी फ़ाइलें दिखाता है जो तीन दिन से ज़्यादा समय से नहीं बदलीं, और कुछ भी हटाने से पहले पूछता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」を選んで「許可」をクリックしてください。Tidy Mac は 3 日以上変更のないあなた自身の一時ファイルだけを表示し、移動する前に必ず確認します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "'%@'를 선택하고 '허용'을 클릭하세요. Tidy Mac은 3일 넘게 변경되지 않은 내 임시 파일만 보여 주며, 옮기기 전에 확인을 받습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择「%@」并点「授权」。Tidy Mac 只列出你自己的、三天以上没动过的临时文件，移动前都会让你确认。"
+          }
+        }
+      }
+    },
     "选择一个文件": {
       "localizations": {
         "en": {
@@ -33500,6 +35182,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "邮件"
+          }
+        }
+      }
+    },
+    "都是三天以上没动过的临时文件。移动前会再核对一遍；清空废纸篓之前可以「放回原处」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These are all temporary files unchanged for over three days. They're checked again before moving; until you empty the Trash you can use Put Back."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce sont tous des fichiers temporaires inchangés depuis plus de trois jours. Ils sont revérifiés avant le déplacement ; tant que la Corbeille n'est pas vidée, vous pouvez utiliser « Remettre »."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ये सभी तीन दिन से ज़्यादा समय से न बदली अस्थायी फ़ाइलें हैं। हटाने से पहले फिर जाँच होती है; ट्रैश खाली करने से पहले 'वापस रखें' से लौटा सकते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "どれも 3 日以上変更のない一時ファイルです。移動前にもう一度確認します。ゴミ箱を空にするまでは「戻す」で元に戻せます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모두 3일 넘게 변경되지 않은 임시 파일입니다. 옮기기 전에 다시 확인하며, 휴지통을 비우기 전에는 '되돌려 놓기'로 복원할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "都是三天以上没动过的临时文件。移动前会再核对一遍；清空废纸篓之前可以「放回原处」。"
           }
         }
       }

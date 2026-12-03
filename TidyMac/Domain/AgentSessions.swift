@@ -1,6 +1,7 @@
 import Foundation
 
-// 「AI 会话」清理：Claude Code、Codex 留在本机的对话记录。
+// 「AI 会话」清理：Claude Code、Codex、Grok、Antigravity、WorkBuddy、CodeBuddy、Qoder 留在本机的对话记录。
+// 读法与 Kanjo 一致；用一个数据库存很多会话的（MiniMax、OpenCode、ZCode……）只列出不动。
 //
 // 规矩（每条都有测试，见 AgentSessionTests）：
 // 1. 只处理会话本身的文件：Claude Code 的「<会话>.jsonl」和同名附件文件夹、对应的文件历史；
@@ -11,7 +12,7 @@ import Foundation
 // 5. 只移到废纸篓；移走之前把标题和用量记进清理记录。
 
 enum AgentKind: String, Codable, Sendable, CaseIterable, Identifiable {
-    case claudeCode, codex
+    case claudeCode, codex, grok, antigravity, workBuddy, codeBuddy, qoder
 
     var id: String { rawValue }
 
@@ -19,17 +20,61 @@ enum AgentKind: String, Codable, Sendable, CaseIterable, Identifiable {
         switch self {
         case .claudeCode: "Claude Code"
         case .codex: "Codex"
+        case .grok: "Grok"
+        case .antigravity: "Antigravity"
+        case .workBuddy: "WorkBuddy"
+        case .codeBuddy: "CodeBuddy"
+        case .qoder: "Qoder"
         }
     }
 
-    /// 存放会话的文件夹（相对个人文件夹）。
+    /// 会话的存放方式。
+    enum Layout: Sendable {
+        /// 「<根>/projects/<项目>/<会话 ID>.jsonl」，同名文件夹是附件（Claude Code 一类）。
+        case projectFiles(roots: [String])
+        /// Codex：「rollout-*.jsonl」，按日期分文件夹。
+        case codexRollouts
+        /// Grok：「.grok/sessions/<目录>/<会话 ID>/」，一个文件夹一个会话。
+        case grokFolders
+        /// Antigravity：「<根>/conversations/<会话 ID>.db」，一个数据库一个会话。
+        case antigravityDatabases(roots: [String])
+    }
+
     // l10n:data-begin
-    var homeRelativeRoot: String {
+    var layout: Layout {
         switch self {
-        case .claudeCode: ".claude"
-        case .codex: ".codex"
+        case .claudeCode: .projectFiles(roots: [".claude"])
+        case .codex: .codexRollouts
+        case .grok: .grokFolders
+        case .antigravity: .antigravityDatabases(roots: [".gemini/antigravity", ".gemini/antigravity-cli",
+                                                          ".gemini/antigravity-ide", ".gemini/gemini-cli"])
+        case .workBuddy: .projectFiles(roots: [".workbuddy", ".workbuddy-ai"])
+        case .codeBuddy: .projectFiles(roots: [".codebuddy"])
+        case .qoder: .projectFiles(roots: [".qoder", ".qoder-cn"])
         }
     }
+    // l10n:data-end
+}
+
+/// 用一个数据库存着很多会话的助手：没法只删其中一个会话，只列出大小，永远不动（与 Kanjo 的规则一致）。
+struct AgentDatabase: Sendable, Equatable, Identifiable {
+    var id: String { homeRelativePath }
+    let name: String
+    let homeRelativePath: String
+    let size: Int64
+
+    // l10n:data-begin
+    static let known: [(name: String, path: String)] = [
+        ("MiniMax", ".minimax/sqlite.db"),
+        ("OpenCode", ".local/share/opencode/opencode.db"),
+        ("ZCode", ".zcode/cli/db/db.sqlite"),
+        ("Qoder IDE", "Library/Application Support/Qoder/SharedClientCache/cache/db/local.db"),
+        ("QoderWork", "Library/Application Support/QoderWork/data/agents.db"),
+        ("Devin", ".local/share/devin/cli/sessions.db"),
+        ("Hermes", ".hermes/state.db"),
+        ("MiMo Code", "Library/Application Support/mimocode/data/mimocode.db"),
+        ("Copilot CLI", ".copilot/session-store.db"),
+    ]
     // l10n:data-end
 }
 
@@ -48,6 +93,8 @@ struct AgentSessionStats: Codable, Sendable, Equatable {
     /// 一共用了多少 token（输入 + 输出 + 缓存）。
     var tokens: Int64 = 0
     var outputTokens: Int64 = 0
+    /// 读得出提问、回复数（Antigravity 的数据库读不出，只有标题）。
+    var countsKnown = true
 
     static let promptPreviewCount = 3
     static let promptPreviewLength = 160
@@ -68,11 +115,13 @@ struct AgentSession: Identifiable, Sendable, Equatable, Codable {
     var id: String { agent.rawValue + ":" + sessionID }
     let agent: AgentKind
     let sessionID: String
-    /// 会话的主文件（相对个人文件夹），以及要一起移走的附件。
+    /// 会话的主文件或文件夹（相对个人文件夹），以及要一起移走的附件。
     let mainPath: String
     let extraPaths: [String]
     let size: Int64
-    /// 主文件在扫描时的大小和修改时间：移动前用来核对（规则 4）。
+    /// 用来核对「扫描后有没有变过」的文件（规则 4）：文件型会话就是主文件，文件夹型是里面的摘要文件。
+    let versionPath: String
+    /// 核对文件在扫描时的大小（修改时间是 `lastActiveAt`）。
     let mainFileSize: Int64
     let lastActiveAt: Date
     let stats: AgentSessionStats
@@ -80,6 +129,16 @@ struct AgentSession: Identifiable, Sendable, Equatable, Codable {
     var isActive: Bool
 
     var allPaths: [String] { [mainPath] + extraPaths }
+
+    /// 判断「还在用」看哪些文件：一般只看主文件（附件文件夹的修改时间会因为新建而变）；
+    /// Antigravity 的 -wal 才是最新写入；Grok 看摘要和会话文件夹。
+    var activityPaths: [String] {
+        switch agent {
+        case .antigravity: allPaths
+        case .grok: [versionPath, mainPath]
+        default: [mainPath]
+        }
+    }
 
     /// 显示用的标题：会话的标题，没有就用第一条提问。
     var displayTitle: String? { stats.title ?? stats.firstPrompts.first }
@@ -92,6 +151,8 @@ struct AgentSession: Identifiable, Sendable, Equatable, Codable {
 
 struct AgentSessionReport: Sendable, Equatable {
     var sessions: [AgentSession]
+    /// 只列出、不清理的会话数据库。
+    var databases: [AgentDatabase] = []
     var scannedAt: Date
 
     static let empty = AgentSessionReport(sessions: [], scannedAt: .distantPast)
