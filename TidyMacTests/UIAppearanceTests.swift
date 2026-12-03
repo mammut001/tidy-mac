@@ -58,9 +58,12 @@ struct UIAppearanceTests {
     @Test("主窗口里的清理三页在最小尺寸内可以布局")
     func mainWindowCleanupFits() {
         let overview = makeTestOverview(home: FileManager.default.temporaryDirectory, homeAccess: false)
-        for scope in [CleanupWindow.CleanupScope.overview, .downloads, .developer] {
+        let sessions = AgentSessionsModel(access: FakeDevRootAccess(home: FileManager.default.temporaryDirectory, granted: []),
+                                          logStore: AgentSessionLog(url: FileManager.default.temporaryDirectory
+                                              .appendingPathComponent("tm-\(UUID()).json")), cache: nil)
+        for scope in CleanupWindow.CleanupScope.allCases {
             let size = measure(ReviewWindow(initialCleanup: scope).environment(makeModel())
-                .environment(overview).environment(overview.dev), size: CGSize(width: 960, height: 600))
+                .environment(overview).environment(overview.dev).environment(sessions), size: CGSize(width: 960, height: 600))
             #expect(size.width <= 960)
             #expect(size.height <= 600)
         }

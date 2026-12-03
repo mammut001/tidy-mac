@@ -26,6 +26,8 @@ final class CleanupOverviewModel {
     static let breakdownFreshness: TimeInterval = 6 * 3_600
 
     @ObservationIgnored let dev: DevCleanupModel
+    /// AI 会话（可选：测试里可以不提供）。
+    @ObservationIgnored let sessions: AgentSessionsModel?
     @ObservationIgnored private let scanDownloads: @MainActor () async -> Void
     @ObservationIgnored private let analyzer: SpaceAnalyzer
     @ObservationIgnored private let store: SpaceBreakdownStore
@@ -37,6 +39,7 @@ final class CleanupOverviewModel {
 
     init(
         dev: DevCleanupModel,
+        sessions: AgentSessionsModel? = nil,
         scanDownloads: @escaping @MainActor () async -> Void,
         analyzer: SpaceAnalyzer = SpaceAnalyzer(),
         store: SpaceBreakdownStore = .standard,
@@ -45,6 +48,7 @@ final class CleanupOverviewModel {
         readCapacity: @escaping @Sendable () -> DiskCapacity? = { DiskCapacity.current() }
     ) {
         self.dev = dev
+        self.sessions = sessions
         self.scanDownloads = scanDownloads
         self.analyzer = analyzer
         self.store = store
@@ -82,6 +86,7 @@ final class CleanupOverviewModel {
         capacity = readCapacity()
         await dev.scan()
         await scanDownloads()
+        await sessions?.scan()
         lastCheckedAt = now()
         defaults.set(lastCheckedAt, forKey: Self.lastCheckKey)
         if remeasure || needsBreakdown { measureBreakdown() }

@@ -282,6 +282,41 @@ struct SnapshotTests {
         render(DeveloperCleanupView().environment(dev), name: "cleanup-developer-dark", width: 760, height: 1_100, dark: true)
     }
 
+    @Test("清理：AI 会话")
+    func agentSessions() async throws {
+        let home = try TestDirectory(name: "snapshot-sessions-\(UUID().uuidString)")
+        defer { home.cleanup() }
+        func session(_ path: String, title: String, prompts: [String], tokens: Int, daysAgo: Double, padding: Int) throws {
+            var lines = [#"{"type":"user","cwd":"/Users/me/Projects/Dogether","timestamp":"2026-11-01T10:00:00.000Z","message":{"role":"user","content":"\#(prompts[0])"}}"#]
+            for prompt in prompts.dropFirst() {
+                lines.append(#"{"type":"user","message":{"role":"user","content":"\#(prompt)"}}"#)
+            }
+            lines.append(#"{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"好"}],"usage":{"input_tokens":\#(tokens),"output_tokens":10}}}"#)
+            lines.append(#"{"type":"custom-title","customTitle":"\#(title)"}"#)
+            lines.append(#"{"pad":""# + String(repeating: "x", count: padding) + #""}"#)
+            let url = home.root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-daysAgo * 86_400)], ofItemAtPath: url.path)
+        }
+        try session(".claude/projects/-Users-me-Dogether/11111111-2222-3333-4444-555555555555.jsonl",
+                    title: "App Store 上线规划", prompts: ["帮我把 App 提交到 App Store", "截图尺寸不对", "再看看审核被拒的原因"],
+                    tokens: 2_400_000, daysAgo: 45, padding: 400_000)
+        try session(".claude/projects/-Users-me-TidyMac/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl",
+                    title: "清理功能：开发者空间", prompts: ["开始做第二阶段开发工具缓存清理"], tokens: 900_000, daysAgo: 0, padding: 200_000)
+        try session(".codex/sessions/2026/10/12/rollout-2026-10-12T01-37-52-x.jsonl",
+                    title: "修一下登录页", prompts: ["修一下登录页"], tokens: 120_000, daysAgo: 12, padding: 100_000)
+        let model = makeModel(.default)
+        let overview = makeTestOverview(home: home.root, homeAccess: true)
+        let sessions = AgentSessionsModel(access: FakeHomeAccess(home: home.root),
+                                          logStore: AgentSessionLog(url: home.root.appendingPathComponent("log.json")), cache: nil)
+        await sessions.scan()
+        #expect(sessions.report.sessions.count == 3)
+        render(ReviewWindow(initialCleanup: .aiSessions).environment(model).environment(overview)
+                .environment(overview.dev).environment(sessions),
+               name: "cleanup-ai-sessions", width: 1_100, height: 760)
+    }
+
     @Test("使用说明")
     func gettingStarted() {
         render(GettingStartedView(), name: "help", width: 580, height: 900)

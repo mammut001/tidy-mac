@@ -40,6 +40,7 @@ struct CleanupWindow: View {
         case .overview: String(localized: "概览")
         case .downloads: String(localized: "下载目录")
         case .developer: String(localized: "开发者空间")
+        case .aiSessions: String(localized: "AI 会话")
         }
     }
 
@@ -48,16 +49,18 @@ struct CleanupWindow: View {
         case .overview: "chart.pie"
         case .downloads: "arrow.down.circle"
         case .developer: "hammer"
+        case .aiSessions: "bubble.left.and.text.bubble.right"
         }
     }
 
-    enum CleanupScope: Hashable { case overview, downloads, developer }
+    enum CleanupScope: Hashable, CaseIterable { case overview, downloads, developer, aiSessions }
 
     private var subtitle: String {
         switch section {
         case .overview: String(localized: "磁盘用了多少、空间都在哪、现在能腾出多少。打开就自动检查，只读不动。")
         case .downloads: String(localized: "找出可以移到废纸篓的文件。只移到废纸篓，可以在「整理记录」里恢复。")
         case .developer: String(localized: "Xcode、包管理器和 AI 工具留下的缓存。只处理目录表里写明的位置，只移到废纸篓。")
+        case .aiSessions: String(localized: "Claude Code、Codex 留在本机的对话记录。看清每个会话聊了什么、聊了多少，由你决定移走哪些。")
         }
     }
 
@@ -84,7 +87,7 @@ struct CleanupWindow: View {
             )
             if externalSection == nil {
                 Picker(String(localized: "清理范围"), selection: Binding(get: { section }, set: { value in withAnimation(TidyMotion.gentle) { section = value } })) {
-                    ForEach([CleanupScope.overview, .downloads, .developer], id: \.self) { scope in
+                    ForEach(CleanupScope.allCases, id: \.self) { scope in
                         Text(Self.title(for: scope)).tag(scope)
                     }
                 }
@@ -102,6 +105,9 @@ struct CleanupWindow: View {
                 .transition(.opacity)
             case .developer:
                 DeveloperCleanupView()
+                    .transition(.opacity)
+            case .aiSessions:
+                AgentSessionsView()
                     .transition(.opacity)
             case .downloads:
                 downloadsBody

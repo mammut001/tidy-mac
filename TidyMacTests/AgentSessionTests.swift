@@ -1,0 +1,216 @@
+import Darwin
+import Foundation
+import Testing
+@testable import TidyMac
+
+@Suite("AI 会话：读取与清理")
+struct AgentSessionTests {
+    private static let idA = "11111111-2222-3333-4444-555555555555"
+    private static let idB = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+
+    private func write(_ home: URL, _ path: String, _ lines: [String], daysAgo: Double = 40) throws {
+        let url = home.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try lines.joined(separator: "\n").appending("\n").write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-daysAgo * 86_400)], ofItemAtPath: url.path)
+    }
+
+    private static let claudeLines: [String] = [
+        #"{"type":"user","cwd":"/Users/me/Projects/Dogether","timestamp":"2026-11-01T10:00:00.000Z","message":{"role":"user","content":"帮我做 App Store 上线"}}"#,
+        #"{"type":"user","message":{"role":"user","content":"<command-name>/clear</command-name>"}}"#,
+        #"{"type":"assistant","message":{"id":"m1","content":[{"type":"thinking","thinking":"…"}],"usage":{"input_tokens":10,"output_tokens":5,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000}}}"#,
+        #"{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"好的"}],"usage":{"input_tokens":10,"output_tokens":5,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000}}}"#,
+        #"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"ok"}]}}"#,
+        #"{"type":"user","isSidechain":true,"message":{"role":"user","content":"子任务的提问"}}"#,
+        #"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"再加上截图"}]}}"#,
+        #"{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"加好了"}],"usage":{"input_tokens":1,"output_tokens":20,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}}"#,
+        #"{"type":"custom-title","customTitle":"App Store 上线规划"}"#,
+    ]
+
+    private static let codexLines: [String] = [
+        #"{"type":"session_meta","payload":{"cwd":"/Users/me/Projects/Kanjo","timestamp":"2026-10-12T01:37:52.000Z"}}"#,
+        #"{"type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"You are Codex"}]}}"#,
+        #"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>…</environment_context>"}]}}"#,
+        #"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"修一下登录页"}]}}"#,
+        #"{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"我看看"}]}}"#,
+        #"{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":500,"output_tokens":50}}}}"#,
+        #"{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"修好了"}]}}"#,
+        #"{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":900,"output_tokens":80}}}}"#,
+    ]
+
+    // MARK: 读取
+
+    @Test("一行一行读：跨块的行能拼起来，太长的行跳过，最后一行没有换行也能读到")
+    func lineReader() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let url = dir.root.appendingPathComponent("a.jsonl")
+        let long = String(repeating: "x", count: 300)
+        try "short-1\n\(long)\nshort-2\nlast".write(to: url, atomically: true, encoding: .utf8)
+        var seen: [String?] = []
+        JSONLineReader.forEachLine(url, maxLineLength: 100, chunkSize: 7) { line in
+            seen.append(line.map { String(decoding: $0, as: UTF8.self) })
+        }
+        #expect(seen == ["short-1", nil, "short-2", "last"])
+    }
+
+    @Test("Claude Code：标题、只算你真正的提问、回复按条去重、用量不重复计算")
+    func claudeParser() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        try write(dir.root, "s.jsonl", Self.claudeLines)
+        let stats = AgentSessionParser.claudeCode(dir.root.appendingPathComponent("s.jsonl"))
+        #expect(stats.title == "App Store 上线规划")
+        #expect(stats.prompts == 2)
+        #expect(stats.firstPrompts == ["帮我做 App Store 上线", "再加上截图"])
+        #expect(stats.replies == 2)
+        #expect(stats.tokens == 1_115 + 21)
+        #expect(stats.outputTokens == 25)
+        #expect(stats.workingDirectory == "/Users/me/Projects/Dogether")
+        #expect(stats.startedAt != nil)
+    }
+
+    @Test("Codex：系统注入的不算提问，用量取最后一次累计")
+    func codexParser() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        try write(dir.root, "r.jsonl", Self.codexLines)
+        let stats = AgentSessionParser.codex(dir.root.appendingPathComponent("r.jsonl"))
+        #expect(stats.prompts == 1)
+        #expect(stats.firstPrompts == ["修一下登录页"])
+        #expect(stats.replies == 2)
+        #expect(stats.tokens == 900)
+        #expect(stats.outputTokens == 80)
+        #expect(stats.workingDirectory == "/Users/me/Projects/Kanjo")
+    }
+
+    // MARK: 扫描
+
+    private func makeHome() throws -> TestDirectory {
+        let home = try TestDirectory()
+        try write(home.root, ".claude/projects/-Users-me-Dogether/\(Self.idA).jsonl", Self.claudeLines)
+        try write(home.root, ".claude/projects/-Users-me-Dogether/\(Self.idA)/subagents/agent-1.jsonl", ["{}"])
+        try write(home.root, ".claude/projects/-Users-me-Dogether/memory/MEMORY.md", ["- 记忆"])
+        try write(home.root, ".claude/projects/-Users-me-Dogether/notes.jsonl", ["{}"])
+        try write(home.root, ".claude/file-history/\(Self.idA)/v1", ["x"])
+        try write(home.root, ".claude/projects/-Users-me-Other/\(Self.idB).jsonl", Self.claudeLines, daysAgo: 0)
+        try write(home.root, ".codex/sessions/2026/10/12/rollout-2026-10-12-x.jsonl", Self.codexLines)
+        try write(home.root, ".codex/archived_sessions/rollout-2026-09-01-y.jsonl", Self.codexLines)
+        try write(home.root, ".codex/config.toml", ["model = \"x\""])
+        return home
+    }
+
+    @Test("只找会话文件：项目记忆、不是会话 ID 的文件、设置都不算；附件和文件历史跟着会话走")
+    func scannerFindsOnlySessions() throws {
+        let home = try makeHome(); defer { home.cleanup() }
+        let report = AgentSessionScanner().scan(home: home.root, now: Date(), running: [])
+        let byID = Dictionary(uniqueKeysWithValues: report.sessions.map { ($0.sessionID, $0) })
+        #expect(Set(byID.keys) == [Self.idA, Self.idB, "rollout-2026-10-12-x", "rollout-2026-09-01-y"])
+        let a = try #require(byID[Self.idA])
+        #expect(a.extraPaths == [".claude/projects/-Users-me-Dogether/\(Self.idA)", ".claude/file-history/\(Self.idA)"])
+        #expect(a.displayTitle == "App Store 上线规划")
+        #expect(a.projectName == "Dogether")
+        #expect(!a.isActive)
+        #expect(!report.sessions.flatMap(\.allPaths).contains { $0.contains("memory") || $0.contains("config") })
+        // 一小时内还在写：当作正在进行。
+        #expect(byID[Self.idB]?.isActive == true)
+    }
+
+    @Test("Claude Code 登记为运行中的会话不能选；进程不在了的登记不算")
+    func runningRegistry() throws {
+        let home = try makeHome(); defer { home.cleanup() }
+        try write(home.root, ".claude/sessions/\(getpid()).json", [#"{"pid":\#(getpid()),"sessionId":"\#(Self.idA)"}"#])
+        try write(home.root, ".claude/sessions/999999.json", [#"{"pid":999999,"sessionId":"dead"}"#])
+        let running = AgentSessionScanner.runningClaudeSessions(home: home.root)
+        #expect(running == [Self.idA])
+        let report = AgentSessionScanner().scan(home: home.root, now: Date(), running: running)
+        #expect(report.sessions.first { $0.sessionID == Self.idA }?.isActive == true)
+    }
+
+    @Test("缓存：文件没变就用缓存的统计，变了就重新读")
+    func cacheReuse() throws {
+        let home = try makeHome(); defer { home.cleanup() }
+        let cache = AgentSessionCache(url: home.root.appendingPathComponent("cache.json"))
+        let first = AgentSessionScanner().scan(home: home.root, now: Date(), running: [], cache: cache)
+        #expect(cache.load().count == first.sessions.count)
+        let second = AgentSessionScanner().scan(home: home.root, now: Date(), running: [], cache: cache)
+        #expect(second.sessions.map(\.stats) == first.sessions.map(\.stats))
+    }
+
+    // MARK: 清理
+
+    @Test("允许移走的只有会话文件和它的附件")
+    func allowedPaths() throws {
+        let home = try makeHome(); defer { home.cleanup() }
+        let report = AgentSessionScanner().scan(home: home.root, now: Date(), running: [])
+        let a = try #require(report.sessions.first { $0.sessionID == Self.idA })
+        #expect(a.allPaths.allSatisfy { AgentSessionCleanupService.isAllowedPath($0, for: a) })
+        #expect(!AgentSessionCleanupService.isAllowedPath(".claude/projects/-Users-me-Dogether/memory", for: a))
+        #expect(!AgentSessionCleanupService.isAllowedPath(".claude/projects/-Users-me-Other/\(Self.idB).jsonl", for: a))
+        #expect(!AgentSessionCleanupService.isAllowedPath(".claude/settings.json", for: a))
+        #expect(!AgentSessionCleanupService.isAllowedPath(".claude/projects/../\(Self.idA).jsonl", for: a))
+    }
+
+    @Test("移到废纸篓：会话和附件一起走、记下标题和用量；记忆不动；正在进行的、扫描后变过的不动")
+    func trashFlow() throws {
+        let home = try makeHome(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let report = AgentSessionScanner().scan(home: home.root, now: Date(), running: [])
+        let codex = try #require(report.sessions.first { $0.sessionID == "rollout-2026-10-12-x" })
+        let archived = try #require(report.sessions.first { $0.sessionID == "rollout-2026-09-01-y" })
+        // 扫描之后又写了一行：不能动。
+        let archivedURL = home.root.appendingPathComponent(archived.mainPath)
+        let handle = try FileHandle(forWritingTo: archivedURL)
+        try handle.seekToEnd(); try handle.write(contentsOf: Data("{}\n".utf8)); try handle.close()
+
+        let mutator = FakeTrashMutator(trash: trash.root)
+        let result = AgentSessionCleanupService.trash(report.sessions, home: home.root, running: [], mutator: mutator)
+        let movedIDs = Set(result.moved.map(\.sessionID))
+        #expect(movedIDs == [Self.idA, codex.sessionID])
+        #expect(Set(result.skipped.map(\.session.sessionID)) == [Self.idB, archived.sessionID])
+        #expect(result.skipped.contains { $0.session.sessionID == Self.idB && $0.reason == .active })
+        #expect(result.skipped.contains { $0.session.sessionID == archived.sessionID && $0.reason == .changed })
+
+        #expect(!home.exists(".claude/projects/-Users-me-Dogether/\(Self.idA).jsonl"))
+        #expect(!home.exists(".claude/projects/-Users-me-Dogether/\(Self.idA)"))
+        #expect(!home.exists(".claude/file-history/\(Self.idA)"))
+        #expect(home.exists(".claude/projects/-Users-me-Dogether/memory/MEMORY.md"))
+        #expect(home.exists(".claude/projects/-Users-me-Dogether/notes.jsonl"))
+        #expect(home.exists(".codex/config.toml"))
+
+        let entry = try #require(result.moved.first { $0.sessionID == Self.idA })
+        #expect(entry.title == "App Store 上线规划")
+        #expect(entry.prompts == 2)
+        #expect(entry.tokens == 1_136)
+        #expect(entry.trashPaths.count == 3)
+    }
+}
+
+@MainActor
+@Suite("AI 会话：界面状态")
+struct AgentSessionsModelTests {
+    @Test("扫描、移走、记录、重新扫描；没授权个人文件夹时什么都不做")
+    func modelFlow() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let path = ".codex/sessions/2026/10/12/rollout-x.jsonl"
+        let url = home.root.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try #"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"你好"}]}}"#
+            .appending("\n").write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-86_400 * 40)], ofItemAtPath: url.path)
+
+        let model = AgentSessionsModel(access: FakeHomeAccess(home: home.root), mutator: FakeTrashMutator(trash: trash.root),
+                                       logStore: AgentSessionLog(url: trash.root.appendingPathComponent("log.json")), cache: nil)
+        await model.scan()
+        #expect(model.report.sessions.count == 1)
+        let session = try #require(model.report.sessions.first)
+        #expect(model.report.idle(for: 30 * 86_400, now: Date()).map(\.id) == [session.id])
+        await model.trash(ids: [session.id])
+        #expect(model.lastResult?.moved == 1)
+        #expect(model.log.first?.prompts == 1)
+        #expect(model.report.sessions.isEmpty)
+
+        let locked = AgentSessionsModel(access: FakeDevRootAccess(home: home.root, granted: []),
+                                        logStore: AgentSessionLog(url: trash.root.appendingPathComponent("log2.json")), cache: nil)
+        await locked.scan()
+        #expect(locked.report.scannedAt == .distantPast)
+    }
+}

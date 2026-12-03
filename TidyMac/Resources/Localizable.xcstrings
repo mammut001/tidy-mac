@@ -22,6 +22,46 @@
         }
       }
     },
+    "%@ · %@ · 最后使用 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@ · last used %3$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@ · dernière utilisation %3$@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@ · आख़िरी इस्तेमाल %3$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@ · 最終使用 %3$@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@ · 마지막 사용 %3$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ · %2$@ · 最后使用 %3$@"
+          }
+        }
+      }
+    },
     "%@ · %lld 项": {
       "localizations": {
         "en": {
@@ -222,6 +262,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ · 勾选后选择去向，确认后再移动。"
+          }
+        }
+      }
+    },
+    "%@ · 最后使用 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · last used %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · dernière utilisation %2$@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · आख़िरी इस्तेमाल %2$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 最終使用 %2$@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 마지막 사용 %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ · 最后使用 %2$@"
+          }
+        }
+      }
+    },
+    "%@ · 正在进行，不能选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · in progress, can't be selected"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · en cours, impossible à sélectionner"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · चल रहा है, चुना नहीं जा सकता"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 進行中のため選択できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 진행 중이라 선택할 수 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 正在进行，不能选"
           }
         }
       }
@@ -1088,6 +1208,88 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld 个文件认不出类型或已被你保留，不会自动整理。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld 个没有移动：正在进行，或者在确认后发生了变化。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld wasn't moved: it's in progress, or it changed after you confirmed."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld weren't moved: they're in progress, or they changed after you confirmed."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld n'a pas été déplacée : elle est en cours, ou a changé après votre confirmation."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld n'ont pas été déplacées : elles sont en cours, ou ont changé après votre confirmation."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld नहीं हटाया गया: यह चल रहा है, या पुष्टि के बाद बदल गया।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld नहीं हटाए गए: ये चल रहे हैं, या पुष्टि के बाद बदल गए।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件は移動しませんでした：進行中か、確認後に変更されました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개는 옮기지 않았습니다: 진행 중이거나 확인 후 변경되었습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 个没有移动：正在进行，或者在确认后发生了变化。"
                 }
               }
             }
@@ -2689,6 +2891,86 @@
         }
       }
     },
+    "AI 会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Sessions"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessions IA"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI सेशन"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI セッション"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 세션"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 会话"
+          }
+        }
+      }
+    },
+    "AI 会话记录（由你确认）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI session history (you decide)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historique des sessions IA (à vous de décider)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI सेशन इतिहास (आप तय करें)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI セッションの履歴（確認して選択）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 세션 기록(직접 확인)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 会话记录（由你确认）"
+          }
+        }
+      }
+    },
     "AI 工具": {
       "localizations": {
         "en": {
@@ -2885,6 +3167,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chrome 缓存：%@"
+          }
+        }
+      }
+    },
+    "Claude Code、Codex 留在本机的对话记录。看清每个会话聊了什么、聊了多少，由你决定移走哪些。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversation history that Claude Code and Codex keep on this Mac. See what each session was about and how much it used, then decide which to remove."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historique des conversations que Claude Code et Codex conservent sur ce Mac. Voyez le sujet et la consommation de chaque session, puis décidez lesquelles retirer."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code और Codex इस Mac पर जो बातचीत का इतिहास रखते हैं। हर सेशन में क्या बात हुई और कितना इस्तेमाल हुआ, यह देखकर तय करें कि कौन-से हटाने हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code と Codex がこの Mac に残している会話の履歴です。各セッションの内容と使用量を確認してから、移動するものを決められます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code와 Codex가 이 Mac에 남긴 대화 기록입니다. 각 세션에서 무엇을 이야기했고 얼마나 사용했는지 보고, 옮길 것을 직접 정하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code、Codex 留在本机的对话记录。看清每个会话聊了什么、聊了多少，由你决定移走哪些。"
           }
         }
       }
@@ -4367,6 +4689,46 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "…最后一条：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "…last one:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "…la dernière :"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "…आख़िरी सवाल:"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "…最後の質問："
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "…마지막 질문:"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "…最后一条："
           }
         }
       }
@@ -6300,6 +6662,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "以后会去哪"
+          }
+        }
+      }
+    },
+    "会在 ~/.claude 和 ~/.codex 里找 Claude Code、Codex 的对话记录。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looks in ~/.claude and ~/.codex for Claude Code and Codex conversation history."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche l'historique des conversations Claude Code et Codex dans ~/.claude et ~/.codex."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/.claude और ~/.codex में Claude Code और Codex का बातचीत इतिहास ढूँढता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/.claude と ~/.codex から Claude Code と Codex の会話履歴を探します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/.claude와 ~/.codex에서 Claude Code와 Codex 대화 기록을 찾습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会在 ~/.claude 和 ~/.codex 里找 Claude Code、Codex 的对话记录。"
           }
         }
       }
@@ -8467,6 +8869,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "刷新"
+          }
+        }
+      }
+    },
+    "勾选 30 天没用过的": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select Unused for 30 Days"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélectionner les inutilisées depuis 30 jours"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 दिन से इस्तेमाल न हुए चुनें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 日使っていないものを選択"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30일 동안 안 쓴 것 선택"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "勾选 30 天没用过的"
           }
         }
       }
@@ -13318,6 +13760,88 @@
         }
       }
     },
+    "已把 %lld 个会话（%@）移到废纸篓，清空废纸篓后腾出空间。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Moved %lld session (%@) to the Trash; empty the Trash to free the space."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Moved %lld sessions (%@) to the Trash; empty the Trash to free the space."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld session (%@) mise à la Corbeille ; videz la Corbeille pour libérer l'espace."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld sessions (%@) mises à la Corbeille ; videz la Corbeille pour libérer l'espace."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सेशन (%@) ट्रैश में डाला गया; जगह खाली करने के लिए ट्रैश खाली करें।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सेशन (%@) ट्रैश में डाले गए; जगह खाली करने के लिए ट्रैश खाली करें।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件のセッション（%@）をゴミ箱に移しました。ゴミ箱を空にすると容量が空きます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "세션 %lld개(%@)를 휴지통으로 옮겼습니다. 휴지통을 비우면 공간이 확보됩니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已把 %lld 个会话（%@）移到废纸篓，清空废纸篓后腾出空间。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "已把 %lld 项（%@）移到废纸篓，清空废纸篓后腾出空间。": {
       "localizations": {
         "en": {
@@ -15137,6 +15661,46 @@
         }
       }
     },
+    "开始于 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Started %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commencée %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "शुरू हुआ %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開始 %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시작 %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开始于 %@"
+          }
+        }
+      }
+    },
     "开始使用 Tidy Mac": {
       "localizations": {
         "en": {
@@ -16866,6 +17430,88 @@
         }
       }
     },
+    "把 %lld 个会话（%@）移到废纸篓？": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Move %lld session (%@) to the Trash?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Move %lld sessions (%@) to the Trash?"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Mettre %lld session (%@) à la Corbeille ?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Mettre %lld sessions (%@) à la Corbeille ?"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सेशन (%@) ट्रैश में डालें?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सेशन (%@) ट्रैश में डालें?"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件のセッション（%@）をゴミ箱に移しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "세션 %lld개(%@)를 휴지통으로 옮길까요?"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "把 %lld 个会话（%@）移到废纸篓？"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "把 %lld 个文件（%@）移到废纸篓？": {
       "localizations": {
         "en": {
@@ -17393,6 +18039,46 @@
         }
       }
     },
+    "按大小": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "By Size"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Par taille"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "साइज़ के हिसाब से"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サイズ順"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "크기순"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按大小"
+          }
+        }
+      }
+    },
     "按大小从大到小": {
       "comment": "sort order",
       "localizations": {
@@ -17470,6 +18156,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "按文件类型移入「文档」「软件」「图片」「音视频」「压缩包」文件夹，疑似私钥、证件、签证、密码导出的移入「安全箱」。只移动不删除，认不出的留在原地等你判断；重名时在文件名后加「 (2)」，不会覆盖。"
+          }
+        }
+      }
+    },
+    "按最近使用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "By Last Used"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Par dernière utilisation"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हाल में इस्तेमाल के हिसाब से"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近使った順"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "최근 사용순"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按最近使用"
           }
         }
       }
@@ -17911,6 +18637,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "提醒到期，需要重新查看"
+          }
+        }
+      }
+    },
+    "提问 %lld · 回复 %lld · %@ tokens": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prompts %lld · Replies %lld · %@ tokens"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questions %lld · Réponses %lld · %@ jetons"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सवाल %lld · जवाब %lld · %@ टोकन"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "質問 %lld · 返信 %lld · %@ トークン"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "질문 %lld · 답변 %lld · %@ 토큰"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "提问 %1$lld · 回复 %2$lld · %3$@ tokens"
           }
         }
       }
@@ -22058,6 +22824,46 @@
         }
       }
     },
+    "未选择会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No sessions selected"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune session sélectionnée"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कोई सेशन नहीं चुना"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セッションが選択されていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 세션 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未选择会话"
+          }
+        }
+      }
+    },
     "未选择文件": {
       "localizations": {
         "en": {
@@ -22575,6 +23381,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "本机模型可用"
+          }
+        }
+      }
+    },
+    "来源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्रोत"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ソース"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "출처"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来源"
           }
         }
       }
@@ -23742,6 +24588,46 @@
         }
       }
     },
+    "正在读取会话记录…第一次要读几 GB，可能要一两分钟。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading conversation history… The first time reads several GB and may take a minute or two."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lecture de l'historique… La première fois, plusieurs Go sont lus, cela peut prendre une ou deux minutes."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बातचीत का इतिहास पढ़ रहे हैं… पहली बार कई GB पढ़ने में एक-दो मिनट लग सकते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会話の履歴を読み込んでいます…初回は数 GB を読むため 1〜2 分かかることがあります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대화 기록을 읽는 중… 처음에는 몇 GB를 읽어 1~2분 걸릴 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取会话记录…第一次要读几 GB，可能要一两分钟。"
+          }
+        }
+      }
+    },
     "正在读取目录…": {
       "localizations": {
         "en": {
@@ -24578,6 +25464,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有执行任何操作"
+          }
+        }
+      }
+    },
+    "没有找到 AI 会话记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No AI session history found"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun historique de session IA trouvé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कोई AI सेशन इतिहास नहीं मिला"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI セッションの履歴が見つかりません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 세션 기록을 찾지 못했습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有找到 AI 会话记录"
           }
         }
       }
@@ -27718,6 +28644,46 @@
         }
       }
     },
+    "移走后，在 Claude Code、Codex 里就不能再继续这些对话了。标题和用量会留在清理记录里；清空废纸篓之前可以在废纸篓里「放回原处」。项目记忆、设置不会动。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After they're removed, you can't continue these conversations in Claude Code or Codex. Titles and usage stay in the cleanup history; until you empty the Trash you can use Put Back. Project memory and settings aren't touched."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une fois retirées, ces conversations ne peuvent plus être poursuivies dans Claude Code ou Codex. Les titres et la consommation restent dans l'historique de nettoyage ; tant que la Corbeille n'est pas vidée, vous pouvez utiliser « Remettre ». La mémoire des projets et les réglages ne sont pas touchés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हटाने के बाद Claude Code या Codex में ये बातचीत आगे नहीं बढ़ा सकेंगे। टाइटल और इस्तेमाल साफ़-सफ़ाई के इतिहास में रहेंगे; ट्रैश खाली करने से पहले 'वापस रखें' से लौटा सकते हैं। प्रोजेक्ट मेमोरी और सेटिंग्स को छुआ नहीं जाता।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移動すると、Claude Code や Codex でこれらの会話を続けられなくなります。タイトルと使用量は整理の履歴に残ります。ゴミ箱を空にするまでは「戻す」で元に戻せます。プロジェクトのメモリと設定には触れません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "옮기고 나면 Claude Code나 Codex에서 이 대화를 이어 갈 수 없습니다. 제목과 사용량은 정리 기록에 남으며, 휴지통을 비우기 전에는 '되돌려 놓기'로 복원할 수 있습니다. 프로젝트 메모리와 설정은 건드리지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移走后，在 Claude Code、Codex 里就不能再继续这些对话了。标题和用量会留在清理记录里；清空废纸篓之前可以在废纸篓里「放回原处」。项目记忆、设置不会动。"
+          }
+        }
+      }
+    },
     "移除这个目录的授权": {
       "localizations": {
         "en": {
@@ -28718,6 +29684,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "网页配套文件夹"
+          }
+        }
+      }
+    },
+    "聊了什么": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What was discussed"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenu de la conversation"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "क्या बात हुई"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会話の内容"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대화 내용"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聊了什么"
           }
         }
       }
@@ -31093,6 +32099,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "这一批有多个归档类别。请用底部「归档类别」统一选择，或分批归档。"
+          }
+        }
+      }
+    },
+    "这个会话里没有你的提问。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There are no prompts from you in this session."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette session ne contient aucune question de votre part."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस सेशन में आपका कोई सवाल नहीं है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このセッションにはあなたの質問がありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 세션에는 사용자의 질문이 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个会话里没有你的提问。"
           }
         }
       }
@@ -33790,6 +34836,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "（%@）"
+          }
+        }
+      }
+    },
+    "（没有提问）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(No prompts)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(Aucune question)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(कोई सवाल नहीं)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "（質問なし）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(질문 없음)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "（没有提问）"
           }
         }
       }

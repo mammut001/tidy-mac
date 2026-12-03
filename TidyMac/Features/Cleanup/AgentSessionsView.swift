@@ -1,0 +1,299 @@
+import AppKit
+import SwiftUI
+
+/// 清理里的「AI 会话」：Claude Code、Codex 的对话记录。先看清每个会话聊了什么、聊了多少，再由你决定移走哪些。
+struct AgentSessionsView: View {
+    @Environment(AgentSessionsModel.self) private var sessions
+    @Environment(CleanupOverviewModel.self) private var overview
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var selection: Set<String> = []
+    @State private var agentFilter: AgentKind?
+    @State private var sortByRecent = false
+    @State private var expanded: Set<String> = []
+    @State private var confirming = false
+
+    /// 「很久没用」的门槛。
+    static let idleInterval: TimeInterval = 30 * 86_400
+
+    private var report: AgentSessionReport { sessions.report }
+    private var visible: [AgentSession] {
+        let filtered = report.sessions.filter { agentFilter == nil || $0.agent == agentFilter }
+        return sortByRecent ? filtered.sorted { $0.lastActiveAt > $1.lastActiveAt } : filtered
+    }
+    private var selectable: Set<String> { Set(report.sessions.filter { !$0.isActive }.map(\.id)) }
+    private var effectiveSelection: Set<String> { selection.intersection(selectable) }
+    private var selectedSize: Int64 { report.totalSize(of: effectiveSelection) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !overview.dev.hasHomeAccess {
+                ContentUnavailableView {
+                    Label(String(localized: "授权一次，分析整个个人文件夹"), systemImage: "lock.open")
+                } description: {
+                    Text("Tidy Mac 在沙盒里运行，只能读你选过的文件夹。选一次你的个人文件夹，就能看到空间都在哪、找出所有可以清理的缓存，以后不用再选。只读取和计算大小，移动任何东西前都会让你确认。")
+                } actions: {
+                    Button(String(localized: "授权个人文件夹…")) {
+                        Task {
+                            await overview.grantHome()
+                            await sessions.scan()
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .frame(maxHeight: .infinity)
+            } else {
+                toolbar
+                Divider()
+                if sessions.isScanning && report.sessions.isEmpty {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text("正在读取会话记录…第一次要读几 GB，可能要一两分钟。")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if report.sessions.isEmpty {
+                    ContentUnavailableView(String(localized: "没有找到 AI 会话记录"), systemImage: "bubble.left.and.bubble.right",
+                                           description: Text("会在 ~/.claude 和 ~/.codex 里找 Claude Code、Codex 的对话记录。"))
+                        .frame(maxHeight: .infinity)
+                } else {
+                    list
+                }
+            }
+            Divider()
+            actionBar
+        }
+        .task {
+            if overview.dev.hasHomeAccess, report.scannedAt == .distantPast { await sessions.scan() }
+        }
+        .onChange(of: report.scannedAt) { _, _ in selection = selection.intersection(selectable) }
+        .confirmationDialog(
+            String(localized: "把 \(effectiveSelection.count) 个会话（\(FileInspection.formatBytes(selectedSize))）移到废纸篓？"),
+            isPresented: $confirming, titleVisibility: .visible
+        ) {
+            Button(String(localized: "移到废纸篓"), role: .destructive) {
+                let ids = effectiveSelection
+                Task {
+                    await sessions.trash(ids: ids)
+                    selection.removeAll()
+                }
+            }
+            Button(String(localized: "取消"), role: .cancel) {}
+        } message: {
+            Text("移走后，在 Claude Code、Codex 里就不能再继续这些对话了。标题和用量会留在清理记录里；清空废纸篓之前可以在废纸篓里「放回原处」。项目记忆、设置不会动。")
+        }
+    }
+
+    // MARK: 顶部
+
+    private var toolbar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                ForEach(AgentKind.allCases) { agent in
+                    let items = report.sessions.filter { $0.agent == agent }
+                    summaryChip(agent.displayName,
+                                detail: String(localized: "\(items.count) 个 · \(FileInspection.formatBytes(report.size(of: agent)))"))
+                }
+                Spacer()
+                if sessions.isScanning { ProgressView().controlSize(.small) }
+            }
+            HStack(spacing: 10) {
+                Picker(String(localized: "来源"), selection: $agentFilter) {
+                    Text("全部").tag(AgentKind?.none)
+                    ForEach(AgentKind.allCases) { Text($0.displayName).tag(AgentKind?.some($0)) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                Picker(String(localized: "排序方式"), selection: $sortByRecent) {
+                    Text("按大小").tag(false)
+                    Text("按最近使用").tag(true)
+                }
+                .labelsHidden()
+                .fixedSize()
+                Spacer()
+                Button(String(localized: "勾选 30 天没用过的")) {
+                    let now = Date()
+                    selection.formUnion(report.idle(for: Self.idleInterval, now: now)
+                        .filter { agentFilter == nil || $0.agent == agentFilter }.map(\.id))
+                }
+                .buttonStyle(.borderless)
+                .font(.callout)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+    }
+
+    private func summaryChip(_ title: String, detail: String) -> some View {
+        HStack(spacing: 6) {
+            Text(verbatim: title).font(.callout.weight(.semibold))
+            Text(detail).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(TidyPalette.accent.opacity(0.1), in: Capsule())
+    }
+
+    // MARK: 列表
+
+    private var list: some View {
+        List {
+            if let result = sessions.lastResult {
+                Label(resultText(result), systemImage: "checkmark.circle")
+                    .font(.callout)
+                    .foregroundStyle(.tint)
+                    .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
+            }
+            ForEach(visible) { session in
+                row(session)
+            }
+        }
+        .listStyle(.inset)
+        .scrollContentBackground(.hidden)
+        .tidyAnimation(value: report.sessions.map(\.id))
+    }
+
+    private func row(_ session: AgentSession) -> some View {
+        let isExpanded = expanded.contains(session.id)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 10) {
+                Toggle(isOn: Binding(
+                    get: { effectiveSelection.contains(session.id) },
+                    set: { on in if on { selection.insert(session.id) } else { selection.remove(session.id) } }
+                )) { EmptyView() }
+                .toggleStyle(.checkbox)
+                .labelsHidden()
+                .disabled(session.isActive)
+                .accessibilityLabel(String(localized: "选择 \(session.displayTitle ?? session.sessionID)"))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: session.displayTitle ?? String(localized: "（没有提问）"))
+                        .font(.callout.weight(.medium))
+                        .lineLimit(1)
+                    Text(Self.subtitle(session))
+                        .font(.caption)
+                        .foregroundStyle(session.isActive ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(Self.counts(session.stats))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .layoutPriority(1)
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(FileInspection.formatBytes(session.size))
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Button {
+                        withAnimation(TidyMotion.gentle) {
+                            if isExpanded { expanded.remove(session.id) } else { expanded.insert(session.id) }
+                        }
+                    } label: {
+                        Label(isExpanded ? String(localized: "收起") : String(localized: "聊了什么"),
+                              systemImage: isExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+            if isExpanded { detail(session).transition(TidyMotion.slideIn(reduceMotion: reduceMotion)) }
+        }
+        .padding(.vertical, 4)
+        .opacity(session.isActive ? 0.6 : 1)
+    }
+
+    private func detail(_ session: AgentSession) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if session.stats.firstPrompts.isEmpty {
+                Text("这个会话里没有你的提问。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(Array(session.stats.firstPrompts.enumerated()), id: \.offset) { _, prompt in
+                Label { Text(verbatim: prompt) } icon: { Image(systemName: "person.crop.circle") }
+                    .font(.caption)
+            }
+            if let last = session.stats.lastPrompt, session.stats.prompts > session.stats.firstPrompts.count {
+                Text("…最后一条：")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                Label { Text(verbatim: last) } icon: { Image(systemName: "person.crop.circle") }
+                    .font(.caption)
+            }
+            HStack(spacing: 12) {
+                if let started = session.stats.startedAt {
+                    Text("开始于 \(started.formatted(date: .abbreviated, time: .shortened))")
+                }
+                if let directory = session.stats.workingDirectory {
+                    Text(verbatim: directory).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer()
+                Button(String(localized: "在 Finder 中显示")) {
+                    let url = BookmarkDevRootAccess.realHome.appendingPathComponent(session.mainPath)
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
+                .buttonStyle(.borderless)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .textSelection(.enabled)
+        .padding(10)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.leading, 28)
+    }
+
+    // MARK: 底部
+
+    private var actionBar: some View {
+        HStack(spacing: 10) {
+            Text(effectiveSelection.isEmpty
+                 ? String(localized: "未选择会话")
+                 : String(localized: "已选择 \(effectiveSelection.count) 个 · \(FileInspection.formatBytes(selectedSize))"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .tidyNumeric(effectiveSelection.count)
+            Spacer()
+            if !effectiveSelection.isEmpty {
+                Button(String(localized: "全不选")) { selection.removeAll() }
+                    .buttonStyle(.borderless)
+            }
+            Button(String(localized: "重新检查")) { Task { await sessions.scan() } }
+                .disabled(sessions.isScanning || sessions.isCleaning || !overview.dev.hasHomeAccess)
+            Button(String(localized: "移到废纸篓…")) { confirming = true }
+                .buttonStyle(.borderedProminent)
+                .disabled(effectiveSelection.isEmpty || sessions.isCleaning || sessions.isScanning)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(.bar)
+    }
+
+    // MARK: 文案
+
+    static func subtitle(_ session: AgentSession) -> String {
+        if session.isActive {
+            return String(localized: "\(session.agent.displayName) · 正在进行，不能选")
+        }
+        let when = session.lastActiveAt.formatted(.relative(presentation: .named))
+        if let project = session.projectName {
+            return String(localized: "\(session.agent.displayName) · \(project) · 最后使用 \(when)")
+        }
+        return String(localized: "\(session.agent.displayName) · 最后使用 \(when)")
+    }
+
+    static func counts(_ stats: AgentSessionStats) -> String {
+        let tokens = stats.tokens.formatted(.number.notation(.compactName))
+        return String(localized: "提问 \(stats.prompts) · 回复 \(stats.replies) · \(tokens) tokens")
+    }
+
+    private func resultText(_ result: (moved: Int, freed: Int64, skipped: Int)) -> String {
+        var sentences = [String(localized: "已把 \(result.moved) 个会话（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。")]
+        if result.skipped > 0 {
+            sentences.append(String(localized: "\(result.skipped) 个没有移动：正在进行，或者在确认后发生了变化。"))
+        }
+        return LocalizedText.sentences(sentences)
+    }
+}

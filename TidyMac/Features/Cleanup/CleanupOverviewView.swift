@@ -12,7 +12,10 @@ struct CleanupOverviewView: View {
     private var dev: DevCleanupModel { overview.dev }
     private var devReclaimable: ReclaimableSummary { dev.report.reclaimable }
     private var downloadsReclaimable: ReclaimableSummary { model.cleanupReport.reclaimable }
-    private var reclaimable: ReclaimableSummary { devReclaimable + downloadsReclaimable }
+    private var reclaimable: ReclaimableSummary {
+        // AI 会话一律要你自己确认，算进「需要你确认」。
+        devReclaimable + downloadsReclaimable + ReclaimableSummary(review: overview.sessions?.report.totalSize ?? 0)
+    }
     /// 什么都还没授权：没有数字可算，不显示「0」免得误会。
     private var nothingAuthorized: Bool { !dev.hasHomeAccess && dev.grantedRoots.isEmpty && model.grant == nil }
     private var busy: Bool { overview.isChecking || dev.isScanning || model.isScanningCleanup }
@@ -151,6 +154,10 @@ struct CleanupOverviewView: View {
                 if devReclaimable.advisory > 0 {
                     sourceRow(title: String(localized: "模拟器与测试设备（按建议处理）"), symbol: "iphone",
                               size: devReclaimable.advisory, scope: .developer)
+                }
+                if let sessions = overview.sessions, sessions.report.totalSize > 0 {
+                    sourceRow(title: String(localized: "AI 会话记录（由你确认）"), symbol: "bubble.left.and.text.bubble.right",
+                              size: sessions.report.totalSize, scope: .aiSessions)
                 }
                 downloadsRow
                 if !dev.hasHomeAccess && dev.grantedRoots.isEmpty {

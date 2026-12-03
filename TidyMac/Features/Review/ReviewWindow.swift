@@ -278,7 +278,7 @@ struct ReviewWindow: View {
                     }
                 }
                 Section("清理") {
-                    ForEach([CleanupWindow.CleanupScope.overview, .downloads, .developer], id: \.self) { scope in
+                    ForEach(CleanupWindow.CleanupScope.allCases, id: \.self) { scope in
                         TidySidebarRow(
                             title: CleanupWindow.title(for: scope),
                             systemImage: CleanupWindow.symbol(for: scope),
