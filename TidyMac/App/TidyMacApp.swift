@@ -97,6 +97,10 @@ struct TidyMacApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: .tidymacOpenReviewWindow)) { _ in
                     openWindowFromNotification()
                 }
+                .onReceive(NotificationCenter.default.publisher(for: .tidymacOpenCleanup)) { _ in
+                    openWindow(id: WindowID.cleanup)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
                 .onReceive(NotificationCenter.default.publisher(for: .tidymacOpenWhereabouts)) { _ in
                     openWindow(id: WindowID.whereabouts)
                     NSApp.activate(ignoringOtherApps: true)
@@ -205,6 +209,7 @@ struct TidyMacApp: App {
 
 extension Notification.Name {
     static let tidymacOpenReviewWindow = Notification.Name("TidyMac.openReviewWindow")
+    static let tidymacOpenCleanup = Notification.Name("TidyMac.openCleanup")
     static let tidymacAppBecameActive = Notification.Name("TidyMac.appBecameActive")
 }
 
@@ -255,6 +260,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--open-review") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 NotificationCenter.default.post(name: .tidymacOpenReviewWindow, object: nil)
+            }
+        }
+        if CommandLine.arguments.contains("--open-cleanup") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                NotificationCenter.default.post(name: .tidymacOpenCleanup, object: nil)
             }
         }
     }
