@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// 清理里的「Git 工作树」：列出来由你勾选，删除交给终端里的 git（只删已合并、没改动的）。
+/// 清理里的「Git 工作树」：列出来由你勾选，删除交给终端里的 git（只删已进主分支、没改动的；
+/// 你另外打开开关时，没进主分支但已推送到远程的也删）。
 struct WorktreesView: View {
     @Environment(WorktreesModel.self) private var model
     @Environment(CleanupOverviewModel.self) private var overview
@@ -9,6 +10,8 @@ struct WorktreesView: View {
     @State private var confirming = false
     @State private var note: String?
     @State private var rescanOnActivate = false
+    /// 没进主分支、但已推送到远程的也清理。默认关。
+    @State private var includePushed = false
 
     /// 一天内还在改的不默认勾选。
     static let recentWindow: TimeInterval = 86_400
@@ -34,10 +37,17 @@ struct WorktreesView: View {
                     Section {
                         ForEach(model.worktrees) { row($0) }
                     } header: {
-                        Text("删除时在「终端」里由 git 逐个核对：没有未提交的改动、已经合并进主分支，才会移除工作树并删除分支；不满足的会跳过并说明原因。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("删除时在「终端」里由 git 逐个核对：没有未提交的改动、已经进了主分支（包括 squash 合并），才会移除工作树并删除分支；不满足的会跳过并说明原因。")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Toggle(isOn: $includePushed) {
+                                Text("没进主分支、但已推送到远程的也清理（远程分支保留）")
+                                    .font(.caption)
+                            }
+                            .toggleStyle(.checkbox)
+                        }
                     }
                 }
                 .listStyle(.inset)
@@ -78,7 +88,9 @@ struct WorktreesView: View {
             Button(String(localized: "在终端中运行")) { run() }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
-            Text("git 会逐个核对：有没提交的改动、或者还没合并进主分支的，一律跳过。通过核对的工作树会被移除（不经过废纸篓），分支用 git branch -d 删除。")
+            Text(includePushed
+                 ? String(localized: "git 会逐个核对：有没提交的改动、或者有还没推送的提交的，一律跳过。已进主分支的、以及提交都在远程分支上的，工作树会被移除（不经过废纸篓），本地分支也删掉；远程分支不动。")
+                 : String(localized: "git 会逐个核对：有没提交的改动、或者还没进主分支的，一律跳过。通过核对的工作树会被移除（不经过废纸篓），本地分支也删掉。"))
         }
     }
 
@@ -99,6 +111,12 @@ struct WorktreesView: View {
                             .font(.caption.monospaced())
                             .padding(.horizontal, 6).padding(.vertical, 1)
                             .background(.quaternary, in: Capsule())
+                    }
+                    if worktree.isPushed {
+                        Label(String(localized: "已推送"), systemImage: "icloud.and.arrow.up")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .help(String(localized: "本地分支和远程的同名分支一致"))
                     }
                 }
                 Text(Self.detail(worktree))
@@ -130,7 +148,7 @@ struct WorktreesView: View {
     }
 
     private func run() {
-        switch TerminalLauncher.runWorktreeCleanup(effective) {
+        switch TerminalLauncher.runWorktreeCleanup(effective, includePushed: includePushed) {
         case .ranInTerminal:
             note = String(localized: "已在「终端」中运行。命令结束后回到 Tidy Mac，会自动重新检查。")
             rescanOnActivate = true

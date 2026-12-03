@@ -120,6 +120,101 @@ struct WorktreeTests {
         #expect(!branches.contains("merged"))
         #expect(branches.contains("dirty") && branches.contains("ahead"))
     }
+    private static let testMessages = WorktreeCleanupScript.Messages(
+        removed: "REMOVED", dirty: "DIRTY", unmerged: "UNMERGED", failed: "FAILED", pruned: "P", done: "DONE",
+        removedPushed: "REMOVED_PUSHED", unpushed: "UNPUSHED", fetching: "FETCHING", offline: "OFFLINE")
+
+    /// 带远程的仓库：squash 合并的、没合并但推送了的、没合并也没推送的。
+    private func remoteSetup(_ dir: TestDirectory) throws -> (repo: URL, trees: [Worktree], real: (String) -> String) {
+        let repo = dir.root.appendingPathComponent("repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        let setup = try shell("""
+        git init -q --bare ../origin.git && git init -q -b main && git remote add origin ../origin.git &&
+        echo a > a.txt && git add . && git commit -qm one && git push -q origin main &&
+        git worktree add -q -b squashed ../wt-squashed && (cd ../wt-squashed && echo s > s.txt && git add . && git commit -qm s1 &&
+          echo s2 >> s.txt && git commit -qam s2 && git push -q origin squashed) &&
+        git merge -q --squash squashed && git commit -qm 'squash' && git push -q origin main &&
+        git worktree add -q -b pushed ../wt-pushed && (cd ../wt-pushed && echo p > p.txt && git add . && git commit -qm p && git push -q origin pushed) &&
+        git worktree add -q -b local ../wt-local && (cd ../wt-local && echo l > l.txt && git add . && git commit -qm l) &&
+        git worktree add -q -b later ../wt-later && (cd ../wt-later && echo x > x.txt && git add . && git commit -qm x && git push -q origin later &&
+          echo y > y.txt && git add . && git commit -qm y)
+        """, in: repo)
+        #expect(setup.status == 0, "\(setup.output)")
+        let real = { (name: String) in dir.root.appendingPathComponent(name).resolvingSymlinksInPath().path }
+        let trees = ["squashed", "pushed", "local", "later"].map { (name: String) -> Worktree in
+            Worktree(repository: repo.resolvingSymlinksInPath().path, path: real("wt-" + name), branch: name,
+                     isLocked: false, isMissing: false, size: 1, lastModified: .now)
+        }
+        return (repo, trees, real)
+    }
+
+    @Test("squash 合并的认得出：移除并删分支；没合并的默认照旧跳过")
+    func squashMergedIsRemoved() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (repo, trees, real) = try remoteSetup(dir)
+        let script = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make(trees, messages: Self.testMessages).write(to: script, atomically: true, encoding: .utf8)
+        let result = try shell("bash '\(script.path)'", in: dir.root)
+        #expect(result.output.contains("FETCHING"))
+        #expect(!result.output.contains("OFFLINE"), "\(result.output)")
+        #expect(result.output.contains("wt-squashed: REMOVED"), "\(result.output)")
+        #expect(result.output.contains("wt-pushed: UNMERGED"))
+        #expect(result.output.contains("wt-local: UNMERGED"))
+        #expect(!FileManager.default.fileExists(atPath: real("wt-squashed")))
+        #expect(FileManager.default.fileExists(atPath: real("wt-pushed") + "/p.txt"))
+        let branches = try shell("git branch --format='%(refname:short)'", in: repo).output.split(separator: "\n").map(String.init)
+        #expect(!branches.contains("squashed"))
+        #expect(branches.contains("pushed") && branches.contains("local"))
+    }
+
+    @Test("打开「已推送的也清理」：提交都在远程上的移除、删本地分支、远程分支保留；有没推送提交的跳过")
+    func pushedIsRemovedWhenOptedIn() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (repo, trees, real) = try remoteSetup(dir)
+        let script = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make(trees, includePushed: true, messages: Self.testMessages)
+            .write(to: script, atomically: true, encoding: .utf8)
+        let result = try shell("bash '\(script.path)'", in: dir.root)
+        #expect(result.output.contains("wt-squashed: REMOVED"), "\(result.output)")
+        #expect(result.output.contains("wt-pushed: REMOVED_PUSHED"))
+        #expect(result.output.contains("wt-local: UNPUSHED"))
+        #expect(result.output.contains("wt-later: UNPUSHED"))
+        #expect(!FileManager.default.fileExists(atPath: real("wt-pushed")))
+        #expect(FileManager.default.fileExists(atPath: real("wt-local") + "/l.txt"))
+        #expect(FileManager.default.fileExists(atPath: real("wt-later") + "/y.txt"))
+        let branches = try shell("git branch --format='%(refname:short)'", in: repo).output.split(separator: "\n").map(String.init)
+        #expect(!branches.contains("pushed"))
+        #expect(branches.contains("local") && branches.contains("later"))
+        let remote = try shell("git ls-remote --heads origin", in: repo).output
+        #expect(remote.contains("refs/heads/pushed"))
+    }
+
+    @Test("连不上远程：说一声，照样用本地记录核对")
+    func offlineFallsBack() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (repo, trees, _) = try remoteSetup(dir)
+        try shell("git remote set-url origin ../nowhere.git", in: repo)
+        let script = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make(trees, includePushed: true, messages: Self.testMessages)
+            .write(to: script, atomically: true, encoding: .utf8)
+        let result = try shell("bash '\(script.path)'", in: dir.root)
+        #expect(result.output.contains("repo: OFFLINE"), "\(result.output)")
+        #expect(result.output.contains("wt-pushed: REMOVED_PUSHED"))
+        #expect(result.output.contains("wt-local: UNPUSHED"))
+    }
+
+    @Test("已推送的提示：本地分支和 origin 同名分支一致（单独的引用文件或 packed-refs）")
+    func pushedHint() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (repo, _, _) = try remoteSetup(dir)
+        #expect(WorktreeScanner.isPushed(branch: "pushed", repository: repo))
+        #expect(!WorktreeScanner.isPushed(branch: "local", repository: repo))
+        #expect(!WorktreeScanner.isPushed(branch: "later", repository: repo))
+        #expect(!WorktreeScanner.isPushed(branch: nil, repository: repo))
+        try shell("git pack-refs --all", in: repo)
+        #expect(WorktreeScanner.isPushed(branch: "pushed", repository: repo))
+        #expect(!WorktreeScanner.isPushed(branch: "local", repository: repo))
+    }
 }
 
 @Suite("临时文件：查找与清理")

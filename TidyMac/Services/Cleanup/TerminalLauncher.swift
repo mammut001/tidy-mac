@@ -79,6 +79,7 @@ enum TerminalLauncher {
     @MainActor
     static func runWorktreeCleanup(
         _ worktrees: [Worktree],
+        includePushed: Bool = false,
         execute: @MainActor (String) -> Bool = executeAppleScript,
         fallback: @MainActor (String) -> Void = copyAndOpenTerminal
     ) -> Outcome {
@@ -86,7 +87,7 @@ enum TerminalLauncher {
         let url = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("tidymac-worktrees-\(UUID().uuidString).sh")
         do {
-            try WorktreeCleanupScript.make(worktrees).write(to: url, atomically: true, encoding: .utf8)
+            try WorktreeCleanupScript.make(worktrees, includePushed: includePushed).write(to: url, atomically: true, encoding: .utf8)
         } catch {
             return .refused
         }

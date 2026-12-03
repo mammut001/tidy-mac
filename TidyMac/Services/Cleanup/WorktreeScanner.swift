@@ -5,10 +5,14 @@ import Foundation
 // 规矩（见 WorktreeTests）：
 // 1. 只从仓库自己的登记（.git/worktrees/<名字>/gitdir）找工作树，不靠猜文件夹名。
 // 2. Tidy Mac 不直接删工作树：删除交给 git，在「终端」里运行。脚本对每个工作树先核对
-//    ——没有未提交的改动、当前提交已经合并进主分支——都满足才 `git worktree remove`，
+//    ——没有未提交的改动、当前提交已经进了主分支——都满足才 `git worktree remove`，
 //    （没被 git 管的依赖、构建产物：.venv、node_modules、dist、build… 不算改动，会随工作树一起删；
 //     除此之外任何改动、任何别的未跟踪文件都算，跳过）
-//    再用 `git branch -d`（没合并的分支 git 会拒绝）删分支。不满足的跳过并说明原因。
+//    「进了主分支」：普通合并（是主分支的祖先），或 squash 合并（把它合进主分支，主分支一点不变）。
+//    普通合并的分支用 `git branch -d` 删；squash 合并的分支 git 认不出，确认分支就停在这个提交上才 `-D`。
+//    你另外选了「已推送的也清理」时：没进主分支、但提交都在远程分支上的，也移除工作树并删本地分支
+//    （远程分支不动）；有还没推送的提交的，跳过。不满足的跳过并说明原因。
+//    开始前先 `git fetch --prune origin`，连不上就用本地已有的远程记录。
 // 3. 锁住的工作树（git worktree lock）不能选；一天内还在改的不默认勾选。
 // 4. 工作树文件夹已经不在的登记，用 `git worktree prune` 清掉。
 
@@ -25,6 +29,8 @@ struct Worktree: Identifiable, Sendable, Equatable {
     let isMissing: Bool
     let size: Int64
     let lastModified: Date
+    /// 本地分支和 origin 上的同名分支停在同一个提交（只是提示；真正的核对在终端里做）。
+    var isPushed: Bool = false
 
     var name: String { (path as NSString).lastPathComponent }
     var repositoryName: String { (repository as NSString).lastPathComponent }
@@ -65,6 +71,27 @@ struct WorktreeScanner: Sendable {
         return found
     }
 
+    /// 读一个引用指向的提交：先看单独的引用文件，再看 packed-refs。
+    static func resolve(_ ref: String, gitDir: URL) -> String? {
+        if let loose = try? String(contentsOf: gitDir.appendingPathComponent(ref), encoding: .utf8) {
+            let sha = loose.trimmingCharacters(in: .whitespacesAndNewlines)
+            return sha.isEmpty || sha.hasPrefix("ref:") ? nil : sha
+        }
+        guard let packed = try? String(contentsOf: gitDir.appendingPathComponent("packed-refs"), encoding: .utf8) else { return nil }
+        for line in packed.split(separator: "\n") where line.hasSuffix(" " + ref) {
+            return String(line.prefix { $0 != " " })
+        }
+        return nil
+    }
+
+    /// 本地分支是否和 origin 上的同名分支一致。
+    static func isPushed(branch: String?, repository: URL) -> Bool {
+        guard let branch else { return false }
+        let gitDir = repository.appendingPathComponent(".git", isDirectory: true)
+        guard let local = resolve("refs/heads/" + branch, gitDir: gitDir) else { return false }
+        return resolve("refs/remotes/origin/" + branch, gitDir: gitDir) == local
+    }
+
     /// 一个仓库登记的工作树。
     func worktrees(of repository: URL) -> [(path: String, branch: String?, locked: Bool)] {
         let admin = repository.appendingPathComponent(".git/worktrees", isDirectory: true)
@@ -103,7 +130,8 @@ struct WorktreeScanner: Sendable {
             box.set(index, Worktree(
                 repository: item.repo, path: item.path, branch: item.branch, isLocked: item.locked,
                 isMissing: !exists, size: exists ? sizer(url) : 0,
-                lastModified: exists ? DevCacheScanner.latestModification(of: url) : .distantPast))
+                lastModified: exists ? DevCacheScanner.latestModification(of: url) : .distantPast,
+                isPushed: Self.isPushed(branch: item.branch, repository: URL(fileURLWithPath: item.repo, isDirectory: true))))
         }
         return box.values.compactMap { $0 }.sorted { $0.size > $1.size }
     }
@@ -126,6 +154,10 @@ enum WorktreeCleanupScript {
         var failed: String
         var pruned: String
         var done: String
+        var removedPushed = ""
+        var unpushed = ""
+        var fetching = ""
+        var offline = ""
 
         static var localized: Messages {
             Messages(
@@ -134,7 +166,11 @@ enum WorktreeCleanupScript {
                 unmerged: String(localized: "跳过：还没合并进主分支"),
                 failed: String(localized: "没能移除"),
                 pruned: String(localized: "已清掉不存在的工作树登记"),
-                done: String(localized: "完成。回到 Tidy Mac 会自动重新检查。")
+                done: String(localized: "完成。回到 Tidy Mac 会自动重新检查。"),
+                removedPushed: String(localized: "已移除（还没进主分支，改动留在远程分支上）"),
+                unpushed: String(localized: "跳过：有还没推送到远程的提交"),
+                fetching: String(localized: "正在从远程更新分支信息…"),
+                offline: String(localized: "连不上远程，用本地已有的记录核对")
             )
         }
     }
@@ -155,16 +191,26 @@ enum WorktreeCleanupScript {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    static func make(_ worktrees: [Worktree], messages: Messages = .localized) -> String {
+    static func make(_ worktrees: [Worktree], includePushed: Bool = false, messages: Messages = .localized) -> String {
         var lines = [
             "#!/bin/bash",
             "set -u",
             "export GIT_TERMINAL_PROMPT=0",
+            // 不让 ssh 卡在问密码、问主机指纹上。
+            "export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=10'",
+            "INCLUDE_PUSHED=\(includePushed ? 1 : 0)",
             // 提示文字放进变量，翻译里的引号、$ 不会被 shell 解释。
             "M_REMOVED=\(quote(messages.removed))",
             "M_DIRTY=\(quote(messages.dirty))",
             "M_UNMERGED=\(quote(messages.unmerged))",
             "M_FAILED=\(quote(messages.failed))",
+            "M_REMOVED_PUSHED=\(quote(messages.removedPushed))",
+            "M_UNPUSHED=\(quote(messages.unpushed))",
+            "M_OFFLINE=\(quote(messages.offline))",
+            "tidy_fetch() {",
+            "  git -C \"$1\" remote get-url origin >/dev/null 2>&1 || return 0",
+            "  git -C \"$1\" fetch --quiet --prune origin >/dev/null 2>&1 || echo \"– $(basename \"$1\"): $M_OFFLINE\"",
+            "}",
             "REGENERABLE=\(quote(regenerablePattern))",
             "tidy_clean() {",
             "  local repo=\"$1\" wt=\"$2\" branch=\"$3\"",
@@ -173,17 +219,35 @@ enum WorktreeCleanupScript {
             "  if [ -n \"$(printf '%s\\n' \"$status\" | grep -vE \"$REGENERABLE\" | grep -v '^$')\" ]; then echo \"– $wt: $M_DIRTY\"; return; fi",
             "  local force=\"\"; if [ -n \"$status\" ]; then force=\"--force\"; fi",
             "  local head; head=$(git -C \"$wt\" rev-parse HEAD 2>/dev/null) || { echo \"– $wt: $M_FAILED\"; return; }",
-            "  local merged=no",
+            "  local merged=no base tree",
             "  for base in $(git -C \"$repo\" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) origin/main origin/master main master; do",
-            "    if git -C \"$repo\" rev-parse --verify --quiet \"$base\" >/dev/null && git -C \"$repo\" merge-base --is-ancestor \"$head\" \"$base\"; then merged=yes; break; fi",
+            "    git -C \"$repo\" rev-parse --verify --quiet \"$base\" >/dev/null || continue",
+            "    if git -C \"$repo\" merge-base --is-ancestor \"$head\" \"$base\"; then merged=yes; break; fi",
+            // squash 合并：把它合进主分支，主分支的内容一点不变。
+            "    if tree=$(git -C \"$repo\" merge-tree --write-tree \"$base\" \"$head\" 2>/dev/null) && [ \"$(printf '%s\\n' \"$tree\" | head -n1)\" = \"$(git -C \"$repo\" rev-parse \"$base^{tree}\")\" ]; then merged=squash; break; fi",
             "  done",
-            "  if [ \"$merged\" != yes ]; then echo \"– $wt: $M_UNMERGED\"; return; fi",
+            "  if [ \"$merged\" = no ]; then",
+            "    if [ \"$INCLUDE_PUSHED\" != 1 ]; then echo \"– $wt: $M_UNMERGED\"; return; fi",
+            // 提交都在某个远程分支上：删本地的不会丢东西。
+            "    if [ -z \"$(git -C \"$repo\" branch -r --contains \"$head\" 2>/dev/null)\" ]; then echo \"– $wt: $M_UNPUSHED\"; return; fi",
+            "    merged=pushed",
+            "  fi",
             "  if git -C \"$repo\" worktree remove $force \"$wt\"; then",
-            "    echo \"✓ $wt: $M_REMOVED\"",
-            "    if [ -n \"$branch\" ]; then git -C \"$repo\" branch -d \"$branch\" >/dev/null 2>&1; fi",
+            "    if [ \"$merged\" = pushed ]; then echo \"✓ $wt: $M_REMOVED_PUSHED\"; else echo \"✓ $wt: $M_REMOVED\"; fi",
+            "    if [ -n \"$branch\" ]; then",
+            "      if [ \"$merged\" = yes ]; then git -C \"$repo\" branch -d \"$branch\" >/dev/null 2>&1",
+            // 分支就停在核对过的提交上，才强制删（git 认不出 squash 合并）。
+            "      elif [ \"$(git -C \"$repo\" rev-parse --verify --quiet \"refs/heads/$branch\")\" = \"$head\" ]; then git -C \"$repo\" branch -D \"$branch\" >/dev/null 2>&1; fi",
+            "    fi",
             "  else echo \"– $wt: $M_FAILED\"; fi",
             "}",
         ]
+        var fetchRepos: [String] = []
+        for worktree in worktrees where !worktree.isLocked && !worktree.isMissing && !fetchRepos.contains(worktree.repository) {
+            fetchRepos.append(worktree.repository)
+        }
+        if !fetchRepos.isEmpty { lines.append("echo \(quote(messages.fetching))") }
+        for repo in fetchRepos { lines.append("tidy_fetch \(quote(repo))") }
         var pruneRepos: [String] = []
         for worktree in worktrees where !worktree.isLocked {
             if worktree.isMissing {

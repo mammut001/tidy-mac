@@ -4891,42 +4891,82 @@
         }
       }
     },
-    "git 会逐个核对：有没提交的改动、或者还没合并进主分支的，一律跳过。通过核对的工作树会被移除（不经过废纸篓），分支用 git branch -d 删除。": {
+    "git 会逐个核对：有没提交的改动、或者有还没推送的提交的，一律跳过。已进主分支的、以及提交都在远程分支上的，工作树会被移除（不经过废纸篓），本地分支也删掉；远程分支不动。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "git checks each one: anything with uncommitted changes or not yet merged into the main branch is skipped. Worktrees that pass are removed (not via the Trash), and their branches are deleted with git branch -d."
+            "value": "git checks each one: anything with uncommitted changes or commits not yet pushed is skipped. Worktrees already in the main branch, or whose commits are all on a remote branch, are removed (not via the Trash) along with their local branches. Remote branches are left alone."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "git vérifie chacun : tout ce qui a des modifications non validées ou n'est pas encore fusionné dans la branche principale est ignoré. Les worktrees validés sont supprimés (sans passer par la Corbeille) et leurs branches supprimées avec git branch -d."
+            "value": "git vérifie chacun : tout ce qui a des modifications non validées ou des commits pas encore poussés est ignoré. Les worktrees déjà dans la branche principale, ou dont tous les commits sont sur une branche distante, sont supprimés (sans passer par la Corbeille) avec leur branche locale. Les branches distantes ne sont pas touchées."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "git हर एक की जाँच करता है: जिनमें बिना कमिट किए बदलाव हैं या जो अभी मुख्य ब्रांच में मर्ज नहीं हुए, वे छोड़ दिए जाते हैं। जाँच में पास वर्कट्री हटा दिए जाते हैं (ट्रैश से होकर नहीं), और उनकी ब्रांच git branch -d से हटाई जाती है।"
+            "value": "git हर एक की जाँच करता है: जिनमें बिना कमिट किए बदलाव या बिना पुश किए कमिट हैं, वे छोड़ दिए जाते हैं। जो मुख्य ब्रांच में आ चुके हैं, या जिनके सारे कमिट रिमोट ब्रांच पर हैं, उनके वर्कट्री हटा दिए जाते हैं (ट्रैश से होकर नहीं) और लोकल ब्रांच भी। रिमोट ब्रांच को छुआ नहीं जाता।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "git が 1 つずつ確認します。コミットしていない変更があるもの、メインブランチにまだマージされていないものはすべてスキップします。確認を通ったワークツリーは削除され（ゴミ箱は経由しません）、ブランチは git branch -d で削除されます。"
+            "value": "git が 1 つずつ確認します。コミットしていない変更や、まだプッシュしていないコミットがあるものはすべてスキップします。メインブランチに入っているもの、またはコミットがすべてリモートブランチにあるものは、ワークツリーを削除し（ゴミ箱は経由しません）、ローカルブランチも削除します。リモートブランチはそのままです。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "git이 하나씩 확인합니다. 커밋하지 않은 변경이 있거나 아직 메인 브랜치에 병합되지 않은 것은 모두 건너뜁니다. 확인을 통과한 워크트리는 삭제되며(휴지통을 거치지 않음), 브랜치는 git branch -d로 삭제됩니다."
+            "value": "git이 하나씩 확인합니다. 커밋하지 않은 변경이나 아직 푸시하지 않은 커밋이 있는 것은 모두 건너뜁니다. 이미 메인 브랜치에 들어갔거나 커밋이 모두 원격 브랜치에 있는 워크트리는 삭제되며(휴지통을 거치지 않음) 로컬 브랜치도 삭제됩니다. 원격 브랜치는 그대로 둡니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "git 会逐个核对：有没提交的改动、或者还没合并进主分支的，一律跳过。通过核对的工作树会被移除（不经过废纸篓），分支用 git branch -d 删除。"
+            "value": "git 会逐个核对：有没提交的改动、或者有还没推送的提交的，一律跳过。已进主分支的、以及提交都在远程分支上的，工作树会被移除（不经过废纸篓），本地分支也删掉；远程分支不动。"
+          }
+        }
+      }
+    },
+    "git 会逐个核对：有没提交的改动、或者还没进主分支的，一律跳过。通过核对的工作树会被移除（不经过废纸篓），本地分支也删掉。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git checks each one: anything with uncommitted changes or not yet in the main branch is skipped. Worktrees that pass are removed (not via the Trash), along with their local branches."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git vérifie chacun : tout ce qui a des modifications non validées ou n'est pas encore dans la branche principale est ignoré. Les worktrees validés sont supprimés (sans passer par la Corbeille), avec leur branche locale."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git हर एक की जाँच करता है: जिनमें बिना कमिट किए बदलाव हैं या जो अभी मुख्य ब्रांच में नहीं आए, वे छोड़ दिए जाते हैं। जाँच में पास वर्कट्री हटा दिए जाते हैं (ट्रैश से होकर नहीं), लोकल ब्रांच के साथ।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git が 1 つずつ確認します。コミットしていない変更があるもの、まだメインブランチに入っていないものはすべてスキップします。確認を通ったワークツリーは削除され（ゴミ箱は経由しません）、ローカルブランチも削除されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git이 하나씩 확인합니다. 커밋하지 않은 변경이 있거나 아직 메인 브랜치에 들어가지 않은 것은 모두 건너뜁니다. 확인을 통과한 워크트리는 삭제되며(휴지통을 거치지 않음) 로컬 브랜치도 삭제됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git 会逐个核对：有没提交的改动、或者还没进主分支的，一律跳过。通过核对的工作树会被移除（不经过废纸篓），本地分支也删掉。"
           }
         }
       }
@@ -9433,42 +9473,42 @@
         }
       }
     },
-    "删除时在「终端」里由 git 逐个核对：没有未提交的改动、已经合并进主分支，才会移除工作树并删除分支；不满足的会跳过并说明原因。": {
+    "删除时在「终端」里由 git 逐个核对：没有未提交的改动、已经进了主分支（包括 squash 合并），才会移除工作树并删除分支；不满足的会跳过并说明原因。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When cleaning, git checks each one in Terminal: only worktrees with no uncommitted changes that are merged into the main branch are removed, along with their branches. Others are skipped with the reason shown."
+            "value": "When cleaning, git checks each one in Terminal: only worktrees with no uncommitted changes that are already in the main branch (squash merges included) are removed, along with their branches. Others are skipped with the reason shown."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Au nettoyage, git vérifie chacun dans Terminal : seuls les worktrees sans modification non validée et fusionnés dans la branche principale sont supprimés, avec leur branche. Les autres sont ignorés, avec la raison affichée."
+            "value": "Au nettoyage, git vérifie chacun dans Terminal : seuls les worktrees sans modification non validée et déjà dans la branche principale (fusions squash comprises) sont supprimés, avec leur branche. Les autres sont ignorés, avec la raison affichée."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "साफ़ करते समय टर्मिनल में git हर एक की जाँच करता है: सिर्फ़ वे वर्कट्री जिनमें बिना कमिट किए बदलाव नहीं हैं और जो मुख्य ब्रांच में मर्ज हो चुके हैं, अपनी ब्रांच के साथ हटते हैं। बाक़ी कारण बताकर छोड़ दिए जाते हैं।"
+            "value": "साफ़ करते समय टर्मिनल में git हर एक की जाँच करता है: सिर्फ़ वे वर्कट्री जिनमें बिना कमिट किए बदलाव नहीं हैं और जो मुख्य ब्रांच में आ चुके हैं (squash मर्ज समेत), अपनी ब्रांच के साथ हटते हैं। बाक़ी कारण बताकर छोड़ दिए जाते हैं।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "削除するときはターミナルで git が 1 つずつ確認します。コミットしていない変更がなく、メインブランチにマージ済みのものだけワークツリーとブランチを削除し、そうでないものは理由を表示してスキップします。"
+            "value": "削除するときはターミナルで git が 1 つずつ確認します。コミットしていない変更がなく、すでにメインブランチに入っているもの（squash マージを含む）だけワークツリーとブランチを削除し、そうでないものは理由を表示してスキップします。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리할 때 터미널에서 git이 하나씩 확인합니다. 커밋하지 않은 변경이 없고 메인 브랜치에 병합된 것만 워크트리와 브랜치를 삭제하고, 나머지는 이유를 보여 주며 건너뜁니다."
+            "value": "정리할 때 터미널에서 git이 하나씩 확인합니다. 커밋하지 않은 변경이 없고 이미 메인 브랜치에 들어간 것(squash 병합 포함)만 워크트리와 브랜치를 삭제하고, 나머지는 이유를 보여 주며 건너뜁니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "删除时在「终端」里由 git 逐个核对：没有未提交的改动、已经合并进主分支，才会移除工作树并删除分支；不满足的会跳过并说明原因。"
+            "value": "删除时在「终端」里由 git 逐个核对：没有未提交的改动、已经进了主分支（包括 squash 合并），才会移除工作树并删除分支；不满足的会跳过并说明原因。"
           }
         }
       }
@@ -15046,6 +15086,46 @@
         }
       }
     },
+    "已推送": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pushed"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poussé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पुश हो चुका"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プッシュ済み"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "푸시됨"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已推送"
+          }
+        }
+      }
+    },
     "已暂停": {
       "comment": "menu bar badge (short)",
       "localizations": {
@@ -15607,6 +15687,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "已移除目录授权。文件没有移动或删除。"
+          }
+        }
+      }
+    },
+    "已移除（还没进主分支，改动留在远程分支上）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "removed (not in the main branch yet; the changes stay on the remote branch)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "supprimé (pas encore dans la branche principale ; les modifications restent sur la branche distante)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हटाया गया (अभी मुख्य ब्रांच में नहीं; बदलाव रिमोट ब्रांच पर बने हैं)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除しました（まだメインブランチには入っていません。変更はリモートブランチに残っています）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제됨(아직 메인 브랜치에 없음, 변경 사항은 원격 브랜치에 남아 있음)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已移除（还没进主分支，改动留在远程分支上）"
           }
         }
       }
@@ -24427,6 +24547,46 @@
         }
       }
     },
+    "本地分支和远程的同名分支一致": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The local branch matches the remote branch of the same name"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La branche locale correspond à la branche distante du même nom"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "लोकल ब्रांच उसी नाम की रिमोट ब्रांच से मेल खाती है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルブランチは同名のリモートブランチと一致しています"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로컬 브랜치가 같은 이름의 원격 브랜치와 같습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地分支和远程的同名分支一致"
+          }
+        }
+      }
+    },
     "本地模型可用": {
       "localizations": {
         "en": {
@@ -25504,6 +25664,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "模拟器设备与运行时"
+          }
+        }
+      }
+    },
+    "正在从远程更新分支信息…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updating branch information from the remote…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mise à jour des branches depuis le dépôt distant…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "रिमोट से ब्रांच की जानकारी अपडेट हो रही है…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リモートからブランチ情報を更新しています…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "원격에서 브랜치 정보를 업데이트하는 중…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在从远程更新分支信息…"
           }
         }
       }
@@ -27466,6 +27666,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "没能移除"
+          }
+        }
+      }
+    },
+    "没进主分支、但已推送到远程的也清理（远程分支保留）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also clean up worktrees not in the main branch but already pushed (remote branches are kept)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettoyer aussi ceux absents de la branche principale mais déjà poussés (les branches distantes sont conservées)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जो मुख्य ब्रांच में नहीं पर पुश हो चुके हैं, उन्हें भी साफ़ करें (रिमोट ब्रांच रहेंगी)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メインブランチに入っていなくても、プッシュ済みなら整理する（リモートブランチは残します）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메인 브랜치에 없어도 이미 푸시한 것은 정리(원격 브랜치는 유지)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没进主分支、但已推送到远程的也清理（远程分支保留）"
           }
         }
       }
@@ -33017,6 +33257,46 @@
         }
       }
     },
+    "跳过：有还没推送到远程的提交": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "skipped: has commits not pushed to the remote"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ignoré : commits pas encore poussés"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा: ऐसे कमिट हैं जो रिमोट पर पुश नहीं हुए"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：リモートにプッシュしていないコミットがあります"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: 원격에 푸시하지 않은 커밋 있음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：有还没推送到远程的提交"
+          }
+        }
+      }
+    },
     "跳过：还没合并进主分支": {
       "localizations": {
         "en": {
@@ -34301,6 +34581,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "这项记录当前无法恢复。"
+          }
+        }
+      }
+    },
+    "连不上远程，用本地已有的记录核对": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "couldn't reach the remote; checking against the local records"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dépôt distant injoignable ; vérification avec les données locales"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "रिमोट से जुड़ नहीं सके; लोकल रिकॉर्ड से जाँच रहे हैं"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リモートに接続できないため、ローカルの記録で確認します"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "원격에 연결할 수 없어 로컬 기록으로 확인합니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连不上远程，用本地已有的记录核对"
           }
         }
       }
