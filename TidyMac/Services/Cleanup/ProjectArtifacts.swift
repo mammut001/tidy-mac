@@ -29,6 +29,11 @@ struct ProjectArtifact: Identifiable, Sendable, Equatable {
     let isPreselected: Bool
 
     var projectName: String { (project as NSString).lastPathComponent }
+
+    /// 「~/Documents/GitHub/app」：个人文件夹里的路径用 ~ 开头，好读。
+    static func tildePath(_ path: String, home: String = BookmarkDevRootAccess.realHome.path) -> String {
+        path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+    }
     /// 相对项目的路径（「src-tauri/target」）。
     var relativePath: String {
         path.hasPrefix(project + "/") ? String(path.dropFirst(project.count + 1)) : (path as NSString).lastPathComponent

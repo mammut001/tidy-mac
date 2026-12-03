@@ -317,6 +317,59 @@ struct SnapshotTests {
                name: "cleanup-ai-sessions", width: 1_100, height: 760)
     }
 
+    @Test("清理：模拟器、项目构建产物")
+    func cleanupSimulatorsAndArtifacts() async throws {
+        let home = try TestDirectory(name: "snapshot-sim-\(UUID().uuidString)")
+        defer { home.cleanup() }
+        let now = Date()
+        func device(_ base: String, _ index: Int, name: String, state: Int = 1, daysAgo: Double?, bytes: Int) throws {
+            let udid = String(format: "%08X-AAAA-BBBB-CCCC-DDDDDDDDDDDD", index)
+            let folder = home.root.appendingPathComponent(base + "/" + udid)
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent("data"), withIntermediateDirectories: true)
+            try Data(count: bytes).write(to: folder.appendingPathComponent("data/blob"))
+            var info: [String: Any] = ["name": name, "runtime": "com.apple.CoreSimulator.SimRuntime.iOS-27-0", "state": state]
+            if let daysAgo { info["lastUsedAt"] = now.addingTimeInterval(-daysAgo * 86_400) }
+            try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)
+                .write(to: folder.appendingPathComponent("device.plist"))
+        }
+        try device(SimulatorScanner.devicesPath, 1, name: "iPhone 18 Pro", daysAgo: 2, bytes: 900_000)
+        try device(SimulatorScanner.devicesPath, 2, name: "iPhone Air", daysAgo: 42, bytes: 600_000)
+        try device(SimulatorScanner.devicesPath, 3, name: "iPhone 17 Pro", state: 3, daysAgo: 0, bytes: 500_000)
+        try device(SimulatorScanner.devicesPath, 4, name: "Dogether Demo A", daysAgo: 20, bytes: 400_000)
+        try device(SimulatorScanner.devicesPath, 5, name: "iPad mini (A17 Pro)", daysAgo: nil, bytes: 20_000)
+        for index in 10..<14 { try device(SimulatorScanner.testClonesPath, index, name: "Clone", daysAgo: 1, bytes: 300_000) }
+
+        func artifact(_ project: String, _ relative: String, marker: String, daysAgo: Double, bytes: Int) throws {
+            let root = home.root.appendingPathComponent("Documents/GitHub/" + project)
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(".git"), withIntermediateDirectories: true)
+            let url = root.appendingPathComponent(relative)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            try "x".write(to: url.deletingLastPathComponent().appendingPathComponent(marker), atomically: true, encoding: .utf8)
+            try Data(count: bytes).write(to: url.appendingPathComponent("blob"))
+            let date = now.addingTimeInterval(-daysAgo * 86_400)
+            for path in [url.appendingPathComponent("blob").path, url.path] {
+                try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: path)
+            }
+        }
+        try artifact("pipi-shrimp-agent", "src-tauri/target", marker: "Cargo.toml", daysAgo: 1, bytes: 1_200_000)
+        try artifact("reussir-en-francais", ".next", marker: "package.json", daysAgo: 25, bytes: 700_000)
+        try artifact("tcf-canada", "node_modules", marker: "package.json", daysAgo: 40, bytes: 500_000)
+        try artifact("tokei", "Tokei/.build", marker: "Package.swift", daysAgo: 6, bytes: 300_000)
+
+        let model = makeModel(.default)
+        let overview = makeTestOverview(home: home.root, homeAccess: true, simulators: true, artifacts: true)
+        await overview.simulators?.scan()
+        await overview.artifacts?.scan()
+        #expect(overview.simulators?.devices.count == 5)
+        #expect(overview.artifacts?.items.count == 4)
+        render(ReviewWindow(initialCleanup: .simulators).environment(model).environment(overview).environment(overview.dev),
+               name: "cleanup-simulators", width: 1_100, height: 720)
+        render(ReviewWindow(initialCleanup: .buildArtifacts).environment(model).environment(overview).environment(overview.dev),
+               name: "cleanup-build-artifacts", width: 1_100, height: 720)
+        render(CleanupWindow(initialScope: .overview).environment(model).environment(overview).environment(overview.dev),
+               name: "cleanup-overview-with-simulators", width: 760, height: 1_000)
+    }
+
     @Test("使用说明")
     func gettingStarted() {
         render(GettingStartedView(), name: "help", width: 580, height: 900)

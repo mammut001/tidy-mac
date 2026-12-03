@@ -76,6 +76,13 @@ struct ProjectArtifactTests {
         #expect(byPath["target@feature"]?.isPreselected == false)
     }
 
+    @Test("显示路径：个人文件夹里的用 ~ 开头")
+    func tildePaths() {
+        #expect(ProjectArtifact.tildePath("/Users/me/Documents/GitHub/app", home: "/Users/me") == "~/Documents/GitHub/app")
+        #expect(ProjectArtifact.tildePath("/Users/me", home: "/Users/me") == "~")
+        #expect(ProjectArtifact.tildePath("/Users/meow/x", home: "/Users/me") == "/Users/meow/x")
+    }
+
     @Test("删除：直接删掉；删之前再核对——三天内的、换成链接的、项目文件没了的都跳过；链接指向的东西不动")
     func removesWithRecheck() throws {
         let home = try TestDirectory(); defer { home.cleanup() }

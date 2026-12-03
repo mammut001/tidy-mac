@@ -16,7 +16,8 @@ struct FakeHomeAccess: DevRootAccessing {
 
 /// 测试与快照用的概览：假的个人文件夹、固定的磁盘容量、临时的保存位置。
 @MainActor
-func makeTestOverview(home: URL, homeAccess: Bool, scanDownloads: @escaping @MainActor () async -> Void = {}) -> CleanupOverviewModel {
+func makeTestOverview(home: URL, homeAccess: Bool, scanDownloads: @escaping @MainActor () async -> Void = {},
+                      simulators: Bool = false, artifacts: Bool = false) -> CleanupOverviewModel {
     let temp = FileManager.default.temporaryDirectory.appendingPathComponent("tm-overview-\(UUID().uuidString)")
     let access: any DevRootAccessing = homeAccess ? FakeHomeAccess(home: home) : FakeDevRootAccess(home: home, granted: [])
     let dev = DevCleanupModel(
@@ -30,6 +31,8 @@ func makeTestOverview(home: URL, homeAccess: Bool, scanDownloads: @escaping @Mai
     let name = "TidyMacTests.overview.\(UUID().uuidString)"
     return CleanupOverviewModel(
         dev: dev,
+        simulators: simulators ? SimulatorsModel(access: access) : nil,
+        artifacts: artifacts ? ProjectArtifactsModel(access: access, mutator: FakeTrashMutator(trash: temp)) : nil,
         scanDownloads: scanDownloads,
         store: SpaceBreakdownStore(url: temp.appendingPathComponent("space.json")),
         defaults: UserDefaults(suiteName: name)!,

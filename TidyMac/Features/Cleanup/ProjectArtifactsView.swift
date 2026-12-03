@@ -138,6 +138,6 @@ struct ProjectArtifactsView: View {
         let kind = kindName(item.kind)
         if item.isRecent { return String(localized: "\(kind) · 三天内构建过，可能正在用") }
         let when = item.lastBuilt.formatted(.relative(presentation: .named))
-        return String(localized: "\(kind) · 上次构建 \(when) · \(item.project)")
+        return String(localized: "\(kind) · 上次构建 \(when) · \(ProjectArtifact.tildePath(item.project))")
     }
 }
