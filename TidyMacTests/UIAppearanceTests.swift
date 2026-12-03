@@ -55,6 +55,17 @@ struct UIAppearanceTests {
         }
     }
 
+    @Test("主窗口里的清理三页在最小尺寸内可以布局")
+    func mainWindowCleanupFits() {
+        let overview = makeTestOverview(home: FileManager.default.temporaryDirectory, homeAccess: false)
+        for scope in [CleanupWindow.CleanupScope.overview, .downloads, .developer] {
+            let size = measure(ReviewWindow(initialCleanup: scope).environment(makeModel())
+                .environment(overview).environment(overview.dev), size: CGSize(width: 960, height: 600))
+            #expect(size.width <= 960)
+            #expect(size.height <= 600)
+        }
+    }
+
     @Test("开发者空间在最小尺寸内可以布局")
     func developerCleanupFits() {
         let dev = DevCleanupModel(

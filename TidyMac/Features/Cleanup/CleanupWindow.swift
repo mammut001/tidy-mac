@@ -13,10 +13,42 @@ struct CleanupWindow: View {
     @State private var lastOutcome: ExecutionOutcome?
     @State private var showingResult = false
     @State private var notice: String?
-    @State private var section: CleanupScope
+    @State private var localSection: CleanupScope
+    /// 嵌在主窗口里时由侧边栏决定显示哪一页，不再显示顶部的分段选择。
+    private let externalSection: Binding<CleanupScope>?
+
+    private var section: CleanupScope {
+        get { externalSection?.wrappedValue ?? localSection }
+        nonmutating set {
+            if let externalSection { externalSection.wrappedValue = newValue } else { localSection = newValue }
+        }
+    }
 
     init(initialScope: CleanupScope = .overview) {
-        _section = State(initialValue: initialScope)
+        _localSection = State(initialValue: initialScope)
+        externalSection = nil
+    }
+
+    /// 嵌在主窗口里：页由侧边栏切换。
+    init(section: Binding<CleanupScope>) {
+        _localSection = State(initialValue: section.wrappedValue)
+        externalSection = section
+    }
+
+    static func title(for scope: CleanupScope) -> String {
+        switch scope {
+        case .overview: String(localized: "概览")
+        case .downloads: String(localized: "下载目录")
+        case .developer: String(localized: "开发者空间")
+        }
+    }
+
+    static func symbol(for scope: CleanupScope) -> String {
+        switch scope {
+        case .overview: "chart.pie"
+        case .downloads: "arrow.down.circle"
+        case .developer: "hammer"
+        }
     }
 
     enum CleanupScope: Hashable { case overview, downloads, developer }
@@ -43,22 +75,24 @@ struct CleanupWindow: View {
     var body: some View {
         VStack(spacing: 0) {
             TidyPageHeader(
-                title: String(localized: "清理"),
+                title: externalSection == nil ? String(localized: "清理") : Self.title(for: section),
                 subtitle: subtitle,
-                systemImage: "wand.and.sparkles",
+                systemImage: externalSection == nil ? "wand.and.sparkles" : Self.symbol(for: section),
                 badge: section == .downloads && !report.candidates.isEmpty
                     ? String(localized: "可腾出 \(FileInspection.formatBytes(report.totalSize(of: Set(report.candidates.map(\.id)))))")
                     : nil
             )
-            Picker(String(localized: "清理范围"), selection: $section.animation(TidyMotion.gentle)) {
-                Text("概览").tag(CleanupScope.overview)
-                Text("下载目录").tag(CleanupScope.downloads)
-                Text("开发者空间").tag(CleanupScope.developer)
+            if externalSection == nil {
+                Picker(String(localized: "清理范围"), selection: Binding(get: { section }, set: { value in withAnimation(TidyMotion.gentle) { section = value } })) {
+                    ForEach([CleanupScope.overview, .downloads, .developer], id: \.self) { scope in
+                        Text(Self.title(for: scope)).tag(scope)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 420)
+                .padding(.bottom, 10)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: 420)
-            .padding(.bottom, 10)
             Divider()
             switch section {
             case .overview:

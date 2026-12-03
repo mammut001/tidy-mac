@@ -236,6 +236,8 @@ struct SnapshotTests {
                name: "cleanup-overview", width: 760, height: 900)
         render(CleanupWindow().environment(model).environment(overview).environment(overview.dev),
                name: "cleanup-overview-dark", width: 760, height: 900, dark: true)
+        render(ReviewWindow(initialCleanup: .overview).environment(model).environment(overview).environment(overview.dev),
+               name: "main-window-cleanup", width: 1_100, height: 900)
         let unauthorized = makeTestOverview(home: home.root, homeAccess: false)
         render(CleanupWindow().environment(model).environment(unauthorized).environment(unauthorized.dev),
                name: "cleanup-overview-unauthorized", width: 760, height: 700)

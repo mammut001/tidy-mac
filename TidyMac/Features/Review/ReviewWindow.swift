@@ -103,9 +103,13 @@ struct ReviewWindow: View {
     @State private var showingResult = false
     @State private var lastOutcome: ExecutionOutcome?
     @State private var previewURL: URL?
+    /// 不为 nil 时右侧显示「清理」的某一页，而不是整理建议。
+    @State private var cleanupScope: CleanupWindow.CleanupScope?
+    @State private var router = MainWindowRouter.shared
 
-    init(initialFilter: Filter = .all) {
+    init(initialFilter: Filter = .all, initialCleanup: CleanupWindow.CleanupScope? = nil) {
         _filter = State(initialValue: initialFilter)
+        _cleanupScope = State(initialValue: initialCleanup)
     }
 
     enum Filter: String, CaseIterable, Identifiable {
@@ -128,11 +132,23 @@ struct ReviewWindow: View {
         HStack(spacing: 0) {
             sidebar.frame(width: 210)
             Divider()
-            detailPane
+            if let scope = cleanupScope {
+                CleanupWindow(section: Binding(get: { scope }, set: { cleanupScope = $0 }))
+                    .id("cleanup")
+                    .transition(.opacity)
+            } else {
+                detailPane
+                    .transition(.opacity)
+            }
         }
         .frame(minWidth: 960, minHeight: 600)
         .tidyAppearance()
-        .navigationTitle("整理建议")
+        .navigationTitle(cleanupScope == nil ? String(localized: "整理建议") : String(localized: "清理"))
+        .onAppear { if let scope = router.takeCleanupRequest() { cleanupScope = scope } }
+        .onChange(of: router.cleanupRequest) { _, request in
+            guard request != nil, let scope = router.takeCleanupRequest() else { return }
+            withAnimation(TidyMotion.gentle) { cleanupScope = scope }
+        }
         .toolbar { toolbarContent }
         .searchable(text: $searchText, prompt: "搜索文件名")
         .focusedSceneValue(\.reviewCommands, ReviewCommands(
@@ -254,9 +270,21 @@ struct ReviewWindow: View {
                             title: value.title,
                             systemImage: icon(for: value),
                             count: count(for: value),
-                            isSelected: filter == value
+                            isSelected: cleanupScope == nil && filter == value
                         ) {
                             filter = value
+                            cleanupScope = nil
+                        }
+                    }
+                }
+                Section("清理") {
+                    ForEach([CleanupWindow.CleanupScope.overview, .downloads, .developer], id: \.self) { scope in
+                        TidySidebarRow(
+                            title: CleanupWindow.title(for: scope),
+                            systemImage: CleanupWindow.symbol(for: scope),
+                            isSelected: cleanupScope == scope
+                        ) {
+                            cleanupScope = scope
                         }
                     }
                 }

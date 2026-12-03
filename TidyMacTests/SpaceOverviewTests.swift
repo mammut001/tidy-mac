@@ -251,3 +251,18 @@ struct CleanupOverviewModelTests {
         #expect(!overview.dev.hasHomeAccess)
     }
 }
+
+@MainActor
+@Suite("主窗口：清理入口")
+struct MainWindowRouterTests {
+    @Test("菜单栏点「清理」：请求记下来，主窗口取走一次后清空")
+    func requestIsTakenOnce() {
+        let router = MainWindowRouter()
+        #expect(router.takeCleanupRequest() == nil)
+        router.showCleanup(.developer)
+        #expect(router.takeCleanupRequest() == .developer)
+        #expect(router.takeCleanupRequest() == nil)
+        router.showCleanup()
+        #expect(router.cleanupRequest == .overview)
+    }
+}

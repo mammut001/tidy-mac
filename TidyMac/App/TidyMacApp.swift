@@ -108,8 +108,7 @@ struct TidyMacApp: App {
                     openWindowFromNotification()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .tidymacOpenCleanup)) { _ in
-                    openWindow(id: WindowID.cleanup)
-                    NSApp.activate(ignoringOtherApps: true)
+                    openCleanup()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .tidymacOpenWhereabouts)) { _ in
                     openWindow(id: WindowID.whereabouts)
@@ -138,6 +137,8 @@ struct TidyMacApp: App {
         Window("整理建议", id: WindowID.review) {
             ReviewWindow()
                 .environment(model)
+                .environment(devCleanup)
+                .environment(overview)
         }
         .defaultSize(width: 1_000, height: 680)
         .commands {
@@ -160,7 +161,7 @@ struct TidyMacApp: App {
                     .keyboardShortcut("2", modifiers: .command)
                 Button("文件去向") { openWindow(id: WindowID.whereabouts) }
                     .keyboardShortcut("3", modifiers: .command)
-                Button("清理…") { openWindow(id: WindowID.cleanup) }
+                Button("清理…") { openCleanup() }
                     .keyboardShortcut("4", modifiers: .command)
                 Divider()
                 Button("勾选可见文件") { reviewCommands?.selectAll() }
@@ -195,14 +196,6 @@ struct TidyMacApp: App {
         }
         .defaultSize(width: 620, height: 680)
 
-        Window("清理", id: WindowID.cleanup) {
-            CleanupWindow()
-                .environment(model)
-                .environment(devCleanup)
-                .environment(overview)
-        }
-        .defaultSize(width: 760, height: 620)
-
         Window("设置", id: WindowID.settings) {
             SettingsWindow()
                 .environment(model)
@@ -224,6 +217,12 @@ struct TidyMacApp: App {
             scanDownloads: { [weak model] in await model?.scanForCleanup() }
         )
         return (dev, overview)
+    }
+
+    /// 清理在主窗口里：切到「清理 › 概览」并打开主窗口。
+    private func openCleanup(_ scope: CleanupWindow.CleanupScope = .overview) {
+        MainWindowRouter.shared.showCleanup(scope)
+        openWindowFromNotification()
     }
 
     private func openWindowFromNotification() {

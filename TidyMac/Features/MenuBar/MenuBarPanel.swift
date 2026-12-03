@@ -477,7 +477,8 @@ struct MenuBarPanel: View {
         if devSafe > 0 {
             let total = devSafe + (model.cleanupSummary?.size ?? 0)
             Button {
-                openWindow(id: WindowID.cleanup)
+                MainWindowRouter.shared.showCleanup()
+                openWindow(id: WindowID.review)
                 NSApp.activate(ignoringOtherApps: true)
             } label: {
                 HStack(spacing: 6) {
@@ -499,7 +500,8 @@ struct MenuBarPanel: View {
             .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
         } else if let summary = model.cleanupSummary {
             Button {
-                openWindow(id: WindowID.cleanup)
+                MainWindowRouter.shared.showCleanup()
+                openWindow(id: WindowID.review)
                 NSApp.activate(ignoringOtherApps: true)
             } label: {
                 HStack(spacing: 6) {
@@ -638,7 +640,8 @@ struct MenuBarPanel: View {
                     .foregroundStyle(.tertiary)
 
                 Button("清理…") {
-                    openWindow(id: WindowID.cleanup)
+                    MainWindowRouter.shared.showCleanup()
+                openWindow(id: WindowID.review)
                     NSApp.activate(ignoringOtherApps: true)
                 }
                 .buttonStyle(.borderless)
@@ -726,5 +729,4 @@ enum WindowID {
     static let settings = "settings"
     static let help = "help"
     static let whereabouts = "whereabouts"
-    static let cleanup = "cleanup"
 }
