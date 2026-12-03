@@ -198,8 +198,47 @@ struct SnapshotTests {
         let model = makeModel(.default)
         await model.authorize(url: directory.root)
         await model.scanForCleanup()
-        render(CleanupWindow().environment(model), name: "cleanup-window", width: 760, height: 820)
-        render(CleanupWindow().environment(model), name: "cleanup-window-dark", width: 760, height: 820, dark: true)
+        let overview = makeTestOverview(home: directory.root, homeAccess: false)
+        render(CleanupWindow(initialScope: .downloads).environment(model).environment(overview).environment(overview.dev),
+               name: "cleanup-window", width: 760, height: 820)
+        render(CleanupWindow(initialScope: .downloads).environment(model).environment(overview).environment(overview.dev),
+               name: "cleanup-window-dark", width: 760, height: 820, dark: true)
+    }
+
+    @Test("清理窗口：概览")
+    func cleanupOverview() async throws {
+        let home = try TestDirectory(name: "snapshot-overview-\(UUID().uuidString)")
+        defer { home.cleanup() }
+        func folder(_ path: String, daysAgo: Double, bytes: Int) throws {
+            let url = home.root.appendingPathComponent(path, isDirectory: true)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            let file = url.appendingPathComponent("data.bin")
+            try Data(repeating: 1, count: bytes).write(to: file)
+            let date = Date().addingTimeInterval(-daysAgo * 86_400)
+            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+        }
+        try folder("Library/Developer/Xcode/DerivedData/TidyMac-abcdef", daysAgo: 12, bytes: 3_000_000)
+        try folder("Library/Developer/Xcode/iOS DeviceSupport/iPhone15,2 17.4 (21E213)", daysAgo: 200, bytes: 9_000_000)
+        try folder("Library/Developer/Xcode/iOS DeviceSupport/iPhone16,1 18.1 (22B83)", daysAgo: 10, bytes: 9_000_000)
+        try folder("Library/Caches/Homebrew", daysAgo: 4, bytes: 2_000_000)
+        try folder(".cache/uv", daysAgo: 4, bytes: 5_000_000)
+        try folder("Library/Developer/CoreSimulator/Devices/UDID", daysAgo: 2, bytes: 8_000_000)
+        try folder("Documents/项目", daysAgo: 2, bytes: 6_000_000)
+        let model = makeModel(.default)
+        let overview = makeTestOverview(home: home.root, homeAccess: true)
+        await overview.check(remeasure: true)
+        await overview.dev.waitForNoticeSizes()
+        await overview.waitForBreakdown()
+        // 快照里的文件都很小：把门槛之下的也显示出来要换个口径，这里只检查有内容。
+        #expect(!overview.breakdown.items.isEmpty)
+        render(CleanupWindow().environment(model).environment(overview).environment(overview.dev),
+               name: "cleanup-overview", width: 760, height: 900)
+        render(CleanupWindow().environment(model).environment(overview).environment(overview.dev),
+               name: "cleanup-overview-dark", width: 760, height: 900, dark: true)
+        let unauthorized = makeTestOverview(home: home.root, homeAccess: false)
+        render(CleanupWindow().environment(model).environment(unauthorized).environment(unauthorized.dev),
+               name: "cleanup-overview-unauthorized", width: 760, height: 700)
     }
 
     @Test("清理窗口：开发者空间")

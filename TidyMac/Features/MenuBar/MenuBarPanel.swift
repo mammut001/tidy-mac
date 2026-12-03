@@ -8,6 +8,8 @@ import AppKit
 /// 因此面板固定 360 pt 宽、总高不超过约 520 pt，明细一律放进独立窗口。
 struct MenuBarPanel: View {
     @Environment(AppModel.self) private var model
+    /// 开发者空间清理（菜单栏面板里合计「可以放心腾出」）。测试里可以不提供。
+    @Environment(DevCleanupModel.self) private var devCleanup: DevCleanupModel?
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var updates = UpdateController.shared
@@ -471,7 +473,31 @@ struct MenuBarPanel: View {
 
     /// 有理由充分、默认会勾选的可清理文件时，显示一行入口。
     @ViewBuilder private var cleanupHint: some View {
-        if let summary = model.cleanupSummary {
+        let devSafe = devCleanup?.report.reclaimable.safe ?? 0
+        if devSafe > 0 {
+            let total = devSafe + (model.cleanupSummary?.size ?? 0)
+            Button {
+                openWindow(id: WindowID.cleanup)
+                NSApp.activate(ignoringOtherApps: true)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "wand.and.sparkles")
+                        .foregroundStyle(.tint)
+                    Text("可以放心腾出 \(FileInspection.formatBytes(total))")
+                        .font(.caption)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(TidyActivityButtonStyle())
+            .help("下载目录里重复的副本、已装好的安装包，以及开发工具和 App 会自己重建的缓存。确认后才移到废纸篓。")
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+            .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
+        } else if let summary = model.cleanupSummary {
             Button {
                 openWindow(id: WindowID.cleanup)
                 NSApp.activate(ignoringOtherApps: true)

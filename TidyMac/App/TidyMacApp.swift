@@ -7,7 +7,9 @@ struct TidyMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model: AppModel
     /// 开发者空间清理：与下载目录的状态分开。
-    @State private var devCleanup = DevCleanupModel()
+    @State private var devCleanup: DevCleanupModel
+    /// 清理窗口的概览：磁盘容量、空间分布、定时检查。
+    @State private var overview: CleanupOverviewModel
     @State private var didPresentInitialWindow = false
     @Environment(\.openWindow) private var openWindow
     @FocusedValue(\.reviewCommands) private var reviewCommands
@@ -15,14 +17,18 @@ struct TidyMacApp: App {
     init() {
         if RuntimeEnvironment.isIsolated {
             // 测试宿主：绝不读取真实状态文件、真实授权目录或真实设置，也不启动扫描与监视。
-            _model = State(initialValue: AppModel(
+            let isolatedModel = AppModel(
                 repository: InMemoryRepository(),
                 settingsStore: InMemorySettingsStore(),
                 watcher: ManualDirectoryWatcher(),
                 loginItems: NoopLoginItems(),
                 notifications: SilentNotifications(),
                 automaticallyBootstrap: false
-            ))
+            )
+            _model = State(initialValue: isolatedModel)
+            let cleanup = Self.makeCleanupModels(app: isolatedModel)
+            _devCleanup = State(initialValue: cleanup.dev)
+            _overview = State(initialValue: cleanup.overview)
             return
         }
 
@@ -63,6 +69,9 @@ struct TidyMacApp: App {
             automaticallyBootstrap: !AppDelegate.isProbe
         )
         _model = State(initialValue: appModel)
+        let cleanup = Self.makeCleanupModels(app: appModel)
+        _devCleanup = State(initialValue: cleanup.dev)
+        _overview = State(initialValue: cleanup.overview)
         // 自动更新只在空闲时安装：正在扫描、移动文件或清理检查时不打断。
         UpdateController.isAppBusy = { [weak appModel] in
             guard let appModel else { return false }
@@ -82,6 +91,7 @@ struct TidyMacApp: App {
         MenuBarExtra {
             MenuBarPanel()
                 .environment(model)
+                .environment(devCleanup)
         } label: {
             let iconState = MenuBarIconState.from(model)
             Image(systemName: iconState.systemImage)
@@ -116,6 +126,10 @@ struct TidyMacApp: App {
                         await model.checkDuePrompts()
                         // 到点重检：文件的「等待时间」到了就重新扫描并整理，不必等下一个文件事件。
                         model.runScheduledScanIfNeeded()
+                        // 定时检查能腾出多少空间（只读；设置在清理窗口的概览里）。
+                        if !RuntimeEnvironment.isIsolated, !AppDelegate.isProbe {
+                            await overview.runScheduledCheckIfDue()
+                        }
                     }
                 }
         }
@@ -185,6 +199,7 @@ struct TidyMacApp: App {
             CleanupWindow()
                 .environment(model)
                 .environment(devCleanup)
+                .environment(overview)
         }
         .defaultSize(width: 760, height: 620)
 
@@ -199,6 +214,16 @@ struct TidyMacApp: App {
             GettingStartedView()
         }
         .defaultSize(width: 580, height: 560)
+    }
+
+    @MainActor
+    private static func makeCleanupModels(app model: AppModel) -> (dev: DevCleanupModel, overview: CleanupOverviewModel) {
+        let dev = DevCleanupModel()
+        let overview = CleanupOverviewModel(
+            dev: dev,
+            scanDownloads: { [weak model] in await model?.scanForCleanup() }
+        )
+        return (dev, overview)
     }
 
     private func openWindowFromNotification() {

@@ -11,6 +11,8 @@ final class DevCleanupModel {
     /// 正在补算建议／受保护位置的大小。
     private(set) var isMeasuringNotices = false
     private(set) var grantedRoots: Set<DevRoot> = []
+    /// 授权了整个个人文件夹（一次授权，所有位置都能访问）。
+    private(set) var hasHomeAccess = false
     private(set) var log: [DevCleanupLogEntry] = []
     /// 上一次清理的结果，供界面说明（腾出多少、几项没动、为什么）。
     private(set) var lastResult: (moved: Int, freed: Int64, skipped: Int)?
@@ -20,6 +22,7 @@ final class DevCleanupModel {
     @ObservationIgnored private let logStore: DevCleanupLog
     @ObservationIgnored private let runningApps: @Sendable () -> Set<String>
     @ObservationIgnored private let requestAccess: @MainActor (DevRoot) -> Bool
+    @ObservationIgnored private let requestHome: @MainActor () -> Bool
     @ObservationIgnored private let scanner: DevCacheScanner
     /// 每次扫描加一：旧扫描补算出的大小不能写进新结果。
     @ObservationIgnored private var generation = 0
@@ -31,6 +34,7 @@ final class DevCleanupModel {
         logStore: DevCleanupLog = .standard,
         runningApps: @escaping @Sendable () -> Set<String> = { DevCleanupService.runningBundleIDs() },
         requestAccess: @escaping @MainActor (DevRoot) -> Bool = { BookmarkDevRootAccess.request($0) },
+        requestHome: @escaping @MainActor () -> Bool = { BookmarkDevRootAccess.requestHome() },
         scanner: DevCacheScanner = DevCacheScanner()
     ) {
         self.access = access
@@ -38,15 +42,34 @@ final class DevCleanupModel {
         self.logStore = logStore
         self.runningApps = runningApps
         self.requestAccess = requestAccess
+        self.requestHome = requestHome
         self.scanner = scanner
         grantedRoots = access.grantedRoots()
+        hasHomeAccess = access.hasHomeAccess
         log = logStore.load()
+    }
+
+    /// 访问层（概览量空间分布时要用整个个人文件夹）。
+    var rootAccess: any DevRootAccessing { access }
+
+    /// 一次授权整个个人文件夹；成功后重新扫描。
+    @discardableResult
+    func grantHome() async -> Bool {
+        guard requestHome() else { return false }
+        refreshGrants()
+        await scan()
+        return true
+    }
+
+    private func refreshGrants() {
+        grantedRoots = access.grantedRoots()
+        hasHomeAccess = access.hasHomeAccess
     }
 
     /// 请求一个位置的访问权；成功后重新扫描。
     func grant(_ root: DevRoot) async {
         guard requestAccess(root) else { return }
-        grantedRoots = access.grantedRoots()
+        refreshGrants()
         await scan()
     }
 
@@ -67,7 +90,7 @@ final class DevCleanupModel {
         guard !isScanning, !isCleaning else { return }
         isScanning = true
         defer { isScanning = false }
-        grantedRoots = access.grantedRoots()
+        refreshGrants()
         let session = beginAll()
         defer { session.end() }
         let roots = session.roots

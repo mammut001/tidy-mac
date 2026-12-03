@@ -24,15 +24,17 @@ struct DeveloperCleanupView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            locationsBar
-            Divider()
+            if !dev.hasHomeAccess && !dev.grantedRoots.isEmpty {
+                locationsBar
+                Divider()
+            }
             if dev.grantedRoots.isEmpty {
                 ContentUnavailableView {
-                    Label(String(localized: "先授权要检查的位置"), systemImage: "lock.open")
+                    Label(String(localized: "授权一次，分析整个个人文件夹"), systemImage: "lock.open")
                 } description: {
-                    Text("Tidy Mac 在沙盒里运行，只能访问你在弹窗里选过的文件夹。建议先授权 ~/Library：Xcode 和大多数缓存都在这里。")
+                    Text("Tidy Mac 在沙盒里运行，只能读你选过的文件夹。选一次你的个人文件夹，就能看到空间都在哪、找出所有可以清理的缓存，以后不用再选。只读取和计算大小，移动任何东西前都会让你确认。")
                 } actions: {
-                    Button(String(localized: "授权 ~/Library…")) { Task { await dev.grant(.library) } }
+                    Button(String(localized: "授权个人文件夹…")) { Task { await dev.grantHome() } }
                         .buttonStyle(.borderedProminent)
                 }
                 .frame(maxHeight: .infinity)
@@ -86,9 +88,15 @@ struct DeveloperCleanupView: View {
 
     private var locationsBar: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("已授权的位置")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+            HStack {
+                Text("已授权的位置")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(String(localized: "改成一次授权整个个人文件夹…")) { Task { await dev.grantHome() } }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(DevRoot.allCases) { root in

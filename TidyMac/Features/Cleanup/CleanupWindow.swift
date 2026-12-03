@@ -13,9 +13,21 @@ struct CleanupWindow: View {
     @State private var lastOutcome: ExecutionOutcome?
     @State private var showingResult = false
     @State private var notice: String?
-    @State private var section: CleanupScope = .downloads
+    @State private var section: CleanupScope
 
-    enum CleanupScope: Hashable { case downloads, developer }
+    init(initialScope: CleanupScope = .overview) {
+        _section = State(initialValue: initialScope)
+    }
+
+    enum CleanupScope: Hashable { case overview, downloads, developer }
+
+    private var subtitle: String {
+        switch section {
+        case .overview: String(localized: "磁盘用了多少、空间都在哪、现在能腾出多少。打开就自动检查，只读不动。")
+        case .downloads: String(localized: "找出可以移到废纸篓的文件。只移到废纸篓，可以在「整理记录」里恢复。")
+        case .developer: String(localized: "Xcode、包管理器和 AI 工具留下的缓存。只处理目录表里写明的位置，只移到废纸篓。")
+        }
+    }
 
     private var report: CleanupReport { model.cleanupReport }
 
@@ -32,27 +44,32 @@ struct CleanupWindow: View {
         VStack(spacing: 0) {
             TidyPageHeader(
                 title: String(localized: "清理"),
-                subtitle: section == .downloads
-                    ? String(localized: "找出可以移到废纸篓的文件。只移到废纸篓，可以在「整理记录」里恢复。")
-                    : String(localized: "Xcode、包管理器和 AI 工具留下的缓存。只处理目录表里写明的位置，只移到废纸篓。"),
+                subtitle: subtitle,
                 systemImage: "wand.and.sparkles",
                 badge: section == .downloads && !report.candidates.isEmpty
                     ? String(localized: "可腾出 \(FileInspection.formatBytes(report.totalSize(of: Set(report.candidates.map(\.id)))))")
                     : nil
             )
             Picker(String(localized: "清理范围"), selection: $section.animation(TidyMotion.gentle)) {
+                Text("概览").tag(CleanupScope.overview)
                 Text("下载目录").tag(CleanupScope.downloads)
                 Text("开发者空间").tag(CleanupScope.developer)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(maxWidth: 320)
+            .frame(maxWidth: 420)
             .padding(.bottom, 10)
             Divider()
-            if section == .developer {
+            switch section {
+            case .overview:
+                CleanupOverviewView { scope in
+                    withAnimation(TidyMotion.gentle) { section = scope }
+                }
+                .transition(.opacity)
+            case .developer:
                 DeveloperCleanupView()
                     .transition(.opacity)
-            } else {
+            case .downloads:
                 downloadsBody
                     .transition(.opacity)
             }

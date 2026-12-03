@@ -5,10 +5,22 @@ import Foundation
 
 /// 开发者空间各个位置的访问权。沙盒应用只能访问你在弹窗里亲自选过的文件夹；
 /// 选过之后保存书签，下次不用再选。
+///
+/// 最省事的是一次授权整个个人文件夹（~）：下面所有位置都能访问，不必逐个选。
+/// 早先逐个授权的位置照样有效。
 protocol DevRootAccessing: Sendable {
     func grantedRoots() -> Set<DevRoot>
     /// 开始访问；返回位置的 URL 和结束访问的闭包。没授权或书签失效时返回 nil。
     func begin(_ root: DevRoot) -> (url: URL, end: @Sendable () -> Void)?
+    /// 是否授权了整个个人文件夹。
+    var hasHomeAccess: Bool { get }
+    /// 开始访问整个个人文件夹（空间分布要用）。没授权时返回 nil。
+    func beginHome() -> (url: URL, end: @Sendable () -> Void)?
+}
+
+extension DevRootAccessing {
+    var hasHomeAccess: Bool { false }
+    func beginHome() -> (url: URL, end: @Sendable () -> Void)? { nil }
 }
 
 /// 用 security-scoped 书签保存授权。
@@ -23,27 +35,75 @@ struct BookmarkDevRootAccess: DevRootAccessing {
         return URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
     }
 
+    static let homeDefaultsKey = "TidyMac.HomeBookmark.v1"
+
     static func expectedURL(for root: DevRoot) -> URL {
         realHome.appendingPathComponent(root.homeRelativePath, isDirectory: true)
+    }
+
+    /// 个人文件夹里的某个位置：必须是真正的文件夹（不是符号链接，规则 5）。不存在时返回 nil。
+    static func location(_ root: DevRoot, inHome home: URL) -> URL? {
+        let url = home.appendingPathComponent(root.homeRelativePath, isDirectory: true)
+        return (try? FileInspection.fileType(at: url)) == .directory ? url : nil
     }
 
     private func bookmarks() -> [String: Data] {
         UserDefaults.standard.dictionary(forKey: Self.defaultsKey) as? [String: Data] ?? [:]
     }
 
+    var hasHomeAccess: Bool { UserDefaults.standard.data(forKey: Self.homeDefaultsKey) != nil }
+
     func grantedRoots() -> Set<DevRoot> {
-        Set(bookmarks().keys.compactMap(DevRoot.init(rawValue:)))
+        if hasHomeAccess { return Set(DevRoot.allCases) }
+        return Set(bookmarks().keys.compactMap(DevRoot.init(rawValue:)))
     }
 
-    func begin(_ root: DevRoot) -> (url: URL, end: @Sendable () -> Void)? {
-        guard let data = bookmarks()[root.rawValue] else { return nil }
+    private static func resolve(_ data: Data, expected: URL) -> (url: URL, end: @Sendable () -> Void)? {
         var stale = false
         guard let url = try? URL(resolvingBookmarkData: data, options: [.withSecurityScope], relativeTo: nil,
                                  bookmarkDataIsStale: &stale),
-              url.standardizedFileURL.path == Self.expectedURL(for: root).standardizedFileURL.path,
+              url.standardizedFileURL.path == expected.standardizedFileURL.path,
               url.startAccessingSecurityScopedResource()
         else { return nil }
         return (url, { url.stopAccessingSecurityScopedResource() })
+    }
+
+    func beginHome() -> (url: URL, end: @Sendable () -> Void)? {
+        guard let data = UserDefaults.standard.data(forKey: Self.homeDefaultsKey) else { return nil }
+        return Self.resolve(data, expected: Self.realHome)
+    }
+
+    func begin(_ root: DevRoot) -> (url: URL, end: @Sendable () -> Void)? {
+        if let data = bookmarks()[root.rawValue], let session = Self.resolve(data, expected: Self.expectedURL(for: root)) {
+            return session
+        }
+        guard let home = beginHome() else { return nil }
+        guard let url = Self.location(root, inHome: home.url) else {
+            home.end()
+            return nil
+        }
+        return (url, home.end)
+    }
+
+    /// 弹出文件夹选择，预先定位到个人文件夹。只接受个人文件夹本身。
+    @MainActor
+    static func requestHome() -> Bool {
+        let expected = realHome
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = expected
+        panel.prompt = String(localized: "授权")
+        panel.message = String(localized: "选择你的个人文件夹（\(expected.lastPathComponent)）并点「授权」。只授权这一次：Tidy Mac 用它分析空间、找出可以清理的缓存，移动任何东西前都会让你确认。")
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url,
+              url.standardizedFileURL.resolvingSymlinksInPath().path
+                == expected.standardizedFileURL.resolvingSymlinksInPath().path,
+              let data = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
+        else { return false }
+        UserDefaults.standard.set(data, forKey: homeDefaultsKey)
+        return true
     }
 
     /// 弹出文件夹选择，预先定位到这个位置。只接受这个位置本身（选了别的文件夹不算）。
