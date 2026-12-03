@@ -12,6 +12,7 @@ manifest_name="LOCAL-BUILD.json"
 # 试用包默认不含开发探针（--tech-spike / --dev-flow / --autosort-demo …）：
 # 它们会读写指定目录，不该出现在用户日常运行的应用里。需要时加 --dev。
 compilation_conditions="DEBUG"
+preview=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --validation)
@@ -25,8 +26,18 @@ while [[ $# -gt 0 ]]; do
             compilation_conditions="DEBUG DEV_TOOLS"
             shift
             ;;
+        --preview)
+            # 独立预览：另一个应用 ID → 另一个沙盒容器，碰不到正在使用的那份的设置、授权与记录；
+            # 不带更新公钥，预览版不会检查或安装更新。
+            bundle_id="com.example.TidyMac.preview"
+            derived="build/PreviewDerivedData"
+            app_name="Tidy Mac Preview.app"
+            manifest_name="PREVIEW-BUILD.json"
+            preview=1
+            shift
+            ;;
         *)
-            echo 'Usage: bash scripts/build-local.sh [--validation] [--dev]' >&2
+            echo 'Usage: bash scripts/build-local.sh [--validation] [--dev] [--preview]' >&2
             exit 2
             ;;
     esac
@@ -35,7 +46,7 @@ done
 # 应用内更新的公钥：文件里是真实公钥才传进去，否则保留占位符（更新不启用）。
 sparkle_args=()
 sparkle_key_file="config/sparkle-public-ed-key.txt"
-if [[ -f "$sparkle_key_file" ]]; then
+if [[ -f "$sparkle_key_file" && "$preview" != 1 ]]; then
     sparkle_key="$(tr -d '[:space:]' < "$sparkle_key_file")"
     if [[ -n "$sparkle_key" && "$sparkle_key" != "REPLACE_WITH_TIDYMAC_SPARKLE_PUBLIC_KEY" ]]; then
         sparkle_args=("TIDYMAC_SPARKLE_PUBLIC_KEY=$sparkle_key")
