@@ -643,7 +643,7 @@ struct MenuBarPanel: View {
                 }
                 .buttonStyle(.borderless)
                 .font(.caption)
-                .disabled(model.grant == nil)
+                // 概览与开发者空间不依赖整理目录：没选目录也能打开。
                 .help("找出重复的副本、已装好的安装包、已解压的压缩包和下载残余，确认后移到废纸篓")
 
                 Spacer()
