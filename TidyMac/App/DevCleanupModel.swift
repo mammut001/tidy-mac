@@ -15,7 +15,7 @@ final class DevCleanupModel {
     private(set) var hasHomeAccess = false
     private(set) var log: [DevCleanupLogEntry] = []
     /// 上一次清理的结果，供界面说明（腾出多少、几项没动、为什么）。
-    private(set) var lastResult: (moved: Int, freed: Int64, skipped: Int)?
+    private(set) var lastResult: (moved: Int, freed: Int64, skipped: Int, permanently: Bool)?
 
     @ObservationIgnored private let access: any DevRootAccessing
     @ObservationIgnored private let mutator: any FileSystemMutating
@@ -133,8 +133,8 @@ final class DevCleanupModel {
         await measureTask?.value
     }
 
-    /// 把勾选的项移到废纸篓（移动前逐项再核对）。
-    func trash(ids: Set<String>) async {
+    /// 把勾选的项移到废纸篓，或直接删除（移动前逐项再核对）。
+    func trash(ids: Set<String>, permanently: Bool = false) async {
         guard !ids.isEmpty, !isCleaning, !isScanning else { return }
         isCleaning = true
         let selected = report.candidates.filter { ids.contains($0.id) && $0.blockedBy == nil }
@@ -144,12 +144,13 @@ final class DevCleanupModel {
         let mutator = mutator
         let scanner = scanner
         let result = await Task.detached(priority: .userInitiated) {
-            DevCleanupService.trash(selected, roots: roots, runningBundleIDs: running, mutator: mutator, scanner: scanner)
+            DevCleanupService.trash(selected, permanently: permanently, roots: roots, runningBundleIDs: running,
+                                    mutator: mutator, scanner: scanner)
         }.value
         session.end()
         logStore.append(result.moved)
         log = logStore.load()
-        lastResult = (result.moved.count, result.freedSize, result.skipped.count)
+        lastResult = (result.moved.count, result.freedSize, result.skipped.count, permanently)
         isCleaning = false
         await scan()
     }

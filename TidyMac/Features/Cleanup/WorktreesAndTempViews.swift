@@ -216,7 +216,9 @@ struct TempFilesView: View {
             } else {
                 List {
                     if let result = model.lastResult {
-                        Label(String(localized: "已把 \(result.moved) 项（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。"),
+                        Label(result.permanently
+                              ? String(localized: "已删除 \(result.moved) 项，腾出了 \(FileInspection.formatBytes(result.freed))。")
+                              : String(localized: "已把 \(result.moved) 项（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。"),
                               systemImage: "checkmark.circle")
                             .font(.callout).foregroundStyle(.tint)
                     }
@@ -235,7 +237,7 @@ struct TempFilesView: View {
                 Spacer()
                 Button(String(localized: "重新检查")) { Task { await model.scan() } }
                     .disabled(model.isScanning || model.isCleaning || model.grantedRoots.isEmpty)
-                Button(String(localized: "移到废纸篓…")) { confirming = true }
+                Button(String(localized: "清理…")) { confirming = true }
                     .buttonStyle(.borderedProminent)
                     .disabled(selection.isEmpty || model.isScanning || model.isCleaning)
             }
@@ -245,15 +247,19 @@ struct TempFilesView: View {
         }
         .task { if !model.grantedRoots.isEmpty, model.scannedAt == .distantPast { await model.scan() } }
         .onChange(of: model.scannedAt) { _, _ in chosen = nil }
-        .confirmationDialog(String(localized: "把 \(selection.count) 项（\(FileInspection.formatBytes(selectedSize))）移到废纸篓？"),
+        .confirmationDialog(String(localized: "清理 \(selection.count) 项临时文件（\(FileInspection.formatBytes(selectedSize))）？"),
                             isPresented: $confirming, titleVisibility: .visible) {
-            Button(String(localized: "移到废纸篓"), role: .destructive) {
+            Button(String(localized: "直接删除，马上腾出空间"), role: .destructive) {
+                let ids = selection
+                Task { await model.trash(ids: ids, permanently: true) }
+            }
+            Button(String(localized: "移到废纸篓")) {
                 let ids = selection
                 Task { await model.trash(ids: ids) }
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
-            Text("都是三天以上没动过的临时文件。移动前会再核对一遍；清空废纸篓之前可以「放回原处」。")
+            Text("都是三天以上没动过的临时文件，动之前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，清空废纸篓之前可以「放回原处」。")
         }
     }
 

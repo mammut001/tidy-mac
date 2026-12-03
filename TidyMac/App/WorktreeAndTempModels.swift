@@ -40,7 +40,7 @@ final class TempFilesModel {
     private(set) var scannedAt: Date = .distantPast
     private(set) var isScanning = false
     private(set) var isCleaning = false
-    private(set) var lastResult: (moved: Int, freed: Int64, skipped: Int)?
+    private(set) var lastResult: (moved: Int, freed: Int64, skipped: Int, permanently: Bool)?
 
     @ObservationIgnored private let access: any TempRootAccessing
     @ObservationIgnored private let requestAccess: @MainActor (TempRoot) -> Bool
@@ -95,7 +95,7 @@ final class TempFilesModel {
         scannedAt = Date()
     }
 
-    func trash(ids: Set<String>) async {
+    func trash(ids: Set<String>, permanently: Bool = false) async {
         guard !ids.isEmpty, !isCleaning, !isScanning else { return }
         isCleaning = true
         let selected = items.filter { ids.contains($0.id) && !$0.isRecent }
@@ -104,10 +104,10 @@ final class TempFilesModel {
         let scanner = scanner
         let mutator = mutator
         let result = await Task.detached(priority: .userInitiated) {
-            scanner.trash(selected, roots: roots, now: Date(), mutator: mutator)
+            scanner.trash(selected, roots: roots, now: Date(), mutator: mutator, permanently: permanently)
         }.value
         session.end()
-        lastResult = (result.moved.count, result.moved.reduce(0) { $0 + $1.size }, result.skipped)
+        lastResult = (result.moved.count, result.moved.reduce(0) { $0 + $1.size }, result.skipped, permanently)
         isCleaning = false
         await scan()
     }

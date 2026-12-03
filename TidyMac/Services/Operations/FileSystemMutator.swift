@@ -10,6 +10,8 @@ protocol FileSystemMutating: Sendable {
     func moveWithoutOverwrite(from: URL, to: URL) throws
     /// 移到系统废纸篓，返回系统给出的新位置（可能之后不可访问）。
     func moveToTrash(_ url: URL) throws -> URL
+    /// 直接删除（不经过废纸篓）。只用于工具会自己重建的缓存，且调用方已经让你确认。
+    func removePermanently(_ url: URL) throws
     /// 创建目录（含中间目录）。
     func createDirectory(at url: URL) throws
 }
@@ -20,6 +22,12 @@ enum FileSystemMutationError: Error, Equatable {
     /// 源与目标在同一卷内，但底层操作被拒绝。
     case operationRejected(Int32)
     case trashUnavailable
+}
+
+extension FileSystemMutating {
+    func removePermanently(_ url: URL) throws {
+        try FileManager.default.removeItem(at: url)
+    }
 }
 
 /// POSIX 实现。

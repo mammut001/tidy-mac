@@ -8,7 +8,7 @@ import Foundation
 // 1. 只看这两个文件夹的第一层（Claude Code 的「claude-<uid>」再往下一层，按项目列）。
 // 2. 只碰你自己的文件（属主是你）；系统的（com.apple.*、隐藏的、套接字）不碰。
 // 3. 三天内还在改的不能选（可能正在用）；一周没动过的默认勾选。
-// 4. 只移到废纸篓；移动前再核对：还在原处、不是符号链接、仍然够旧。
+// 4. 移到废纸篓，或经你确认后直接删除；动之前再核对：还在原处、不是符号链接、仍然够旧。
 
 enum TempRoot: String, CaseIterable, Codable, Sendable, Identifiable {
     /// /private/tmp
@@ -156,8 +156,8 @@ struct TempScanner: Sendable {
     }
 
     /// 移动前再核对（规则 4），然后移到废纸篓。返回移走的项。
-    func trash(_ items: [TempItem], roots: [TempRoot: URL], now: Date, mutator: any FileSystemMutating)
-        -> (moved: [TempItem], skipped: Int) {
+    func trash(_ items: [TempItem], roots: [TempRoot: URL], now: Date, mutator: any FileSystemMutating,
+               permanently: Bool = false) -> (moved: [TempItem], skipped: Int) {
         var moved: [TempItem] = []
         var skipped = 0
         for item in items {
@@ -166,7 +166,7 @@ struct TempScanner: Sendable {
             let url = base.appendingPathComponent(item.relativePath)
             guard DevCacheScanner.isRealDirectoryPath(url.deletingLastPathComponent(), under: base),
                   now.timeIntervalSince(Self.lastModified(url)) >= Self.recentWindow,
-                  (try? mutator.moveToTrash(url)) != nil
+                  (permanently ? (try? mutator.removePermanently(url)) != nil : (try? mutator.moveToTrash(url)) != nil)
             else { skipped += 1; continue }
             moved.append(item)
         }

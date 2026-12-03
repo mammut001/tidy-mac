@@ -42,6 +42,7 @@ struct CleanupWindow: View {
         case .developer: String(localized: "开发者空间")
         case .aiSessions: String(localized: "AI 会话")
         case .worktrees: String(localized: "Git 工作树")
+        case .simulators: String(localized: "模拟器")
         case .tempFiles: String(localized: "临时文件")
         }
     }
@@ -53,11 +54,12 @@ struct CleanupWindow: View {
         case .developer: "hammer"
         case .aiSessions: "bubble.left.and.text.bubble.right"
         case .worktrees: "arrow.triangle.branch"
+        case .simulators: "iphone"
         case .tempFiles: "clock.arrow.circlepath"
         }
     }
 
-    enum CleanupScope: Hashable, CaseIterable { case overview, downloads, developer, aiSessions, worktrees, tempFiles }
+    enum CleanupScope: Hashable, CaseIterable { case overview, downloads, developer, simulators, aiSessions, worktrees, tempFiles }
 
     private var subtitle: String {
         switch section {
@@ -66,6 +68,7 @@ struct CleanupWindow: View {
         case .developer: String(localized: "Xcode、包管理器和 AI 工具留下的缓存。只处理目录表里写明的位置，只移到废纸篓。")
         case .aiSessions: String(localized: "Claude Code、Codex、Grok、Antigravity 等 AI 助手留在本机的对话记录。看清每个会话聊了什么、聊了多少，由你决定移走哪些。")
         case .worktrees: String(localized: "AI 助手和并行开发留下的 git 工作树。只清理已经合并、没有改动的，由 git 在终端里核对。")
+        case .simulators: String(localized: "Xcode 的模拟器和跑测试时复制的设备副本。看清每台多久没用、占多少，勾选后用 Apple 的命令真的删掉。")
         case .tempFiles: String(localized: "/tmp 和系统临时文件夹里，AI 助手、构建脚本和 App 更新留下的临时文件。")
         }
     }
@@ -117,6 +120,9 @@ struct CleanupWindow: View {
                     .transition(.opacity)
             case .worktrees:
                 WorktreesView()
+                    .transition(.opacity)
+            case .simulators:
+                SimulatorsView()
                     .transition(.opacity)
             case .tempFiles:
                 TempFilesView()

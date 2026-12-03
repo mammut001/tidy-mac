@@ -265,6 +265,21 @@ struct TempCleanupTests {
         #expect(scanner.scan(roots: [.shared: tmp.root], now: Date()).isEmpty)
     }
 
+    @Test("直接删除：真的删掉；三天内的照样不动")
+    func deletesPermanently() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        try make(dir.root, "old-build.abc", daysAgo: 10)
+        try make(dir.root, "fresh.xyz", daysAgo: 0.5)
+        let scanner = TempScanner()
+        let items = scanner.scan(roots: [.shared: dir.root], now: Date())
+        let result = scanner.trash(items, roots: [.shared: dir.root], now: Date(),
+                                   mutator: POSIXFileSystemMutator(), permanently: true)
+        #expect(result.moved.map(\.name) == ["old-build.abc"])
+        #expect(result.skipped == 1)
+        #expect(!FileManager.default.fileExists(atPath: dir.root.appendingPathComponent("old-build.abc").path))
+        #expect(FileManager.default.fileExists(atPath: dir.root.appendingPathComponent("fresh.xyz").path))
+    }
+
     @Test("移到废纸篓：再核对一遍；三天内又被改过的不动")
     func trashRechecks() throws {
         let tmp = try TestDirectory(); defer { tmp.cleanup() }

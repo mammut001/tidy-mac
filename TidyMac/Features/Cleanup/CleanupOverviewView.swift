@@ -10,14 +10,32 @@ struct CleanupOverviewView: View {
     var open: (CleanupWindow.CleanupScope) -> Void
 
     private var dev: DevCleanupModel { overview.dev }
-    private var devReclaimable: ReclaimableSummary { dev.report.reclaimable }
+    /// 模拟器页查过之后，模拟器的数字以那一页为准（不再按「建议」算）。
+    private var simulators: SimulatorsModel? {
+        overview.simulators.flatMap { $0.scannedAt == .distantPast ? nil : $0 }
+    }
+    private var devReclaimable: ReclaimableSummary {
+        var summary = dev.report.reclaimable
+        if simulators != nil {
+            summary.advisory -= dev.report.notices.filter { $0.owner == .simulator && !$0.isProtected }
+                .reduce(0) { $0 + ($1.size ?? 0) }
+        }
+        return summary
+    }
     private var downloadsReclaimable: ReclaimableSummary { model.cleanupReport.reclaimable }
     private var reclaimable: ReclaimableSummary {
         // AI 会话一律要你自己确认，算进「需要你确认」。
         let temp = overview.tempFiles
         let tempSafe = temp.map { model in model.items.filter(\.isPreselected).reduce(Int64(0)) { $0 + $1.size } } ?? 0
+        // 测试副本下次跑测试会重新创建：放心删；两周没用的模拟器要你看一眼。
+        let clones = simulators.map { $0.testClones.anyBooted ? 0 : $0.testClones.size } ?? 0
+        let staleDevices = simulators.map { $0.preselectedSize() } ?? 0
         return devReclaimable + downloadsReclaimable + ReclaimableSummary(
-            safe: tempSafe,
+            safe: tempSafe + clones,
+            review: staleDevices - clones,
+            advisory: 0
+        ) + ReclaimableSummary(
+            safe: 0,
             review: (overview.sessions?.report.totalSize ?? 0) + (overview.worktrees?.totalSize ?? 0)
                 + (temp?.totalSize ?? 0) - tempSafe
         )
@@ -157,9 +175,16 @@ struct CleanupOverviewView: View {
                                   size: size, scope: .developer)
                     }
                 }
+                if let simulators, simulators.totalSize > 0 {
+                    sourceRow(title: String(localized: "模拟器与测试副本"), symbol: "iphone",
+                              size: simulators.totalSize, scope: .simulators)
+                }
                 if devReclaimable.advisory > 0 {
-                    sourceRow(title: String(localized: "模拟器与测试设备（按建议处理）"), symbol: "iphone",
-                              size: devReclaimable.advisory, scope: .developer)
+                    sourceRow(title: simulators == nil
+                                  ? String(localized: "模拟器与测试设备（按建议处理）")
+                                  : String(localized: "其他（按建议处理）"),
+                              symbol: simulators == nil ? "iphone" : "lightbulb",
+                              size: devReclaimable.advisory, scope: simulators == nil ? .simulators : .developer)
                 }
                 if let sessions = overview.sessions, sessions.report.totalSize > 0 {
                     sourceRow(title: String(localized: "AI 会话记录（由你确认）"), symbol: "bubble.left.and.text.bubble.right",

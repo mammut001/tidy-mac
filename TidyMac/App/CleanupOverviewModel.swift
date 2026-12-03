@@ -30,6 +30,7 @@ final class CleanupOverviewModel {
     @ObservationIgnored let sessions: AgentSessionsModel?
     @ObservationIgnored let worktrees: WorktreesModel?
     @ObservationIgnored let tempFiles: TempFilesModel?
+    @ObservationIgnored let simulators: SimulatorsModel?
     @ObservationIgnored private let scanDownloads: @MainActor () async -> Void
     @ObservationIgnored private let analyzer: SpaceAnalyzer
     @ObservationIgnored private let store: SpaceBreakdownStore
@@ -44,6 +45,7 @@ final class CleanupOverviewModel {
         sessions: AgentSessionsModel? = nil,
         worktrees: WorktreesModel? = nil,
         tempFiles: TempFilesModel? = nil,
+        simulators: SimulatorsModel? = nil,
         scanDownloads: @escaping @MainActor () async -> Void,
         analyzer: SpaceAnalyzer = SpaceAnalyzer(),
         store: SpaceBreakdownStore = .standard,
@@ -55,6 +57,7 @@ final class CleanupOverviewModel {
         self.sessions = sessions
         self.worktrees = worktrees
         self.tempFiles = tempFiles
+        self.simulators = simulators
         self.scanDownloads = scanDownloads
         self.analyzer = analyzer
         self.store = store
@@ -95,6 +98,7 @@ final class CleanupOverviewModel {
         await sessions?.scan()
         await worktrees?.scan()
         await tempFiles?.scan()
+        await simulators?.scan()
         lastCheckedAt = now()
         defaults.set(lastCheckedAt, forKey: Self.lastCheckKey)
         if remeasure || needsBreakdown { measureBreakdown() }

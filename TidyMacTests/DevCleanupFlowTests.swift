@@ -48,6 +48,26 @@ struct DevCleanupFlowTests {
         return (model, mutator)
     }
 
+    @Test("直接删除：不经过废纸篓，文件夹真的没了，马上腾出空间；记录里没有废纸篓位置")
+    func deletesPermanently() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try folder(home.root, "Library/Developer/Xcode/DerivedData/Old-abc", daysAgo: 30)
+        try folder(home.root, ".cache/huggingface/hub")
+        let (model, mutator) = makeModel(home: home, trash: trash, running: RunningAppsBox())
+
+        await model.scan()
+        await model.trash(ids: model.report.preselectedIDs, permanently: true)
+
+        #expect(mutator.trashed.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: home.root.appendingPathComponent("Library/Developer/Xcode/DerivedData/Old-abc").path))
+        #expect(FileManager.default.fileExists(atPath: home.root.appendingPathComponent("Library/Developer/Xcode/DerivedData").path))
+        #expect(FileManager.default.fileExists(atPath: home.root.appendingPathComponent(".cache/huggingface/hub").path))
+        #expect(model.lastResult?.moved == 1)
+        #expect(model.lastResult?.permanently == true)
+        #expect(model.log.first?.trashPath == "")
+    }
+
     @Test("勾选的缓存移到废纸篓并记录；受保护与只给建议的位置一样不动")
     func trashesSelectedCaches() async throws {
         let home = try TestDirectory(); defer { home.cleanup() }

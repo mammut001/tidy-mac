@@ -192,9 +192,11 @@ enum DevCleanupService {
         var freedSize: Int64 { moved.reduce(0) { $0 + $1.size } }
     }
 
-    /// 移动前再核对每一项，然后移到废纸篓。调用方负责在调用期间保持各位置的访问权。
+    /// 移动前再核对每一项，然后移到废纸篓（`permanently` 时直接删除，马上腾出空间）。
+    /// 调用方负责在调用期间保持各位置的访问权。
     static func trash(
         _ candidates: [DevCandidate],
+        permanently: Bool = false,
         roots: [DevRoot: URL],
         runningBundleIDs: Set<String>,
         mutator: any FileSystemMutating,
@@ -226,9 +228,16 @@ enum DevCleanupService {
                 result.skipped.append((candidate, .noLongerEligible)); continue
             }
             do {
-                let trashed = try mutator.moveToTrash(url)
+                // 直接删除时不留废纸篓位置（记录里为空）。
+                let trashPath: String
+                if permanently {
+                    try mutator.removePermanently(url)
+                    trashPath = ""
+                } else {
+                    trashPath = try mutator.moveToTrash(url).path
+                }
                 result.moved.append(DevCleanupLogEntry(id: UUID(), at: now, homeRelativePath: candidate.homeRelativePath,
-                                                       size: candidate.size, trashPath: trashed.path))
+                                                       size: candidate.size, trashPath: trashPath))
             } catch {
                 result.skipped.append((candidate, .trashFailed))
             }

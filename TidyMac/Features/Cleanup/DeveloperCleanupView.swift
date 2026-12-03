@@ -71,16 +71,20 @@ struct DeveloperCleanupView: View {
             Text(Self.terminalExplanation(notice))
         }
         .confirmationDialog(
-            String(localized: "把 \(selection.count) 项（\(FileInspection.formatBytes(selectedSize))）移到废纸篓？"),
+            String(localized: "清理 \(selection.count) 项缓存（\(FileInspection.formatBytes(selectedSize))）？"),
             isPresented: $confirming, titleVisibility: .visible
         ) {
-            Button(String(localized: "移到废纸篓"), role: .destructive) {
+            Button(String(localized: "直接删除，马上腾出空间"), role: .destructive) {
+                let ids = selection
+                Task { await dev.trash(ids: ids, permanently: true) }
+            }
+            Button(String(localized: "移到废纸篓")) {
                 let ids = selection
                 Task { await dev.trash(ids: ids) }
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
-            Text("这些都是工具会自己重建的缓存。移动前会再核对一遍；清空废纸篓后才会真正腾出空间，清空之前可以在废纸篓里「放回原处」。")
+            Text("这些都是工具会自己重建的缓存，删除前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。")
         }
     }
 
@@ -169,7 +173,7 @@ struct DeveloperCleanupView: View {
                         }
                     }
                 } header: {
-                    Text("最近移到废纸篓的缓存（在废纸篓里可以「放回原处」）")
+                    Text("最近清理的缓存（移到废纸篓的，可以在废纸篓里「放回原处」）")
                         .font(.callout.weight(.semibold))
                 }
             }
@@ -318,7 +322,7 @@ struct DeveloperCleanupView: View {
             if dev.isScanning || dev.isCleaning { ProgressView().controlSize(.small) }
             Button(String(localized: "重新检查")) { Task { await dev.scan() } }
                 .disabled(dev.isScanning || dev.isCleaning || dev.grantedRoots.isEmpty)
-            Button(String(localized: "移到废纸篓…")) { confirming = true }
+            Button(String(localized: "清理…")) { confirming = true }
                 .buttonStyle(.borderedProminent)
                 .disabled(selection.isEmpty || dev.isCleaning || dev.isScanning)
         }
@@ -352,8 +356,10 @@ struct DeveloperCleanupView: View {
         }
     }
 
-    private func resultText(_ result: (moved: Int, freed: Int64, skipped: Int)) -> String {
-        var sentences = [String(localized: "已把 \(result.moved) 项（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。")]
+    private func resultText(_ result: (moved: Int, freed: Int64, skipped: Int, permanently: Bool)) -> String {
+        var sentences = [result.permanently
+            ? String(localized: "已删除 \(result.moved) 项，腾出了 \(FileInspection.formatBytes(result.freed))。")
+            : String(localized: "已把 \(result.moved) 项（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。")]
         if result.skipped > 0 {
             sentences.append(String(localized: "\(result.skipped) 项没有移动：对应的 App 正在运行，或者在确认后发生了变化。"))
         }

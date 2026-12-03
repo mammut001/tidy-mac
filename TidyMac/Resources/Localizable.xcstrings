@@ -1251,6 +1251,170 @@
         }
       }
     },
+    "%lld 个副本 · Xcode 跑测试时自动复制，下次跑测试会重新创建": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copy · made automatically by Xcode when running tests; recreated next time you test"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copies · made automatically by Xcode when running tests; recreated next time you test"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copie · créée automatiquement par Xcode pendant les tests ; recréée au prochain test"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copies · créées automatiquement par Xcode pendant les tests ; recréées au prochain test"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld कॉपी · टेस्ट चलाते समय Xcode अपने आप बनाता है; अगली बार टेस्ट पर फिर बनेगी"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld कॉपी · टेस्ट चलाते समय Xcode अपने आप बनाता है; अगली बार टेस्ट पर फिर बनेंगी"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個のコピー · Xcode がテスト実行時に自動で作成し、次のテストで作り直されます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "복사본 %lld개 · Xcode가 테스트할 때 자동으로 만들며, 다음 테스트 때 다시 만들어집니다"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 个副本 · Xcode 跑测试时自动复制，下次跑测试会重新创建"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld 个副本 · 有测试正在跑，先不删": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copy · a test is running, so it's left alone for now"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copies · a test is running, so they're left alone for now"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copie · un test est en cours, elle est conservée pour l'instant"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copies · un test est en cours, elles sont conservées pour l'instant"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld कॉपी · एक टेस्ट चल रहा है, इसलिए अभी नहीं हटाई जाएगी"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld कॉपी · एक टेस्ट चल रहा है, इसलिए अभी नहीं हटाई जाएँगी"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個のコピー · テスト実行中のため、今は削除しません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "복사본 %lld개 · 테스트가 실행 중이라 지금은 삭제하지 않음"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 个副本 · 有测试正在跑，先不删"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld 个文件夹": {
       "localizations": {
         "en": {
@@ -4811,6 +4975,46 @@
         }
       }
     },
+    "Xcode 的模拟器和跑测试时复制的设备副本。看清每台多久没用、占多少，勾选后用 Apple 的命令真的删掉。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode simulators and the device copies made when running tests. See how long each has been unused and how much space it takes, then delete the ones you select with Apple's own command."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les simulateurs Xcode et les copies d'appareils créées pendant les tests. Voyez depuis quand chacun est inutilisé et sa taille, puis supprimez ceux que vous sélectionnez avec la commande d'Apple."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode के सिम्युलेटर और टेस्ट चलाते समय बनी डिवाइस कॉपी। देखें हर एक कितने समय से इस्तेमाल नहीं हुआ और कितनी जगह लेता है, फिर चुने हुए को Apple के कमांड से सच में हटाएँ।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode のシミュレータと、テスト実行時に作られるデバイスのコピー。それぞれの未使用期間と容量を確認し、選んだものを Apple のコマンドで実際に削除します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode 시뮬레이터와 테스트할 때 만들어지는 기기 복사본. 각각 얼마나 안 썼는지, 얼마나 차지하는지 보고 선택한 것을 Apple 명령으로 실제로 삭제합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode 的模拟器和跑测试时复制的设备副本。看清每台多久没用、占多少，勾选后用 Apple 的命令真的删掉。"
+          }
+        }
+      }
+    },
     "Xcode 缓存": {
       "localizations": {
         "en": {
@@ -5611,6 +5815,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "「安全箱」只是把它们单独放进一个文件夹，方便找到、避免混在普通文档里；并没有加密，也没有额外的访问限制。"
+          }
+        }
+      }
+    },
+    "上次使用 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last used %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernière utilisation %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आख़िरी इस्तेमाल %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最終使用 %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마지막 사용 %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次使用 %@"
           }
         }
       }
@@ -6622,6 +6866,46 @@
         }
       }
     },
+    "两周没用过的默认勾选。删除用 Apple 的 xcrun simctl delete，设备里装的 App 和数据会一起删掉，不经过废纸篓；需要时可以在 Xcode 里重新添加同款设备。开着的设备不能选。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simulators unused for two weeks are selected by default. Deletion uses Apple's xcrun simctl delete: the apps and data on the device are deleted too, without going through the Trash. You can add the same device again in Xcode when you need it. Running simulators can't be selected."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les simulateurs inutilisés depuis deux semaines sont sélectionnés par défaut. La suppression utilise xcrun simctl delete d'Apple : les apps et données de l'appareil sont supprimées aussi, sans passer par la Corbeille. Vous pourrez rajouter le même appareil dans Xcode au besoin. Les simulateurs en marche ne peuvent pas être sélectionnés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "दो हफ़्ते से इस्तेमाल न हुए सिम्युलेटर पहले से चुने रहते हैं। हटाने के लिए Apple का xcrun simctl delete इस्तेमाल होता है: डिवाइस के ऐप और डेटा भी हट जाते हैं, ट्रैश से होकर नहीं। ज़रूरत हो तो Xcode में वही डिवाइस फिर जोड़ सकते हैं। चल रहे सिम्युलेटर चुने नहीं जा सकते।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 週間使っていないものは最初から選択されています。削除には Apple の xcrun simctl delete を使い、デバイス内の App とデータも一緒に削除され、ゴミ箱は経由しません。必要になったら Xcode で同じデバイスを追加し直せます。起動中のシミュレータは選択できません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2주 동안 안 쓴 것은 기본으로 선택됩니다. 삭제에는 Apple의 xcrun simctl delete를 사용하며, 기기에 설치된 앱과 데이터도 함께 삭제되고 휴지통을 거치지 않습니다. 필요하면 Xcode에서 같은 기기를 다시 추가할 수 있습니다. 실행 중인 시뮬레이터는 선택할 수 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两周没用过的默认勾选。删除用 Apple 的 xcrun simctl delete，设备里装的 App 和数据会一起删掉，不经过废纸篓；需要时可以在 Xcode 里重新添加同款设备。开着的设备不能选。"
+          }
+        }
+      }
+    },
     "个下载项可以检查": {
       "localizations": {
         "en": {
@@ -7226,6 +7510,46 @@
         }
       }
     },
+    "从没用过": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Never used"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jamais utilisé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कभी इस्तेमाल नहीं हुआ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未使用"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사용한 적 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从没用过"
+          }
+        }
+      }
+    },
     "以后会去哪": {
       "localizations": {
         "en": {
@@ -7302,6 +7626,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "会在 ~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder 里找对话记录。"
+          }
+        }
+      }
+    },
+    "会在 ~/Library/Developer 里找 Xcode 的模拟器和测试副本。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looks for Xcode simulators and test copies in ~/Library/Developer."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche les simulateurs Xcode et les copies de test dans ~/Library/Developer."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/Library/Developer में Xcode के सिम्युलेटर और टेस्ट कॉपी ढूँढता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/Library/Developer から Xcode のシミュレータとテスト用コピーを探します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/Library/Developer에서 Xcode 시뮬레이터와 테스트 복사본을 찾습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会在 ~/Library/Developer 里找 Xcode 的模拟器和测试副本。"
           }
         }
       }
@@ -8868,6 +9232,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "其他不支持的项目"
+          }
+        }
+      }
+    },
+    "其他（按建议处理）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other (follow the suggestion)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autres (selon la suggestion)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अन्य (सुझाव के अनुसार)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "その他（提案に従って対処）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기타(제안대로 처리)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他（按建议处理）"
           }
         }
       }
@@ -12253,6 +12657,88 @@
         }
       }
     },
+    "在「终端」里删除 %lld 项，腾出 %@？": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Delete %lld item in Terminal, freeing %@?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Delete %lld items in Terminal, freeing %@?"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Supprimer %lld élément dans Terminal et libérer %@ ?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Supprimer %lld éléments dans Terminal et libérer %@ ?"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "टर्मिनल में %lld आइटम हटाकर %@ खाली करें?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "टर्मिनल में %lld आइटम हटाकर %@ खाली करें?"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 項目をターミナルで削除して %@ を空けますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "터미널에서 %lld개 항목을 삭제해 %@를 확보할까요?"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "在「终端」里删除 %lld 项，腾出 %@？"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "在「终端」里清理 %lld 个工作树？": {
       "localizations": {
         "en": {
@@ -12491,6 +12977,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "在整理窗口可按默认分组、大小、发现时间或名称排序。点击文件查看详情和自动整理状态，再点击左侧复选框勾选。方向键浏览列表，⌘⇧Return 切换当前文件勾选，⌘⇧A 勾选可见项，⌘⇧D 清除勾选。搜索或切换分类会清除勾选。"
+          }
+        }
+      }
+    },
+    "在终端中删除…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete in Terminal…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer dans Terminal…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "टर्मिनल में हटाएँ…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルで削除…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "터미널에서 삭제…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在终端中删除…"
           }
         }
       }
@@ -13985,6 +14511,168 @@
           "stringUnit": {
             "state": "translated",
             "value": "已关闭"
+          }
+        }
+      }
+    },
+    "已删除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "deleted"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "supprimé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हटाया गया"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제됨"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已删除"
+          }
+        }
+      }
+    },
+    "已删除 %lld 项，腾出了 %@。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Deleted %lld item, freeing %@."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Deleted %lld items, freeing %@."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément supprimé, %@ libérés."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments supprimés, %@ libérés."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम हटाया, %@ खाली हुआ।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम हटाए, %@ खाली हुआ।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 項目を削除し、%@ を空けました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 항목을 삭제해 %@를 확보했습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已删除 %lld 项，腾出了 %@。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "已删除全部测试用的设备副本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted all test device copies"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toutes les copies d'appareils de test ont été supprimées"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "टेस्ट की सभी डिवाइस कॉपी हटा दी गईं"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テスト用のデバイスのコピーをすべて削除しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "테스트용 기기 복사본을 모두 삭제했습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已删除全部测试用的设备副本"
           }
         }
       }
@@ -18749,88 +19437,6 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "把 %lld 个文件（%@）移到废纸篓？"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "把 %lld 项（%@）移到废纸篓？": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Move %lld item (%@) to the Trash?"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Move %lld items (%@) to the Trash?"
-                }
-              }
-            }
-          }
-        },
-        "fr": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Mettre %lld élément (%@) à la Corbeille ?"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Mettre %lld éléments (%@) à la Corbeille ?"
-                }
-              }
-            }
-          }
-        },
-        "hi": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld आइटम (%@) ट्रैश में ले जाएँ?"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld आइटम (%@) ट्रैश में ले जाएँ?"
-                }
-              }
-            }
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 項目（%@）をゴミ箱に移しますか？"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld개 항목(%@)을 휴지통으로 옮길까요?"
-          }
-        },
-        "zh-Hans": {
-          "variations": {
-            "plural": {
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "把 %lld 项（%@）移到废纸篓？"
                 }
               }
             }
@@ -23659,42 +24265,42 @@
         }
       }
     },
-    "最近移到废纸篓的缓存（在废纸篓里可以「放回原处」）": {
+    "最近清理的缓存（移到废纸篓的，可以在废纸篓里「放回原处」）": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Caches recently moved to the Trash (use “Put Back” in the Trash to restore)"
+            "value": "Recently cleaned caches (items moved to the Trash can be put back from there)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Caches récemment mis à la Corbeille (utilisez « Remettre » dans la Corbeille pour les restaurer)"
+            "value": "Caches nettoyés récemment (ceux placés dans la Corbeille peuvent y être remis en place)"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "हाल में ट्रैश में ले जाए गए कैश (ट्रैश में “वापस रखें” से लौटा सकते हैं)"
+            "value": "हाल में साफ़ किए गए कैश (ट्रैश में डाले गए वहाँ से 'वापस रखें' से लौटाए जा सकते हैं)"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近ゴミ箱に移したキャッシュ（ゴミ箱の「戻す」で元に戻せます）"
+            "value": "最近整理したキャッシュ（ゴミ箱に入れたものはゴミ箱から「戻す」ことができます）"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "최근 휴지통으로 옮긴 캐시(휴지통에서 ‘되돌려 놓기’로 복원 가능)"
+            "value": "최근 정리한 캐시(휴지통으로 옮긴 것은 휴지통에서 '되돌려 놓기'할 수 있음)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近移到废纸篓的缓存（在废纸篓里可以「放回原处」）"
+            "value": "最近清理的缓存（移到废纸篓的，可以在废纸篓里「放回原处」）"
           }
         }
       }
@@ -25548,6 +26154,46 @@
         }
       }
     },
+    "模拟器与测试副本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simulators and test copies"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simulateurs et copies de test"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिम्युलेटर और टेस्ट कॉपी"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シミュレータとテスト用コピー"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시뮬레이터와 테스트 복사본"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模拟器与测试副本"
+          }
+        }
+      }
+    },
     "模拟器与测试设备（按建议处理）": {
       "localizations": {
         "en": {
@@ -25584,6 +26230,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "模拟器与测试设备（按建议处理）"
+          }
+        }
+      }
+    },
+    "模拟器服务已经不认它了，只剩文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The simulator service no longer knows it; only the folder is left"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le service des simulateurs ne le connaît plus ; seul le dossier reste"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिम्युलेटर सेवा अब इसे नहीं पहचानती; सिर्फ़ फ़ोल्डर बचा है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シミュレータのサービスはもう認識しておらず、フォルダだけが残っています"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시뮬레이터 서비스가 더 이상 인식하지 않고 폴더만 남아 있음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模拟器服务已经不认它了，只剩文件夹"
           }
         }
       }
@@ -25664,6 +26350,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "模拟器设备与运行时"
+          }
+        }
+      }
+    },
+    "模拟器连同里面装的 App 和数据会被直接删除，不经过废纸篓。删除前会再核对一遍：开着的模拟器、正在跑的测试都会跳过。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The simulators are deleted along with their apps and data, without going through the Trash. Everything is checked again first: running simulators and tests in progress are skipped."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les simulateurs sont supprimés avec leurs apps et leurs données, sans passer par la Corbeille. Tout est revérifié avant : les simulateurs en marche et les tests en cours sont ignorés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिम्युलेटर अपने ऐप और डेटा के साथ ट्रैश से होकर नहीं, सीधे हटाए जाते हैं। हटाने से पहले फिर जाँच होती है: चल रहे सिम्युलेटर और चल रहे टेस्ट छोड़ दिए जाते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シミュレータは中の App やデータごと、ゴミ箱を経由せずに削除されます。削除前にもう一度確認し、起動中のシミュレータや実行中のテストはスキップします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시뮬레이터는 설치된 앱과 데이터와 함께 휴지통을 거치지 않고 삭제됩니다. 삭제 전에 다시 확인하며, 실행 중인 시뮬레이터와 진행 중인 테스트는 건너뜁니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模拟器连同里面装的 App 和数据会被直接删除，不经过废纸篓。删除前会再核对一遍：开着的模拟器、正在跑的测试都会跳过。"
           }
         }
       }
@@ -26070,6 +26796,46 @@
         }
       }
     },
+    "正在检查模拟器…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking simulators…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérification des simulateurs…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिम्युलेटर जाँच रहे हैं…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シミュレータを確認しています…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시뮬레이터 확인 중…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查模拟器…"
+          }
+        }
+      }
+    },
     "正在检查目录": {
       "localizations": {
         "en": {
@@ -26310,6 +27076,46 @@
         }
       }
     },
+    "正开着，不能选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running, can't be selected"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En marche, impossible à sélectionner"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "चल रहा है, चुना नहीं जा सकता"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動中のため選択できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실행 중이라 선택할 수 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正开着，不能选"
+          }
+        }
+      }
+    },
     "此系统版本不提供本地模型": {
       "localizations": {
         "en": {
@@ -26346,6 +27152,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "此系统版本不提供本地模型"
+          }
+        }
+      }
+    },
+    "残留的模拟器文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leftover simulator folder"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dossier de simulateur résiduel"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बचा हुआ सिम्युलेटर फ़ोल्डर"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "残ったシミュレータのフォルダ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "남은 시뮬레이터 폴더"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "残留的模拟器文件夹"
           }
         }
       }
@@ -26626,6 +27472,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "每次整理搬动了文件，在屏幕右上角演示它们从哪来、去了哪个文件夹，点一下就在 Finder 中选中。"
+          }
+        }
+      }
+    },
+    "没找到 Xcode 的命令行工具（xcrun simctl），什么都没删。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't find Xcode's command line tools (xcrun simctl). Nothing was deleted."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outils en ligne de commande d'Xcode introuvables (xcrun simctl). Rien n'a été supprimé."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode के कमांड लाइन टूल (xcrun simctl) नहीं मिले। कुछ नहीं हटाया गया।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode のコマンドラインツール（xcrun simctl）が見つかりません。何も削除していません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode 명령줄 도구(xcrun simctl)를 찾을 수 없습니다. 아무것도 삭제하지 않았습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没找到 Xcode 的命令行工具（xcrun simctl），什么都没删。"
           }
         }
       }
@@ -27190,6 +28076,46 @@
         }
       }
     },
+    "没有找到模拟器": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No simulators found"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun simulateur trouvé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कोई सिम्युलेटर नहीं मिला"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シミュレータが見つかりません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시뮬레이터를 찾지 못했습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有找到模拟器"
+          }
+        }
+      }
+    },
     "没有记录到可访问的废纸篓位置，请在 Finder 中恢复": {
       "localizations": {
         "en": {
@@ -27426,6 +28352,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "没能保存这次选择，文件没有任何变化。"
+          }
+        }
+      }
+    },
+    "没能删除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "couldn't delete"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "impossible à supprimer"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हटा नहीं सके"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除できませんでした"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제하지 못함"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能删除"
           }
         }
       }
@@ -27826,6 +28792,170 @@
           "stringUnit": {
             "state": "translated",
             "value": "清理"
+          }
+        }
+      }
+    },
+    "清理 %lld 项临时文件（%@）？": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Clean up %lld temporary item (%@)?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Clean up %lld temporary items (%@)?"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Nettoyer %lld élément temporaire (%@) ?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Nettoyer %lld éléments temporaires (%@) ?"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld अस्थायी आइटम (%@) साफ़ करें?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld अस्थायी आइटम (%@) साफ़ करें?"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 項目の一時ファイル（%@）を整理しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "임시 파일 %lld개(%@)를 정리할까요?"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "清理 %lld 项临时文件（%@）？"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "清理 %lld 项缓存（%@）？": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Clean up %lld cache (%@)?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Clean up %lld caches (%@)?"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Nettoyer %lld cache (%@) ?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Nettoyer %lld caches (%@) ?"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld कैश (%@) साफ़ करें?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld कैश (%@) साफ़ करें?"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 項目のキャッシュ（%@）を整理しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "캐시 %lld개(%@)를 정리할까요?"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "清理 %lld 项缓存（%@）？"
+                }
+              }
+            }
           }
         }
       }
@@ -29269,6 +30399,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "目标位置已有同名文件，已跳过"
+          }
+        }
+      }
+    },
+    "直接删除，马上腾出空间": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Now and Free Space"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer et libérer l'espace"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अभी हटाएँ और जगह खाली करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すぐに削除して空き容量を増やす"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "바로 삭제해 공간 확보"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接删除，马上腾出空间"
           }
         }
       }
@@ -33177,6 +34347,46 @@
         }
       }
     },
+    "跳过测试副本：有测试正在跑": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "skipped test copies: a test is running"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "copies de test ignorées : un test est en cours"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "टेस्ट कॉपी छोड़ीं: एक टेस्ट चल रहा है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テスト用コピーをスキップ：テスト実行中です"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "테스트 복사본 건너뜀: 테스트가 실행 중"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过测试副本：有测试正在跑"
+          }
+        }
+      }
+    },
     "跳过等待时间，立即检查并归位符合条件的新文件": {
       "localizations": {
         "en": {
@@ -33293,6 +34503,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "跳过：有还没推送到远程的提交"
+          }
+        }
+      }
+    },
+    "跳过：正开着": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "skipped: running"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ignoré : en marche"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा: चल रहा है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：起動中です"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: 실행 중"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：正开着"
           }
         }
       }
@@ -34185,42 +35435,42 @@
         }
       }
     },
-    "这些都是工具会自己重建的缓存。移动前会再核对一遍；清空废纸篓后才会真正腾出空间，清空之前可以在废纸篓里「放回原处」。": {
+    "这些都是工具会自己重建的缓存，删除前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "These are caches the tools rebuild themselves. Everything is checked again before moving; space is freed once you empty the Trash, and until then you can use “Put Back”."
+            "value": "These are all caches the tools rebuild on their own, and each is checked again first. Deleting frees the space right away; if you move them to the Trash, the space is freed only after you empty it, and until then you can put them back."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce sont des caches que les outils reconstruisent eux-mêmes. Tout est revérifié avant le déplacement ; l'espace est libéré quand vous videz la Corbeille, et d'ici là vous pouvez utiliser « Remettre »."
+            "value": "Ce sont tous des caches que les outils reconstruisent eux-mêmes, et chacun est revérifié avant. La suppression libère l'espace tout de suite ; si vous les placez dans la Corbeille, l'espace n'est libéré qu'après l'avoir vidée, et d'ici là vous pouvez les remettre."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "ये ऐसे कैश हैं जिन्हें टूल ख़ुद दोबारा बना लेते हैं। ले जाने से पहले सब दोबारा जाँचा जाता है; ट्रैश ख़ाली करने पर जगह खाली होती है, उससे पहले “वापस रखें” से लौटा सकते हैं।"
+            "value": "ये सभी ऐसे कैश हैं जिन्हें टूल ख़ुद फिर बना लेते हैं, और हटाने से पहले हर एक की फिर जाँच होती है। सीधे हटाने से जगह तुरंत खाली होती है; ट्रैश में डालने पर ट्रैश खाली करने के बाद ही जगह मिलती है, तब तक 'वापस रखें' कर सकते हैं।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "これらはツールが自分で作り直すキャッシュです。移動前にもう一度確認し、ゴミ箱を空にすると容量が空きます。それまではゴミ箱の「戻す」で元に戻せます。"
+            "value": "どれもツールが自分で作り直すキャッシュで、削除前にもう一度確認します。直接削除するとすぐに空き容量が増えます。ゴミ箱に入れた場合はゴミ箱を空にするまで容量は増えず、それまでは「戻す」ことができます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "도구가 스스로 다시 만드는 캐시입니다. 옮기기 전에 한 번 더 확인하며, 휴지통을 비우면 공간이 확보됩니다. 그 전까지는 ‘되돌려 놓기’로 복원할 수 있습니다."
+            "value": "모두 도구가 스스로 다시 만드는 캐시이며, 삭제 전에 다시 확인합니다. 바로 삭제하면 즉시 공간이 확보됩니다. 휴지통으로 옮기면 휴지통을 비운 뒤에 공간이 확보되며, 그 전에는 '되돌려 놓기'할 수 있습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这些都是工具会自己重建的缓存。移动前会再核对一遍；清空废纸篓后才会真正腾出空间，清空之前可以在废纸篓里「放回原处」。"
+            "value": "这些都是工具会自己重建的缓存，删除前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。"
           }
         }
       }
@@ -35506,42 +36756,42 @@
         }
       }
     },
-    "都是三天以上没动过的临时文件。移动前会再核对一遍；清空废纸篓之前可以「放回原处」。": {
+    "都是三天以上没动过的临时文件，动之前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，清空废纸篓之前可以「放回原处」。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "These are all temporary files unchanged for over three days. They're checked again before moving; until you empty the Trash you can use Put Back."
+            "value": "These are all temporary files unchanged for over three days, and each is checked again first. Deleting frees the space right away; if you move them to the Trash, you can put them back until you empty it."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce sont tous des fichiers temporaires inchangés depuis plus de trois jours. Ils sont revérifiés avant le déplacement ; tant que la Corbeille n'est pas vidée, vous pouvez utiliser « Remettre »."
+            "value": "Ce sont tous des fichiers temporaires inchangés depuis plus de trois jours, et chacun est revérifié avant. La suppression libère l'espace tout de suite ; si vous les placez dans la Corbeille, vous pouvez les remettre tant qu'elle n'est pas vidée."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "ये सभी तीन दिन से ज़्यादा समय से न बदली अस्थायी फ़ाइलें हैं। हटाने से पहले फिर जाँच होती है; ट्रैश खाली करने से पहले 'वापस रखें' से लौटा सकते हैं।"
+            "value": "ये सभी तीन दिन से ज़्यादा समय से न बदली अस्थायी फ़ाइलें हैं, और हर एक की फिर जाँच होती है। सीधे हटाने से जगह तुरंत खाली होती है; ट्रैश में डालने पर ट्रैश खाली करने तक 'वापस रखें' कर सकते हैं।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "どれも 3 日以上変更のない一時ファイルです。移動前にもう一度確認します。ゴミ箱を空にするまでは「戻す」で元に戻せます。"
+            "value": "どれも 3 日以上変更のない一時ファイルで、処理前にもう一度確認します。直接削除するとすぐに空き容量が増えます。ゴミ箱に入れた場合は、ゴミ箱を空にするまで「戻す」ことができます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "모두 3일 넘게 변경되지 않은 임시 파일입니다. 옮기기 전에 다시 확인하며, 휴지통을 비우기 전에는 '되돌려 놓기'로 복원할 수 있습니다."
+            "value": "모두 3일 넘게 변경되지 않은 임시 파일이며, 처리 전에 다시 확인합니다. 바로 삭제하면 즉시 공간이 확보됩니다. 휴지통으로 옮기면 휴지통을 비우기 전까지 '되돌려 놓기'할 수 있습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "都是三天以上没动过的临时文件。移动前会再核对一遍；清空废纸篓之前可以「放回原处」。"
+            "value": "都是三天以上没动过的临时文件，动之前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，清空废纸篓之前可以「放回原处」。"
           }
         }
       }

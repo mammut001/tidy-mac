@@ -6,7 +6,8 @@ import Foundation
 /// 沙盒应用不能自己执行这些命令，也不该假装能做到：交给终端运行，你能看到全过程和输出。
 /// 规矩：
 /// - 只运行目录表里写死的命令（`allowedCommands`），任何别的字符串都拒绝，不拼接、不带参数；
-/// - 例外只有一个：Tidy Mac 自己生成的工作树清理脚本（`runWorktreeCleanup`），删除前由 git 逐个核对；
+/// - 例外：Tidy Mac 自己生成的清理脚本——工作树（`runWorktreeCleanup`，删除前由 git 逐个核对）
+///   和模拟器（`runSimulatorCleanup`，用 `xcrun simctl delete`，开着的跳过）；
 /// - 调用方必须先让你确认；
 /// - 第一次会弹出系统的「允许 Tidy Mac 控制终端」，拒绝也没关系：退回到「复制命令 + 打开终端」。
 enum TerminalLauncher {
@@ -84,10 +85,34 @@ enum TerminalLauncher {
         fallback: @MainActor (String) -> Void = copyAndOpenTerminal
     ) -> Outcome {
         guard !worktrees.isEmpty else { return .refused }
+        return runGeneratedScript(WorktreeCleanupScript.make(worktrees, includePushed: includePushed), name: "worktrees",
+                                  execute: execute, fallback: fallback)
+    }
+
+    /// 模拟器清理脚本（规则见 SimulatorCleanup）：每个设备用 `xcrun simctl delete` 删，开着的跳过。
+    @MainActor
+    static func runSimulatorCleanup(
+        _ devices: [SimulatorDevice],
+        includeTestClones: Bool,
+        execute: @MainActor (String) -> Bool = executeAppleScript,
+        fallback: @MainActor (String) -> Void = copyAndOpenTerminal
+    ) -> Outcome {
+        guard !devices.isEmpty || includeTestClones else { return .refused }
+        return runGeneratedScript(SimulatorCleanupScript.make(devices, includeTestClones: includeTestClones), name: "simulators",
+                                  execute: execute, fallback: fallback)
+    }
+
+    /// Tidy Mac 自己生成的脚本：写进应用自己的临时目录，在终端里用 bash 运行。
+    @MainActor
+    private static func runGeneratedScript(
+        _ script: String, name: String,
+        execute: @MainActor (String) -> Bool,
+        fallback: @MainActor (String) -> Void
+    ) -> Outcome {
         let url = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("tidymac-worktrees-\(UUID().uuidString).sh")
+            .appendingPathComponent("tidymac-\(name)-\(UUID().uuidString).sh")
         do {
-            try WorktreeCleanupScript.make(worktrees, includePushed: includePushed).write(to: url, atomically: true, encoding: .utf8)
+            try script.write(to: url, atomically: true, encoding: .utf8)
         } catch {
             return .refused
         }
