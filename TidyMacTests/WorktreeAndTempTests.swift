@@ -87,10 +87,14 @@ struct WorktreeTests {
         git init -q -b main && echo a > a.txt && git add . && git commit -qm one &&
         git worktree add -q -b merged ../wt-merged &&
         git worktree add -q -b dirty ../wt-dirty && echo change >> ../wt-dirty/a.txt &&
-        git worktree add -q -b ahead ../wt-ahead && (cd ../wt-ahead && echo b > b.txt && git add . && git commit -qm two)
+        git worktree add -q -b ahead ../wt-ahead && (cd ../wt-ahead && echo b > b.txt && git add . && git commit -qm two) &&
+        mkdir -p ../shared && echo keep > ../shared/precious.txt &&
+        git worktree add -q -b deps ../wt-deps && ln -s ../shared ../wt-deps/.venv && mkdir -p ../wt-deps/sub/node_modules/x &&
+        echo tracked > ../wt-deps/sub/t.txt && (cd ../wt-deps && git add sub/t.txt && git commit -qm deps) && git merge -q deps &&
+        git worktree add -q -b junk ../wt-junk && ln -s ../shared ../wt-junk/.venv && echo notes > ../wt-junk/notes.txt
         """, in: repo)
         let real = { (name: String) in dir.root.appendingPathComponent(name).resolvingSymlinksInPath().path }
-        let trees = ["merged", "dirty", "ahead"].map { (name: String) -> Worktree in
+        let trees = ["merged", "dirty", "ahead", "deps", "junk"].map { (name: String) -> Worktree in
             Worktree(repository: repo.resolvingSymlinksInPath().path, path: real("wt-" + name), branch: name,
                      isLocked: false, isMissing: false, size: 1, lastModified: .now)
         }
@@ -103,6 +107,13 @@ struct WorktreeTests {
         #expect(result.output.contains("wt-dirty: DIRTY"))
         #expect(result.output.contains("wt-ahead: UNMERGED"))
         #expect(!FileManager.default.fileExists(atPath: real("wt-merged")))
+        // 只有依赖（.venv 链接、node_modules）没被 git 管：照样算干净，连同依赖一起删；链接指向的东西不动。
+        #expect(result.output.contains("wt-deps: REMOVED"))
+        #expect(!FileManager.default.fileExists(atPath: real("wt-deps")))
+        #expect(FileManager.default.fileExists(atPath: real("shared") + "/precious.txt"))
+        // 除了依赖还有别的未跟踪文件：算改动，跳过。
+        #expect(result.output.contains("wt-junk: DIRTY"))
+        #expect(FileManager.default.fileExists(atPath: real("wt-junk") + "/notes.txt"))
         #expect(FileManager.default.fileExists(atPath: real("wt-dirty") + "/a.txt"))
         #expect(FileManager.default.fileExists(atPath: real("wt-ahead") + "/b.txt"))
         let branches = try shell("git branch --format='%(refname:short)'", in: repo).output

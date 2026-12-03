@@ -6,6 +6,8 @@ import Foundation
 // 1. 只从仓库自己的登记（.git/worktrees/<名字>/gitdir）找工作树，不靠猜文件夹名。
 // 2. Tidy Mac 不直接删工作树：删除交给 git，在「终端」里运行。脚本对每个工作树先核对
 //    ——没有未提交的改动、当前提交已经合并进主分支——都满足才 `git worktree remove`，
+//    （没被 git 管的依赖、构建产物：.venv、node_modules、dist、build… 不算改动，会随工作树一起删；
+//     除此之外任何改动、任何别的未跟踪文件都算，跳过）
 //    再用 `git branch -d`（没合并的分支 git 会拒绝）删分支。不满足的跳过并说明原因。
 // 3. 锁住的工作树（git worktree lock）不能选；一天内还在改的不默认勾选。
 // 4. 工作树文件夹已经不在的登记，用 `git worktree prune` 清掉。
@@ -137,6 +139,18 @@ enum WorktreeCleanupScript {
         }
     }
 
+    /// 不算「改动」的未跟踪文件夹：工具会自己重新安装、重新生成的依赖和构建产物。
+    // l10n:data-begin
+    static let regenerableNames = [".venv", "venv", "node_modules", "dist", "build", "__pycache__", ".next",
+                                   ".pytest_cache", ".mypy_cache", ".ruff_cache", ".turbo", ".parcel-cache", ".gradle"]
+    // l10n:data-end
+
+    /// 匹配「?? 路径」里任何一层是上面这些名字的行。
+    static var regenerablePattern: String {
+        let names = regenerableNames.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
+        return "^\\?\\? (.*/)?(\(names))(/|$)"
+    }
+
     static func quote(_ text: String) -> String {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
@@ -151,16 +165,20 @@ enum WorktreeCleanupScript {
             "M_DIRTY=\(quote(messages.dirty))",
             "M_UNMERGED=\(quote(messages.unmerged))",
             "M_FAILED=\(quote(messages.failed))",
+            "REGENERABLE=\(quote(regenerablePattern))",
             "tidy_clean() {",
             "  local repo=\"$1\" wt=\"$2\" branch=\"$3\"",
-            "  if [ -n \"$(git -C \"$wt\" status --porcelain 2>/dev/null)\" ]; then echo \"– $wt: $M_DIRTY\"; return; fi",
+            "  local status; status=$(git -C \"$wt\" status --porcelain 2>/dev/null) || { echo \"– $wt: $M_FAILED\"; return; }",
+            // 去掉依赖、构建产物之后还有东西：是真的改动，跳过。
+            "  if [ -n \"$(printf '%s\\n' \"$status\" | grep -vE \"$REGENERABLE\" | grep -v '^$')\" ]; then echo \"– $wt: $M_DIRTY\"; return; fi",
+            "  local force=\"\"; if [ -n \"$status\" ]; then force=\"--force\"; fi",
             "  local head; head=$(git -C \"$wt\" rev-parse HEAD 2>/dev/null) || { echo \"– $wt: $M_FAILED\"; return; }",
             "  local merged=no",
             "  for base in $(git -C \"$repo\" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) origin/main origin/master main master; do",
             "    if git -C \"$repo\" rev-parse --verify --quiet \"$base\" >/dev/null && git -C \"$repo\" merge-base --is-ancestor \"$head\" \"$base\"; then merged=yes; break; fi",
             "  done",
             "  if [ \"$merged\" != yes ]; then echo \"– $wt: $M_UNMERGED\"; return; fi",
-            "  if git -C \"$repo\" worktree remove \"$wt\"; then",
+            "  if git -C \"$repo\" worktree remove $force \"$wt\"; then",
             "    echo \"✓ $wt: $M_REMOVED\"",
             "    if [ -n \"$branch\" ]; then git -C \"$repo\" branch -d \"$branch\" >/dev/null 2>&1; fi",
             "  else echo \"– $wt: $M_FAILED\"; fi",
