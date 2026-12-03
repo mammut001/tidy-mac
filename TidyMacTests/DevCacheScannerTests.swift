@@ -172,7 +172,8 @@ struct DevCacheScannerTests {
         let commands = Dictionary(uniqueKeysWithValues: report.notices.map { ($0.targetID, $0.command) })
         #expect(commands["simulator.devices"] == "xcrun simctl delete unavailable")
         #expect(commands["simulator.testDevices"] == "xcrun simctl --set testing delete all")
-        #expect(commands["codex.sessions"] == "kanjo disk clean")
+        #expect(commands["codex.sessions"] == .some(nil))
+        #expect(report.notices.first { $0.targetID == "codex.sessions" }?.appBundleID == "com.lanshuagent.kanjo")
     }
 
     // MARK: Xcode

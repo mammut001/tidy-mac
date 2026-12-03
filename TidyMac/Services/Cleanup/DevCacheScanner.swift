@@ -61,7 +61,8 @@ struct DevCacheScanner: Sendable {
                 ))
             case let .advisory(command):
                 notices.append(DevNotice(targetID: target.id, homeRelativePath: item.relative, owner: target.owner,
-                                          size: sizes.get(index), isProtected: false, command: command))
+                                          size: sizes.get(index), isProtected: false, command: command,
+                                          appBundleID: target.advisoryApp))
             case .protected:
                 notices.append(DevNotice(targetID: target.id, homeRelativePath: item.relative, owner: target.owner,
                                           size: sizes.get(index), isProtected: true, command: nil))

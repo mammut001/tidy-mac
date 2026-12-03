@@ -10,6 +10,13 @@
 	<key>com.apple.security.files.bookmarks.app-scope</key>
 	<true/>
 	<!-- 应用内更新：沙盒里的 Sparkle 通过这两个 XPC 服务名找到它自带的安装与状态服务。 -->
+	<!-- 「在终端中运行」：只允许向「终端」发送 Apple Events（运行目录表里的官方清理命令），每次运行前都要你确认。 -->
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
+	<key>com.apple.security.temporary-exception.apple-events</key>
+	<array>
+		<string>com.apple.Terminal</string>
+	</array>
 	<key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
 	<array>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER)-spks</string>

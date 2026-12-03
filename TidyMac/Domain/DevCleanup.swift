@@ -71,6 +71,8 @@ struct DevTarget: Sendable, Identifiable, Equatable {
     var runningAppBundleIDs: [String] = []
     /// 子文件夹名去掉这个后缀就是对应 App 的 bundle ID（Squirrel 的「com.example.App.ShipIt」）。
     var appBundleIDFromChildSuffix: String? = nil
+    /// 只给建议的项交给哪个 App 处理（例如 Codex 会话交给 Kanjo）。
+    var advisoryApp: String? = nil
 
     /// 某一项对应的、运行时不能清理的 App。
     func guardingApps(forItemNamed name: String) -> [String] {
@@ -124,6 +126,8 @@ struct DevNotice: Identifiable, Sendable, Equatable {
     var size: Int64?
     let isProtected: Bool
     let command: String?
+    /// 交给哪个 App 处理（bundle ID）。
+    var appBundleID: String? = nil
 }
 
 struct DevCleanupReport: Sendable, Equatable {
@@ -222,7 +226,7 @@ enum DevTargetCatalog {
                   handling: .cleanable(preselect: true, minimumAge: 86_400),
                   runningAppBundleIDs: ["com.openai.codex"]),
         DevTarget(id: "codex.sessions", root: .codex, path: "sessions", layout: .directory, owner: .codex,
-                  handling: .advisory(command: "kanjo disk clean")),
+                  handling: .advisory(command: nil), advisoryApp: "com.lanshuagent.kanjo"),
         DevTarget(id: "antigravity.cache", root: .gemini, path: ".",
                   layout: .matchingChildren(prefixes: ["antigravity", "gemini-cli"], subpath: "cache"),
                   owner: .antigravity, handling: .cleanable(preselect: true, minimumAge: 3_600),

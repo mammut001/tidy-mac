@@ -1,0 +1,2 @@
+"CFBundleName" = "Tidy Mac";
+"NSAppleEventsUsageDescription" = "Tidy Mac은 확인한 공식 정리 명령(예: 사용할 수 없는 시뮬레이터 삭제)을 실행하기 위해 ‘터미널’을 엽니다.";
