@@ -10371,6 +10371,46 @@
         }
       }
     },
+    "在「终端」中运行这条命令？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run this command in Terminal?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exécuter cette commande dans Terminal ?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह कमांड टर्मिनल में चलाएँ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このコマンドを「ターミナル」で実行しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 명령을 ‘터미널’에서 실행할까요?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在「终端」中运行这条命令？"
+          }
+        }
+      }
+    },
     "在下方添加扩展名和去向，例如 pdf → 文档。": {
       "localizations": {
         "en": {
@@ -10487,6 +10527,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "在整理窗口可按默认分组、大小、发现时间或名称排序。点击文件查看详情和自动整理状态，再点击左侧复选框勾选。方向键浏览列表，⌘⇧Return 切换当前文件勾选，⌘⇧A 勾选可见项，⌘⇧D 清除勾选。搜索或切换分类会清除勾选。"
+          }
+        }
+      }
+    },
+    "在终端中运行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run in Terminal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exécuter dans Terminal"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "टर्मिनल में चलाएँ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルで実行"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "터미널에서 실행"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在终端中运行"
+          }
+        }
+      }
+    },
+    "在终端中运行…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run in Terminal…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exécuter dans Terminal…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "टर्मिनल में चलाएँ…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルで実行…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "터미널에서 실행…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在终端中运行…"
           }
         }
       }
@@ -11179,6 +11299,86 @@
         }
       }
     },
+    "将运行 xcrun simctl --set testing delete all：删除 Xcode 跑测试时复制的设备副本，下次跑测试会自动重新创建。请确认现在没有正在跑的测试。删除后不能从废纸篓恢复。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runs xcrun simctl --set testing delete all: deletes the device clones Xcode made while running tests; they're recreated the next time tests run. Make sure no tests are running now. Deleted devices can't be restored from the Trash."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exécute xcrun simctl --set testing delete all : supprime les clones d'appareils créés par Xcode pendant les tests ; ils sont recréés au prochain test. Vérifiez qu'aucun test n'est en cours. Les appareils supprimés ne peuvent pas être restaurés depuis la Corbeille."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "xcrun simctl --set testing delete all चलेगा: टेस्ट चलाते समय Xcode की बनाई डिवाइस कॉपियाँ हटाता है; अगली बार टेस्ट चलाने पर ये अपने आप फिर बन जाती हैं। पक्का करें कि अभी कोई टेस्ट नहीं चल रहा। हटाए गए डिवाइस ट्रैश से वापस नहीं लाए जा सकते।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "xcrun simctl --set testing delete all を実行します：テスト中に Xcode が複製したデバイスのコピーを削除します。次にテストを実行すると自動的に作り直されます。今テストを実行していないことを確認してください。削除したデバイスはゴミ箱から戻せません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "xcrun simctl --set testing delete all을 실행합니다: 테스트 중에 Xcode가 복제한 기기 복제본을 삭제하며, 다음 테스트 때 자동으로 다시 만들어집니다. 지금 실행 중인 테스트가 없는지 확인하세요. 삭제한 기기는 휴지통에서 복원할 수 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将运行 xcrun simctl --set testing delete all：删除 Xcode 跑测试时复制的设备副本，下次跑测试会自动重新创建。请确认现在没有正在跑的测试。删除后不能从废纸篓恢复。"
+          }
+        }
+      }
+    },
+    "将运行 xcrun simctl delete unavailable：只删除对应系统版本已经卸载、无法再使用的模拟器设备，能用的设备不受影响。删除后不能从废纸篓恢复。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runs xcrun simctl delete unavailable: deletes only simulator devices whose system version is no longer installed and can't be used; working devices aren't affected. Deleted devices can't be restored from the Trash."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exécute xcrun simctl delete unavailable : supprime uniquement les appareils du simulateur dont la version du système n'est plus installée et qui sont inutilisables ; les appareils fonctionnels ne sont pas touchés. Les appareils supprimés ne peuvent pas être restaurés depuis la Corbeille."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "xcrun simctl delete unavailable चलेगा: सिर्फ़ वे सिम्युलेटर डिवाइस हटाता है जिनका सिस्टम वर्शन अब इंस्टॉल नहीं है और जो इस्तेमाल नहीं हो सकते; काम करने वाले डिवाइस पर असर नहीं पड़ता। हटाए गए डिवाइस ट्रैश से वापस नहीं लाए जा सकते।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "xcrun simctl delete unavailable を実行します：システムのバージョンがアンインストール済みで使えなくなったシミュレータのデバイスだけを削除し、使えるデバイスには影響しません。削除したデバイスはゴミ箱から戻せません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "xcrun simctl delete unavailable을 실행합니다: 시스템 버전이 제거되어 더 이상 쓸 수 없는 시뮬레이터 기기만 삭제하며, 사용 가능한 기기는 영향을 받지 않습니다. 삭제한 기기는 휴지통에서 복원할 수 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将运行 xcrun simctl delete unavailable：只删除对应系统版本已经卸载、无法再使用的模拟器设备，能用的设备不受影响。删除后不能从废纸篓恢复。"
+          }
+        }
+      }
+    },
     "尚未授权任何目录": {
       "localizations": {
         "en": {
@@ -11703,6 +11903,46 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "已在「终端」中运行。命令结束后回到 Tidy Mac，会自动重新检查。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running in Terminal. When the command finishes, come back to Tidy Mac and it checks again automatically."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exécution dans Terminal. Une fois la commande terminée, revenez à Tidy Mac : la vérification se relance automatiquement."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "टर्मिनल में चल रहा है। कमांड पूरा होने पर Tidy Mac पर लौटें, यह अपने आप फिर से जाँच करेगा।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「ターミナル」で実行しました。コマンドが終わったら Tidy Mac に戻ると、自動的にもう一度確認します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‘터미널’에서 실행했습니다. 명령이 끝난 뒤 Tidy Mac으로 돌아오면 자동으로 다시 확인합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在「终端」中运行。命令结束后回到 Tidy Mac，会自动重新检查。"
           }
         }
       }
@@ -15382,6 +15622,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开"
+          }
+        }
+      }
+    },
+    "打开 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ खोलें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を開く"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 열기"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 %@"
           }
         }
       }
@@ -22862,6 +23142,46 @@
         }
       }
     },
+    "没有安装 Kanjo。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kanjo isn't installed."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kanjo n'est pas installé."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kanjo इंस्टॉल नहीं है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kanjo はインストールされていません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kanjo가 설치되어 있지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有安装 Kanjo。"
+          }
+        }
+      }
+    },
     "没有执行任何操作": {
       "localizations": {
         "en": {
@@ -23218,6 +23538,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "没能删除偏好规则。"
+          }
+        }
+      }
+    },
+    "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。完成后回到这里会自动重新检查。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't control Terminal: the command is copied. Paste it into the Terminal window that opened and press Return. Coming back here afterwards checks again automatically."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de contrôler Terminal : la commande est copiée. Collez-la dans la fenêtre Terminal ouverte et appuyez sur Retour. En revenant ici ensuite, la vérification se relance automatiquement."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "टर्मिनल को नियंत्रित नहीं कर सके: कमांड कॉपी हो गया है। खुली टर्मिनल विंडो में पेस्ट करके Return दबाएँ। उसके बाद यहाँ लौटने पर अपने आप फिर से जाँच होगी।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「ターミナル」を操作できませんでした：コマンドをコピーしたので、開いたターミナルのウインドウに貼り付けて Return キーを押してください。その後ここに戻ると自動的にもう一度確認します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‘터미널’을 제어하지 못했습니다: 명령을 복사했으니 열린 터미널 창에 붙여 넣고 Return 키를 누르세요. 그 후 여기로 돌아오면 자동으로 다시 확인합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。完成后回到这里会自动重新检查。"
           }
         }
       }

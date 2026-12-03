@@ -8,6 +8,11 @@ struct DeveloperCleanupView: View {
     @State private var chosen: Set<String>?
     @State private var confirming = false
     @State private var copiedCommand: String?
+    /// 等你确认要在终端里运行的那一项。
+    @State private var pendingTerminal: DevNotice?
+    @State private var terminalNote: String?
+    /// 在终端里运行过命令：回到 Tidy Mac 时自动重新检查。
+    @State private var rescanOnActivate = false
 
     private var report: DevCleanupReport { dev.report }
     private var selectable: Set<String> { Set(report.candidates.filter { $0.blockedBy == nil }.map(\.id)) }
@@ -47,6 +52,22 @@ struct DeveloperCleanupView: View {
         }
         .task { if dev.report.scannedAt == .distantPast { await dev.scan() } }
         .onChange(of: report.scannedAt) { _, _ in chosen = nil }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            guard rescanOnActivate else { return }
+            rescanOnActivate = false
+            Task { await dev.scan() }
+        }
+        .confirmationDialog(
+            String(localized: "在「终端」中运行这条命令？"),
+            isPresented: Binding(get: { pendingTerminal != nil }, set: { if !$0 { pendingTerminal = nil } }),
+            titleVisibility: .visible,
+            presenting: pendingTerminal
+        ) { notice in
+            Button(String(localized: "在终端中运行")) { runInTerminal(notice) }
+            Button(String(localized: "取消"), role: .cancel) {}
+        } message: { notice in
+            Text(Self.terminalExplanation(notice))
+        }
         .confirmationDialog(
             String(localized: "把 \(selection.count) 项（\(FileInspection.formatBytes(selectedSize))）移到废纸篓？"),
             isPresented: $confirming, titleVisibility: .visible
@@ -94,6 +115,12 @@ struct DeveloperCleanupView: View {
 
     private var list: some View {
         List {
+            if let terminalNote {
+                Label(terminalNote, systemImage: "terminal")
+                    .font(.callout)
+                    .foregroundStyle(.tint)
+                    .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
+            }
             if let result = dev.lastResult {
                 Label(resultText(result), systemImage: "checkmark.circle")
                     .font(.callout)
@@ -239,6 +266,9 @@ struct DeveloperCleanupView: View {
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
                             .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
+                        Button(String(localized: "在终端中运行…")) { pendingTerminal = notice }
+                            .controlSize(.small)
+                            .buttonStyle(.bordered)
                         Button(copiedCommand == command ? String(localized: "已复制") : String(localized: "复制")) {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(command, forType: .string)
@@ -246,6 +276,19 @@ struct DeveloperCleanupView: View {
                         }
                         .buttonStyle(.borderless)
                         .font(.caption)
+                    }
+                }
+                if let app = notice.appBundleID {
+                    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app) {
+                        Button(String(localized: "打开 \(Self.appName(app))")) {
+                            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.bordered)
+                    } else {
+                        Text("没有安装 Kanjo。")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
                     }
                 }
             }
@@ -274,6 +317,31 @@ struct DeveloperCleanupView: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(.bar)
+    }
+
+    private func runInTerminal(_ notice: DevNotice) {
+        guard let command = notice.command else { return }
+        switch TerminalLauncher.run(command) {
+        case .ranInTerminal:
+            terminalNote = String(localized: "已在「终端」中运行。命令结束后回到 Tidy Mac，会自动重新检查。")
+            rescanOnActivate = true
+        case .copiedAndOpenedTerminal:
+            terminalNote = String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。完成后回到这里会自动重新检查。")
+            rescanOnActivate = true
+        case .refused:
+            terminalNote = nil
+        }
+    }
+
+    static func terminalExplanation(_ notice: DevNotice) -> String {
+        switch notice.targetID {
+        case "simulator.devices":
+            String(localized: "将运行 xcrun simctl delete unavailable：只删除对应系统版本已经卸载、无法再使用的模拟器设备，能用的设备不受影响。删除后不能从废纸篓恢复。")
+        case "simulator.testDevices":
+            String(localized: "将运行 xcrun simctl --set testing delete all：删除 Xcode 跑测试时复制的设备副本，下次跑测试会自动重新创建。请确认现在没有正在跑的测试。删除后不能从废纸篓恢复。")
+        default:
+            notice.command ?? ""
+        }
     }
 
     private func resultText(_ result: (moved: Int, freed: Int64, skipped: Int)) -> String {

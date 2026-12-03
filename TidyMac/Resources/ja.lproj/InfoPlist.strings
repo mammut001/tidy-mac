@@ -1,0 +1,2 @@
+"CFBundleName" = "Tidy Mac";
+"NSAppleEventsUsageDescription" = "Tidy Mac は、確認済みの公式クリーンアップコマンド（使えないシミュレータの削除など）を実行するために「ターミナル」を開きます。";

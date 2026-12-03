@@ -85,6 +85,14 @@ APP=~/Library/Developer/Xcode/DerivedData/TidyMac-*/Build/Products/Debug/TidyMac
 [6] 废纸篓恢复端到端：通过
 ```
 
+## 2026-12-02 开发者空间：一键在终端里运行官方命令
+
+- 模拟器设备、测试设备副本旁边新增「在终端中运行…」：先在 Tidy Mac 里确认（说明会删什么、不会删什么、删后不能从废纸篓恢复），再通过 Apple Events 让「终端」运行 `xcrun simctl …`；回到 Tidy Mac 时自动重新检查。
+- 只运行目录表里写死的命令（`TerminalLauncher.allowedCommands`），任何别的字符串、哪怕在官方命令后面拼接也拒绝；拿不到终端控制权时退回「复制命令 + 打开终端」。
+- 权限只对「终端」：`com.apple.security.temporary-exception.apple-events = [com.apple.Terminal]`；系统授权弹窗的说明文字有六种语言（`*.lproj/InfoPlist.strings`）。测试锁定这些，仍在沙盒、仍无网络权限。
+- Codex 会话改为「打开 Kanjo」按钮（`com.lanshuagent.kanjo`），由 Kanjo 先记用量再清理。
+- 全量 **406 个测试通过**；签名后的发布包预演确认 entitlements 正确。
+
 ## 2026-12-02 清理（第三阶段：其他 App 的缓存）
 
 - 新增目录表项：App 自动更新已下载的安装包（Electron「*-updater」、Squirrel「*.ShipIt」，一天以上才默认勾选；ShipIt 文件夹名就是 App 的 bundle ID，对应 App 运行时不能选）、Chrome／Firefox 的磁盘缓存子目录（不碰配置文件，浏览器运行时不能选）、SwiftPM 缓存。
