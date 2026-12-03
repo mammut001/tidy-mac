@@ -226,6 +226,46 @@
         }
       }
     },
+    "%@ · 三天内构建过，可能正在用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · built in the last 3 days, may be in use"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · compilé ces 3 derniers jours, peut-être en cours d'utilisation"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · पिछले 3 दिनों में बिल्ड हुआ, शायद इस्तेमाल में है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 3 日以内にビルドされており、使用中の可能性があります"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 최근 3일 안에 빌드되어 사용 중일 수 있음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 三天内构建过，可能正在用"
+          }
+        }
+      }
+    },
     "%@ · 三天内还在用，不能选": {
       "localizations": {
         "en": {
@@ -262,6 +302,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ · 三天内还在用，不能选"
+          }
+        }
+      }
+    },
+    "%@ · 上次构建 %@ · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · last built %2$@ · %3$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · dernière compilation %2$@ · %3$@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · आख़िरी बिल्ड %2$@ · %3$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 最終ビルド %2$@ · %3$@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 마지막 빌드 %2$@ · %3$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ · 上次构建 %2$@ · %3$@"
           }
         }
       }
@@ -4135,6 +4215,86 @@
         }
       }
     },
+    "Next.js 构建": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next.js build"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build Next.js"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next.js बिल्ड"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next.js のビルド"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next.js 빌드"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next.js 构建"
+          }
+        }
+      }
+    },
+    "Node 依赖": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Node dependencies"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dépendances Node"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Node डिपेंडेंसी"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Node の依存関係"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Node 의존성"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Node 依赖"
+          }
+        }
+      }
+    },
     "PDF 文档，用途不明确": {
       "localizations": {
         "en": {
@@ -4255,6 +4415,86 @@
         }
       }
     },
+    "Python 虚拟环境": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Python virtual environment"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Environnement virtuel Python"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Python वर्चुअल एनवायरनमेंट"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Python の仮想環境"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Python 가상 환경"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Python 虚拟环境"
+          }
+        }
+      }
+    },
+    "Rust 编译输出": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rust build output"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sortie de compilation Rust"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rust बिल्ड आउटपुट"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rust のビルド出力"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rust 빌드 출력"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rust 编译输出"
+          }
+        }
+      }
+    },
     "Swift 包缓存": {
       "localizations": {
         "en": {
@@ -4291,6 +4531,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Swift 包缓存"
+          }
+        }
+      }
+    },
+    "SwiftPM 构建": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SwiftPM build"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build SwiftPM"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SwiftPM बिल्ड"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SwiftPM のビルド"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SwiftPM 빌드"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SwiftPM 构建"
           }
         }
       }
@@ -5171,6 +5451,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "git 会逐个核对：有没提交的改动、或者还没进主分支的，一律跳过。通过核对的工作树会被移除（不经过废纸篓），本地分支也删掉。"
+          }
+        }
+      }
+    },
+    "git 项目和 AI 助手工作树里的依赖和编译输出（target、node_modules、.next…）。删掉不丢代码，下次构建会重新生成。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dependencies and build output (target, node_modules, .next…) in git projects and AI assistant worktrees. Deleting them loses no code; they're regenerated on the next build."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dépendances et sorties de compilation (target, node_modules, .next…) des projets git et des worktrees des assistants IA. Les supprimer ne fait perdre aucun code ; elles sont régénérées à la prochaine compilation."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git प्रोजेक्ट और AI असिस्टेंट के वर्कट्री में डिपेंडेंसी और बिल्ड आउटपुट (target, node_modules, .next…)। हटाने से कोई कोड नहीं जाता; अगली बिल्ड में फिर बन जाते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git プロジェクトや AI アシスタントのワークツリーにある依存関係とビルド出力（target、node_modules、.next…）。削除してもコードは失われず、次のビルドで再生成されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git 프로젝트와 AI 도우미 워크트리의 의존성과 빌드 출력(target, node_modules, .next…). 삭제해도 코드는 사라지지 않으며 다음 빌드 때 다시 생성됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git 项目和 AI 助手工作树里的依赖和编译输出（target、node_modules、.next…）。删掉不丢代码，下次构建会重新生成。"
           }
         }
       }
@@ -7670,6 +7990,46 @@
         }
       }
     },
+    "会在个人文件夹的 git 项目和工作树里找 target、node_modules、.next、.build、.venv。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looks for target, node_modules, .next, .build and .venv in the git projects and worktrees in your home folder."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche target, node_modules, .next, .build et .venv dans les projets git et worktrees de votre dossier personnel."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आपके होम फ़ोल्डर के git प्रोजेक्ट और वर्कट्री में target, node_modules, .next, .build और .venv ढूँढता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームフォルダ内の git プロジェクトとワークツリーから target、node_modules、.next、.build、.venv を探します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 폴더의 git 프로젝트와 워크트리에서 target, node_modules, .next, .build, .venv를 찾습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会在个人文件夹的 git 项目和工作树里找 target、node_modules、.next、.build、.venv。"
+          }
+        }
+      }
+    },
     "会在个人文件夹里的 git 仓库中找登记过的工作树。": {
       "localizations": {
         "en": {
@@ -9833,6 +10193,168 @@
           "stringUnit": {
             "state": "translated",
             "value": "刚发现，仍在缓冲期内"
+          }
+        }
+      }
+    },
+    "删除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हटाएँ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除"
+          }
+        }
+      }
+    },
+    "删除 %lld 项构建产物，腾出 %@？": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Delete %lld build folder, freeing %@?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Delete %lld build folders, freeing %@?"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Supprimer %lld dossier de compilation et libérer %@ ?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Supprimer %lld dossiers de compilation et libérer %@ ?"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld बिल्ड फ़ोल्डर हटाकर %@ खाली करें?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld बिल्ड फ़ोल्डर हटाकर %@ खाली करें?"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 項目のビルド出力を削除して %@ を空けますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빌드 산출물 %lld개를 삭제해 %@를 확보할까요?"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "删除 %lld 项构建产物，腾出 %@？"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "删除…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हटाएँ…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除…"
           }
         }
       }
@@ -27076,6 +27598,46 @@
         }
       }
     },
+    "正在项目里找构建产物…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looking for build output in projects…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche des sorties de compilation dans les projets…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "प्रोजेक्ट में बिल्ड आउटपुट ढूँढ रहे हैं…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロジェクト内のビルド出力を探しています…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "프로젝트에서 빌드 산출물을 찾는 중…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在项目里找构建产物…"
+          }
+        }
+      }
+    },
     "正开着，不能选": {
       "localizations": {
         "en": {
@@ -28072,6 +28634,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有找到工作树"
+          }
+        }
+      }
+    },
+    "没有找到构建产物": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No build output found"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune sortie de compilation trouvée"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कोई बिल्ड आउटपुट नहीं मिला"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビルド出力が見つかりません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빌드 산출물을 찾지 못했습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有找到构建产物"
           }
         }
       }
@@ -30399,6 +31001,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "目标位置已有同名文件，已跳过"
+          }
+        }
+      }
+    },
+    "直接删除，不经过废纸篓。删之前会再核对一遍：还是真的文件夹、旁边还有项目文件、三天内没有构建过。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted directly, without going through the Trash. Each one is checked again first: it must still be a real folder, its project file must still be there, and it must not have been built in the last 3 days."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suppression directe, sans passer par la Corbeille. Chaque dossier est revérifié avant : ce doit toujours être un vrai dossier, le fichier de projet doit être là, et il ne doit pas avoir été compilé ces 3 derniers jours."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ट्रैश से होकर नहीं, सीधे हटाया जाता है। हटाने से पहले फिर जाँच होती है: अब भी असली फ़ोल्डर हो, बगल में प्रोजेक्ट फ़ाइल हो, और पिछले 3 दिनों में बिल्ड न हुआ हो।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゴミ箱を経由せずに直接削除します。削除前にもう一度確認します：実際のフォルダであること、隣にプロジェクトファイルがあること、3 日以内にビルドされていないこと。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "휴지통을 거치지 않고 바로 삭제합니다. 삭제 전에 다시 확인합니다: 실제 폴더인지, 옆에 프로젝트 파일이 있는지, 최근 3일 안에 빌드되지 않았는지."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接删除，不经过废纸篓。删之前会再核对一遍：还是真的文件夹、旁边还有项目文件、三天内没有构建过。"
           }
         }
       }
@@ -36796,6 +37438,46 @@
         }
       }
     },
+    "都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时会重新生成。两周没构建过的默认勾选；三天内构建过的可能正在用，不能选。指向别处的链接不会列出。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These are all dependencies and build output. Deleting them loses no code; they're regenerated the next time you build or install dependencies. Folders not built for two weeks are selected by default; ones built in the last 3 days may be in use and can't be selected. Links pointing elsewhere aren't listed."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce sont toutes des dépendances et sorties de compilation. Les supprimer ne fait perdre aucun code ; elles sont régénérées à la prochaine compilation ou installation. Celles non compilées depuis deux semaines sont sélectionnées par défaut ; celles compilées ces 3 derniers jours peuvent être utilisées et ne peuvent pas être sélectionnées. Les liens vers d'autres emplacements ne sont pas listés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ये सभी डिपेंडेंसी और बिल्ड आउटपुट हैं। हटाने से कोई कोड नहीं जाता; अगली बिल्ड या डिपेंडेंसी इंस्टॉल पर फिर बन जाते हैं। दो हफ़्ते से बिल्ड न हुए पहले से चुने रहते हैं; पिछले 3 दिनों में बिल्ड हुए शायद इस्तेमाल में हैं, इसलिए चुने नहीं जा सकते। दूसरी जगह की ओर इशारा करने वाले लिंक नहीं दिखाए जाते।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "どれも依存関係とビルド出力です。削除してもコードは失われず、次のビルドや依存関係のインストールで再生成されます。2 週間ビルドされていないものは最初から選択され、3 日以内にビルドされたものは使用中の可能性があるため選択できません。別の場所を指すリンクは表示しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모두 의존성과 빌드 출력입니다. 삭제해도 코드는 사라지지 않으며, 다음 빌드나 의존성 설치 때 다시 생성됩니다. 2주 동안 빌드하지 않은 것은 기본으로 선택되고, 최근 3일 안에 빌드한 것은 사용 중일 수 있어 선택할 수 없습니다. 다른 곳을 가리키는 링크는 표시하지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时会重新生成。两周没构建过的默认勾选；三天内构建过的可能正在用，不能选。指向别处的链接不会列出。"
+          }
+        }
+      }
+    },
     "重名文件会被跳过，不会覆盖。": {
       "localizations": {
         "en": {
@@ -37844,6 +38526,46 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "项目构建产物": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project Build Output"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sorties de compilation"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "प्रोजेक्ट बिल्ड आउटपुट"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロジェクトのビルド出力"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "프로젝트 빌드 산출물"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目构建产物"
           }
         }
       }

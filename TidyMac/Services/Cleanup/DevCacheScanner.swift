@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// 按目录表扫描开发者缓存。只读：只列举和计算大小，不移动任何东西。
@@ -186,8 +187,10 @@ struct DevCacheScanner: Sendable {
     /// 实际占用的磁盘空间（不跟随符号链接）。
     /// 只算这块磁盘上的：挂在里面的别的文件系统（如 CoreDevice 的 DeviceFS、磁盘映像）不算，
     /// 它们不占这块磁盘，算进来会凭空多出几十 GB。
+    /// 硬链接（同一个文件出现在好几处，Rust 的 target 里很多）只算一次。
     static func allocatedSize(_ url: URL) -> Int64 {
-        let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .isRegularFileKey, .isVolumeKey]
+        let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .isRegularFileKey, .isVolumeKey, .linkCountKey]
+        var seenLinked: Set<FileID> = []
         if (try? url.resourceValues(forKeys: [.isVolumeKey]))?.isVolume == true { return 0 }
         guard let enumerator = FileManager.default.enumerator(
             at: url,
@@ -200,10 +203,21 @@ struct DevCacheScanner: Sendable {
             guard let values = try? file.resourceValues(forKeys: Set(keys)) else { continue }
             if values.isVolume == true { enumerator.skipDescendants(); continue }
             guard values.isRegularFile == true else { continue }
+            if (values.linkCount ?? 1) > 1 {
+                var info = stat()
+                guard lstat(file.path, &info) == 0, seenLinked.insert(FileID(device: info.st_dev, inode: info.st_ino)).inserted
+                else { continue }
+            }
             total += Int64(values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? 0)
         }
         return total
     }
+}
+
+/// 文件的身份（设备 + inode）：认出同一个文件的多个硬链接。
+private struct FileID: Hashable {
+    let device: dev_t
+    let inode: ino_t
 }
 
 /// 并行写入的大小表。

@@ -236,6 +236,7 @@ struct TidyMacApp: App {
             worktrees: worktrees,
             tempFiles: tempFiles,
             simulators: SimulatorsModel(access: dev.rootAccess),
+            artifacts: ProjectArtifactsModel(access: dev.rootAccess),
             scanDownloads: { [weak model] in await model?.scanForCleanup() }
         )
         return (dev, overview, sessions, worktrees, tempFiles)

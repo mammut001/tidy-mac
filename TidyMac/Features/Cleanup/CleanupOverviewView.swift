@@ -30,9 +30,12 @@ struct CleanupOverviewView: View {
         // 测试副本下次跑测试会重新创建：放心删；两周没用的模拟器要你看一眼。
         let clones = simulators.map { $0.testClones.anyBooted ? 0 : $0.testClones.size } ?? 0
         let staleDevices = simulators.map { $0.preselectedSize() } ?? 0
+        // 项目构建产物：两周没构建过的放心删，其余要你看一眼。
+        let artifacts = overview.artifacts
+        let artifactsSafe = artifacts?.preselectedSize ?? 0
         return devReclaimable + downloadsReclaimable + ReclaimableSummary(
-            safe: tempSafe + clones,
-            review: staleDevices - clones,
+            safe: tempSafe + clones + artifactsSafe,
+            review: staleDevices - clones + (artifacts?.totalSize ?? 0) - artifactsSafe,
             advisory: 0
         ) + ReclaimableSummary(
             safe: 0,
@@ -178,6 +181,10 @@ struct CleanupOverviewView: View {
                 if let simulators, simulators.totalSize > 0 {
                     sourceRow(title: String(localized: "模拟器与测试副本"), symbol: "iphone",
                               size: simulators.totalSize, scope: .simulators)
+                }
+                if let artifacts = overview.artifacts, artifacts.totalSize > 0 {
+                    sourceRow(title: String(localized: "项目构建产物"), symbol: "shippingbox",
+                              size: artifacts.totalSize, scope: .buildArtifacts)
                 }
                 if devReclaimable.advisory > 0 {
                     sourceRow(title: simulators == nil
