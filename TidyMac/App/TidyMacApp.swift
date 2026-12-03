@@ -265,7 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEV_TOOLS
         CommandLine.arguments.contains { argument in
             ["--tech-spike", "--dev-flow", "--model-probe", "--maintenance-probe", "--maintenance-flow",
-             "--autosort-demo", "--fm-spike"].contains(argument)
+             "--autosort-demo", "--fm-spike", "--cleanup-probe"].contains(argument)
         }
         #else
         false
@@ -279,6 +279,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 注意：--model-probe 与 --maintenance-probe 是异步的，自行负责退出进程，
         // 不能在这里 terminate，否则会杀掉还没跑完的探测。
         if TechSpike.runIfRequested() {
+            return
+        }
+        if CleanupProbe.runIfRequested() {
             return
         }
 
