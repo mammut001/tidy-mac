@@ -27,12 +27,14 @@ xcodebuild -project TidyMac.xcodeproj -scheme TidyMac \
   -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test
 ```
 
-最近一次结果（2026-12-02，最终源码全量隔离回归）：
+最近一次结果（2026-12-09，全量隔离回归）：
 
 ```text
 ** TEST SUCCEEDED **
-✔ Test run with 313 tests in 33 suites passed after 64.909 seconds.
+✔ Test run with 452 tests in 56 suites passed after 72.508 seconds.
 ```
+
+一键检查：`bash scripts/verify.sh`（先核对工程文件与磁盘一致，再跑全量测试）。
 
 测试宿主就是应用本体，现在由 `RuntimeEnvironment.isIsolated` 自动隔离（见下），跑测试不会碰真实状态与真实目录。要额外保险，可在命令前加 `TEST_RUNNER_TIDYMAC_STATE_DIR=<临时目录>`。
 
@@ -84,6 +86,16 @@ APP=~/Library/Developer/Xcode/DerivedData/TidyMac-*/Build/Products/Debug/TidyMac
 [5] 跨重启访问废纸篓位置：通过
 [6] 废纸篓恢复端到端：通过
 ```
+
+## 2026-12-09 清理默认零选中、永久删除留记录、文档与工程一致性
+
+- **清理各页默认不再预勾选**（下载目录、开发者空间、模拟器、项目构建产物、临时文件）。规则只算"建议项"，底部新增「全选建议项」一键按规则勾上；模拟器的测试副本也不再默认包含。产品规则本来就写着"默认零选中"，之前清理页违反了它。
+- **永久删除留记录**：项目构建产物和临时文件现在与开发者空间一样写清理记录（各自一份，最多 500 条），记录里标出哪些是直接删除、不可恢复；三个页面底部都显示最近 5 条。
+- **项目构建产物新增「移到废纸篓」**：原来只有直接删除。现在确认弹窗先给「移到废纸篓」，再给「直接删除」；开发者空间和临时文件的弹窗也把废纸篓排到前面。
+- **工程文件一致性检查**：`scripts/check-project.py` 在 `build-local.sh` 与 `scripts/verify.sh` 里先跑。上一个提交漏了 9 个源文件没进工程文件（干净克隆编译不过），已补上。
+- **文档修正**：README 原写"应用不会删除文件"，与三条永久删除路径不符，已改。TRY-IT 补了「清理」一节（八个页面各自动什么、能不能反悔、默认不勾选、清理记录在哪），并修正自动更新的描述（每 6 小时检查、空闲时自动安装）。
+- **新增 `scripts/verify.sh`**（工程检查 + 全量测试）与 `.github/workflows/verify.yml`。仓库目前没有远程，推上去之后工作流才会运行。
+- 全量测试 452 个通过。
 
 ## 2026-12-02 开发者空间：一键在终端里运行官方命令
 

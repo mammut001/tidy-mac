@@ -1,0 +1,22 @@
+name: 验证
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    # 需要 macOS 26 SDK（Foundation Models、Swift 6）。仓库还没有远程，推上去之后这个工作流才会运行。
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 选这台机器上最新的 Xcode
+        run: |
+          latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$latest" ]; then sudo xcode-select -switch "$latest"; fi
+          xcodebuild -version
+
+      - name: 工程一致性、构建与全量测试
+        run: bash scripts/verify.sh
