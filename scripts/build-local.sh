@@ -5,6 +5,9 @@ set -euo pipefail
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_root"
 
+# 工程文件漏了源文件时，xcodebuild 会在链接阶段才报错；先核对一遍。
+python3 scripts/check-project.py
+
 bundle_id="com.example.TidyMac.dev"
 derived="build/RunDerivedData"
 app_name="Tidy Mac.app"
