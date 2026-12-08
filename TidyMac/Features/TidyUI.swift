@@ -249,3 +249,32 @@ private struct TidyEntranceModifier: ViewModifier {
             }
     }
 }
+
+// MARK: - 清理记录
+
+/// 清理记录里的一行：动了哪个东西、多大、什么时候、去了哪里。
+/// 直接删除的（没有废纸篓位置）单独标出来，免得以为还能找回来。
+struct CleanupLogRow: View {
+    let entry: DevCleanupLogEntry
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(verbatim: entry.displayPath)
+                .font(.caption.monospaced())
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 8)
+            Text(entry.isPermanent
+                 ? String(localized: "直接删除", comment: "Cleanup log row: this item was deleted permanently and cannot be recovered")
+                 : String(localized: "废纸篓", comment: "Cleanup log row: this item is in the Trash and can be put back"))
+                .font(.caption)
+                .foregroundStyle(entry.isPermanent ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+            Text(FileInspection.formatBytes(entry.size))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(entry.at.formatted(date: .abbreviated, time: .shortened))
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+        }
+    }
+}

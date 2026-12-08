@@ -57,9 +57,9 @@ struct SpaceBreakdown: Codable, Sendable, Equatable {
 
 /// 概览上的一个数字来源：哪一页、多少、默认是否算作「可以放心腾出」。
 struct ReclaimableSummary: Sendable, Equatable {
-    /// 理由充分、默认勾选的：放心清理就能腾出。
+    /// 理由充分、算建议项的：放心清理就能腾出。
     var safe: Int64 = 0
-    /// 列出来了但要你自己判断的（没默认勾选、或对应 App 正在运行）。
+    /// 列出来了但要你自己判断的（不算建议项、或对应 App 正在运行）。
     var review: Int64 = 0
     /// 只给建议、要用官方命令处理的（模拟器设备等）。
     var advisory: Int64 = 0

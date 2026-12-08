@@ -7,7 +7,7 @@ import Foundation
 //    没有 device.plist 的文件夹是残留（模拟器服务已经不认它了）。
 // 2. Tidy Mac 不直接删模拟器：删除交给「终端」里的 `xcrun simctl delete <UDID>`（Apple 的官方做法，
 //    模拟器服务会同步更新自己的登记）。脚本删之前再核对：开着的不删。
-// 3. 开着的设备不能选；两周没用过的默认勾选；从没用过的不默认勾（不占地方，删了只会从 Xcode 的设备列表里消失）。
+// 3. 开着的设备不能选；两周没用过的算建议项；从没用过的不算建议项（不占地方，删了只会从 Xcode 的设备列表里消失）。
 // 4. 测试副本（~/Library/Developer/XCTestDevices）是 Xcode 跑测试时自动复制的，下次跑测试会重新创建：
 //    用 `xcrun simctl --set testing delete all` 一次删掉；有副本开着（测试正在跑）就不删。
 // 5. UDID 只接受标准格式，脚本里不会出现任何别的字符串。
@@ -29,7 +29,7 @@ struct SimulatorDevice: Identifiable, Sendable, Equatable {
         return now.timeIntervalSince(lastUsedAt) >= SimulatorScanner.staleAge
     }
 
-    /// 默认勾选：两周没用过的，或残留文件夹。
+    /// 建议项：两周没用过的，或残留文件夹。
     func isPreselected(now: Date) -> Bool {
         !isBooted && size > 0 && (isOrphan || isStale(now: now))
     }

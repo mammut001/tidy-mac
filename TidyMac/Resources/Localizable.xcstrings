@@ -7186,42 +7186,42 @@
         }
       }
     },
-    "两周没用过的默认勾选。删除用 Apple 的 xcrun simctl delete，设备里装的 App 和数据会一起删掉，不经过废纸篓；需要时可以在 Xcode 里重新添加同款设备。开着的设备不能选。": {
+    "两周没用过的是建议项。删除用 Apple 的 xcrun simctl delete，设备里装的 App 和数据会一起删掉，不经过废纸篓；需要时可以在 Xcode 里重新添加同款设备。开着的设备不能选。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Simulators unused for two weeks are selected by default. Deletion uses Apple's xcrun simctl delete: the apps and data on the device are deleted too, without going through the Trash. You can add the same device again in Xcode when you need it. Running simulators can't be selected."
+            "value": "Devices unused for two weeks are suggestions. Deleting uses Apple's xcrun simctl delete: the apps and data on the device are deleted too, without going through the Trash; you can add the same device model again in Xcode whenever you need it. Devices that are booted can't be selected."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les simulateurs inutilisés depuis deux semaines sont sélectionnés par défaut. La suppression utilise xcrun simctl delete d'Apple : les apps et données de l'appareil sont supprimées aussi, sans passer par la Corbeille. Vous pourrez rajouter le même appareil dans Xcode au besoin. Les simulateurs en marche ne peuvent pas être sélectionnés."
+            "value": "Les appareils inutilisés depuis deux semaines sont des suggestions. La suppression utilise xcrun simctl delete d'Apple : les apps et les données de l'appareil sont supprimées aussi, sans passer par la Corbeille ; vous pouvez rajouter le même modèle d'appareil dans Xcode quand vous en avez besoin. Les appareils allumés ne peuvent pas être sélectionnés."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "दो हफ़्ते से इस्तेमाल न हुए सिम्युलेटर पहले से चुने रहते हैं। हटाने के लिए Apple का xcrun simctl delete इस्तेमाल होता है: डिवाइस के ऐप और डेटा भी हट जाते हैं, ट्रैश से होकर नहीं। ज़रूरत हो तो Xcode में वही डिवाइस फिर जोड़ सकते हैं। चल रहे सिम्युलेटर चुने नहीं जा सकते।"
+            "value": "दो हफ़्तों से इस्तेमाल न किए गए डिवाइस सुझाव हैं। हटाने के लिए Apple का xcrun simctl delete इस्तेमाल होता है: डिवाइस में मौजूद ऐप और डेटा भी साथ में हट जाते हैं, ट्रैश में नहीं जाते; ज़रूरत पड़ने पर Xcode में वही मॉडल फिर जोड़ सकते हैं। चालू डिवाइस चुने नहीं जा सकते।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "2 週間使っていないものは最初から選択されています。削除には Apple の xcrun simctl delete を使い、デバイス内の App とデータも一緒に削除され、ゴミ箱は経由しません。必要になったら Xcode で同じデバイスを追加し直せます。起動中のシミュレータは選択できません。"
+            "value": "2週間使っていないデバイスが推奨項目です。削除は Apple の xcrun simctl delete で行い、デバイスに入れた App とデータも一緒に削除されます。ゴミ箱には入りません。必要になったら Xcode で同じ機種のデバイスを追加できます。起動中のデバイスは選択できません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "2주 동안 안 쓴 것은 기본으로 선택됩니다. 삭제에는 Apple의 xcrun simctl delete를 사용하며, 기기에 설치된 앱과 데이터도 함께 삭제되고 휴지통을 거치지 않습니다. 필요하면 Xcode에서 같은 기기를 다시 추가할 수 있습니다. 실행 중인 시뮬레이터는 선택할 수 없습니다."
+            "value": "2주 동안 쓰지 않은 기기는 제안 항목입니다. 삭제는 Apple의 xcrun simctl delete로 하며, 기기에 설치된 앱과 데이터도 함께 삭제되고 휴지통을 거치지 않습니다. 필요하면 Xcode에서 같은 기종을 다시 추가할 수 있습니다. 켜져 있는 기기는 선택할 수 없습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "两周没用过的默认勾选。删除用 Apple 的 xcrun simctl delete，设备里装的 App 和数据会一起删掉，不经过废纸篓；需要时可以在 Xcode 里重新添加同款设备。开着的设备不能选。"
+            "value": "两周没用过的是建议项。删除用 Apple 的 xcrun simctl delete，设备里装的 App 和数据会一起删掉，不经过废纸篓；需要时可以在 Xcode 里重新添加同款设备。开着的设备不能选。"
           }
         }
       }
@@ -9112,6 +9112,46 @@
         }
       }
     },
+    "全选建议项": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select All Suggestions"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout sélectionner (suggestions)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सभी सुझाव चुनें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推奨項目をすべて選択"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "제안 항목 전체 선택"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全选建议项"
+          }
+        }
+      }
+    },
     "全部": {
       "comment": "history filter\nreview filter",
       "localizations": {
@@ -10193,168 +10233,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "刚发现，仍在缓冲期内"
-          }
-        }
-      }
-    },
-    "删除": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Delete"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Supprimer"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "हटाएँ"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "削除"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "삭제"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "删除"
-          }
-        }
-      }
-    },
-    "删除 %lld 项构建产物，腾出 %@？": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Delete %lld build folder, freeing %@?"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Delete %lld build folders, freeing %@?"
-                }
-              }
-            }
-          }
-        },
-        "fr": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Supprimer %lld dossier de compilation et libérer %@ ?"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Supprimer %lld dossiers de compilation et libérer %@ ?"
-                }
-              }
-            }
-          }
-        },
-        "hi": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld बिल्ड फ़ोल्डर हटाकर %@ खाली करें?"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld बिल्ड फ़ोल्डर हटाकर %@ खाली करें?"
-                }
-              }
-            }
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 項目のビルド出力を削除して %@ を空けますか？"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "빌드 산출물 %lld개를 삭제해 %@를 확보할까요?"
-          }
-        },
-        "zh-Hans": {
-          "variations": {
-            "plural": {
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "删除 %lld 项构建产物，腾出 %@？"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "删除…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Delete…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Supprimer…"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "हटाएँ…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "削除…"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "삭제…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "删除…"
           }
         }
       }
@@ -14431,42 +14309,42 @@
         }
       }
     },
-    "对应 App 已经装好的安装包默认勾选；其他的请先确认还需不需要。": {
+    "对应 App 已经装好的安装包是建议项；其他的请先确认还需不需要。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Installers whose app is already installed are selected; check whether you still need the others."
+            "value": "Installers whose app is already installed are suggestions; for the others, check whether you still need them."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les programmes d'installation dont l'app est déjà installée sont cochés ; vérifiez si vous avez encore besoin des autres."
+            "value": "Les installeurs dont l'app est déjà installée sont des suggestions ; pour les autres, vérifiez d'abord si vous en avez encore besoin."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "जिन इंस्टॉलरों का ऐप पहले से इंस्टॉल है, वे चुने हुए हैं; बाकी के लिए देखें कि अभी ज़रूरत है या नहीं।"
+            "value": "जिन इंस्टॉलर का ऐप पहले से इंस्टॉल है, वे सुझाव हैं; बाकी के लिए पहले देख लें कि अब भी ज़रूरी हैं या नहीं।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "アプリがインストール済みのインストーラは選択済みです。その他はまだ必要か確認してください。"
+            "value": "対応する App がすでにインストール済みのインストーラは推奨項目です。それ以外は、まだ必要かどうか確認してください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "앱이 이미 설치된 설치 파일은 선택되어 있습니다. 나머지는 아직 필요한지 확인하세요."
+            "value": "해당 앱이 이미 설치된 설치 파일은 제안 항목입니다. 나머지는 아직 필요한지 먼저 확인하세요."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "对应 App 已经装好的安装包默认勾选；其他的请先确认还需不需要。"
+            "value": "对应 App 已经装好的安装包是建议项；其他的请先确认还需不需要。"
           }
         }
       }
@@ -17631,7 +17509,7 @@
       }
     },
     "废纸篓": {
-      "comment": "Destination label: the system Trash\nhistory filter",
+      "comment": "Cleanup log row: this item is in the Trash and can be put back\nDestination label: the system Trash\nhistory filter",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -22343,42 +22221,42 @@
         }
       }
     },
-    "文件名或内容像证件、私钥或财务材料（只在本机判断）。不默认勾选，建议移进安全箱或确认后再删。": {
+    "文件名或内容像证件、私钥或财务材料（只在本机判断）。永远不会算进建议项，建议移进安全箱或确认后再删。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The name or content looks like an ID, a private key or financial records (checked only on this Mac). Not selected by default; consider moving it to the Safe Box, or delete it only after checking."
+            "value": "The file name or content looks like an ID, a private key or financial material (judged on this Mac only). These never count as suggestions; consider moving them to the Safe Box or confirming before deleting."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le nom ou le contenu ressemble à une pièce d'identité, une clé privée ou un document financier (vérifié uniquement sur ce Mac). Non coché par défaut ; pensez à le placer dans le Coffre-fort, ou supprimez-le seulement après vérification."
+            "value": "Le nom ou le contenu du fichier ressemble à une pièce d'identité, une clé privée ou un document financier (jugé sur ce Mac uniquement). Ces fichiers ne comptent jamais parmi les suggestions ; déplacez-les plutôt dans le Coffre-fort ou confirmez avant de supprimer."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "नाम या सामग्री पहचान-पत्र, निजी कुंजी या वित्तीय दस्तावेज़ जैसी लगती है (सिर्फ़ इसी Mac पर जाँचा गया)। डिफ़ॉल्ट रूप से नहीं चुनी जाती; इसे सुरक्षित बॉक्स में रखें या जाँचने के बाद ही हटाएँ।"
+            "value": "फ़ाइल का नाम या सामग्री पहचान पत्र, निजी कुंजी या वित्तीय दस्तावेज़ जैसी लगती है (सिर्फ़ इसी Mac पर जाँच)। ये कभी सुझाव नहीं बनते; इन्हें सुरक्षित बॉक्स में भेजें या हटाने से पहले पक्का करें।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "名前や内容が身分証、秘密鍵、財務書類のように見えます（この Mac 上でのみ判定）。既定では選択されません。セーフボックスへの移動を検討するか、確認してから削除してください。"
+            "value": "ファイル名や内容が身分証、秘密鍵、財務資料のように見えます（この Mac だけで判断します）。これらは推奨項目にはなりません。セーフボックスに移すか、確認してから削除してください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이름이나 내용이 신분증, 개인 키, 금융 자료처럼 보입니다(이 Mac에서만 판단). 기본적으로 선택되지 않으며, 보안 보관함으로 옮기거나 확인 후 삭제하세요."
+            "value": "파일 이름이나 내용이 신분증, 개인 키, 금융 자료처럼 보입니다(이 Mac에서만 판단). 이런 파일은 제안 항목이 되지 않습니다. 보안 보관함으로 옮기거나 확인한 뒤 삭제하세요."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "文件名或内容像证件、私钥或财务材料（只在本机判断）。不默认勾选，建议移进安全箱或确认后再删。"
+            "value": "文件名或内容像证件、私钥或财务材料（只在本机判断）。永远不会算进建议项，建议移进安全箱或确认后再删。"
           }
         }
       }
@@ -24787,42 +24665,122 @@
         }
       }
     },
-    "最近清理的缓存（移到废纸篓的，可以在废纸篓里「放回原处」）": {
+    "最近清理的临时文件（移到废纸篓的可以在废纸篓里「放回原处」；直接删除的不能恢复）": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recently cleaned caches (items moved to the Trash can be put back from there)"
+            "value": "Recently cleaned temp files (items moved to the Trash can be put back from the Trash; items deleted permanently can't be recovered)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Caches nettoyés récemment (ceux placés dans la Corbeille peuvent y être remis en place)"
+            "value": "Fichiers temporaires récemment nettoyés (ceux mis à la corbeille peuvent y être remis ; ceux supprimés définitivement sont irrécupérables)"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "हाल में साफ़ किए गए कैश (ट्रैश में डाले गए वहाँ से 'वापस रखें' से लौटाए जा सकते हैं)"
+            "value": "हाल में साफ़ की गई अस्थायी फ़ाइलें (ट्रैश में भेजी गई चीज़ें ट्रैश से 'वापस रखें' की जा सकती हैं; सीधे हटाई गई चीज़ें वापस नहीं आ सकतीं)"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近整理したキャッシュ（ゴミ箱に入れたものはゴミ箱から「戻す」ことができます）"
+            "value": "最近整理した一時ファイル（ゴミ箱に移したものはゴミ箱から「元に戻す」ことができます。直接削除したものは復元できません）"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "최근 정리한 캐시(휴지통으로 옮긴 것은 휴지통에서 '되돌려 놓기'할 수 있음)"
+            "value": "최근 정리한 임시 파일(휴지통으로 옮긴 항목은 휴지통에서 '원래 위치로 되돌리기'할 수 있습니다. 바로 삭제한 항목은 복구할 수 없습니다)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近清理的缓存（移到废纸篓的，可以在废纸篓里「放回原处」）"
+            "value": "最近清理的临时文件（移到废纸篓的可以在废纸篓里「放回原处」；直接删除的不能恢复）"
+          }
+        }
+      }
+    },
+    "最近清理的构建产物（移到废纸篓的可以在废纸篓里「放回原处」；直接删除的不能恢复）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recently cleaned build artifacts (items moved to the Trash can be put back from the Trash; items deleted permanently can't be recovered)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artefacts de build récemment nettoyés (ceux mis à la corbeille peuvent y être remis ; ceux supprimés définitivement sont irrécupérables)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हाल में साफ़ किए गए बिल्ड आउटपुट (ट्रैश में भेजी गई चीज़ें ट्रैश से 'वापस रखें' की जा सकती हैं; सीधे हटाई गई चीज़ें वापस नहीं आ सकतीं)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近整理したビルド成果物（ゴミ箱に移したものはゴミ箱から「元に戻す」ことができます。直接削除したものは復元できません）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "최근 정리한 빌드 산출물(휴지통으로 옮긴 항목은 휴지통에서 '원래 위치로 되돌리기'할 수 있습니다. 바로 삭제한 항목은 복구할 수 없습니다)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近清理的构建产物（移到废纸篓的可以在废纸篓里「放回原处」；直接删除的不能恢复）"
+          }
+        }
+      }
+    },
+    "最近清理的缓存（移到废纸篓的，可以在废纸篓里「放回原处」；直接删除的不能恢复）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recently cleaned caches (items moved to the Trash can be put back from the Trash; items deleted permanently can't be recovered)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caches récemment nettoyés (ceux mis à la corbeille peuvent y être remis ; ceux supprimés définitivement sont irrécupérables)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हाल में साफ़ किए गए कैश (ट्रैश में भेजी गई चीज़ें ट्रैश से 'वापस रखें' की जा सकती हैं; सीधे हटाई गई चीज़ें वापस नहीं आ सकतीं)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近整理したキャッシュ（ゴミ箱に移したものはゴミ箱から「元に戻す」ことができます。直接削除したものは復元できません）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "최근 정리한 캐시(휴지통으로 옮긴 항목은 휴지통에서 '원래 위치로 되돌리기'할 수 있습니다. 바로 삭제한 항목은 복구할 수 없습니다)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近清理的缓存（移到废纸篓的，可以在废纸篓里「放回原处」；直接删除的不能恢复）"
           }
         }
       }
@@ -29480,6 +29438,88 @@
         }
       }
     },
+    "清理 %lld 项构建产物（%@）？": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Clean %lld build artifact (%@)?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Clean %lld build artifacts (%@)?"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Nettoyer %lld artefact de build (%@) ?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Nettoyer %lld artefacts de build (%@) ?"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld बिल्ड आउटपुट (%@) साफ़ करें?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld बिल्ड आउटपुट (%@) साफ़ करें?"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビルド成果物を %lld 個（%@）整理しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빌드 산출물 %lld개(%@)를 정리할까요?"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "清理 %lld 项构建产物（%@）？"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "清理 %lld 项缓存（%@）？": {
       "localizations": {
         "en": {
@@ -31005,42 +31045,43 @@
         }
       }
     },
-    "直接删除，不经过废纸篓。删之前会再核对一遍：还是真的文件夹、旁边还有项目文件、三天内没有构建过。": {
+    "直接删除": {
+      "comment": "Cleanup log row: this item was deleted permanently and cannot be recovered",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deleted directly, without going through the Trash. Each one is checked again first: it must still be a real folder, its project file must still be there, and it must not have been built in the last 3 days."
+            "value": "Deleted permanently"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suppression directe, sans passer par la Corbeille. Chaque dossier est revérifié avant : ce doit toujours être un vrai dossier, le fichier de projet doit être là, et il ne doit pas avoir été compilé ces 3 derniers jours."
+            "value": "Supprimé définitivement"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "ट्रैश से होकर नहीं, सीधे हटाया जाता है। हटाने से पहले फिर जाँच होती है: अब भी असली फ़ोल्डर हो, बगल में प्रोजेक्ट फ़ाइल हो, और पिछले 3 दिनों में बिल्ड न हुआ हो।"
+            "value": "सीधे हटाया गया"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ゴミ箱を経由せずに直接削除します。削除前にもう一度確認します：実際のフォルダであること、隣にプロジェクトファイルがあること、3 日以内にビルドされていないこと。"
+            "value": "直接削除"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "휴지통을 거치지 않고 바로 삭제합니다. 삭제 전에 다시 확인합니다: 실제 폴더인지, 옆에 프로젝트 파일이 있는지, 최근 3일 안에 빌드되지 않았는지."
+            "value": "바로 삭제"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "直接删除，不经过废纸篓。删之前会再核对一遍：还是真的文件夹、旁边还有项目文件、三天内没有构建过。"
+            "value": "直接删除"
           }
         }
       }
@@ -34788,42 +34829,42 @@
         }
       }
     },
-    "超过 500 MB、3 个月没有改动。只列出，不默认勾选。": {
+    "超过 500 MB、3 个月没有改动。只列出，不算建议项。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Over 500 MB and unchanged for 3 months. Listed only, not selected by default."
+            "value": "Over 500 MB and unchanged for 3 months. Listed only, never a suggestion."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Plus de 500 Mo et inchangés depuis 3 mois. Seulement listés, non cochés par défaut."
+            "value": "Plus de 500 Mo et inchangé depuis 3 mois. Listé uniquement, jamais une suggestion."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "500 MB से बड़ी और 3 महीने से बिना बदलाव। सिर्फ़ सूची में, डिफ़ॉल्ट रूप से नहीं चुनी जातीं।"
+            "value": "500 MB से बड़ा और 3 महीने से नहीं बदला। सिर्फ़ सूची में आता है, सुझाव नहीं बनता।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "500 MB を超え、3 か月間変更されていません。一覧表示のみで、既定では選択されません。"
+            "value": "500 MB を超え、3か月変更されていません。一覧に出るだけで、推奨項目にはなりません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "500MB가 넘고 3개월 동안 변경되지 않았습니다. 목록에만 표시하며 기본으로 선택하지 않습니다."
+            "value": "500 MB를 넘고 3개월 동안 바뀌지 않았습니다. 목록에만 나오고 제안 항목이 되지 않습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "超过 500 MB、3 个月没有改动。只列出，不默认勾选。"
+            "value": "超过 500 MB、3 个月没有改动。只列出，不算建议项。"
           }
         }
       }
@@ -37438,42 +37479,82 @@
         }
       }
     },
-    "都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时会重新生成。两周没构建过的默认勾选；三天内构建过的可能正在用，不能选。指向别处的链接不会列出。": {
+    "都是依赖和编译输出，下次构建或安装依赖时会重新生成，动之前会再核对一遍：还是真的文件夹、旁边还有项目文件、三天内没有构建过。直接删除会马上腾出空间，不能恢复；移到废纸篓的话，清空废纸篓之前可以「放回原处」。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "These are all dependencies and build output. Deleting them loses no code; they're regenerated the next time you build or install dependencies. Folders not built for two weeks are selected by default; ones built in the last 3 days may be in use and can't be selected. Links pointing elsewhere aren't listed."
+            "value": "These are dependencies and build output; they'll be regenerated the next time you build or install dependencies. Everything is checked again before anything moves: it's still a real folder, the project files are still next to it, and it hasn't been built in the last three days. Deleting permanently frees space immediately and can't be undone; items moved to the Trash can be put back until you empty it."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce sont toutes des dépendances et sorties de compilation. Les supprimer ne fait perdre aucun code ; elles sont régénérées à la prochaine compilation ou installation. Celles non compilées depuis deux semaines sont sélectionnées par défaut ; celles compilées ces 3 derniers jours peuvent être utilisées et ne peuvent pas être sélectionnées. Les liens vers d'autres emplacements ne sont pas listés."
+            "value": "Il s'agit de dépendances et de fichiers de compilation : ils seront régénérés au prochain build ou à la prochaine installation des dépendances. Tout est vérifié avant de déplacer quoi que ce soit : c'est toujours un vrai dossier, les fichiers du projet sont toujours à côté, et il n'a pas été compilé depuis trois jours. La suppression définitive libère de l'espace immédiatement et est irréversible ; ce qui va à la corbeille peut y être remis tant qu'elle n'est pas vidée."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "ये सभी डिपेंडेंसी और बिल्ड आउटपुट हैं। हटाने से कोई कोड नहीं जाता; अगली बिल्ड या डिपेंडेंसी इंस्टॉल पर फिर बन जाते हैं। दो हफ़्ते से बिल्ड न हुए पहले से चुने रहते हैं; पिछले 3 दिनों में बिल्ड हुए शायद इस्तेमाल में हैं, इसलिए चुने नहीं जा सकते। दूसरी जगह की ओर इशारा करने वाले लिंक नहीं दिखाए जाते।"
+            "value": "ये निर्भरताएँ और कंपाइल आउटपुट हैं; अगली बार बिल्ड या निर्भरताएँ इंस्टॉल करने पर ये फिर बन जाएँगे। कुछ भी हटाने से पहले फिर जाँच होती है: यह अब भी असली फ़ोल्डर है, पास में प्रोजेक्ट फ़ाइलें हैं, और तीन दिन से बिल्ड नहीं हुआ। सीधे हटाने से तुरंत जगह खाली होती है और वापस नहीं लाया जा सकता; ट्रैश में भेजी चीज़ें उसे खाली करने तक 'वापस रखें' की जा सकती हैं।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "どれも依存関係とビルド出力です。削除してもコードは失われず、次のビルドや依存関係のインストールで再生成されます。2 週間ビルドされていないものは最初から選択され、3 日以内にビルドされたものは使用中の可能性があるため選択できません。別の場所を指すリンクは表示しません。"
+            "value": "依存関係とコンパイル出力です。次回のビルドや依存関係のインストール時に再生成されます。移動する前にもう一度確認します：本当にフォルダであること、隣にプロジェクトファイルがあること、3日間ビルドされていないこと。直接削除するとすぐに容量が空き、復元はできません。ゴミ箱に移す場合は、ゴミ箱を空にするまで「元に戻す」ことができます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "모두 의존성과 빌드 출력입니다. 삭제해도 코드는 사라지지 않으며, 다음 빌드나 의존성 설치 때 다시 생성됩니다. 2주 동안 빌드하지 않은 것은 기본으로 선택되고, 최근 3일 안에 빌드한 것은 사용 중일 수 있어 선택할 수 없습니다. 다른 곳을 가리키는 링크는 표시하지 않습니다."
+            "value": "의존성과 컴파일 산출물입니다. 다음 빌드나 의존성 설치 때 다시 생성됩니다. 옮기기 전에 다시 확인합니다: 실제 폴더인지, 옆에 프로젝트 파일이 있는지, 3일 동안 빌드되지 않았는지. 바로 삭제하면 즉시 공간이 확보되고 복구할 수 없습니다. 휴지통으로 옮기면 휴지통을 비우기 전까지 '원래 위치로 되돌리기'할 수 있습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时会重新生成。两周没构建过的默认勾选；三天内构建过的可能正在用，不能选。指向别处的链接不会列出。"
+            "value": "都是依赖和编译输出，下次构建或安装依赖时会重新生成，动之前会再核对一遍：还是真的文件夹、旁边还有项目文件、三天内没有构建过。直接删除会马上腾出空间，不能恢复；移到废纸篓的话，清空废纸篓之前可以「放回原处」。"
+          }
+        }
+      }
+    },
+    "都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时会重新生成。两周没构建过的是建议项；三天内构建过的可能正在用，不能选。指向别处的链接不会列出。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These are dependencies and build output; deleting them loses no code, and they'll be regenerated the next time you build or install dependencies. Items not built in the last two weeks are suggestions; items built in the last three days may be in use and can't be selected. Links pointing elsewhere aren't listed."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce sont des dépendances et des fichiers de compilation : les supprimer ne fait perdre aucun code, et ils seront régénérés au prochain build ou à la prochaine installation des dépendances. Ceux qui n'ont pas été compilés depuis deux semaines sont des suggestions ; ceux compilés dans les trois derniers jours sont peut-être en cours d'utilisation et ne peuvent pas être sélectionnés. Les liens pointant ailleurs ne sont pas listés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ये निर्भरताएँ और कंपाइल आउटपुट हैं; हटाने से कोई कोड नहीं खोता, और अगली बार बिल्ड या निर्भरताएँ इंस्टॉल करने पर ये फिर बन जाएँगे। दो हफ़्तों से बिल्ड न हुए आइटम सुझाव हैं; तीन दिनों में बिल्ड हुए आइटम शायद इस्तेमाल में हैं, उन्हें चुना नहीं जा सकता। कहीं और इशारा करने वाले लिंक सूची में नहीं आते।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "依存関係とコンパイル出力です。削除してもコードは失われず、次回のビルドや依存関係のインストール時に再生成されます。2週間ビルドされていないものは推奨項目です。3日以内にビルドされたものは使用中の可能性があるため選択できません。別の場所を指すリンクは一覧に出ません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "의존성과 컴파일 산출물입니다. 삭제해도 코드는 잃지 않고, 다음 빌드나 의존성 설치 때 다시 생성됩니다. 2주 동안 빌드되지 않은 항목은 제안 항목입니다. 3일 이내에 빌드된 항목은 사용 중일 수 있어 선택할 수 없습니다. 다른 곳을 가리키는 링크는 목록에 나오지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时会重新生成。两周没构建过的是建议项；三天内构建过的可能正在用，不能选。指向别处的链接不会列出。"
           }
         }
       }

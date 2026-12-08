@@ -168,8 +168,9 @@ struct TempFilesView: View {
     @State private var confirming = false
 
     private var selectable: Set<String> { Set(model.items.filter { !$0.isRecent }.map(\.id)) }
+    /// 默认零选中：规则只给建议，删什么由你勾。点「全选建议项」才按规则勾上。
     private var selection: Set<String> {
-        get { (chosen ?? model.preselectedIDs).intersection(selectable) }
+        get { (chosen ?? []).intersection(selectable) }
         nonmutating set { chosen = newValue }
     }
     private var selectedSize: Int64 { model.items.filter { selection.contains($0.id) }.reduce(0) { $0 + $1.size } }
@@ -223,6 +224,16 @@ struct TempFilesView: View {
                             .font(.callout).foregroundStyle(.tint)
                     }
                     ForEach(model.items) { row($0) }
+                    if !model.log.isEmpty {
+                        Section {
+                            ForEach(model.log.prefix(5)) { entry in
+                                CleanupLogRow(entry: entry)
+                            }
+                        } header: {
+                            Text("最近清理的临时文件（移到废纸篓的可以在废纸篓里「放回原处」；直接删除的不能恢复）")
+                                .font(.callout.weight(.semibold))
+                        }
+                    }
                 }
                 .listStyle(.inset)
                 .scrollContentBackground(.hidden)
@@ -235,6 +246,8 @@ struct TempFilesView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
+                Button(String(localized: "全选建议项")) { selection = model.preselectedIDs }
+                    .disabled(model.isScanning || model.isCleaning || model.preselectedIDs.isEmpty)
                 Button(String(localized: "重新检查")) { Task { await model.scan() } }
                     .disabled(model.isScanning || model.isCleaning || model.grantedRoots.isEmpty)
                 Button(String(localized: "清理…")) { confirming = true }
@@ -249,13 +262,13 @@ struct TempFilesView: View {
         .onChange(of: model.scannedAt) { _, _ in chosen = nil }
         .confirmationDialog(String(localized: "清理 \(selection.count) 项临时文件（\(FileInspection.formatBytes(selectedSize))）？"),
                             isPresented: $confirming, titleVisibility: .visible) {
-            Button(String(localized: "直接删除，马上腾出空间"), role: .destructive) {
-                let ids = selection
-                Task { await model.trash(ids: ids, permanently: true) }
-            }
             Button(String(localized: "移到废纸篓")) {
                 let ids = selection
                 Task { await model.trash(ids: ids) }
+            }
+            Button(String(localized: "直接删除，马上腾出空间"), role: .destructive) {
+                let ids = selection
+                Task { await model.trash(ids: ids, permanently: true) }
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {

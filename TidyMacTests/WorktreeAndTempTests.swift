@@ -274,7 +274,8 @@ struct TempCleanupTests {
         let items = scanner.scan(roots: [.shared: dir.root], now: Date())
         let result = scanner.trash(items, roots: [.shared: dir.root], now: Date(),
                                    mutator: POSIXFileSystemMutator(), permanently: true)
-        #expect(result.moved.map(\.name) == ["old-build.abc"])
+        #expect(result.moved.map(\.item.name) == ["old-build.abc"])
+        #expect(result.moved.allSatisfy { $0.trashPath.isEmpty }, "直接删除的没有废纸篓位置")
         #expect(result.skipped == 1)
         #expect(!FileManager.default.fileExists(atPath: dir.root.appendingPathComponent("old-build.abc").path))
         #expect(FileManager.default.fileExists(atPath: dir.root.appendingPathComponent("fresh.xyz").path))
@@ -291,7 +292,8 @@ struct TempCleanupTests {
         // 扫描之后 old-b 里又写了东西。
         try Data(count: 10).write(to: tmp.root.appendingPathComponent("old-b/new.bin"))
         let result = scanner.trash(items, roots: [.shared: tmp.root], now: Date(), mutator: FakeTrashMutator(trash: trash.root))
-        #expect(result.moved.map(\.relativePath) == ["old-a"])
+        #expect(result.moved.map(\.item.relativePath) == ["old-a"])
+        #expect(result.moved.allSatisfy { !$0.trashPath.isEmpty }, "移到废纸篓的记下位置")
         #expect(result.skipped == 1)
         #expect(!tmp.exists("old-a"))
         #expect(tmp.exists("old-b/new.bin"))

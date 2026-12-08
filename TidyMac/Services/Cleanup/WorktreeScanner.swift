@@ -13,7 +13,7 @@ import Foundation
 //    你另外选了「已推送的也清理」时：没进主分支、但提交都在远程分支上的，也移除工作树并删本地分支
 //    （远程分支不动）；有还没推送的提交的，跳过。不满足的跳过并说明原因。
 //    开始前先 `git fetch --prune origin`，连不上就用本地已有的远程记录。
-// 3. 锁住的工作树（git worktree lock）不能选；一天内还在改的不默认勾选。
+// 3. 锁住的工作树（git worktree lock）不能选；一天内还在改的不算建议项。
 // 4. 工作树文件夹已经不在的登记，用 `git worktree prune` 清掉。
 
 struct Worktree: Identifiable, Sendable, Equatable {

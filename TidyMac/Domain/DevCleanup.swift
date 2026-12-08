@@ -12,7 +12,7 @@ import Foundation
 // 3. 只移到废纸篓（可以在 Finder 里「放回原处」），从不直接删除。
 // 4. 对应 App 正在运行时，它的缓存不能选（与 Kanjo 的「active」一样）。
 // 5. 路径上任何一层是符号链接的不碰；目标必须是真正的文件夹。
-// 6. 只有明显安全的才默认勾选；体积大但会重新下载很久的（uv）只列出。
+// 6. 只有明显安全的才算建议项；体积大但会重新下载很久的（uv）只列出。
 
 /// 需要你单独授权的位置（沙盒应用只能访问你在弹窗里选过的文件夹）。
 enum DevRoot: String, CaseIterable, Codable, Sendable, Identifiable {
@@ -52,7 +52,7 @@ struct DevTarget: Sendable, Identifiable, Equatable {
     }
 
     enum Handling: Sendable, Equatable {
-        /// 可以清理。`preselect` 时满足条件（够旧、对应 App 没在运行）就默认勾选。
+        /// 可以清理。`preselect` 时满足条件（够旧、对应 App 没在运行）就算建议项。
         case cleanable(preselect: Bool, minimumAge: TimeInterval)
         /// 只给建议：附官方命令（可为空）。
         case advisory(command: String?)

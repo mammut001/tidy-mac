@@ -32,7 +32,8 @@ func makeTestOverview(home: URL, homeAccess: Bool, scanDownloads: @escaping @Mai
     return CleanupOverviewModel(
         dev: dev,
         simulators: simulators ? SimulatorsModel(access: access) : nil,
-        artifacts: artifacts ? ProjectArtifactsModel(access: access, mutator: FakeTrashMutator(trash: temp)) : nil,
+        artifacts: artifacts ? ProjectArtifactsModel(access: access, mutator: FakeTrashMutator(trash: temp),
+                                                    logStore: DevCleanupLog(url: temp.appendingPathComponent("artifacts-log.json"))) : nil,
         scanDownloads: scanDownloads,
         store: SpaceBreakdownStore(url: temp.appendingPathComponent("space.json")),
         defaults: UserDefaults(suiteName: name)!,

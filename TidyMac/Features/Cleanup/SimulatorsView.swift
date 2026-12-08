@@ -14,12 +14,13 @@ struct SimulatorsView: View {
     private var devices: [SimulatorDevice] { model?.devices ?? [] }
     private var clones: SimulatorTestClones { model?.testClones ?? .empty }
     private var selectable: Set<String> { Set(devices.filter { !$0.isBooted }.map(\.id)) }
+    /// 默认零选中：规则只给建议，删什么由你勾。点「全选建议项」才按规则勾上。
     private var selection: Set<String> {
-        get { (chosen ?? Set(devices.filter { $0.isPreselected(now: Date()) }.map(\.id))).intersection(selectable) }
+        get { (chosen ?? []).intersection(selectable) }
         nonmutating set { chosen = newValue }
     }
     private var includeClones: Bool {
-        get { !clones.anyBooted && clones.size > 0 && (clonesChosen ?? true) }
+        get { !clones.anyBooted && clones.size > 0 && (clonesChosen ?? false) }
         nonmutating set { clonesChosen = newValue }
     }
     private var selectedDevices: [SimulatorDevice] { devices.filter { selection.contains($0.id) } }
@@ -47,7 +48,7 @@ struct SimulatorsView: View {
                     Section {
                         ForEach(devices) { row($0) }
                     } header: {
-                        Text("两周没用过的默认勾选。删除用 Apple 的 xcrun simctl delete，设备里装的 App 和数据会一起删掉，不经过废纸篓；需要时可以在 Xcode 里重新添加同款设备。开着的设备不能选。")
+                        Text("两周没用过的是建议项。删除用 Apple 的 xcrun simctl delete，设备里装的 App 和数据会一起删掉，不经过废纸篓；需要时可以在 Xcode 里重新添加同款设备。开着的设备不能选。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -64,6 +65,11 @@ struct SimulatorsView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
+                Button(String(localized: "全选建议项")) {
+                    selection = Set(devices.filter { $0.isPreselected(now: Date()) }.map(\.id))
+                    clonesChosen = true
+                }
+                .disabled(model?.isScanning ?? true || !overview.dev.hasHomeAccess)
                 Button(String(localized: "重新检查")) { Task { await model?.scan() } }
                     .disabled(model?.isScanning ?? true || !overview.dev.hasHomeAccess)
                 Button(String(localized: "在终端中删除…")) { confirming = true }

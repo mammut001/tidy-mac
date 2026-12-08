@@ -92,8 +92,10 @@ struct ProjectArtifactTests {
         // 扫描之后：工作树的 Cargo.toml 被删了（不再是 Rust 项目）。
         let worktree = home.root.appendingPathComponent("Documents/GitHub/app-wt/feature")
         try FileManager.default.removeItem(at: worktree.appendingPathComponent("Cargo.toml"))
-        let result = scanner.remove(found, home: home.root, now: Self.now, mutator: POSIXFileSystemMutator())
-        #expect(Set(result.removed.map(\.relativePath)) == ["src-tauri/target", ".venv"])
+        let result = scanner.remove(found, home: home.root, now: Self.now, mutator: POSIXFileSystemMutator(),
+                                    permanently: true)
+        #expect(Set(result.removed.map(\.item.relativePath)) == ["src-tauri/target", ".venv"])
+        #expect(result.removed.allSatisfy { $0.trashPath.isEmpty }, "直接删除的没有废纸篓位置")
         #expect(result.skipped == 2)
         #expect(!FileManager.default.fileExists(atPath: repo.appendingPathComponent("src-tauri/target").path))
         #expect(FileManager.default.fileExists(atPath: repo.appendingPathComponent("src-tauri/Cargo.toml").path))
@@ -101,6 +103,42 @@ struct ProjectArtifactTests {
         #expect(FileManager.default.fileExists(atPath: worktree.appendingPathComponent("target").path))
         #expect(FileManager.default.fileExists(atPath: home.root.appendingPathComponent("shared/node_modules/sub/blob.bin").path))
         #expect(FileManager.default.fileExists(atPath: repo.appendingPathComponent("dist").path))
+    }
+
+    @Test("默认移到废纸篓：记下废纸篓位置，文件还在（可以放回原处）")
+    func trashesByDefault() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let repo = try setup(home.root)
+        let scanner = ProjectArtifactScanner()
+        let found = scanner.scan(home: home.root, now: Self.now)
+        let mutator = FakeTrashMutator(trash: trash.root)
+        let result = scanner.remove(found, home: home.root, now: Self.now, mutator: mutator)
+        #expect(Set(mutator.trashed) == ["target", ".venv", "target"])
+        #expect(result.removed.allSatisfy { !$0.trashPath.isEmpty })
+        #expect(FileManager.default.fileExists(atPath: repo.appendingPathComponent("src-tauri/Cargo.toml").path))
+        #expect(!FileManager.default.fileExists(atPath: repo.appendingPathComponent("src-tauri/target").path))
+    }
+
+    @MainActor
+    @Test("动过什么都记进清理记录：直接删除的标成不能恢复，移到废纸篓的留着位置")
+    func logsWhatWasRemoved() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        _ = try setup(home.root)
+        let model = ProjectArtifactsModel(
+            access: FakeHomeAccess(home: home.root),
+            mutator: FakeTrashMutator(trash: trash.root),
+            logStore: DevCleanupLog(url: trash.root.appendingPathComponent("artifacts-log.json"))
+        )
+        await model.scan()
+        let ids = model.preselectedIDs
+        #expect(ids.count == 2, "\(ids)")
+        await model.remove(ids: ids, permanently: true)
+        #expect(model.log.count == 2)
+        #expect(model.log.allSatisfy { $0.isPermanent })
+        #expect(model.log.allSatisfy { $0.displayPath.hasPrefix("~/") }, "\(model.log.map(\.displayPath))")
+        #expect(model.lastResult?.permanently == true)
     }
 }
 

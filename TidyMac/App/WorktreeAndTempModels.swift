@@ -41,23 +41,29 @@ final class TempFilesModel {
     private(set) var isScanning = false
     private(set) var isCleaning = false
     private(set) var lastResult: (moved: Int, freed: Int64, skipped: Int, permanently: Bool)?
+    /// 动过哪些临时文件、去了哪里（直接删除的不可恢复）。
+    private(set) var log: [DevCleanupLogEntry] = []
 
     @ObservationIgnored private let access: any TempRootAccessing
     @ObservationIgnored private let requestAccess: @MainActor (TempRoot) -> Bool
     @ObservationIgnored private let mutator: any FileSystemMutating
     @ObservationIgnored private let scanner: TempScanner
+    @ObservationIgnored private let logStore: DevCleanupLog
 
     init(
         access: any TempRootAccessing = BookmarkTempRootAccess(),
         requestAccess: @escaping @MainActor (TempRoot) -> Bool = { BookmarkTempRootAccess.request($0) },
         mutator: any FileSystemMutating = POSIXFileSystemMutator(),
-        scanner: TempScanner = TempScanner()
+        scanner: TempScanner = TempScanner(),
+        logStore: DevCleanupLog = .tempFiles
     ) {
         self.access = access
         self.requestAccess = requestAccess
         self.mutator = mutator
         self.scanner = scanner
+        self.logStore = logStore
         grantedRoots = access.grantedRoots()
+        log = logStore.load()
     }
 
     var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
@@ -107,7 +113,13 @@ final class TempFilesModel {
             scanner.trash(selected, roots: roots, now: Date(), mutator: mutator, permanently: permanently)
         }.value
         session.end()
-        lastResult = (result.moved.count, result.moved.reduce(0) { $0 + $1.size }, result.skipped, permanently)
+        let now = Date()
+        logStore.append(result.moved.map { removal in
+            DevCleanupLogEntry(id: UUID(), at: now, homeRelativePath: removal.path,
+                               size: removal.item.size, trashPath: removal.trashPath)
+        })
+        log = logStore.load()
+        lastResult = (result.moved.count, result.moved.reduce(0) { $0 + $1.item.size }, result.skipped, permanently)
         isCleaning = false
         await scan()
     }

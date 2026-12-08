@@ -16,8 +16,9 @@ struct DeveloperCleanupView: View {
 
     private var report: DevCleanupReport { dev.report }
     private var selectable: Set<String> { Set(report.candidates.filter { $0.blockedBy == nil }.map(\.id)) }
+    /// 默认零选中：规则只给建议，删什么由你勾。点「全选建议项」才按规则勾上。
     private var selection: Set<String> {
-        get { (chosen ?? report.preselectedIDs).intersection(selectable) }
+        get { (chosen ?? []).intersection(selectable) }
         nonmutating set { chosen = newValue }
     }
     private var selectedSize: Int64 { report.totalSize(of: selection) }
@@ -74,13 +75,13 @@ struct DeveloperCleanupView: View {
             String(localized: "清理 \(selection.count) 项缓存（\(FileInspection.formatBytes(selectedSize))）？"),
             isPresented: $confirming, titleVisibility: .visible
         ) {
-            Button(String(localized: "直接删除，马上腾出空间"), role: .destructive) {
-                let ids = selection
-                Task { await dev.trash(ids: ids, permanently: true) }
-            }
             Button(String(localized: "移到废纸篓")) {
                 let ids = selection
                 Task { await dev.trash(ids: ids) }
+            }
+            Button(String(localized: "直接删除，马上腾出空间"), role: .destructive) {
+                let ids = selection
+                Task { await dev.trash(ids: ids, permanently: true) }
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
@@ -158,22 +159,10 @@ struct DeveloperCleanupView: View {
             if !dev.log.isEmpty {
                 Section {
                     ForEach(dev.log.prefix(5)) { entry in
-                        HStack {
-                            Text("~/" + entry.homeRelativePath)
-                                .font(.caption.monospaced())
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Spacer()
-                            Text(FileInspection.formatBytes(entry.size))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Text(entry.at.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
-                        }
+                        CleanupLogRow(entry: entry)
                     }
                 } header: {
-                    Text("最近清理的缓存（移到废纸篓的，可以在废纸篓里「放回原处」）")
+                    Text("最近清理的缓存（移到废纸篓的，可以在废纸篓里「放回原处」；直接删除的不能恢复）")
                         .font(.callout.weight(.semibold))
                 }
             }
@@ -320,6 +309,8 @@ struct DeveloperCleanupView: View {
                 .tidyNumeric(selection.count)
             Spacer()
             if dev.isScanning || dev.isCleaning { ProgressView().controlSize(.small) }
+            Button(String(localized: "全选建议项")) { selection = report.preselectedIDs }
+                .disabled(dev.isScanning || dev.isCleaning || report.preselectedIDs.isEmpty)
             Button(String(localized: "重新检查")) { Task { await dev.scan() } }
                 .disabled(dev.isScanning || dev.isCleaning || dev.grantedRoots.isEmpty)
             Button(String(localized: "清理…")) { confirming = true }

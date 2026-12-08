@@ -139,13 +139,24 @@ struct BookmarkDevRootAccess: DevRootAccessing {
 
 // MARK: - 记录
 
-/// 移到废纸篓的开发者缓存。在 Finder 的废纸篓里可以「放回原处」。
+/// 清理里动过的东西：开发者缓存、项目构建产物、临时文件。
+/// 移到废纸篓的可以在 Finder 的废纸篓里「放回原处」；直接删除的（`trashPath` 为空）不可恢复。
 struct DevCleanupLogEntry: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
     let at: Date
+    /// 相对个人文件夹的路径；不在个人文件夹里的（临时文件）记绝对路径。
     let homeRelativePath: String
     let size: Int64
+    /// 移到废纸篓时系统给出的位置；直接删除时为空。
     let trashPath: String
+
+    /// 界面显示用的路径：个人文件夹里的用 ~ 开头。
+    var displayPath: String {
+        homeRelativePath.hasPrefix("/") ? ProjectArtifact.tildePath(homeRelativePath) : "~/" + homeRelativePath
+    }
+
+    /// 直接删除，没有废纸篓位置可恢复。
+    var isPermanent: Bool { trashPath.isEmpty }
 }
 
 /// 记录保存在应用自己的数据目录里，最多留 500 条。
@@ -153,10 +164,16 @@ struct DevCleanupLog: Sendable {
     let url: URL
     static let limit = 500
 
-    static var standard: DevCleanupLog {
+    static var standard: DevCleanupLog { store("dev-cleanup-log.json") }
+    /// 项目构建产物（target、node_modules…）。
+    static var projectArtifacts: DevCleanupLog { store("project-artifacts-log.json") }
+    /// 临时文件（/tmp 与系统临时文件夹）。
+    static var tempFiles: DevCleanupLog { store("temp-files-log.json") }
+
+    private static func store(_ name: String) -> DevCleanupLog {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("TidyMac", isDirectory: true)
-        return DevCleanupLog(url: base.appendingPathComponent("dev-cleanup-log.json"))
+        return DevCleanupLog(url: base.appendingPathComponent(name))
     }
 
     func load() -> [DevCleanupLogEntry] {

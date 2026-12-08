@@ -7,7 +7,7 @@ import Foundation
 // 规矩（见 TempCleanupTests）：
 // 1. 只看这两个文件夹的第一层（Claude Code 的「claude-<uid>」再往下一层，按项目列）。
 // 2. 只碰你自己的文件（属主是你）；系统的（com.apple.*、隐藏的、套接字）不碰。
-// 3. 三天内还在改的不能选（可能正在用）；一周没动过的默认勾选。
+// 3. 三天内还在改的不能选（可能正在用）；一周没动过的算建议项。
 // 4. 移到废纸篓，或经你确认后直接删除；动之前再核对：还在原处、不是符号链接、仍然够旧。
 
 enum TempRoot: String, CaseIterable, Codable, Sendable, Identifiable {
@@ -155,23 +155,37 @@ struct TempScanner: Sendable {
         return box.values.compactMap { $0 }.sorted { $0.size > $1.size }
     }
 
-    /// 移动前再核对（规则 4），然后移到废纸篓。返回移走的项。
+    /// 移动前再核对（规则 4），然后移到废纸篓（`permanently` 时直接删除）。返回动过的项。
     func trash(_ items: [TempItem], roots: [TempRoot: URL], now: Date, mutator: any FileSystemMutating,
-               permanently: Bool = false) -> (moved: [TempItem], skipped: Int) {
-        var moved: [TempItem] = []
+               permanently: Bool = false) -> (moved: [TempRemoval], skipped: Int) {
+        var moved: [TempRemoval] = []
         var skipped = 0
         for item in items {
             guard !item.isRecent, let base = roots[item.root],
                   entries(in: base).contains(item.relativePath) else { skipped += 1; continue }
             let url = base.appendingPathComponent(item.relativePath)
             guard DevCacheScanner.isRealDirectoryPath(url.deletingLastPathComponent(), under: base),
-                  now.timeIntervalSince(Self.lastModified(url)) >= Self.recentWindow,
-                  (permanently ? (try? mutator.removePermanently(url)) != nil : (try? mutator.moveToTrash(url)) != nil)
+                  now.timeIntervalSince(Self.lastModified(url)) >= Self.recentWindow
             else { skipped += 1; continue }
-            moved.append(item)
+            if permanently {
+                guard (try? mutator.removePermanently(url)) != nil else { skipped += 1; continue }
+                moved.append(TempRemoval(item: item, path: url.path, trashPath: ""))
+            } else {
+                guard let destination = try? mutator.moveToTrash(url) else { skipped += 1; continue }
+                moved.append(TempRemoval(item: item, path: url.path, trashPath: destination.path))
+            }
         }
         return (moved, skipped)
     }
+}
+
+/// 一项被动过的临时文件：原本在哪、去了哪里（直接删除时没有废纸篓位置）。
+struct TempRemoval: Sendable, Equatable {
+    let item: TempItem
+    /// 原来的绝对路径。
+    let path: String
+    /// 移到废纸篓时系统给出的位置；直接删除时为空。
+    let trashPath: String
 }
 
 private final class TempBox: @unchecked Sendable {

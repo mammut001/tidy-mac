@@ -8,10 +8,10 @@ struct CleanupScanner: Sendable {
     struct Options: Sendable {
         /// 最近这么久内改动过的文件不列出：可能还在下载或正在使用。
         var recentlyModifiedWindow: TimeInterval = 10 * 60
-        /// 下载残余至少这么旧才列出；更旧（`incompletePreselectAge`）才默认勾选。
+        /// 下载残余至少这么旧才列出；更旧（`incompletePreselectAge`）才算建议项。
         var incompleteMinimumAge: TimeInterval = 24 * 3600
         var incompletePreselectAge: TimeInterval = 3 * 24 * 3600
-        /// 安装包、空文件至少这么旧才默认勾选。
+        /// 安装包、空文件至少这么旧才算建议项。
         var preselectMinimumAge: TimeInterval = 24 * 3600
         /// 「又大又久」：至少这么大、这么久没改动。
         var largeFileBytes: Int64 = 500 * 1024 * 1024
@@ -130,14 +130,14 @@ struct CleanupScanner: Sendable {
                 version: entry.version,
                 reason: reason,
                 isSensitive: sensitive,
-                // 规则 6：敏感文件永远不默认勾选。
+                // 规则 6：敏感文件永远不算建议项。
                 isPreselected: !sensitive && isPreselected(reason, entry: entry, now: input.now)
             )
         }
         return CleanupReport(candidates: candidates, scannedAt: input.now)
     }
 
-    // MARK: 规则 7：默认勾选
+    // MARK: 规则 7：建议项
 
     func isPreselected(_ reason: CleanupCandidate.Reason, entry: Entry, now: Date) -> Bool {
         let age = now.timeIntervalSince(entry.version.modifiedAt)

@@ -9,8 +9,8 @@ import Foundation
 // 2. 名字对得上还不够，旁边必须有对应的项目文件：target ↔ Cargo.toml，node_modules、.next ↔ package.json，
 //    .build ↔ Package.swift，.venv/venv ↔ 里面有 pyvenv.cfg。dist、build 这种可能被提交进仓库的名字不碰。
 // 3. 符号链接不碰（工作树里的 .venv、node_modules 常常是指向别处共享依赖的链接）。
-// 4. 三天内构建过的不能选（可能正在用）；两周没构建过的默认勾选。
-// 5. 删之前再核对一遍规则 2、3、4，然后直接删除（工具会重建，进废纸篓没有意义）。
+// 4. 三天内构建过的不能选（可能正在用）；两周没构建过的算建议项。
+// 5. 删之前再核对一遍规则 2、3、4，然后移到废纸篓；确认后也可以直接删除（马上腾出空间，不可恢复）。
 
 struct ProjectArtifact: Identifiable, Sendable, Equatable {
     enum Kind: String, Sendable, Equatable, CaseIterable {
@@ -141,23 +141,36 @@ struct ProjectArtifactScanner: Sendable {
         return box.values.compactMap { $0 }.sorted { $0.size > $1.size }
     }
 
-    /// 删之前再核对（规则 5），然后直接删除。返回删掉的项和跳过的个数。
-    func remove(_ items: [ProjectArtifact], home: URL, now: Date, mutator: any FileSystemMutating)
-        -> (removed: [ProjectArtifact], skipped: Int) {
-        var removed: [ProjectArtifact] = []
+    /// 删之前再核对（规则 5），然后移到废纸篓（`permanently` 时直接删除）。返回动过的项和跳过的个数。
+    func remove(_ items: [ProjectArtifact], home: URL, now: Date, mutator: any FileSystemMutating,
+                permanently: Bool = false)
+        -> (removed: [ProjectArtifactRemoval], skipped: Int) {
+        var removed: [ProjectArtifactRemoval] = []
         var skipped = 0
         for item in items {
             let url = URL(fileURLWithPath: item.path, isDirectory: true)
             guard !item.isRecent,
                   DevCacheScanner.isRealDirectoryPath(url, under: home),
                   Self.kind(of: url) == item.kind,
-                  now.timeIntervalSince(Self.lastBuilt(url)) >= Self.recentWindow,
-                  (try? mutator.removePermanently(url)) != nil
+                  now.timeIntervalSince(Self.lastBuilt(url)) >= Self.recentWindow
             else { skipped += 1; continue }
-            removed.append(item)
+            if permanently {
+                guard (try? mutator.removePermanently(url)) != nil else { skipped += 1; continue }
+                removed.append(ProjectArtifactRemoval(item: item, trashPath: ""))
+            } else {
+                guard let moved = try? mutator.moveToTrash(url) else { skipped += 1; continue }
+                removed.append(ProjectArtifactRemoval(item: item, trashPath: moved.path))
+            }
         }
         return (removed, skipped)
     }
+}
+
+/// 一项被动过的构建产物：去了哪里（直接删除时没有废纸篓位置）。
+struct ProjectArtifactRemoval: Sendable, Equatable {
+    let item: ProjectArtifact
+    /// 移到废纸篓时系统给出的位置；直接删除时为空。
+    let trashPath: String
 }
 
 private final class ArtifactBox: @unchecked Sendable {

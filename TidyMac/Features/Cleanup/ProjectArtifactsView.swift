@@ -10,8 +10,9 @@ struct ProjectArtifactsView: View {
     private var model: ProjectArtifactsModel? { overview.artifacts }
     private var items: [ProjectArtifact] { model?.items ?? [] }
     private var selectable: Set<String> { Set(items.filter { !$0.isRecent }.map(\.id)) }
+    /// 默认零选中：规则只给建议，删什么由你勾。点「全选建议项」才按规则勾上。
     private var selection: Set<String> {
-        get { (chosen ?? model?.preselectedIDs ?? []).intersection(selectable) }
+        get { (chosen ?? []).intersection(selectable) }
         nonmutating set { chosen = newValue }
     }
     private var selectedSize: Int64 { items.filter { selection.contains($0.id) }.reduce(0) { $0 + $1.size } }
@@ -32,17 +33,29 @@ struct ProjectArtifactsView: View {
             } else {
                 List {
                     if let result = model?.lastResult {
-                        Label(String(localized: "已删除 \(result.removed) 项，腾出了 \(FileInspection.formatBytes(result.freed))。"),
+                        Label(result.permanently
+                              ? String(localized: "已删除 \(result.removed) 项，腾出了 \(FileInspection.formatBytes(result.freed))。")
+                              : String(localized: "已把 \(result.removed) 项（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。"),
                               systemImage: "checkmark.circle")
                             .font(.callout).foregroundStyle(.tint)
                     }
                     Section {
                         ForEach(items) { row($0) }
                     } header: {
-                        Text("都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时会重新生成。两周没构建过的默认勾选；三天内构建过的可能正在用，不能选。指向别处的链接不会列出。")
+                        Text("都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时会重新生成。两周没构建过的是建议项；三天内构建过的可能正在用，不能选。指向别处的链接不会列出。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let log = model?.log, !log.isEmpty {
+                        Section {
+                            ForEach(log.prefix(5)) { entry in
+                                CleanupLogRow(entry: entry)
+                            }
+                        } header: {
+                            Text("最近清理的构建产物（移到废纸篓的可以在废纸篓里「放回原处」；直接删除的不能恢复）")
+                                .font(.callout.weight(.semibold))
+                        }
                     }
                 }
                 .listStyle(.inset)
@@ -57,9 +70,11 @@ struct ProjectArtifactsView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
+                Button(String(localized: "全选建议项")) { selection = model?.preselectedIDs ?? [] }
+                    .disabled(busy || (model?.preselectedIDs ?? []).isEmpty)
                 Button(String(localized: "重新检查")) { Task { await model?.scan() } }
                     .disabled(busy || !overview.dev.hasHomeAccess)
-                Button(String(localized: "删除…")) { confirming = true }
+                Button(String(localized: "清理…")) { confirming = true }
                     .buttonStyle(.borderedProminent)
                     .disabled(selection.isEmpty || busy)
             }
@@ -71,15 +86,19 @@ struct ProjectArtifactsView: View {
             if overview.dev.hasHomeAccess, let model, model.scannedAt == .distantPast { await model.scan() }
         }
         .onChange(of: model?.scannedAt) { _, _ in chosen = nil }
-        .confirmationDialog(String(localized: "删除 \(selection.count) 项构建产物，腾出 \(FileInspection.formatBytes(selectedSize))？"),
+        .confirmationDialog(String(localized: "清理 \(selection.count) 项构建产物（\(FileInspection.formatBytes(selectedSize))）？"),
                             isPresented: $confirming, titleVisibility: .visible) {
-            Button(String(localized: "删除"), role: .destructive) {
+            Button(String(localized: "移到废纸篓")) {
                 let ids = selection
                 Task { await model?.remove(ids: ids) }
             }
+            Button(String(localized: "直接删除，马上腾出空间"), role: .destructive) {
+                let ids = selection
+                Task { await model?.remove(ids: ids, permanently: true) }
+            }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
-            Text("直接删除，不经过废纸篓。删之前会再核对一遍：还是真的文件夹、旁边还有项目文件、三天内没有构建过。")
+            Text("都是依赖和编译输出，下次构建或安装依赖时会重新生成，动之前会再核对一遍：还是真的文件夹、旁边还有项目文件、三天内没有构建过。直接删除会马上腾出空间，不能恢复；移到废纸篓的话，清空废纸篓之前可以「放回原处」。")
         }
     }
 

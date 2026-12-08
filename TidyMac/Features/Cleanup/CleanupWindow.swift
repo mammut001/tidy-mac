@@ -7,7 +7,7 @@ import SwiftUI
 struct CleanupWindow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// 用户改过的勾选；没改过时就是规则给的默认勾选（每次重新检查后回到默认）。
+    /// 用户改过的勾选；没改过时一律不勾（每次重新检查后回到不勾）。
     @State private var chosen: Set<String>?
     @State private var confirming = false
     @State private var lastOutcome: ExecutionOutcome?
@@ -78,8 +78,9 @@ struct CleanupWindow: View {
 
     private var report: CleanupReport { model.cleanupReport }
 
+    /// 默认零选中：规则只给建议，删什么由你勾。点「全选建议项」才按规则勾上。
     private var selection: Set<String> {
-        get { chosen ?? report.preselectedIDs }
+        get { chosen ?? [] }
         nonmutating set { chosen = newValue }
     }
     private var selectedSize: Int64 { report.totalSize(of: selection) }
@@ -299,6 +300,8 @@ struct CleanupWindow: View {
                 .foregroundStyle(.secondary)
                 .tidyNumeric(selection.count)
             Spacer()
+            Button(String(localized: "全选建议项")) { selection = report.preselectedIDs }
+                .disabled(model.isScanningCleanup || model.isExecuting || report.preselectedIDs.isEmpty)
             Button(String(localized: "重新检查")) { Task { await rescan() } }
                 .disabled(model.isScanningCleanup || model.isExecuting)
             Button(String(localized: "移到废纸篓…")) { confirming = true }
@@ -375,12 +378,12 @@ struct CleanupWindow: View {
     static func explanation(for group: CleanupCandidate.Group) -> String {
         switch group {
         case .duplicates: String(localized: "与另一个文件内容逐字节相同；保留原名的那份。")
-        case .installers: String(localized: "对应 App 已经装好的安装包默认勾选；其他的请先确认还需不需要。")
+        case .installers: String(localized: "对应 App 已经装好的安装包是建议项；其他的请先确认还需不需要。")
         case .extractedArchives: String(localized: "旁边的同名文件夹里已经有压缩包的全部内容。")
         case .incompleteDownloads: String(localized: "中断的下载留下的不完整文件。")
         case .emptyFiles: String(localized: "0 字节，没有任何内容。")
-        case .largeAndOld: String(localized: "超过 500 MB、3 个月没有改动。只列出，不默认勾选。")
-        case .sensitive: String(localized: "文件名或内容像证件、私钥或财务材料（只在本机判断）。不默认勾选，建议移进安全箱或确认后再删。")
+        case .largeAndOld: String(localized: "超过 500 MB、3 个月没有改动。只列出，不算建议项。")
+        case .sensitive: String(localized: "文件名或内容像证件、私钥或财务材料（只在本机判断）。永远不会算进建议项，建议移进安全箱或确认后再删。")
         }
     }
 
