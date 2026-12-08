@@ -3,7 +3,7 @@ import Observation
 
 /// 清理窗口「概览」的状态：磁盘容量、空间分布，以及打开时自动检查、定时检查。
 ///
-/// 只读：它只调用各页的检查（扫描），从不移动文件。
+/// 只读：它只调用各页的检查（扫描），从不移动文件。规矩见 SpaceOverview.swift 开头。
 @MainActor
 @Observable
 final class CleanupOverviewModel {
@@ -14,6 +14,12 @@ final class CleanupOverviewModel {
     private(set) var isChecking = false
     /// 上次完整检查（开发者空间 + 下载目录 + 容量）的时间。
     private(set) var lastCheckedAt: Date
+    /// 定时检查到点了，但电脑正忙（负载高），推迟到下一分钟再看（规则 7）。
+    private(set) var scheduledCheckDeferred = false
+    /// 移到了废纸篓、还没清空的（按清理记录估计，规则 5）。
+    private(set) var pendingTrash: TrashEstimate = .empty
+    /// 概览里点了「去处理」：要打开哪一页、聚焦哪一项。目标页出现时取走一次（`takeFocus(for:)`）。
+    private(set) var focus: CleanupFocus?
     var schedule: CleanupCheckSchedule {
         didSet { defaults.set(schedule.rawValue, forKey: Self.scheduleKey) }
     }
@@ -38,6 +44,8 @@ final class CleanupOverviewModel {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let readCapacity: @Sendable () -> DiskCapacity?
+    @ObservationIgnored private let isSystemBusy: @Sendable () -> Bool
+    @ObservationIgnored private let probeTrash: @Sendable (String) -> Bool?
     @ObservationIgnored private var measureTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
 
@@ -53,7 +61,9 @@ final class CleanupOverviewModel {
         store: SpaceBreakdownStore = .standard,
         defaults: UserDefaults = .standard,
         now: @escaping @Sendable () -> Date = { Date() },
-        readCapacity: @escaping @Sendable () -> DiskCapacity? = { DiskCapacity.current() }
+        readCapacity: @escaping @Sendable () -> DiskCapacity? = { DiskCapacity.current() },
+        isSystemBusy: @escaping @Sendable () -> Bool = { SystemLoad.isBusyNow() },
+        probeTrash: @escaping @Sendable (String) -> Bool? = { TrashEstimate.probeTrashPath($0) }
     ) {
         self.dev = dev
         self.sessions = sessions
@@ -67,6 +77,8 @@ final class CleanupOverviewModel {
         self.defaults = defaults
         self.now = now
         self.readCapacity = readCapacity
+        self.isSystemBusy = isSystemBusy
+        self.probeTrash = probeTrash
         breakdown = store.load() ?? .empty
         lastCheckedAt = defaults.object(forKey: Self.lastCheckKey) as? Date ?? .distantPast
         schedule = defaults.string(forKey: Self.scheduleKey).flatMap(CleanupCheckSchedule.init(rawValue:)) ?? .daily
@@ -76,6 +88,7 @@ final class CleanupOverviewModel {
     /// 打开概览时调用：上次检查不久就只更新容量，否则重新检查。
     func refreshIfStale() async {
         capacity = readCapacity()
+        refreshPendingTrash()
         if now().timeIntervalSince(lastCheckedAt) >= Self.freshness {
             await check()
         } else if needsBreakdown {
@@ -84,28 +97,70 @@ final class CleanupOverviewModel {
     }
 
     /// 定时检查（每分钟调用一次，到点才真的检查）。没授权就不检查。
+    /// 电脑正忙（负载高）时不检查，下一分钟再看（规则 7）；真检查时在 .background 优先级跑。
     func runScheduledCheckIfDue() async {
         guard dev.hasHomeAccess || !dev.grantedRoots.isEmpty,
               schedule.isDue(last: lastCheckedAt, now: now()) else { return }
-        await check()
+        guard !isSystemBusy() else {
+            scheduledCheckDeferred = true
+            return
+        }
+        scheduledCheckDeferred = false
+        await check(priority: .background)
     }
 
     /// 完整检查：容量、开发者空间、下载目录，必要时重新量空间分布。
-    func check(remeasure: Bool = false) async {
+    /// 扫描默认在 .utility 优先级跑（规则 7），不跟前台抢磁盘。
+    func check(remeasure: Bool = false, priority: TaskPriority = .utility) async {
         guard !isChecking else { return }
         isChecking = true
         defer { isChecking = false }
         capacity = readCapacity()
-        await dev.scan()
+        await dev.scan(priority: priority)
         await scanDownloads()
-        await sessions?.scan()
-        await worktrees?.scan()
-        await tempFiles?.scan()
+        await sessions?.scan(priority: priority)
+        await worktrees?.scan(priority: priority)
+        await tempFiles?.scan(priority: priority)
         await simulators?.scan()
         await artifacts?.scan()
         lastCheckedAt = now()
         defaults.set(lastCheckedAt, forKey: Self.lastCheckKey)
-        if remeasure || needsBreakdown { measureBreakdown() }
+        refreshPendingTrash()
+        if remeasure || needsBreakdown { measureBreakdown(priority: priority) }
+    }
+
+    /// 重新读一次磁盘容量（便宜）：确认框要知道磁盘是不是快满了。
+    func refreshCapacity() {
+        capacity = readCapacity()
+    }
+
+    /// 磁盘快满了（规则 5）。读不到容量时当作没满。
+    var isDiskLow: Bool { capacity?.isLow ?? false }
+
+    // MARK: 废纸篓
+
+    /// 按各页的清理记录重新估计还在废纸篓里的（只 lstat 记录里的位置，不列废纸篓）。
+    func refreshPendingTrash() {
+        let entries = dev.log + (artifacts?.log ?? []) + (tempFiles?.log ?? [])
+        guard entries.contains(where: { !$0.isPermanent }) else { pendingTrash = .empty; return }
+        let home = dev.rootAccess.beginHome()
+        defer { home?.end() }
+        pendingTrash = TrashEstimate.make(entries: entries, now: now(), probe: probeTrash)
+    }
+
+    // MARK: 去处理
+
+    /// 概览里点了「去处理」：记下要聚焦的项，再由界面切到那一页。
+    func requestFocus(_ scope: CleanupWindow.CleanupScope, itemID: String) {
+        focus = CleanupFocus(scope: scope, itemID: itemID)
+    }
+
+    /// 目标页取走要聚焦的项（只取一次；不是这一页的不动）。
+    /// 页面拿到后勾上那一项（若能选）、滚过去；删除照样要那一页的确认。
+    func takeFocus(for scope: CleanupWindow.CleanupScope) -> String? {
+        guard let focus, focus.scope == scope else { return nil }
+        self.focus = nil
+        return focus.itemID
     }
 
     /// 一次授权个人文件夹，然后马上检查。
@@ -120,7 +175,7 @@ final class CleanupOverviewModel {
     }
 
     /// 在后台量空间分布；量完一项就显示一项。
-    func measureBreakdown() {
+    func measureBreakdown(priority: TaskPriority = .utility) {
         guard !isMeasuring, let home = dev.rootAccess.beginHome() else { return }
         isMeasuring = true
         generation += 1
@@ -134,7 +189,7 @@ final class CleanupOverviewModel {
             Task { @MainActor in self?.receive(item, generation: current) }
         }
         measureTask = Task { [weak self] in
-            let result = await Task.detached(priority: .utility) {
+            let result = await Task.detached(priority: priority) {
                 analyzer.measure(home: home.url, now: stamp, isCancelled: { Task.isCancelled }, progress: sink)
             }.value
             home.end()
@@ -159,5 +214,130 @@ final class CleanupOverviewModel {
     /// 等空间分布量完（测试用）。
     func waitForBreakdown() async {
         await measureTask?.value
+    }
+}
+
+/// 概览里点「去处理」时要打开的页和那一项（各页自己的 ID：开发者空间是相对路径，构建产物和工作树是绝对路径，
+/// 模拟器是 UDID 或 `LargestItem.testClonesID`，临时文件是 `TempItem.id`，下载目录是相对路径）。
+struct CleanupFocus: Equatable, Sendable {
+    let scope: CleanupWindow.CleanupScope
+    let itemID: String
+}
+
+/// 「最大的几项」里的一项（规则 6）：跨页的单个可清理项。
+struct LargestItem: Identifiable, Equatable, Sendable {
+    enum Status: Sendable, Equatable {
+        /// 规则给的建议项（只是标签，不会自动勾上）。
+        case suggested
+        /// 列出来了，要你自己判断。
+        case needsReview
+        /// 正在用，现在选不了。
+        case inUse
+        /// 要在「终端」里用官方命令处理（模拟器、工作树）。
+        case terminal
+    }
+
+    /// 模拟器页的「测试用的设备副本」那一项。
+    static let testClonesID = "simulator.testClones"
+
+    var id: String { "\(scope)|\(itemID)" }
+    let scope: CleanupWindow.CleanupScope
+    let itemID: String
+    let name: String
+    /// 给人看的路径（个人文件夹里的用 ~ 开头）。
+    let path: String
+    let size: Int64
+    let status: Status
+}
+
+/// 从各页已经查过的数据里挑出最大的几项（不读磁盘）。
+@MainActor
+enum LargestItems {
+    static let limit = 6
+
+    static func top(_ items: [LargestItem], limit: Int = limit) -> [LargestItem] {
+        Array(items.filter { $0.size > 0 }.sorted { $0.size > $1.size }.prefix(limit))
+    }
+
+    static func dev(_ report: DevCleanupReport, includeSimulatorNotices: Bool) -> [LargestItem] {
+        let candidates = report.candidates.map { candidate in
+            LargestItem(scope: .developer, itemID: candidate.id, name: DeveloperCleanupView.title(for: candidate),
+                        path: "~/" + candidate.homeRelativePath, size: candidate.size,
+                        status: candidate.blockedBy != nil ? .inUse : candidate.isPreselected ? .suggested : .needsReview)
+        }
+        let notices = report.notices.filter { notice in
+            !notice.isProtected && notice.command != nil && (includeSimulatorNotices || notice.owner != .simulator)
+        }.map { notice in
+            LargestItem(scope: .developer, itemID: notice.id, name: DeveloperCleanupView.noticeTitle(notice.targetID),
+                        path: "~/" + notice.homeRelativePath, size: notice.size ?? 0, status: .terminal)
+        }
+        return candidates + notices
+    }
+
+    static func artifacts(_ items: [ProjectArtifact]) -> [LargestItem] {
+        items.map { item in
+            LargestItem(scope: .buildArtifacts, itemID: item.id, name: item.projectName + " › " + item.relativePath,
+                        path: ProjectArtifact.tildePath(item.path), size: item.size,
+                        status: item.isRecent ? .inUse : item.isPreselected ? .suggested : .needsReview)
+        }
+    }
+
+    static func simulators(_ devices: [SimulatorDevice], clones: SimulatorTestClones) -> [LargestItem] {
+        var items = devices.map { device in
+            LargestItem(scope: .simulators, itemID: device.id,
+                        name: device.runtime.isEmpty ? device.name : device.name + " · " + device.runtime,
+                        path: "~/" + SimulatorScanner.devicesPath + "/" + device.udid, size: device.size,
+                        status: device.isBooted ? .inUse : .terminal)
+        }
+        if clones.size > 0 {
+            items.append(LargestItem(scope: .simulators, itemID: LargestItem.testClonesID,
+                                     name: String(localized: "测试用的设备副本（\(clones.count) 个）"),
+                                     path: "~/Library/Developer/XCTestDevices", size: clones.size,
+                                     status: clones.anyBooted ? .inUse : .terminal))
+        }
+        return items
+    }
+
+    static func worktrees(_ worktrees: [Worktree]) -> [LargestItem] {
+        worktrees.filter { !$0.isMissing }.map { worktree in
+            LargestItem(scope: .worktrees, itemID: worktree.id, name: worktree.repositoryName + " › " + worktree.name,
+                        path: ProjectArtifact.tildePath(worktree.path), size: worktree.size,
+                        status: worktree.isLocked ? .inUse : .terminal)
+        }
+    }
+
+    /// 里面有 git 工作树的临时目录不列：要到「Git 工作树」里清理。
+    static func temp(_ items: [TempItem]) -> [LargestItem] {
+        items.filter { !$0.isGitWorktree }.map { item in
+            LargestItem(scope: .tempFiles, itemID: item.id,
+                        name: item.isClaudeSession ? String(localized: "Claude Code 会话临时目录 \(item.name)") : item.name,
+                        path: item.displayPath, size: item.size,
+                        status: item.isRecent ? .inUse : item.isPreselected ? .suggested : .needsReview)
+        }
+    }
+
+    /// `rootPath`：下载目录的真实路径（用来显示 ~ 路径）。
+    static func downloads(_ report: CleanupReport, rootPath: String?) -> [LargestItem] {
+        report.candidates.map { candidate in
+            let path = rootPath.map { ProjectArtifact.tildePath($0 + "/" + candidate.relativePath) } ?? candidate.relativePath
+            return LargestItem(scope: .downloads, itemID: candidate.id, name: candidate.displayName, path: path,
+                               size: candidate.size, status: candidate.isPreselected ? .suggested : .needsReview)
+        }
+    }
+}
+
+extension CleanupOverviewModel {
+    /// 「最大的几项」（规则 6）：各页已经查过的单项，从大到小。下载目录的结果在 AppModel 里，由界面传进来。
+    func largestItems(downloads: CleanupReport?, downloadsRoot: String?, limit: Int = LargestItems.limit) -> [LargestItem] {
+        let scannedSimulators = simulators.flatMap { $0.scannedAt == .distantPast ? nil : $0 }
+        var items = LargestItems.dev(dev.report, includeSimulatorNotices: scannedSimulators == nil)
+        if let artifacts { items += LargestItems.artifacts(artifacts.items) }
+        if let scannedSimulators {
+            items += LargestItems.simulators(scannedSimulators.devices, clones: scannedSimulators.testClones)
+        }
+        if let worktrees { items += LargestItems.worktrees(worktrees.worktrees) }
+        if let tempFiles { items += LargestItems.temp(tempFiles.items) }
+        if let downloads { items += LargestItems.downloads(downloads, rootPath: downloadsRoot) }
+        return LargestItems.top(items, limit: limit)
     }
 }

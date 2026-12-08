@@ -5,10 +5,16 @@ import Foundation
 // 「临时文件」清理：/tmp 和系统给你的临时文件夹里，AI 助手、构建脚本、App 更新留下的东西。
 //
 // 规矩（见 TempCleanupTests）：
-// 1. 只看这两个文件夹的第一层（Claude Code 的「claude-<uid>」再往下一层，按项目列）。
+// 1. 只看这两个文件夹的第一层（Claude Code 的「claude-<uid>」再往下一层，按项目列；
+//    它的会话目录「claude-<uid>/s」再往下一层，每个会话一行，不合成一大行）。
 // 2. 只碰你自己的文件（属主是你）；系统的（com.apple.*、隐藏的、套接字）不碰。
 // 3. 三天内还在改的不能选（可能正在用）；一周没动过的算建议项。
-// 4. 移到废纸篓，或经你确认后直接删除；动之前再核对：还在原处、不是符号链接、仍然够旧。
+// 4. 移到废纸篓，或经你确认后直接删除；动之前再核对：还在原处、不是符号链接、仍然够旧、里面没有 git 工作树。
+// 5. 里面有 git 工作树（往下几层有「.git」文件）的一行永远不能选，请到「Git 工作树」里清理：
+//    直接扔掉工作树会丢掉没合并的改动，git 的登记也会错乱。
+// 6. Claude Code 的会话目录（claude-<uid>/s/<id>）看整个目录里最新的改动（最多看 5 万项），
+//    一天内改过的算还在用；系统重启时本来就会清掉，所以从不算建议项。
+// 7. 系统临时文件夹：沙盒里系统给的是「…/T/<本 App 的 bundle ID>」，要换成它的上一级「…/T」。
 
 enum TempRoot: String, CaseIterable, Codable, Sendable, Identifiable {
     /// /private/tmp
@@ -27,8 +33,18 @@ enum TempRoot: String, CaseIterable, Codable, Sendable, Identifiable {
             var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
             let length = confstr(_CS_DARWIN_USER_TEMP_DIR, &buffer, buffer.count)
             let path = length > 0 ? String(cString: buffer) : NSTemporaryDirectory()
-            return URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath()
+            return URL(fileURLWithPath: Self.userTempPath(path, bundleID: Bundle.main.bundleIdentifier), isDirectory: true)
+                .resolvingSymlinksInPath()
         }
+    }
+
+    /// 规则 7：沙盒里 confstr 给的是「…/T/<bundle ID>」（只属于本 App），真正的临时文件夹是它的上一级。
+    static func userTempPath(_ path: String, bundleID: String?) -> String {
+        let url = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
+        if let bundleID, !bundleID.isEmpty, url.lastPathComponent == bundleID {
+            return url.deletingLastPathComponent().path
+        }
+        return url.path
     }
 
     var displayPath: String {
@@ -54,16 +70,37 @@ struct TempItem: Identifiable, Sendable, Equatable {
     let kind: Kind
     let size: Int64
     let lastModified: Date
-    /// 三天内还在改：不能选。
+    /// 还在改（一般三天内；Claude Code 会话目录一天内）：不能选。
     let isRecent: Bool
     let isPreselected: Bool
+    /// 里面有 git 工作树：永远不能选，要到「Git 工作树」里清理（规则 5）。
+    var isGitWorktree: Bool = false
+    /// Claude Code 的一个会话目录（claude-<uid>/s/<id>，规则 6）。
+    var isClaudeSession: Bool = false
 
     var name: String { (relativePath as NSString).lastPathComponent }
+    /// 能不能勾选。
+    var isSelectable: Bool { !isRecent && !isGitWorktree }
+    /// 给人看的完整路径（「/tmp/claude-501/s/123」）。
+    var displayPath: String {
+        switch root {
+        case .shared: "/tmp/" + relativePath
+        case .user: root.url.appendingPathComponent(relativePath).path
+        }
+    }
 }
 
 struct TempScanner: Sendable {
     static let recentWindow: TimeInterval = 3 * 86_400
     static let preselectAge: TimeInterval = 7 * 86_400
+    /// Claude Code 会话目录：一天内改过算还在用（规则 6）。
+    static let sessionRecentWindow: TimeInterval = 86_400
+    /// 会话目录最多看这么多项来找最新的改动时间。
+    static let deepScanLimit = 50_000
+    /// 找 git 工作树最多往下几层（「s/<id>/scratchpad/wt/<名字>/.git」是第 4 层）。
+    static let worktreeSearchDepth = 4
+    /// 同时量几项：电脑本来就可能因为磁盘读写卡住，不要再一下子全开。
+    static let maxParallel = 3
 
     var sizer: @Sendable (URL) -> Int64 = { url in
         (try? FileInspection.fileType(at: url)) == .directory
@@ -75,7 +112,18 @@ struct TempScanner: Sendable {
     /// Claude Code 的临时目录：「claude-<uid>」。
     var claudeFolder: String { "claude-\(ownerID)" }
 
+    /// 「claude-<uid>/s/<id>」：Claude Code 的一个会话目录。
+    func isClaudeSession(_ relativePath: String) -> Bool {
+        let parts = relativePath.split(separator: "/", omittingEmptySubsequences: false)
+        return parts.count == 3 && parts[0] == claudeFolder && parts[1] == Self.sessionsFolder
+    }
+
     // l10n:data-begin
+    /// Claude Code 把每个会话的临时目录放在「claude-<uid>/s/<id>」。
+    static let sessionsFolder = "s"
+    /// 找 git 工作树时不往里钻的文件夹：依赖和构建输出，里面不会有工作树，却有成千上万个子文件夹。
+    static let worktreeSearchSkipped: Set<String> = [".git", "node_modules", "target", ".build", "DerivedData", ".next"]
+
     static func kind(of name: String, inClaudeFolder: Bool) -> TempItem.Kind {
         if inClaudeFolder { return .claudeScratch }
         if name.contains(".ShipIt") || name.hasSuffix("-updater") || name.hasPrefix("update-") { return .appUpdate }
@@ -107,18 +155,79 @@ struct TempScanner: Sendable {
             guard let type = try? FileInspection.fileType(at: url), type == .directory || type == .regular,
                   isOwned(url) else { continue }
             if name == claudeFolder, type == .directory {
-                for child in ((try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []).sorted()
-                where !child.hasPrefix(".") {
+                for child in listed(url) {
                     let childURL = url.appendingPathComponent(child)
                     guard let childType = try? FileInspection.fileType(at: childURL),
                           childType == .directory || childType == .regular, isOwned(childURL) else { continue }
-                    result.append(name + "/" + child)
+                    if child == Self.sessionsFolder, childType == .directory {
+                        // 规则 1：每个会话一行。
+                        for session in listed(childURL) {
+                            let sessionURL = childURL.appendingPathComponent(session)
+                            guard let sessionType = try? FileInspection.fileType(at: sessionURL),
+                                  sessionType == .directory || sessionType == .regular, isOwned(sessionURL) else { continue }
+                            result.append(name + "/" + child + "/" + session)
+                        }
+                    } else {
+                        result.append(name + "/" + child)
+                    }
                 }
             } else {
                 result.append(name)
             }
         }
         return result
+    }
+
+    /// 不隐藏的子项，按名字排序。
+    private func listed(_ url: URL) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []).sorted().filter { !$0.hasPrefix(".") }
+    }
+
+    /// 规则 6：整个目录里最新的改动时间（自身和所有子项，不跟随符号链接）。最多看 `limit` 项。
+    static func deepLastModified(_ url: URL, limit: Int = deepScanLimit) -> Date {
+        var latest = (try? FileInspection.version(at: url).modifiedAt) ?? .distantPast
+        guard (try? FileInspection.fileType(at: url)) == .directory,
+              let enumerator = FileManager.default.enumerator(
+                  at: url, includingPropertiesForKeys: [.contentModificationDateKey], options: [],
+                  errorHandler: { _, _ in true })
+        else { return latest }
+        var seen = 0
+        for case let item as URL in enumerator {
+            seen += 1
+            if seen > limit { break }
+            if let date = try? item.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+               date > latest {
+                latest = date
+            }
+        }
+        return latest
+    }
+
+    /// 规则 5：往下 `depth` 层里有没有「.git」文件（git 工作树、子模块的标志）。
+    /// 不跟随符号链接，不进依赖和构建输出；最多看 `budget` 个文件夹。
+    static func containsGitWorktree(_ url: URL, depth: Int = worktreeSearchDepth, budget: Int = 5_000) -> Bool {
+        guard (try? FileInspection.fileType(at: url)) == .directory else { return false }
+        var level: [URL] = [url]
+        var visited = 0
+        for current in 0...depth {
+            var next: [URL] = []
+            for directory in level {
+                visited += 1
+                if visited > budget { return false }
+                let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+                for name in names {
+                    let child = directory.appendingPathComponent(name)
+                    let type = try? FileInspection.fileType(at: child)
+                    if name == ".git", type == .regular { return true }
+                    if current < depth, type == .directory, !worktreeSearchSkipped.contains(name) {
+                        next.append(child)
+                    }
+                }
+            }
+            level = next
+            if level.isEmpty { break }
+        }
+        return false
     }
 
     /// 最近修改时间：文件本身；文件夹看自身和往下两层里最新的（正在用的临时目录里总有新文件）。
@@ -137,22 +246,36 @@ struct TempScanner: Sendable {
         for (root, url) in roots {
             for relative in entries(in: url) { work.append((root, url, relative)) }
         }
-        let box = TempBox(count: work.count)
+        let jobs = work
+        let box = TempBox(count: jobs.count)
         let sizer = sizer
         let claude = claudeFolder
-        DispatchQueue.concurrentPerform(iterations: work.count) { index in
-            let (root, base, relative) = work[index]
+        let scanner = self
+        BoundedParallel.forEach(count: jobs.count, maxConcurrent: Self.maxParallel) { index in
+            let (root, base, relative) = jobs[index]
             let url = base.appendingPathComponent(relative)
-            let modified = Self.lastModified(url)
+            let session = scanner.isClaudeSession(relative)
+            let modified = session ? Self.deepLastModified(url) : Self.lastModified(url)
             let age = now.timeIntervalSince(modified)
             let size = sizer(url)
             guard size > 0 else { return }
-            let recent = age < Self.recentWindow
+            let worktree = Self.containsGitWorktree(url)
+            let recent = age < (session ? Self.sessionRecentWindow : Self.recentWindow)
             let kind = Self.kind(of: (relative as NSString).lastPathComponent, inClaudeFolder: relative.hasPrefix(claude + "/"))
+            // 规则 5、6：工作树、会话目录从不算建议项。
+            let preselect = !recent && !worktree && !session && age >= Self.preselectAge
             box.set(index, TempItem(root: root, relativePath: relative, kind: kind, size: size, lastModified: modified,
-                                    isRecent: recent, isPreselected: !recent && age >= Self.preselectAge))
+                                    isRecent: recent, isPreselected: preselect,
+                                    isGitWorktree: worktree, isClaudeSession: session))
         }
         return box.values.compactMap { $0 }.sorted { $0.size > $1.size }
+    }
+
+    /// 动之前再核对用的「够旧」：会话目录看整个目录、一天；其他看两层、三天。
+    func isStillOld(_ url: URL, relativePath: String, now: Date) -> Bool {
+        isClaudeSession(relativePath)
+            ? now.timeIntervalSince(Self.deepLastModified(url)) >= Self.sessionRecentWindow
+            : now.timeIntervalSince(Self.lastModified(url)) >= Self.recentWindow
     }
 
     /// 移动前再核对（规则 4），然后移到废纸篓（`permanently` 时直接删除）。返回动过的项。
@@ -161,11 +284,12 @@ struct TempScanner: Sendable {
         var moved: [TempRemoval] = []
         var skipped = 0
         for item in items {
-            guard !item.isRecent, let base = roots[item.root],
+            guard item.isSelectable, let base = roots[item.root],
                   entries(in: base).contains(item.relativePath) else { skipped += 1; continue }
             let url = base.appendingPathComponent(item.relativePath)
             guard DevCacheScanner.isRealDirectoryPath(url.deletingLastPathComponent(), under: base),
-                  now.timeIntervalSince(Self.lastModified(url)) >= Self.recentWindow
+                  isStillOld(url, relativePath: item.relativePath, now: now),
+                  !Self.containsGitWorktree(url)
             else { skipped += 1; continue }
             if permanently {
                 guard (try? mutator.removePermanently(url)) != nil else { skipped += 1; continue }

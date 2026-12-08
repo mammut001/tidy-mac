@@ -12,6 +12,8 @@ struct WorktreesView: View {
     @State private var rescanOnActivate = false
     /// 没进主分支、但已推送到远程的也清理。默认关。
     @State private var includePushed = false
+    /// 从概览「去处理」过来的那一个：高亮、勾上（是你点的）。
+    @State private var focusedID: String?
 
     /// 一天内还在改的不默认勾选。
     static let recentWindow: TimeInterval = 86_400
@@ -30,6 +32,7 @@ struct WorktreesView: View {
                                        description: Text("会在个人文件夹里的 git 仓库中找登记过的工作树。"))
                     .frame(maxHeight: .infinity)
             } else {
+                ScrollViewReader { proxy in
                 List {
                     if let note {
                         Label(note, systemImage: "terminal").font(.callout).foregroundStyle(.tint)
@@ -52,6 +55,12 @@ struct WorktreesView: View {
                 }
                 .listStyle(.inset)
                 .scrollContentBackground(.hidden)
+                .onCleanupFocus(.worktrees) { id in
+                    focusedID = id
+                    if selectable.contains(where: { $0.id == id }) { selection = [id] }
+                    scrollToCleanupFocus(id, with: proxy)
+                }
+                }
             }
             Divider()
             HStack(spacing: 10) {
@@ -138,6 +147,8 @@ struct WorktreesView: View {
         }
         .padding(.vertical, 3)
         .opacity(worktree.isLocked ? 0.6 : 1)
+        .background(RoundedRectangle(cornerRadius: 6)
+            .fill(focusedID == worktree.id ? TidyPalette.accent.opacity(0.12) : Color.clear))
     }
 
     static func detail(_ worktree: Worktree) -> String {
@@ -148,6 +159,7 @@ struct WorktreesView: View {
     }
 
     private func run() {
+        focusedID = nil
         switch TerminalLauncher.runWorktreeCleanup(effective, includePushed: includePushed) {
         case .ranInTerminal:
             note = String(localized: "已在「终端」中运行。命令结束后回到 Tidy Mac，会自动重新检查。")
@@ -161,13 +173,18 @@ struct WorktreesView: View {
     }
 }
 
-/// 清理里的「临时文件」：/tmp 与系统临时文件夹里你自己的、三天以上没动过的东西。
+/// 清理里的「临时文件」：/tmp 与系统临时文件夹里你自己的、最近没动过的东西（规矩见 TempCleanup.swift）。
 struct TempFilesView: View {
     @Environment(TempFilesModel.self) private var model
+    @Environment(CleanupOverviewModel.self) private var overview
     @State private var chosen: Set<String>?
     @State private var confirming = false
+    /// 从概览「去处理」过来的那一项：高亮、勾上（是你点的）。
+    @State private var focusedID: String?
+    /// 点「去处理」时正在扫描：扫完再勾一次（扫完会清空勾选）。
+    @State private var reapplyFocus: String?
 
-    private var selectable: Set<String> { Set(model.items.filter { !$0.isRecent }.map(\.id)) }
+    private var selectable: Set<String> { model.selectableIDs }
     /// 默认零选中：规则只给建议，删什么由你勾。点「全选建议项」才按规则勾上。
     private var selection: Set<String> {
         get { (chosen ?? []).intersection(selectable) }
@@ -215,6 +232,7 @@ struct TempFilesView: View {
                         .frame(maxHeight: .infinity)
                 }
             } else {
+                ScrollViewReader { proxy in
                 List {
                     if let result = model.lastResult {
                         Label(result.permanently
@@ -237,6 +255,15 @@ struct TempFilesView: View {
                 }
                 .listStyle(.inset)
                 .scrollContentBackground(.hidden)
+                .onCleanupFocus(.tempFiles) { id in
+                    focusedID = id
+                    if selectable.contains(id) {
+                        chosen = [id]
+                        if model.isScanning { reapplyFocus = id }
+                    }
+                    scrollToCleanupFocus(id, with: proxy)
+                }
+                }
             }
             Divider()
             HStack(spacing: 10) {
@@ -250,7 +277,10 @@ struct TempFilesView: View {
                     .disabled(model.isScanning || model.isCleaning || model.preselectedIDs.isEmpty)
                 Button(String(localized: "重新检查")) { Task { await model.scan() } }
                     .disabled(model.isScanning || model.isCleaning || model.grantedRoots.isEmpty)
-                Button(String(localized: "清理…")) { confirming = true }
+                Button(String(localized: "清理…")) {
+                    overview.refreshCapacity()
+                    confirming = true
+                }
                     .buttonStyle(.borderedProminent)
                     .disabled(selection.isEmpty || model.isScanning || model.isCleaning)
             }
@@ -259,21 +289,34 @@ struct TempFilesView: View {
             .background(.bar)
         }
         .task { if !model.grantedRoots.isEmpty, model.scannedAt == .distantPast { await model.scan() } }
-        .onChange(of: model.scannedAt) { _, _ in chosen = nil }
+        .onChange(of: model.scannedAt) { _, _ in
+            chosen = reapplyFocus.map { [$0] }
+            reapplyFocus = nil
+        }
         .confirmationDialog(String(localized: "清理 \(selection.count) 项临时文件（\(FileInspection.formatBytes(selectedSize))）？"),
                             isPresented: $confirming, titleVisibility: .visible) {
             Button(String(localized: "移到废纸篓")) {
                 let ids = selection
+                focusedID = nil
                 Task { await model.trash(ids: ids) }
             }
             Button(String(localized: "直接删除，马上腾出空间"), role: .destructive) {
                 let ids = selection
+                focusedID = nil
                 Task { await model.trash(ids: ids, permanently: true) }
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
-            Text("都是三天以上没动过的临时文件，动之前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，清空废纸篓之前可以「放回原处」。")
+            Text(confirmMessage)
         }
+    }
+
+    /// 确认框的说明；磁盘快满时加一句：移到废纸篓腾不出空间。
+    private var confirmMessage: String {
+        LocalizedText.sentences([
+            String(localized: "都是最近没动过的临时文件（Claude Code 会话目录一天、其他三天），动之前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。"),
+            overview.isDiskLow ? CleanupOverviewView.lowDiskWarning : "",
+        ])
     }
 
     private func row(_ item: TempItem) -> some View {
@@ -288,12 +331,12 @@ struct TempFilesView: View {
             )) { EmptyView() }
             .toggleStyle(.checkbox)
             .labelsHidden()
-            .disabled(item.isRecent)
+            .disabled(!item.isSelectable)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: item.name).lineLimit(1).truncationMode(.middle)
                 Text(Self.detail(item))
                     .font(.caption)
-                    .foregroundStyle(item.isRecent ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(item.isSelectable ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
@@ -302,16 +345,22 @@ struct TempFilesView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
-        .opacity(item.isRecent ? 0.6 : 1)
+        .opacity(item.isSelectable ? 1 : 0.6)
+        .background(RoundedRectangle(cornerRadius: 6)
+            .fill(focusedID == item.id ? TidyPalette.accent.opacity(0.12) : Color.clear))
     }
 
     static func detail(_ item: TempItem) -> String {
         let kind: String = switch item.kind {
-        case .claudeScratch: String(localized: "Claude Code 临时目录")
+        case .claudeScratch: item.isClaudeSession
+            ? String(localized: "Claude Code 会话临时目录")
+            : String(localized: "Claude Code 临时目录")
         case .appUpdate: String(localized: "App 更新残留")
         case .buildCache: String(localized: "构建缓存")
         case .other: item.root.displayPath
         }
+        if item.isGitWorktree { return String(localized: "\(kind) · 是 git 工作树，请在「Git 工作树」里清理") }
+        if item.isRecent, item.isClaudeSession { return String(localized: "\(kind) · 一天内还在用，不能选") }
         if item.isRecent { return String(localized: "\(kind) · 三天内还在用，不能选") }
         let when = item.lastModified.formatted(.relative(presentation: .named))
         return String(localized: "\(kind) · 最后改动 \(when)")

@@ -37,14 +37,15 @@ final class AgentSessionsModel {
 
     var hasAccess: Bool { access.hasHomeAccess }
 
-    func scan() async {
+    /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
+    func scan(priority: TaskPriority = .utility) async {
         guard !isScanning, !isCleaning, let home = access.beginHome() else { return }
         isScanning = true
         defer { isScanning = false }
         let scanner = scanner
         let cache = cache
         let stamp = now()
-        report = await Task.detached(priority: .userInitiated) {
+        report = await Task.detached(priority: priority) {
             let running = AgentSessionScanner.runningClaudeSessions(home: home.url)
             return scanner.scan(home: home.url, now: stamp, running: running, cache: cache)
         }.value

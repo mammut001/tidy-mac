@@ -20,12 +20,13 @@ final class WorktreesModel {
     var hasAccess: Bool { access.hasHomeAccess }
     var totalSize: Int64 { worktrees.reduce(0) { $0 + $1.size } }
 
-    func scan() async {
+    /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
+    func scan(priority: TaskPriority = .utility) async {
         guard !isScanning, let home = access.beginHome() else { return }
         isScanning = true
         defer { isScanning = false }
         let scanner = scanner
-        worktrees = await Task.detached(priority: .userInitiated) { scanner.scan(home: home.url) }.value
+        worktrees = await Task.detached(priority: priority) { scanner.scan(home: home.url) }.value
         home.end()
         scannedAt = Date()
     }
@@ -68,6 +69,8 @@ final class TempFilesModel {
 
     var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
     var preselectedIDs: Set<String> { Set(items.filter(\.isPreselected).map(\.id)) }
+    /// 现在能勾选的（不是还在改的、里面没有 git 工作树的）。
+    var selectableIDs: Set<String> { Set(items.filter(\.isSelectable).map(\.id)) }
 
     func grant(_ root: TempRoot) async {
         guard requestAccess(root) else { return }
@@ -87,7 +90,8 @@ final class TempFilesModel {
         return (roots, { ends.forEach { $0() } })
     }
 
-    func scan() async {
+    /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
+    func scan(priority: TaskPriority = .utility) async {
         guard !isScanning, !isCleaning else { return }
         grantedRoots = access.grantedRoots()
         let session = beginAll()
@@ -96,7 +100,7 @@ final class TempFilesModel {
         defer { isScanning = false }
         let roots = session.roots
         let scanner = scanner
-        items = await Task.detached(priority: .userInitiated) { scanner.scan(roots: roots, now: Date()) }.value
+        items = await Task.detached(priority: priority) { scanner.scan(roots: roots, now: Date()) }.value
         session.end()
         scannedAt = Date()
     }
@@ -104,7 +108,7 @@ final class TempFilesModel {
     func trash(ids: Set<String>, permanently: Bool = false) async {
         guard !ids.isEmpty, !isCleaning, !isScanning else { return }
         isCleaning = true
-        let selected = items.filter { ids.contains($0.id) && !$0.isRecent }
+        let selected = items.filter { ids.contains($0.id) && $0.isSelectable }
         let session = beginAll()
         let roots = session.roots
         let scanner = scanner

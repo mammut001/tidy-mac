@@ -9,6 +9,10 @@ struct CleanupWindow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 用户改过的勾选；没改过时一律不勾（每次重新检查后回到不勾）。
     @State private var chosen: Set<String>?
+    /// 从概览「去处理」过来的那个文件：高亮、勾上（是你点的）。
+    @State private var focusedID: String?
+    /// 点「去处理」时正在检查：检查完再勾一次（检查完会清空勾选）。
+    @State private var reapplyFocus: String?
     @State private var confirming = false
     @State private var lastOutcome: ExecutionOutcome?
     @State private var showingResult = false
@@ -144,7 +148,7 @@ struct CleanupWindow: View {
         .tidyAppearance()
         .task { await rescan() }
         .onChange(of: report.scannedAt) { _, _ in
-            chosen = nil
+            resetSelectionAfterScan()
         }
         .confirmationDialog(confirmTitle, isPresented: $confirming, titleVisibility: .visible) {
             Button(String(localized: "移到废纸篓"), role: .destructive) { runCleanup() }
@@ -202,6 +206,7 @@ struct CleanupWindow: View {
             )
             .frame(maxHeight: .infinity)
         } else {
+            ScrollViewReader { proxy in
             List {
                 ForEach(report.groups, id: \.group) { entry in
                     Section {
@@ -217,7 +222,22 @@ struct CleanupWindow: View {
             .listStyle(.inset)
             .scrollContentBackground(.hidden)
             .tidyAnimation(value: report.candidates.map(\.id))
+            .onCleanupFocus(.downloads) { id in
+                focusedID = id
+                if report.candidates.contains(where: { $0.id == id }) {
+                    chosen = [id]
+                    if model.isScanningCleanup { reapplyFocus = id }
+                }
+                scrollToCleanupFocus(id, with: proxy)
+            }
+            }
         }
+    }
+
+    /// 检查完回到不勾；只有在检查时点了「去处理」的那一项再勾回去。
+    private func resetSelectionAfterScan() {
+        chosen = reapplyFocus.map { [$0] }
+        reapplyFocus = nil
     }
 
     private func groupHeader(_ group: CleanupCandidate.Group, items: [CleanupCandidate]) -> some View {
@@ -287,6 +307,8 @@ struct CleanupWindow: View {
             .help(String(localized: "在 Finder 中显示"))
         }
         .padding(.vertical, 2)
+        .background(RoundedRectangle(cornerRadius: 6)
+            .fill(focusedID == candidate.id ? TidyPalette.accent.opacity(0.12) : Color.clear))
     }
 
     // MARK: 底部
@@ -331,11 +353,13 @@ struct CleanupWindow: View {
     private func rescan() async {
         notice = nil
         await model.scanForCleanup()
-        chosen = nil
+        // 检查结果变了的话 onChange 已经处理过（可能刚把「去处理」那一项勾回去），不要再清掉。
+        if focusedID == nil { chosen = nil }
     }
 
     private func runCleanup() {
         let ids = selection
+        focusedID = nil
         Task {
             do {
                 let (plan, dropped) = try await model.makeCleanupPlan(ids: ids)

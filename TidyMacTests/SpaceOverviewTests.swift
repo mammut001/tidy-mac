@@ -38,7 +38,8 @@ func makeTestOverview(home: URL, homeAccess: Bool, scanDownloads: @escaping @Mai
         store: SpaceBreakdownStore(url: temp.appendingPathComponent("space.json")),
         defaults: UserDefaults(suiteName: name)!,
         now: { Date(timeIntervalSince1970: 1_800_000_000) },
-        readCapacity: { DiskCapacity(total: 994_600_000_000, available: 227_600_000_000, purgeable: 12_000_000_000) }
+        readCapacity: { DiskCapacity(total: 994_600_000_000, available: 227_600_000_000, purgeable: 12_000_000_000) },
+        isSystemBusy: { false }
     )
 }
 
@@ -57,7 +58,7 @@ struct SpaceOverviewTests {
         let home = try TestDirectory()
         for path in ["Documents", ".npm", "Library/Containers/com.example", "Library/Group Containers/x",
                      "Library/Developer/CoreSimulator", "Library/Developer/Xcode", "Library/Caches/Homebrew",
-                     "Library/Application Support/Cursor", "Library/Logs"] {
+                     "Library/Application Support/Cursor", "Library/Logs", ".Trash"] {
             try makeDir(home.root, path)
         }
         try Data(count: 10).write(to: home.root.appendingPathComponent("loose-file.txt"))
@@ -75,7 +76,8 @@ struct SpaceOverviewTests {
             "Library/Developer/CoreSimulator", "Library/Developer/Xcode",
             "Library/Caches/Homebrew", "Library/Application Support/Cursor", "Library/Logs",
         ])
-        #expect(Set(plan.unmeasured) == ["Library/Containers", "Library/Group Containers"])
+        // 规则 5：废纸篓不进去量（沙盒里列不出内容，量出来是 0），由清理记录估计。
+        #expect(Set(plan.unmeasured) == ["Library/Containers", "Library/Group Containers", ".Trash"])
         // 拆开的文件夹自己不再算一份：不会重复计算。
         #expect(!plan.measure.contains("Library"))
         #expect(!plan.measure.contains("Library/Developer"))
@@ -157,7 +159,10 @@ struct SpaceOverviewTests {
 @Suite("概览：自动检查与定时检查")
 struct CleanupOverviewModelTests {
     private func makeOverview(home: URL, store: URL, defaults: UserDefaults, now: Date,
-                              downloads: CallCounter, homeAccess: Bool = true) -> CleanupOverviewModel {
+                              downloads: CallCounter, homeAccess: Bool = true,
+                              busy: BusyFlag = BusyFlag(),
+                              probeTrash: @escaping @Sendable (String) -> Bool? = { TrashEstimate.probeTrashPath($0) })
+        -> CleanupOverviewModel {
         let access: any DevRootAccessing = homeAccess
             ? FakeHomeAccess(home: home)
             : FakeDevRootAccess(home: home, granted: [])
@@ -175,7 +180,9 @@ struct CleanupOverviewModelTests {
             store: SpaceBreakdownStore(url: store.appendingPathComponent("space.json")),
             defaults: defaults,
             now: { now },
-            readCapacity: { DiskCapacity(total: 1_000, available: 200, purgeable: 0) }
+            readCapacity: { DiskCapacity(total: 1_000, available: 200, purgeable: 0) },
+            isSystemBusy: { busy.value },
+            probeTrash: probeTrash
         )
     }
 
@@ -253,6 +260,300 @@ struct CleanupOverviewModelTests {
         await overview.grantHome()
         #expect(downloads.count == 0)
         #expect(!overview.dev.hasHomeAccess)
+    }
+}
+
+final class BusyFlag: @unchecked Sendable {
+    var value = false
+}
+
+extension CleanupOverviewModelTests {
+    @Test("规则 7：定时检查到点了但电脑正忙：不检查、记下推迟，下一分钟不忙了再检查")
+    func scheduledCheckWaitsWhileBusy() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let defaults = freshDefaults()
+        let past = Date(timeIntervalSince1970: 1_000_000)
+        defaults.set(past, forKey: CleanupOverviewModel.lastCheckKey)
+        let downloads = CallCounter()
+        let busy = BusyFlag()
+        busy.value = true
+        let overview = makeOverview(home: home.root, store: store.root, defaults: defaults,
+                                    now: past.addingTimeInterval(2 * 86_400), downloads: downloads, busy: busy)
+        await overview.runScheduledCheckIfDue()
+        #expect(downloads.count == 0)
+        #expect(overview.scheduledCheckDeferred)
+        #expect(overview.lastCheckedAt == past)
+
+        busy.value = false
+        await overview.runScheduledCheckIfDue()
+        await overview.waitForBreakdown()
+        #expect(downloads.count == 1)
+        #expect(!overview.scheduledCheckDeferred)
+        #expect(overview.lastCheckedAt == past.addingTimeInterval(2 * 86_400))
+    }
+
+    @Test("规则 5：按清理记录估计还在废纸篓里的：还在的算、清空了的不算、直接删除的不算")
+    func pendingTrashFromLogs() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try trash.writeFile("still-there", daysAgo: 0)
+        let now = Date()
+        DevCleanupLog(url: store.root.appendingPathComponent("log.json")).append([
+            DevCleanupLogEntry(id: UUID(), at: now, homeRelativePath: "Library/Caches/a", size: 100,
+                               trashPath: trash.url("still-there").path),
+            DevCleanupLogEntry(id: UUID(), at: now, homeRelativePath: "Library/Caches/b", size: 50,
+                               trashPath: trash.url("emptied").path),
+            DevCleanupLogEntry(id: UUID(), at: now, homeRelativePath: "Library/Caches/c", size: 999, trashPath: ""),
+        ])
+        let overview = makeOverview(home: home.root, store: store.root, defaults: freshDefaults(), now: now,
+                                    downloads: CallCounter())
+        await overview.refreshIfStale()
+        await overview.waitForBreakdown()
+        #expect(overview.pendingTrash == TrashEstimate(size: 100, count: 1, isEstimate: false))
+
+        // 沙盒里看不了废纸篓：照记录算，标成估计。
+        let blind = makeOverview(home: home.root, store: store.root, defaults: freshDefaults(), now: now,
+                                 downloads: CallCounter(), probeTrash: { _ in nil })
+        blind.refreshPendingTrash()
+        #expect(blind.pendingTrash == TrashEstimate(size: 150, count: 2, isEstimate: true))
+    }
+
+    @Test("规则 6：「去处理」记下页和那一项；只有那一页取得到，而且只取一次")
+    func focusIsTakenOnceByItsPage() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let overview = makeOverview(home: home.root, store: store.root, defaults: freshDefaults(), now: .now,
+                                    downloads: CallCounter())
+        #expect(overview.focus == nil)
+        overview.requestFocus(.buildArtifacts, itemID: "/Users/me/app/target")
+        #expect(overview.takeFocus(for: .developer) == nil)
+        #expect(overview.focus == CleanupFocus(scope: .buildArtifacts, itemID: "/Users/me/app/target"))
+        #expect(overview.takeFocus(for: .buildArtifacts) == "/Users/me/app/target")
+        #expect(overview.takeFocus(for: .buildArtifacts) == nil)
+        #expect(overview.focus == nil)
+    }
+
+    @Test("规则 5：磁盘快满时概览知道（确认框据此提醒直接删除才会腾出）")
+    func diskLowFlag() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let overview = makeOverview(home: home.root, store: store.root, defaults: freshDefaults(), now: .now,
+                                    downloads: CallCounter())
+        // 测试里的容量：共 1000、可用 200（20%，但不到 30 GB）。
+        #expect(overview.isDiskLow)
+    }
+}
+
+@Suite("概览：只算能选的、磁盘快满、系统负载、废纸篓估计")
+struct OverviewHonestyTests {
+    @Test("规则 5：可用不到 10% 或不到 30 GB 算快满")
+    func diskLow() {
+        #expect(DiskCapacity(total: 1_000_000_000_000, available: 29_000_000_000, purgeable: 0).isLow)
+        #expect(DiskCapacity(total: 1_000_000_000_000, available: 99_000_000_000, purgeable: 0).isLow)
+        #expect(!DiskCapacity(total: 1_000_000_000_000, available: 278_000_000_000, purgeable: 0).isLow)
+        #expect(DiskCapacity(total: 256_000_000_000, available: 25_000_000_000, purgeable: 0).isLow)
+        #expect(!DiskCapacity(total: 256_000_000_000, available: 60_000_000_000, purgeable: 0).isLow)
+    }
+
+    @Test("规则 4：正在用的（App 在运行、最近构建过、开着的、锁定的、还在改的、有工作树的）不算可腾出，单独记")
+    func inUseIsNotReclaimable() {
+        func candidate(_ id: String, size: Int64, preselected: Bool, blockedBy: String? = nil) -> DevCandidate {
+            DevCandidate(targetID: "npm.cache", root: .npm, homeRelativePath: id, owner: .npm, size: size,
+                         modifiedAt: .distantPast, blockedBy: blockedBy, isPreselected: preselected)
+        }
+        let report = DevCleanupReport(
+            candidates: [candidate("a", size: 10, preselected: true), candidate("b", size: 5, preselected: false),
+                         candidate("c", size: 7, preselected: true, blockedBy: "com.example.running")],
+            notices: [], scannedAt: .now)
+        #expect(report.reclaimable == ReclaimableSummary(safe: 10, review: 5, advisory: 0, inUse: 7))
+        #expect(report.reclaimable.total == 15)
+        #expect(report.size(of: .packageManagers) == 15)
+        #expect(report.inUseSize(of: .packageManagers) == 7)
+
+        func artifact(_ name: String, size: Int64, recent: Bool, preselected: Bool) -> ProjectArtifact {
+            ProjectArtifact(project: "/p/" + name, path: "/p/\(name)/target", kind: .rustTarget, size: size,
+                            lastBuilt: .now, isRecent: recent, isPreselected: preselected)
+        }
+        let artifacts = ReclaimableSummary.artifacts([
+            artifact("busy", size: 141, recent: true, preselected: false),
+            artifact("old", size: 30, recent: false, preselected: true),
+            artifact("mid", size: 3, recent: false, preselected: false),
+        ])
+        #expect(artifacts == ReclaimableSummary(safe: 30, review: 3, advisory: 0, inUse: 141))
+
+        func temp(_ path: String, size: Int64, recent: Bool = false, preselected: Bool = false,
+                  worktree: Bool = false) -> TempItem {
+            TempItem(root: .shared, relativePath: path, kind: .other, size: size, lastModified: .distantPast,
+                     isRecent: recent, isPreselected: preselected, isGitWorktree: worktree)
+        }
+        let temps = ReclaimableSummary.temp([
+            temp("fresh", size: 1, recent: true), temp("wt", size: 5_400, worktree: true),
+            temp("old", size: 20, preselected: true), temp("mid", size: 4),
+        ])
+        #expect(temps == ReclaimableSummary(safe: 20, review: 4, advisory: 0, inUse: 5_401))
+
+        let simulators = ReclaimableSummary.simulators(
+            devices: [SimulatorDevice(udid: "A", name: "iPhone", runtime: "iOS 27.0", lastUsedAt: .now, isBooted: true,
+                                      isOrphan: false, size: 5),
+                      SimulatorDevice(udid: "B", name: "iPad", runtime: "iOS 27.0", lastUsedAt: .distantPast, isBooted: false,
+                                      isOrphan: false, size: 4)],
+            clones: SimulatorTestClones(count: 2, size: 3, anyBooted: false))
+        #expect(simulators == ReclaimableSummary(safe: 3, review: 4, advisory: 0, inUse: 5))
+        let testing = ReclaimableSummary.simulators(devices: [], clones: SimulatorTestClones(count: 2, size: 3, anyBooted: true))
+        #expect(testing == ReclaimableSummary(inUse: 3))
+
+        let worktrees = ReclaimableSummary.worktrees([
+            Worktree(repository: "/r", path: "/r/locked", branch: "l", isLocked: true, isMissing: false, size: 2, lastModified: .now),
+            Worktree(repository: "/r", path: "/r/free", branch: "f", isLocked: false, isMissing: false, size: 6, lastModified: .now),
+        ])
+        #expect(worktrees == ReclaimableSummary(review: 6, inUse: 2))
+        #expect((artifacts + temps).inUse == 141 + 5_401)
+    }
+
+    @Test("规则 7：一分钟负载达到 CPU 个数的四分之三算忙；读不到负载不算忙")
+    func systemLoad() {
+        #expect(SystemLoad.isBusy(loadAverage: 9, cpuCount: 10))
+        #expect(SystemLoad.isBusy(loadAverage: 7.5, cpuCount: 10))
+        #expect(!SystemLoad.isBusy(loadAverage: 3, cpuCount: 10))
+        #expect(!SystemLoad.isBusy(loadAverage: nil, cpuCount: 10))
+        #expect(SystemLoad.isBusy(loadAverage: 1, cpuCount: 0))
+        #expect(SystemLoad.oneMinuteAverage() != nil)
+    }
+
+    @Test("规则 5：废纸篓估计：在的算、不在的不算、看不了的只算 30 天内并标成估计、同一个位置只算一次、直接删除的不算")
+    func trashEstimate() {
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        func entry(_ trash: String, size: Int64, daysAgo: Double) -> DevCleanupLogEntry {
+            DevCleanupLogEntry(id: UUID(), at: now.addingTimeInterval(-daysAgo * 86_400), homeRelativePath: "x",
+                               size: size, trashPath: trash)
+        }
+        let entries = [entry("", size: 1_000, daysAgo: 1), entry("/T/a", size: 10, daysAgo: 1),
+                       entry("/T/b", size: 20, daysAgo: 1), entry("/T/c", size: 40, daysAgo: 2),
+                       entry("/T/d", size: 80, daysAgo: 40), entry("/T/a", size: 10, daysAgo: 1)]
+        let probe: (String) -> Bool? = { path in
+            switch path {
+            case "/T/a": true
+            case "/T/b": false
+            default: nil
+            }
+        }
+        #expect(TrashEstimate.make(entries: entries, now: now, probe: probe) == TrashEstimate(size: 50, count: 2, isEstimate: true))
+        #expect(TrashEstimate.make(entries: Array(entries.prefix(3)), now: now, probe: probe)
+                == TrashEstimate(size: 10, count: 1, isEstimate: false))
+        #expect(TrashEstimate.make(entries: [], now: now, probe: probe) == .empty)
+    }
+
+    @Test("废纸篓位置真的看一眼：在 → 在，不在 → 不在")
+    func probeTrashPath() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        try dir.writeFile("here")
+        #expect(TrashEstimate.probeTrashPath(dir.url("here").path) == true)
+        #expect(TrashEstimate.probeTrashPath(dir.url("gone").path) == false)
+    }
+
+    @Test("规则 7：空间分布最多同时量 3 个文件夹")
+    func analyzerIsBounded() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        for index in 0..<12 {
+            try FileManager.default.createDirectory(at: home.url("folder-\(index)"), withIntermediateDirectories: true)
+        }
+        let probe = ConcurrencyProbe()
+        var analyzer = SpaceAnalyzer()
+        analyzer.sizer = { _ in
+            probe.enter()
+            usleep(3_000)
+            probe.leave(0)
+            return 1
+        }
+        let result = analyzer.measure(home: home.root, now: .now)
+        #expect(result.items.count == 12)
+        #expect(probe.peak <= 3)
+        #expect(analyzer.maxParallel == 3)
+    }
+}
+
+@MainActor
+@Suite("概览：最大的几项")
+struct LargestItemsTests {
+    @Test("规则 6：跨页按大小排，只留前几项；0 字节的不列")
+    func topSortsAndLimits() {
+        func item(_ id: String, _ size: Int64) -> LargestItem {
+            LargestItem(scope: .developer, itemID: id, name: id, path: "~/" + id, size: size, status: .needsReview)
+        }
+        let top = LargestItems.top([item("a", 5), item("b", 0), item("c", 50), item("d", 7), item("e", 6)], limit: 3)
+        #expect(top.map(\.itemID) == ["c", "d", "e"])
+        #expect(LargestItems.limit == 6)
+    }
+
+    @Test("规则 4、6：每一项带状态：建议、需要你确认、正在使用、用终端处理；受保护的和要在别的 App 里处理的不列")
+    func statusesPerSource() {
+        let report = DevCleanupReport(
+            candidates: [
+                DevCandidate(targetID: "npm.cache", root: .npm, homeRelativePath: ".npm/_cacache", owner: .npm, size: 10,
+                             modifiedAt: .distantPast, blockedBy: nil, isPreselected: true),
+                DevCandidate(targetID: "uv.cache", root: .dotCache, homeRelativePath: ".cache/uv", owner: .uv, size: 9,
+                             modifiedAt: .distantPast, blockedBy: nil, isPreselected: false),
+                DevCandidate(targetID: "chrome.cache", root: .library, homeRelativePath: "Library/Caches/Google/Chrome/Default/Cache",
+                             owner: .chrome, size: 8, modifiedAt: .distantPast, blockedBy: "com.google.Chrome", isPreselected: true),
+            ],
+            notices: [
+                DevNotice(targetID: "simulator.devices", homeRelativePath: "Library/Developer/CoreSimulator/Devices",
+                          owner: .simulator, size: 300, isProtected: false, command: "xcrun simctl delete unavailable"),
+                DevNotice(targetID: "xcode.archives", homeRelativePath: "Library/Developer/Xcode/Archives",
+                          owner: .xcode, size: 1_000, isProtected: true, command: nil),
+                DevNotice(targetID: "codex.sessions", homeRelativePath: ".codex/sessions",
+                          owner: .codex, size: 500, isProtected: false, command: nil),
+            ],
+            scannedAt: .now)
+        let dev = Dictionary(uniqueKeysWithValues: LargestItems.dev(report, includeSimulatorNotices: true).map { ($0.itemID, $0) })
+        #expect(dev[".npm/_cacache"]?.status == .suggested)
+        #expect(dev[".npm/_cacache"]?.path == "~/.npm/_cacache")
+        #expect(dev[".cache/uv"]?.status == .needsReview)
+        #expect(dev["Library/Caches/Google/Chrome/Default/Cache"]?.status == .inUse)
+        #expect(dev["simulator.devices"]?.status == .terminal)
+        #expect(dev["xcode.archives"] == nil, "受保护的不列")
+        #expect(dev["codex.sessions"] == nil, "要在别的 App 里处理的不列")
+        #expect(Set(dev.values.map(\.scope)) == [.developer])
+        // 模拟器页查过之后，模拟器以那一页为准，不重复列。
+        #expect(!LargestItems.dev(report, includeSimulatorNotices: false).contains { $0.itemID == "simulator.devices" })
+
+        let artifacts = LargestItems.artifacts([
+            ProjectArtifact(project: "/Users/x/pipi", path: "/Users/x/pipi/src-tauri/target", kind: .rustTarget,
+                            size: 141, lastBuilt: .now, isRecent: true, isPreselected: false),
+        ])
+        #expect(artifacts.first?.status == .inUse)
+        #expect(artifacts.first?.name == "pipi › src-tauri/target")
+        #expect(artifacts.first?.scope == .buildArtifacts)
+        #expect(artifacts.first?.itemID == "/Users/x/pipi/src-tauri/target")
+
+        let simulators = LargestItems.simulators(
+            [SimulatorDevice(udid: "U1", name: "iPhone 18 Pro", runtime: "iOS 27.0", lastUsedAt: .now, isBooted: true,
+                             isOrphan: false, size: 5),
+             SimulatorDevice(udid: "U2", name: "iPad", runtime: "", lastUsedAt: nil, isBooted: false, isOrphan: true, size: 4)],
+            clones: SimulatorTestClones(count: 3, size: 9, anyBooted: false))
+        #expect(simulators.map(\.status) == [.inUse, .terminal, .terminal])
+        #expect(simulators.last?.itemID == LargestItem.testClonesID)
+
+        let worktrees = LargestItems.worktrees([
+            Worktree(repository: "/r/app", path: "/r/wt/a", branch: "a", isLocked: true, isMissing: false, size: 2, lastModified: .now),
+            Worktree(repository: "/r/app", path: "/r/wt/b", branch: "b", isLocked: false, isMissing: false, size: 6, lastModified: .now),
+            Worktree(repository: "/r/app", path: "/r/wt/gone", branch: nil, isLocked: false, isMissing: true, size: 0, lastModified: .now),
+        ])
+        #expect(worktrees.map(\.status) == [.inUse, .terminal])
+
+        let temp = LargestItems.temp([
+            TempItem(root: .shared, relativePath: "claude-501/s/123", kind: .claudeScratch, size: 6_700,
+                     lastModified: .now, isRecent: false, isPreselected: false, isGitWorktree: true, isClaudeSession: true),
+            TempItem(root: .shared, relativePath: "claude-501/s/456", kind: .claudeScratch, size: 70,
+                     lastModified: .now, isRecent: true, isPreselected: false, isClaudeSession: true),
+            TempItem(root: .shared, relativePath: "ci.abc", kind: .other, size: 7,
+                     lastModified: .distantPast, isRecent: false, isPreselected: true),
+        ])
+        #expect(temp.map(\.itemID) == ["shared:claude-501/s/456", "shared:ci.abc"], "有工作树的临时目录不列")
+        #expect(temp.map(\.status) == [.inUse, .suggested])
+        #expect(temp.first?.path == "/tmp/claude-501/s/456")
     }
 }
 

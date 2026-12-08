@@ -362,3 +362,158 @@ struct MoreAgentsTests {
         #expect(!report.sessions.flatMap(\.allPaths).contains { $0.contains("memory") || $0.contains("brain") })
     }
 }
+
+@Suite("临时文件：会话目录、工作树、系统临时文件夹")
+struct TempSessionAndWorktreeTests {
+    private let claude = "claude-\(getuid())"
+
+    /// 建一个文件（连同上级文件夹），再把这一路的修改时间都改成 `daysAgo` 天前。
+    private func make(_ root: URL, _ path: String, daysAgo: Double, bytes: Int = 2_000) throws {
+        let file = root.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(count: bytes).write(to: file)
+        try age(root, path, daysAgo: daysAgo)
+    }
+
+    /// 把 `path` 和它到根之间的每一层的修改时间都改成 `daysAgo` 天前。
+    private func age(_ root: URL, _ path: String, daysAgo: Double) throws {
+        let date = Date().addingTimeInterval(-daysAgo * 86_400)
+        var parts = path.split(separator: "/").map(String.init)
+        while !parts.isEmpty {
+            try FileManager.default.setAttributes([.modificationDate: date],
+                                                  ofItemAtPath: root.appendingPathComponent(parts.joined(separator: "/")).path)
+            parts.removeLast()
+        }
+    }
+
+    @Test("规则 1：claude-<uid>/s 下每个会话一行，不再合成一大行")
+    func sessionsAreSeparateRows() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        try make(tmp.root, "\(claude)/s/111/scratchpad/a.bin", daysAgo: 2)
+        try make(tmp.root, "\(claude)/s/222/b.bin", daysAgo: 2)
+        try make(tmp.root, "\(claude)/bash-edit-diff/c.bin", daysAgo: 2)
+        let scanner = TempScanner()
+        #expect(Set(scanner.entries(in: tmp.root)) == ["\(claude)/s/111", "\(claude)/s/222", "\(claude)/bash-edit-diff"])
+        let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
+        let session = try #require(items.first { $0.relativePath == "\(claude)/s/111" })
+        #expect(session.isClaudeSession)
+        #expect(session.kind == .claudeScratch)
+        #expect(session.displayPath == "/tmp/\(claude)/s/111")
+        #expect(items.first { $0.relativePath == "\(claude)/bash-edit-diff" }?.isClaudeSession == false)
+        #expect(scanner.isClaudeSession("\(claude)/s/111"))
+        #expect(!scanner.isClaudeSession("\(claude)/s"))
+        #expect(!scanner.isClaudeSession("\(claude)/s/111/scratchpad"))
+    }
+
+    @Test("规则 6：会话目录看整个目录里最新的改动，一天内改过的不能选；再旧也从不算建议项")
+    func sessionRecencyIsDeepAndNeverSuggested() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        // 顶层两天没动，但很深的地方刚写过：还在用。
+        try make(tmp.root, "\(claude)/s/busy/old.bin", daysAgo: 2)
+        try make(tmp.root, "\(claude)/s/busy/scratchpad/logs/deep/now.log", daysAgo: 0.1)
+        try age(tmp.root, "\(claude)/s/busy/scratchpad", daysAgo: 2)
+        try age(tmp.root, "\(claude)/s/busy/scratchpad/logs", daysAgo: 2)
+        try age(tmp.root, "\(claude)/s/busy", daysAgo: 2)
+        // 两天、十天没动：能选，但不算建议项。
+        try make(tmp.root, "\(claude)/s/idle/x/y/z.bin", daysAgo: 2)
+        try make(tmp.root, "\(claude)/s/ancient/x.bin", daysAgo: 10)
+        // 别的临时文件两天没动：还在三天的窗口里。
+        try make(tmp.root, "other-work/x.bin", daysAgo: 2)
+
+        let items = TempScanner().scan(roots: [.shared: tmp.root], now: Date())
+        let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
+        #expect(byPath["\(claude)/s/busy"]?.isRecent == true)
+        #expect(byPath["\(claude)/s/busy"]?.isSelectable == false)
+        #expect(byPath["\(claude)/s/idle"]?.isRecent == false)
+        #expect(byPath["\(claude)/s/idle"]?.isPreselected == false)
+        #expect(byPath["\(claude)/s/ancient"]?.isSelectable == true)
+        #expect(byPath["\(claude)/s/ancient"]?.isPreselected == false, "会话目录从不算建议项")
+        #expect(byPath["other-work"]?.isRecent == true)
+        #expect(TempScanner.sessionRecentWindow == 86_400)
+    }
+
+    @Test("规则 4、6：会话目录动之前再看一遍整个目录；扫描后深处又写过的不动")
+    func sessionTrashRechecksDeep() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try make(tmp.root, "\(claude)/s/a/x/y.bin", daysAgo: 2)
+        try make(tmp.root, "\(claude)/s/b/x/y.bin", daysAgo: 2)
+        let scanner = TempScanner()
+        let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
+        #expect(items.allSatisfy { $0.isSelectable })
+        try Data(count: 10).write(to: tmp.root.appendingPathComponent("\(claude)/s/b/x/new.bin"))
+        try age(tmp.root, "\(claude)/s/b/x", daysAgo: 2)
+        let result = scanner.trash(items, roots: [.shared: tmp.root], now: Date(), mutator: FakeTrashMutator(trash: trash.root))
+        #expect(result.moved.map(\.item.relativePath) == ["\(claude)/s/a"])
+        #expect(result.skipped == 1)
+        #expect(tmp.exists("\(claude)/s/b/x/new.bin"))
+    }
+
+    @Test("规则 5：里面有 git 工作树（.git 文件）的一行永远不能选，也不算建议项；动之前也会再查")
+    func worktreeRowsAreNeverOffered() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        // Claude 会话里的 scratchpad/wt/<名字>/.git（第 4 层），和 /tmp 第一层的工作树。
+        try make(tmp.root, "\(claude)/s/wt-session/scratchpad/wt/feature/.git", daysAgo: 10, bytes: 40)
+        try make(tmp.root, "\(claude)/s/wt-session/scratchpad/wt/feature/src/main.rs", daysAgo: 10)
+        try make(tmp.root, "bench-wt/.git", daysAgo: 20, bytes: 40)
+        try make(tmp.root, "bench-wt/a.bin", daysAgo: 20)
+        // 一个普通的 git 仓库（.git 是文件夹）和深处只有依赖的目录：不算工作树。
+        try make(tmp.root, "clone/.git/HEAD", daysAgo: 20, bytes: 40)
+        try make(tmp.root, "deps/node_modules/x/.git", daysAgo: 20, bytes: 40)
+
+        let scanner = TempScanner()
+        let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
+        let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
+        for path in ["\(claude)/s/wt-session", "bench-wt"] {
+            let item = try #require(byPath[path])
+            #expect(item.isGitWorktree, "\(path)")
+            #expect(!item.isSelectable)
+            #expect(!item.isPreselected)
+        }
+        #expect(byPath["clone"]?.isGitWorktree == false)
+        #expect(byPath["deps"]?.isGitWorktree == false, "依赖里不找")
+
+        // 就算有人硬把它交给清理（比如扫描后才变成工作树）：动之前再查一遍，不动。
+        let forged = TempItem(root: .shared, relativePath: "bench-wt", kind: .other, size: 1, lastModified: .distantPast,
+                              isRecent: false, isPreselected: false)
+        let result = scanner.trash([forged], roots: [.shared: tmp.root], now: Date(), mutator: FakeTrashMutator(trash: trash.root))
+        #expect(result.moved.isEmpty)
+        #expect(tmp.exists("bench-wt/.git"))
+        #expect(TempScanner.containsGitWorktree(tmp.url("\(claude)/s/wt-session")))
+        #expect(!TempScanner.containsGitWorktree(tmp.url("\(claude)/s/wt-session"), depth: 2), "超过层数不找")
+    }
+
+    @Test("规则 7：系统临时文件夹是沙盒里的「…/T/<bundle ID>」时用上一级")
+    func userTempFolderDropsBundleID() {
+        let base = "/var/folders/hv/abc123/T"
+        #expect(TempRoot.userTempPath(base + "/com.mammut.TidyMac/", bundleID: "com.mammut.TidyMac") == base)
+        #expect(TempRoot.userTempPath(base + "/", bundleID: "com.mammut.TidyMac") == base)
+        #expect(TempRoot.userTempPath(base + "/com.other.app", bundleID: "com.mammut.TidyMac") == base + "/com.other.app")
+        #expect(TempRoot.userTempPath(base, bundleID: nil) == base)
+    }
+
+    @Test("同时量的项不超过上限，每一项都量到且只量一次")
+    func boundedParallelism() {
+        let probe = ConcurrencyProbe()
+        BoundedParallel.forEach(count: 40, maxConcurrent: 3) { index in
+            probe.enter()
+            usleep(2_000)
+            probe.leave(index)
+        }
+        #expect(probe.peak <= 3)
+        #expect(probe.seen.sorted() == Array(0..<40))
+        #expect(TempScanner.maxParallel == 3)
+    }
+}
+
+/// 记下同时在跑的有几个、最多几个、跑过哪些。
+final class ConcurrencyProbe: @unchecked Sendable {
+    private let lock = NSLock()
+    private var running = 0
+    private(set) var peak = 0
+    private(set) var seen: [Int] = []
+
+    func enter() { lock.withLock { running += 1; peak = max(peak, running) } }
+    func leave(_ index: Int) { lock.withLock { running -= 1; seen.append(index) } }
+}
