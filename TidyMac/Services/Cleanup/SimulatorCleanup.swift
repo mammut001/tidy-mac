@@ -1,16 +1,44 @@
+import AppKit
 import Foundation
 
-// 「模拟器」清理：Xcode 的模拟器设备，以及跑测试时复制出来的设备副本。
+// 「模拟器」清理：Xcode 的模拟器设备、跑测试时复制出来的设备副本、模拟器系统版本。
 //
 // 规矩（见 SimulatorCleanupTests）：
-// 1. 设备从 ~/Library/Developer/CoreSimulator/Devices/<UDID>/device.plist 读：名字、系统版本、上次使用、是否开着。
-//    没有 device.plist 的文件夹是残留（模拟器服务已经不认它了）。
+// 1. 设备从 ~/Library/Developer/CoreSimulator/Devices/<UDID>/device.plist 读：名字、型号、系统版本、上次使用、是否开着。
+//    没有 device.plist、或者 device.plist 里 isDeleted == true 的文件夹是残留（模拟器服务已经不认它了），
+//    后者标为「已删除设备的残留」。
 // 2. Tidy Mac 不直接删模拟器：删除交给「终端」里的 `xcrun simctl delete <UDID>`（Apple 的官方做法，
-//    模拟器服务会同步更新自己的登记）。脚本删之前再核对：开着的不删。
-// 3. 开着的设备不能选；两周没用过的算建议项；从没用过的不算建议项（不占地方，删了只会从 Xcode 的设备列表里消失）。
+//    模拟器服务会同步更新自己的登记）。脚本删之前再核对：开着的不删；残留只有在 simctl 不认这个 UDID、
+//    并且没有 device.plist 或 device.plist 写着 isDeleted 时才删文件夹。
+// 3. 建议项不看多久没用：只有残留，和重复的设备（同型号、同系统版本有好几台时，除了最近用过的那台）。
+//    开着的、标了「保留」的设备永远不是建议项；标了「保留」的不能勾选，先取消保留才行。多久没用只作参考。
 // 4. 测试副本（~/Library/Developer/XCTestDevices）是 Xcode 跑测试时自动复制的，下次跑测试会重新创建：
 //    用 `xcrun simctl --set testing delete all` 一次删掉；有副本开着（测试正在跑）就不删。
 // 5. UDID 只接受标准格式，脚本里不会出现任何别的字符串。
+// 6. 每台设备的大小分三块：缓存和日志（data/Library/Caches、data/var/db/diagnostics）、
+//    App 数据（data/Containers）、系统资源（其余，例如墙纸缓存、MobileAsset）。
+// 7. 「清掉缓存和日志」由 Tidy Mac 自己（个人文件夹授权）直接删除那两个文件夹里的东西，App 和数据保留；
+//    只清关着的设备（device.plist 的 state 不是 3），并且「模拟器」App（com.apple.iphonesimulator）没在运行；
+//    删之前逐台再核对这两条；不跟随符号链接；每个文件夹记一条清理记录（直接删除，不能恢复）。
+// 8. 「抹掉内容」交给「终端」里的 `xcrun simctl erase <UDID>`：设备和 UDID 保留，装的 App 和数据清空；
+//    脚本运行前再核对设备是关着的（不是 Booted）。永远不是建议项。
+// 9. 模拟器系统版本装在 /Library/Developer/CoreSimulator，沙盒读不到也跑不了 simctl：
+//    界面只根据 device.plist 的 runtime 列出哪些版本有设备在用；检查和删除交给「终端」里的脚本——
+//    只考虑没有任何设备在用、也不是当前 Xcode SDK 的版本，逐个问 [y/N]（默认不删），删之前再核对一次没有设备在用。
+//    Tidy Mac 不下载任何东西；删掉的版本要测得在 Xcode 里重新下载。
+// 10. 扫描在 .utility 优先级跑，不跟编译抢磁盘。
+
+/// 一台设备占的地方分成三块（规则 6）。
+struct SimulatorSizeBreakdown: Sendable, Equatable {
+    /// data/Library/Caches + data/var/db/diagnostics：可以清掉，模拟器下次启动会重建。
+    var cachesAndLogs: Int64
+    /// data/Containers：装的 App 和它们的数据。
+    var appData: Int64
+    /// 其余：墙纸缓存（PRBPosterExtensionDataStore）、MobileAsset 等系统资源。
+    var system: Int64
+
+    static let empty = SimulatorSizeBreakdown(cachesAndLogs: 0, appData: 0, system: 0)
+}
 
 struct SimulatorDevice: Identifiable, Sendable, Equatable {
     var id: String { udid }
@@ -18,21 +46,21 @@ struct SimulatorDevice: Identifiable, Sendable, Equatable {
     let name: String
     /// 「iOS 27.0」；读不出时为空。
     let runtime: String
+    /// 「com.apple.CoreSimulator.SimRuntime.iOS-27-0」；读不出时为空。
+    var runtimeIdentifier: String = ""
+    /// 「com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro」；读不出时为空。
+    var deviceType: String = ""
     let lastUsedAt: Date?
     let isBooted: Bool
     /// 没有 device.plist：模拟器服务已经不认它，只剩文件夹。
     let isOrphan: Bool
+    /// device.plist 写着 isDeleted：设备已经删过，只剩文件夹。
+    var isDeleted: Bool = false
     let size: Int64
+    var breakdown: SimulatorSizeBreakdown = .empty
 
-    func isStale(now: Date) -> Bool {
-        guard !isBooted, let lastUsedAt else { return false }
-        return now.timeIntervalSince(lastUsedAt) >= SimulatorScanner.staleAge
-    }
-
-    /// 建议项：两周没用过的，或残留文件夹。
-    func isPreselected(now: Date) -> Bool {
-        !isBooted && size > 0 && (isOrphan || isStale(now: now))
-    }
+    /// 残留：没有 device.plist，或者已删除设备留下的文件夹（规则 1）。
+    var isRemnant: Bool { isOrphan || isDeleted }
 }
 
 struct SimulatorTestClones: Sendable, Equatable {
@@ -44,8 +72,65 @@ struct SimulatorTestClones: Sendable, Equatable {
     static let empty = SimulatorTestClones(count: 0, size: 0, anyBooted: false)
 }
 
+// MARK: - 建议项（规则 3）
+
+enum SimulatorSuggestion: Equatable, Sendable {
+    /// 残留文件夹（没有 device.plist，或已删除设备的残留）。
+    case remnant
+    /// 同型号、同系统版本还有一台更近用过的。
+    case duplicate
+}
+
+enum SimulatorSuggestions {
+    /// 每台被建议的设备和理由。开着的、标了保留的、不占地方的永远不建议。
+    static func reasons(for devices: [SimulatorDevice], kept: Set<String>) -> [String: SimulatorSuggestion] {
+        var result: [String: SimulatorSuggestion] = [:]
+        func eligible(_ device: SimulatorDevice) -> Bool {
+            !device.isBooted && !kept.contains(device.udid) && device.size > 0
+        }
+        for device in devices where device.isRemnant && eligible(device) {
+            result[device.udid] = .remnant
+        }
+        // 重复：同型号 + 同系统版本有好几台，最近用过的那台留着（开着、保留的也参与比较）。
+        let live = devices.filter { !$0.isRemnant && !$0.deviceType.isEmpty && !$0.runtimeIdentifier.isEmpty }
+        let groups = Dictionary(grouping: live) { $0.deviceType + "\n" + $0.runtimeIdentifier }
+        for group in groups.values where group.count > 1 {
+            let ordered = group.sorted { a, b in
+                switch (a.lastUsedAt, b.lastUsedAt) {
+                case let (x?, y?): return x != y ? x > y : a.udid < b.udid
+                case (.some, .none): return true
+                case (.none, .some): return false
+                case (.none, .none): return a.udid < b.udid
+                }
+            }
+            for device in ordered.dropFirst() where eligible(device) {
+                result[device.udid] = .duplicate
+            }
+        }
+        return result
+    }
+}
+
+/// 「保留」标记：按 UDID 存在 UserDefaults 里（规则 3）。
+struct SimulatorKeepList {
+    static let defaultsKey = "simulators.keptUDIDs"
+    let defaults: UserDefaults
+
+    func load() -> Set<String> {
+        Set((defaults.stringArray(forKey: Self.defaultsKey) ?? []).filter(SimulatorScanner.isUDID))
+    }
+
+    func set(_ udid: String, kept: Bool) {
+        guard SimulatorScanner.isUDID(udid) else { return }
+        var current = load()
+        if kept { current.insert(udid) } else { current.remove(udid) }
+        defaults.set(current.sorted(), forKey: Self.defaultsKey)
+    }
+}
+
+// MARK: - 扫描
+
 struct SimulatorScanner: Sendable {
-    static let staleAge: TimeInterval = 14 * 86_400
     /// device.plist 里「开着」的状态值。
     static let bootedState = 3
 
@@ -54,6 +139,10 @@ struct SimulatorScanner: Sendable {
     // l10n:data-begin
     static let devicesPath = "Library/Developer/CoreSimulator/Devices"
     static let testClonesPath = "Library/Developer/XCTestDevices"
+    /// 设备里的缓存和日志（规则 6、7）。
+    static let cachePaths = ["data/Library/Caches", "data/var/db/diagnostics"]
+    /// 设备里装的 App 和数据。
+    static let appDataPath = "data/Containers"
     // l10n:data-end
 
     static func isUDID(_ text: String) -> Bool {
@@ -75,23 +164,42 @@ struct SimulatorScanner: Sendable {
         return (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any]
     }
 
-    /// 某个设备文件夹的信息（不算大小）。
-    static func device(at folder: URL, size: Int64) -> SimulatorDevice? {
+    /// 某个设备文件夹的信息（大小由调用方给）。
+    static func device(at folder: URL, size: Int64, breakdown: SimulatorSizeBreakdown = .empty) -> SimulatorDevice? {
         let udid = folder.lastPathComponent
         guard isUDID(udid) else { return nil }
         guard let info = plist(folder.appendingPathComponent("device.plist")) else {
             return SimulatorDevice(udid: udid, name: "", runtime: "", lastUsedAt: nil, isBooted: false,
                                    isOrphan: true, size: size)
         }
+        let runtimeIdentifier = info["runtime"] as? String ?? ""
         return SimulatorDevice(
             udid: udid,
             name: info["name"] as? String ?? "",
-            runtime: runtimeName(info["runtime"] as? String ?? ""),
+            runtime: runtimeName(runtimeIdentifier),
+            runtimeIdentifier: runtimeIdentifier,
+            deviceType: info["deviceType"] as? String ?? "",
             lastUsedAt: info["lastUsedAt"] as? Date,
             isBooted: (info["state"] as? Int) == bootedState,
             isOrphan: false,
-            size: size
+            isDeleted: info["isDeleted"] as? Bool ?? false,
+            size: size,
+            breakdown: breakdown
         )
+    }
+
+    /// 一个设备文件夹里的子文件夹大小；不是真文件夹（不存在、是符号链接）就算 0。
+    private func size(of relative: String, in folder: URL) -> Int64 {
+        let url = folder.appendingPathComponent(relative, isDirectory: true)
+        guard DevCacheScanner.isRealDirectoryPath(url, under: folder) else { return 0 }
+        return sizer(url)
+    }
+
+    /// 三块大小（规则 6）。
+    func breakdown(of folder: URL, total: Int64) -> SimulatorSizeBreakdown {
+        let caches = Self.cachePaths.reduce(Int64(0)) { $0 + size(of: $1, in: folder) }
+        let apps = size(of: Self.appDataPath, in: folder)
+        return SimulatorSizeBreakdown(cachesAndLogs: caches, appData: apps, system: max(0, total - caches - apps))
     }
 
     func scan(home: URL, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [SimulatorDevice] {
@@ -99,10 +207,14 @@ struct SimulatorScanner: Sendable {
         guard DevCacheScanner.isRealDirectoryPath(base, under: home) else { return [] }
         let folders = DevCacheScanner.childDirectories(of: base).filter { Self.isUDID($0.lastPathComponent) }
         let box = SimulatorBox(count: folders.count)
-        let sizer = sizer
+        let scanner = self
         DispatchQueue.concurrentPerform(iterations: folders.count) { index in
             guard !isCancelled() else { return }
-            if let device = Self.device(at: folders[index], size: sizer(folders[index])) { box.set(index, device) }
+            let folder = folders[index]
+            let total = scanner.sizer(folder)
+            if let device = Self.device(at: folder, size: total, breakdown: scanner.breakdown(of: folder, total: total)) {
+                box.set(index, device)
+            }
         }
         return box.values.compactMap { $0 }
             .filter { !$0.isOrphan || $0.size > 0 }
@@ -123,6 +235,24 @@ struct SimulatorScanner: Sendable {
         return SimulatorTestClones(count: clones.count, size: clones.reduce(0) { $0 + $1.size },
                                    anyBooted: clones.contains(where: \.isBooted))
     }
+
+    /// 有设备在用的系统版本（不算残留），按设备数从多到少（规则 9）。
+    static func runtimesInUse(_ devices: [SimulatorDevice]) -> [SimulatorRuntimeUsage] {
+        let live = devices.filter { !$0.isRemnant && !$0.runtimeIdentifier.isEmpty }
+        return Dictionary(grouping: live, by: \.runtimeIdentifier)
+            .map { SimulatorRuntimeUsage(identifier: $0.key, runtime: runtimeName($0.key), devices: $0.value.count) }
+            .sorted { $0.devices != $1.devices ? $0.devices > $1.devices : $0.runtime < $1.runtime }
+    }
+}
+
+/// 一个有设备在用的模拟器系统版本。
+struct SimulatorRuntimeUsage: Identifiable, Sendable, Equatable {
+    var id: String { identifier }
+    /// 「com.apple.CoreSimulator.SimRuntime.iOS-27-0」。
+    let identifier: String
+    /// 「iOS 27.0」。
+    let runtime: String
+    let devices: Int
 }
 
 private final class SimulatorBox: @unchecked Sendable {
@@ -133,7 +263,90 @@ private final class SimulatorBox: @unchecked Sendable {
     var values: [SimulatorDevice?] { lock.withLock { storage } }
 }
 
-/// 生成在「终端」里运行的模拟器清理脚本（规则 2、4、5）。
+// MARK: - 清掉缓存和日志（规则 7）
+
+enum SimulatorCacheCleaner {
+    static let simulatorAppBundleID = "com.apple.iphonesimulator"
+
+    enum SkipReason: Equatable, Sendable {
+        /// 「模拟器」App 正在运行。
+        case simulatorAppRunning
+        /// 设备开着。
+        case booted
+        /// 已经不是一台能清的设备（文件夹没了、成了残留或符号链接）。
+        case notEligible
+    }
+
+    struct Result: Sendable {
+        var removed: [DevCleanupLogEntry] = []
+        var cleanedDevices: Int = 0
+        var skipped: [(udid: String, reason: SkipReason)] = []
+        var freedSize: Int64 { removed.reduce(0) { $0 + $1.size } }
+    }
+
+    static func isSimulatorAppRunning() -> Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: simulatorAppBundleID).isEmpty
+    }
+
+    /// 逐台再核对后，直接删除缓存和日志文件夹里的东西（文件夹本身留着）。
+    /// 调用方负责在调用期间保持个人文件夹的访问权。
+    static func clear(
+        _ udids: [String],
+        home: URL,
+        isSimulatorAppRunning: @Sendable () -> Bool,
+        mutator: any FileSystemMutating,
+        now: Date = Date(),
+        sizer: @Sendable (URL) -> Int64 = DevCacheScanner.allocatedSize
+    ) -> Result {
+        var result = Result()
+        let base = home.appendingPathComponent(SimulatorScanner.devicesPath, isDirectory: true)
+        for udid in udids {
+            guard SimulatorScanner.isUDID(udid) else { result.skipped.append((udid, .notEligible)); continue }
+            let folder = base.appendingPathComponent(udid, isDirectory: true)
+            // 现在再读一遍 device.plist，而不是相信扫描时的结果。
+            guard DevCacheScanner.isRealDirectoryPath(folder, under: home),
+                  let device = SimulatorScanner.device(at: folder, size: 0), !device.isRemnant else {
+                result.skipped.append((udid, .notEligible)); continue
+            }
+            guard !device.isBooted else { result.skipped.append((udid, .booted)); continue }
+            guard !isSimulatorAppRunning() else { result.skipped.append((udid, .simulatorAppRunning)); continue }
+            var cleaned = false
+            for relative in SimulatorScanner.cachePaths {
+                let directory = folder.appendingPathComponent(relative, isDirectory: true)
+                // 每一级都必须是真的文件夹：路径上有符号链接就不碰。
+                guard DevCacheScanner.isRealDirectoryPath(directory, under: home) else { continue }
+                let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+                guard !names.isEmpty else { continue }
+                let before = sizer(directory)
+                for name in names {
+                    // 符号链接只删链接本身（removeItem 不跟随链接）。
+                    try? mutator.removePermanently(directory.appendingPathComponent(name))
+                }
+                let freed = max(0, before - sizer(directory))
+                cleaned = true
+                result.removed.append(DevCleanupLogEntry(
+                    id: UUID(), at: now,
+                    homeRelativePath: SimulatorScanner.devicesPath + "/" + udid + "/" + relative,
+                    size: freed, trashPath: ""))
+            }
+            if cleaned { result.cleanedDevices += 1 }
+        }
+        return result
+    }
+}
+
+extension DevCleanupLog {
+    /// 模拟器里清掉的缓存和日志。
+    static var simulators: DevCleanupLog {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("TidyMac", isDirectory: true)
+        return DevCleanupLog(url: base.appendingPathComponent("simulator-cleanup-log.json"))
+    }
+}
+
+// MARK: - 终端脚本
+
+/// 生成在「终端」里运行的模拟器清理脚本（规则 2、4、5、8）。
 enum SimulatorCleanupScript {
     struct Messages {
         var removed: String
@@ -157,6 +370,32 @@ enum SimulatorCleanupScript {
         }
     }
 
+    struct EraseMessages {
+        var erased: String
+        var booted: String
+        var missing: String
+        var failed: String
+        var noXcode: String
+        var done: String
+
+        static var localized: EraseMessages {
+            EraseMessages(
+                erased: String(localized: "已抹掉内容"),
+                booted: String(localized: "跳过：正开着"),
+                missing: String(localized: "跳过：模拟器服务里没有这台设备"),
+                failed: String(localized: "没能抹掉"),
+                noXcode: String(localized: "没找到 Xcode 的命令行工具（xcrun simctl），什么都没动。"),
+                done: String(localized: "完成。回到 Tidy Mac 会自动重新检查。")
+            )
+        }
+    }
+
+    private static func label(_ device: SimulatorDevice) -> String {
+        if device.isOrphan { return device.udid }
+        if device.isDeleted { return "\(device.name) (\(device.udid))" }
+        return "\(device.name) (\(device.runtime))"
+    }
+
     static func make(_ devices: [SimulatorDevice], includeTestClones: Bool, messages: Messages = .localized) -> String {
         let quote = WorktreeCleanupScript.quote
         var lines = [
@@ -168,10 +407,11 @@ enum SimulatorCleanupScript {
             "if ! xcrun simctl help >/dev/null 2>&1; then echo \(quote(messages.noXcode)); exit 1; fi",
             "DEVICES=\"$HOME/\(SimulatorScanner.devicesPath)\"",
             "tidy_delete() {",
-            "  local udid=\"$1\" name=\"$2\" orphan=\"$3\"",
-            "  if [ \"$orphan\" = 1 ]; then",
-            // 残留：模拟器服务不认它、也没有 device.plist，才删文件夹。
-            "    if xcrun simctl list devices 2>/dev/null | grep -q \"$udid\" || [ -e \"$DEVICES/$udid/device.plist\" ]; then echo \"– $name: $M_FAILED\"; return; fi",
+            "  local udid=\"$1\" name=\"$2\" remnant=\"$3\"",
+            "  if [ \"$remnant\" = 1 ]; then",
+            // 残留：模拟器服务不认它，并且没有 device.plist 或 device.plist 写着 isDeleted，才删文件夹。
+            "    if xcrun simctl list devices 2>/dev/null | grep -qF \"$udid\"; then echo \"– $name: $M_FAILED\"; return; fi",
+            "    if [ -e \"$DEVICES/$udid/device.plist\" ] && [ \"$(plutil -extract isDeleted raw -o - \"$DEVICES/$udid/device.plist\" 2>/dev/null)\" != true ]; then echo \"– $name: $M_FAILED\"; return; fi",
             "    if [ -d \"$DEVICES/$udid\" ] && [ ! -L \"$DEVICES/$udid\" ] && rm -rf \"$DEVICES/$udid\"; then echo \"✓ $name: $M_REMOVED\"; else echo \"– $name: $M_FAILED\"; fi",
             "    return",
             "  fi",
@@ -180,8 +420,7 @@ enum SimulatorCleanupScript {
             "}",
         ]
         for device in devices where SimulatorScanner.isUDID(device.udid) && !device.isBooted {
-            let label = device.isOrphan ? device.udid : "\(device.name) (\(device.runtime))"
-            lines.append("tidy_delete \(device.udid) \(quote(label)) \(device.isOrphan ? 1 : 0)")
+            lines.append("tidy_delete \(device.udid) \(quote(label(device))) \(device.isRemnant ? 1 : 0)")
         }
         if includeTestClones {
             lines.append("if xcrun simctl --set testing list devices 2>/dev/null | grep -q '(Booted)'; then echo \(quote("– " + messages.clonesBusy))")
@@ -190,6 +429,142 @@ enum SimulatorCleanupScript {
         }
         lines.append("echo")
         lines.append("echo \(quote(messages.done))")
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// 抹掉内容（规则 8）：`xcrun simctl erase`，设备和 UDID 保留。残留、开着的设备不会出现在脚本里，
+    /// 脚本运行时再核对一次：模拟器服务里有这台设备，并且是关着的。
+    static func makeErase(_ devices: [SimulatorDevice], messages: EraseMessages = .localized) -> String {
+        let quote = WorktreeCleanupScript.quote
+        var lines = [
+            "#!/bin/bash",
+            "set -u",
+            "M_ERASED=\(quote(messages.erased))",
+            "M_BOOTED=\(quote(messages.booted))",
+            "M_MISSING=\(quote(messages.missing))",
+            "M_FAILED=\(quote(messages.failed))",
+            "if ! xcrun simctl help >/dev/null 2>&1; then echo \(quote(messages.noXcode)); exit 1; fi",
+            "tidy_erase() {",
+            "  local udid=\"$1\" name=\"$2\" line",
+            "  line=\"$(xcrun simctl list devices 2>/dev/null | grep -F \"($udid)\")\"",
+            "  if [ -z \"$line\" ]; then echo \"– $name: $M_MISSING\"; return; fi",
+            "  if printf '%s\\n' \"$line\" | grep -q '(Booted)'; then echo \"– $name: $M_BOOTED\"; return; fi",
+            // 只抹关着的：正在开机、正在关机的也跳过。
+            "  if ! printf '%s\\n' \"$line\" | grep -q '(Shutdown)'; then echo \"– $name: $M_BOOTED\"; return; fi",
+            "  if xcrun simctl erase \"$udid\" 2>/dev/null; then echo \"✓ $name: $M_ERASED\"; else echo \"– $name: $M_FAILED\"; fi",
+            "}",
+        ]
+        for device in devices where SimulatorScanner.isUDID(device.udid) && !device.isBooted && !device.isRemnant {
+            lines.append("tidy_erase \(device.udid) \(quote(label(device)))")
+        }
+        lines.append("echo")
+        lines.append("echo \(quote(messages.done))")
+        return lines.joined(separator: "\n") + "\n"
+    }
+}
+
+/// 检查没用的模拟器系统版本的终端脚本（规则 9）。
+enum SimulatorRuntimeScript {
+    // l10n:data-begin
+    /// 提问句里的占位，由脚本换成版本名和大小。
+    static let labelToken = "@@LABEL@@"
+    static let sizeToken = "@@SIZE@@"
+    // l10n:data-end
+
+    struct Messages {
+        var intro: String
+        /// 含 `labelToken` 和 `sizeToken`。
+        var ask: String
+        var deleted: String
+        var kept: String
+        var inUse: String
+        var currentSDK: String
+        var failed: String
+        var none: String
+        var noXcode: String
+        var noJQ: String
+        var done: String
+
+        static var localized: Messages {
+            let label = SimulatorRuntimeScript.labelToken
+            let size = SimulatorRuntimeScript.sizeToken
+            return Messages(
+                intro: String(localized: "下面是没有任何模拟器在用的系统版本。删掉后要再测这个系统版本，得在 Xcode › 设置 › 组件 里重新下载（每个几 GB）。直接回车就是不删，输入 y 才删。"),
+                ask: String(localized: "删除 \(label)（\(size)）？"),
+                deleted: String(localized: "已删除"),
+                kept: String(localized: "保留"),
+                inUse: String(localized: "跳过：现在有设备在用"),
+                currentSDK: String(localized: "跳过：当前 Xcode 用的就是这个版本"),
+                failed: String(localized: "没能删除"),
+                none: String(localized: "没有找到没在用的系统版本，什么都没删。"),
+                noXcode: String(localized: "没找到 Xcode 的命令行工具（xcrun simctl），什么都没删。"),
+                noJQ: String(localized: "没找到 jq，读不了 simctl 的输出，什么都没删。"),
+                done: String(localized: "完成。")
+            )
+        }
+    }
+
+    static func make(messages: Messages = .localized) -> String {
+        let quote = WorktreeCleanupScript.quote
+        let lines = [
+            "#!/bin/bash",
+            "set -u",
+            "M_ASK=\(quote(messages.ask))",
+            "M_DELETED=\(quote(messages.deleted))",
+            "M_KEPT=\(quote(messages.kept))",
+            "M_INUSE=\(quote(messages.inUse))",
+            "M_SDK=\(quote(messages.currentSDK))",
+            "M_FAILED=\(quote(messages.failed))",
+            "if ! xcrun simctl help >/dev/null 2>&1; then echo \(quote(messages.noXcode)); exit 1; fi",
+            "if ! command -v jq >/dev/null 2>&1; then echo \(quote(messages.noJQ)); exit 1; fi",
+            // 有设备在用的系统版本；读不出来就整个停下（宁可不删）。
+            "tidy_used() {",
+            "  local json",
+            "  json=\"$(xcrun simctl list devices -j 2>/dev/null)\" || return 1",
+            "  printf '%s' \"$json\" | jq -e '.devices | type == \"object\"' >/dev/null 2>&1 || return 1",
+            "  printf '%s' \"$json\" | jq -r '.devices | to_entries[] | select((.value | length) > 0) | .key'",
+            "}",
+            "if ! USED=\"$(tidy_used)\"; then echo \"$M_FAILED\"; exit 1; fi",
+            "RUNTIMES=\"$(xcrun simctl runtime list -j 2>/dev/null)\" || RUNTIMES=''",
+            "ROWS=\"$(printf '%s' \"$RUNTIMES\" | jq -r 'to_entries[] | .value | select(.deletable != false) | [(.identifier // \"-\"), (.runtimeIdentifier // \"-\"), (.version // \"-\"), ((.sizeBytes // 0) | tostring), (.platformIdentifier // \"-\")] | map(if . == \"\" then \"-\" else . end) | @tsv' 2>/dev/null)\" || { echo \"$M_FAILED\"; exit 1; }",
+            "echo \(quote(messages.intro))",
+            "echo",
+            "found=0",
+            // 先把每一行放进数组再逐个问：问答读的是终端（标准输入），不和列表抢同一个输入。
+            "ROWLIST=()",
+            "if [ -n \"$ROWS\" ]; then IFS=$'\\n'; set -f; ROWLIST=($ROWS); set +f; unset IFS; fi",
+            "i=0",
+            "while [ \"$i\" -lt \"${#ROWLIST[@]}\" ]; do",
+            "  row=\"${ROWLIST[$i]}\"; i=$((i + 1))",
+            "  IFS=$'\\t' read -r id rid version bytes platform <<< \"$row\"",
+            "  [ -n \"$id\" ] || continue",
+            "  [[ \"$id\" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]] || continue",
+            "  [ -n \"$rid\" ] && [ \"$rid\" != - ] || continue",
+            // 有设备在用：不列出。
+            "  if printf '%s\\n' \"$USED\" | grep -qxF \"$rid\"; then continue; fi",
+            "  name=\"${rid##*.}\"; name=\"${name%%-*}\"; label=\"$name $version\"",
+            // 当前 Xcode SDK 对应的版本：不列出删除。
+            "  sdk=\"${platform##*.}\"",
+            "  if [ -n \"$sdk\" ] && [ -n \"$version\" ] && [ \"$(xcrun --sdk \"$sdk\" --show-sdk-version 2>/dev/null)\" = \"$version\" ]; then echo \"– $label: $M_SDK\"; continue; fi",
+            "  found=1",
+            "  human=\"$(awk -v b=\"$bytes\" 'BEGIN { printf \"%.1f GB\", b / 1000000000 }')\"",
+            "  ask=\"${M_ASK//\(labelToken)/$label}\"; ask=\"${ask//\(sizeToken)/$human}\"",
+            "  printf '%s [y/N] ' \"$ask\"",
+            "  answer=''",
+            "  read -r answer || answer=''",
+            "  case \"$answer\" in",
+            "    y|Y|yes|Yes|YES) ;;",
+            "    *) echo \"– $label: $M_KEPT\"; continue ;;",
+            "  esac",
+            // 删之前再核对一次：这期间有没有设备开始用它。
+            "  if ! NOW_USED=\"$(tidy_used)\"; then echo \"– $label: $M_FAILED\"; continue; fi",
+            "  if printf '%s\\n' \"$NOW_USED\" | grep -qxF \"$rid\"; then echo \"– $label: $M_INUSE\"; continue; fi",
+            "  if xcrun simctl runtime delete \"$id\"; then echo \"✓ $label: $M_DELETED\"; else echo \"– $label: $M_FAILED\"; fi",
+            "done",
+            "if [ \"$found\" = 0 ]; then echo \(quote(messages.none)); fi",
+            "echo",
+            "echo \(quote(messages.done))",
+        ]
         return lines.joined(separator: "\n") + "\n"
     }
 }

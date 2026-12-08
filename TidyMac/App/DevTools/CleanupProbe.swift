@@ -34,8 +34,10 @@ enum CleanupProbe {
         let simulators = SimulatorScanner()
         let devices = simulators.scan(home: home.url)
         let clones = simulators.testClones(home: home.url)
-        let stale = devices.filter { $0.isPreselected(now: now) }
-        print("[模拟器] \(devices.count) 台，共 \(size(devices.reduce(0) { $0 + $1.size }))；默认勾选 \(stale.count) 台 \(size(stale.reduce(0) { $0 + $1.size }))")
+        let suggested = SimulatorSuggestions.reasons(for: devices, kept: SimulatorKeepList(defaults: .standard).load())
+        let stale = devices.filter { suggested[$0.udid] != nil }
+        let caches = devices.filter { !$0.isRemnant }.reduce(0) { $0 + $1.breakdown.cachesAndLogs }
+        print("[模拟器] \(devices.count) 台，共 \(size(devices.reduce(0) { $0 + $1.size }))；建议项 \(stale.count) 台 \(size(stale.reduce(0) { $0 + $1.size }))；缓存和日志 \(size(caches))")
         print("[测试副本] \(clones.count) 个，\(size(clones.size))，有开着的：\(clones.anyBooted)")
 
         let artifacts = ProjectArtifactScanner().scan(home: home.url, now: now)

@@ -70,7 +70,7 @@ struct CleanupWindow: View {
         case .developer: String(localized: "Xcode、包管理器和 AI 工具留下的缓存。只处理目录表里写明的位置，只移到废纸篓。")
         case .aiSessions: String(localized: "Claude Code、Codex、Grok、Antigravity 等 AI 助手留在本机的对话记录。看清每个会话聊了什么、聊了多少，由你决定移走哪些。")
         case .worktrees: String(localized: "AI 助手和并行开发留下的 git 工作树。只清理已经合并、没有改动的，由 git 在终端里核对。")
-        case .simulators: String(localized: "Xcode 的模拟器和跑测试时复制的设备副本。看清每台多久没用、占多少，勾选后用 Apple 的命令真的删掉。")
+        case .simulators: String(localized: "Xcode 的模拟器、测试副本和系统版本。看清每台占多少、分别是什么；可以只清缓存和日志，也可以抹掉内容或整台删掉。")
         case .buildArtifacts: String(localized: "git 项目和 AI 助手工作树里的依赖和编译输出（target、node_modules、.next…）。删掉不丢代码，下次构建会重新生成。")
         case .tempFiles: String(localized: "/tmp 和系统临时文件夹里，AI 助手、构建脚本和 App 更新留下的临时文件。")
         }

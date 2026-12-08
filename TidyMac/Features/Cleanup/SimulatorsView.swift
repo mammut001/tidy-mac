@@ -1,20 +1,32 @@
 import AppKit
 import SwiftUI
 
-/// 清理里的「模拟器」：每台模拟器占多少、多久没用；勾选后在终端里用 `xcrun simctl delete` 真的删掉。
+/// 清理里的「模拟器」：每台模拟器占多少、分别是什么；可以只清缓存和日志（设备和 App 都留着）、
+/// 在终端里抹掉内容或删掉整台设备，也可以在终端里检查没用的系统版本。规矩见 SimulatorCleanup.swift 开头。
 struct SimulatorsView: View {
     @Environment(CleanupOverviewModel.self) private var overview
     @State private var chosen: Set<String>?
     @State private var clonesChosen: Bool?
-    @State private var confirming = false
+    @State private var pending: PendingAction?
     @State private var note: String?
     @State private var rescanOnActivate = false
+
+    /// 等你确认的操作（动之前都要确认，说清楚会发生什么、能不能撤销）。
+    enum PendingAction: Equatable {
+        case delete(ids: [String], clones: Bool, size: Int64)
+        case clearCaches(ids: [String], size: Int64)
+        case erase(ids: [String])
+        case runtimes
+    }
 
     private var model: SimulatorsModel? { overview.simulators }
     private var devices: [SimulatorDevice] { model?.devices ?? [] }
     private var clones: SimulatorTestClones { model?.testClones ?? .empty }
-    private var selectable: Set<String> { Set(devices.filter { !$0.isBooted }.map(\.id)) }
-    /// 默认零选中：规则只给建议，删什么由你勾。点「全选建议项」才按规则勾上。
+    private var kept: Set<String> { model?.kept ?? [] }
+    private var suggestions: [String: SimulatorSuggestion] { model?.suggestions ?? [:] }
+    /// 开着的、标了保留的不能勾选。
+    private var selectable: Set<String> { Set(devices.filter { !$0.isBooted && !kept.contains($0.id) }.map(\.id)) }
+    /// 默认零选中：规则只给建议，动什么由你勾。点「全选建议项」才按规则勾上。
     private var selection: Set<String> {
         get { (chosen ?? []).intersection(selectable) }
         nonmutating set { chosen = newValue }
@@ -24,10 +36,13 @@ struct SimulatorsView: View {
         nonmutating set { clonesChosen = newValue }
     }
     private var selectedDevices: [SimulatorDevice] { devices.filter { selection.contains($0.id) } }
+    /// 选中的设备里能清内容（清缓存、抹掉）的：不是残留。
+    private var selectedLiveDevices: [SimulatorDevice] { selectedDevices.filter { !$0.isRemnant } }
     private var selectedSize: Int64 {
         selectedDevices.reduce(0) { $0 + $1.size } + (includeClones ? clones.size : 0)
     }
     private var selectedCount: Int { selectedDevices.count + (includeClones ? 1 : 0) }
+    private var busy: Bool { (model?.isScanning ?? true) || (model?.isCleaning ?? false) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -44,41 +59,33 @@ struct SimulatorsView: View {
                     if let note {
                         Label(note, systemImage: "terminal").font(.callout).foregroundStyle(.tint)
                     }
+                    if let result = model?.lastCacheResult { cacheResultLabel(result) }
                     if clones.count > 0 { clonesSection }
                     Section {
                         ForEach(devices) { row($0) }
                     } header: {
-                        Text("两周没用过的是建议项。删除用 Apple 的 xcrun simctl delete，设备里装的 App 和数据会一起删掉，不经过废纸篓；需要时可以在 Xcode 里重新添加同款设备。开着的设备不能选。")
+                        Text("建议项只有残留和重复的设备（同型号同系统里最近用过的那台不算），多久没用只作参考。标了「保留」的不会被建议、也不能勾选。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                    }
+                    runtimesSection
+                    if let log = model?.log, !log.isEmpty {
+                        Section {
+                            ForEach(log.prefix(5)) { entry in
+                                CleanupLogRow(entry: entry)
+                            }
+                        } header: {
+                            Text("最近清掉的模拟器缓存和日志（直接删除，不能恢复；模拟器下次启动时会重建）")
+                                .font(.callout.weight(.semibold))
+                        }
                     }
                 }
                 .listStyle(.inset)
                 .scrollContentBackground(.hidden)
             }
             Divider()
-            HStack(spacing: 10) {
-                Text(selectedCount == 0
-                     ? String(localized: "未选择")
-                     : String(localized: "已选择 \(selectedCount) 项 · \(FileInspection.formatBytes(selectedSize))"))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button(String(localized: "全选建议项")) {
-                    selection = Set(devices.filter { $0.isPreselected(now: Date()) }.map(\.id))
-                    clonesChosen = true
-                }
-                .disabled(model?.isScanning ?? true || !overview.dev.hasHomeAccess)
-                Button(String(localized: "重新检查")) { Task { await model?.scan() } }
-                    .disabled(model?.isScanning ?? true || !overview.dev.hasHomeAccess)
-                Button(String(localized: "在终端中删除…")) { confirming = true }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(selectedCount == 0)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .background(.bar)
+            bottomBar
         }
         .task {
             if overview.dev.hasHomeAccess, let model, model.scannedAt == .distantPast { await model.scan() }
@@ -90,13 +97,69 @@ struct SimulatorsView: View {
             clonesChosen = nil
             Task { await model?.scan() }
         }
-        .confirmationDialog(String(localized: "在「终端」里删除 \(selectedCount) 项，腾出 \(FileInspection.formatBytes(selectedSize))？"),
-                            isPresented: $confirming, titleVisibility: .visible) {
-            Button(String(localized: "在终端中运行"), role: .destructive) { run() }
-            Button(String(localized: "取消"), role: .cancel) {}
-        } message: {
-            Text("模拟器连同里面装的 App 和数据会被直接删除，不经过废纸篓。删除前会再核对一遍：开着的模拟器、正在跑的测试都会跳过。")
+        .confirmationDialog(pending.map { Self.title($0) } ?? "",
+                            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+                            titleVisibility: .visible, presenting: pending) { action in
+            confirmButtons(action)
+        } message: { action in
+            Text(Self.message(action))
         }
+    }
+
+    // MARK: 底部操作栏
+
+    private var bottomBar: some View {
+        HStack(spacing: 10) {
+            Text(selectedCount == 0
+                 ? String(localized: "未选择")
+                 : String(localized: "已选择 \(selectedCount) 项 · \(FileInspection.formatBytes(selectedSize))"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Spacer()
+            if busy && model != nil { ProgressView().controlSize(.small) }
+            Button(String(localized: "全选建议项")) {
+                selection = model?.suggestedIDs ?? []
+                clonesChosen = true
+            }
+            .disabled(busy || !overview.dev.hasHomeAccess)
+            Button(String(localized: "重新检查")) { Task { await model?.scan() } }
+                .disabled(busy || !overview.dev.hasHomeAccess)
+            Button(String(localized: "清掉缓存和日志…")) {
+                let targets = selectedLiveDevices
+                pending = .clearCaches(ids: targets.map(\.id), size: targets.reduce(0) { $0 + $1.breakdown.cachesAndLogs })
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(selectedLiveDevices.isEmpty || busy)
+            .help(String(localized: "只清选中设备里的缓存和日志，设备、装的 App 和数据都保留"))
+            Button(String(localized: "抹掉内容…")) { pending = .erase(ids: selectedLiveDevices.map(\.id)) }
+                .disabled(selectedLiveDevices.isEmpty || busy)
+                .help(String(localized: "在终端里用 xcrun simctl erase 把选中的设备恢复成刚创建时的样子，设备保留"))
+            Button(String(localized: "在终端中删除…")) {
+                pending = .delete(ids: selectedDevices.map(\.id), clones: includeClones, size: selectedSize)
+            }
+            .disabled(selectedCount == 0 || busy)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(.bar)
+    }
+
+    // MARK: 各部分
+
+    private func cacheResultLabel(_ result: (devices: Int, freed: Int64, skipped: Int, simulatorAppRunning: Bool)) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label(String(localized: "已清掉 \(result.devices) 台模拟器的缓存和日志，腾出了 \(FileInspection.formatBytes(result.freed))。"),
+                  systemImage: "checkmark.circle")
+                .foregroundStyle(.tint)
+            if result.simulatorAppRunning {
+                Text("有设备没清：「模拟器」App 正在运行。退出它之后再试。")
+                    .foregroundStyle(.orange)
+            } else if result.skipped > 0 {
+                Text("有 \(result.skipped) 台没清：设备开着，或者已经不在了。")
+                    .foregroundStyle(.orange)
+            }
+        }
+        .font(.callout)
     }
 
     private var clonesSection: some View {
@@ -123,8 +186,35 @@ struct SimulatorsView: View {
         }
     }
 
+    private var runtimesSection: some View {
+        Section {
+            ForEach(model?.runtimesInUse ?? []) { item in
+                HStack(spacing: 8) {
+                    Text(verbatim: item.runtime).font(.callout)
+                    Spacer(minLength: 8)
+                    Text(String(localized: "\(item.devices) 台设备在用"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            HStack(alignment: .top, spacing: 10) {
+                Text("系统版本本身装在 /Library/Developer/CoreSimulator，Tidy Mac 在沙盒里读不到，也量不出大小。没有设备在用的版本可以在终端里检查，逐个确认后再删；删掉的版本以后要测，得在 Xcode 里重新下载。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button(String(localized: "在终端中检查没用的系统版本…")) { pending = .runtimes }
+            }
+            .padding(.vertical, 3)
+        } header: {
+            Text("模拟器系统版本").font(.callout.weight(.semibold))
+        }
+    }
+
     private func row(_ device: SimulatorDevice) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+        let isKept = kept.contains(device.id)
+        let reason = suggestions[device.id]
+        return HStack(alignment: .top, spacing: 10) {
             Toggle(isOn: Binding(
                 get: { selection.contains(device.id) },
                 set: { on in
@@ -135,10 +225,10 @@ struct SimulatorsView: View {
             )) { EmptyView() }
             .toggleStyle(.checkbox)
             .labelsHidden()
-            .disabled(device.isBooted)
+            .disabled(device.isBooted || isKept)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(device.isOrphan ? String(localized: "残留的模拟器文件夹") : device.name)
+                    Text(Self.title(device))
                         .font(.callout.weight(.medium))
                     if !device.runtime.isEmpty {
                         Text(verbatim: device.runtime)
@@ -146,36 +236,144 @@ struct SimulatorsView: View {
                             .padding(.horizontal, 6).padding(.vertical, 1)
                             .background(.quaternary, in: Capsule())
                     }
+                    if isKept {
+                        Label(String(localized: "保留"), systemImage: "pin.fill")
+                            .font(.caption)
+                            .foregroundStyle(.tint)
+                    }
                 }
-                Text(Self.detail(device))
+                Text(Self.detail(device, kept: isKept, suggestion: reason))
                     .font(.caption)
                     .foregroundStyle(device.isBooted ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                     .lineLimit(1)
+                if !device.isRemnant, device.size > 0 {
+                    Text(Self.breakdownText(device.breakdown))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 8)
             Text(FileInspection.formatBytes(device.size))
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
+            if !device.isRemnant { rowMenu(device, isKept: isKept) }
         }
         .padding(.vertical, 3)
         .opacity(device.isBooted ? 0.6 : 1)
     }
 
-    static func detail(_ device: SimulatorDevice) -> String {
-        if device.isBooted { return String(localized: "正开着，不能选") }
-        if device.isOrphan { return String(localized: "模拟器服务已经不认它了，只剩文件夹") }
-        guard let last = device.lastUsedAt else { return String(localized: "从没用过") }
-        return String(localized: "上次使用 \(last.formatted(.relative(presentation: .named)))")
+    /// 每台设备自己的操作：清缓存和日志、抹掉内容、保留。标了保留的设备也能清缓存和抹掉（设备本身留着）。
+    private func rowMenu(_ device: SimulatorDevice, isKept: Bool) -> some View {
+        Menu {
+            Button(String(localized: "清掉缓存和日志（保留 App 和数据）")) {
+                pending = .clearCaches(ids: [device.id], size: device.breakdown.cachesAndLogs)
+            }
+            .disabled(device.isBooted || busy || device.breakdown.cachesAndLogs == 0)
+            Button(String(localized: "抹掉内容…")) { pending = .erase(ids: [device.id]) }
+                .disabled(device.isBooted || busy)
+            Divider()
+            Button(isKept ? String(localized: "取消保留") : String(localized: "保留这台设备")) {
+                model?.setKept(device.id, !isKept)
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(String(localized: "这台设备的操作"))
     }
 
-    private func run() {
-        switch TerminalLauncher.runSimulatorCleanup(selectedDevices, includeTestClones: includeClones) {
+    // MARK: 文案
+
+    static func title(_ device: SimulatorDevice) -> String {
+        if device.isOrphan { return String(localized: "残留的模拟器文件夹") }
+        if device.isDeleted { return String(localized: "已删除设备的残留") }
+        return device.name
+    }
+
+    static func detail(_ device: SimulatorDevice, kept: Bool = false, suggestion: SimulatorSuggestion? = nil) -> String {
+        if device.isBooted { return String(localized: "正开着，不能选") }
+        if device.isOrphan { return String(localized: "模拟器服务已经不认它了，只剩文件夹") }
+        if device.isDeleted { return String(localized: "\(device.name) 已经删过，模拟器服务不再认它，只剩文件夹") }
+        let lastUsed = device.lastUsedAt.map { String(localized: "上次使用 \($0.formatted(.relative(presentation: .named)))") }
+            ?? String(localized: "从没用过")
+        if kept { return String(localized: "\(lastUsed) · 已标为保留：不会被建议，取消保留才能勾选") }
+        if suggestion == .duplicate {
+            return String(localized: "\(lastUsed) · 建议：同型号、同系统版本还有一台最近用过的")
+        }
+        return lastUsed
+    }
+
+    static func breakdownText(_ breakdown: SimulatorSizeBreakdown) -> String {
+        String(localized: "缓存和日志 \(FileInspection.formatBytes(breakdown.cachesAndLogs)) · App 数据 \(FileInspection.formatBytes(breakdown.appData)) · 系统资源 \(FileInspection.formatBytes(breakdown.system))")
+    }
+
+    static func title(_ action: PendingAction) -> String {
+        switch action {
+        case let .delete(ids, clones, size):
+            let count = ids.count + (clones ? 1 : 0)
+            return String(localized: "在「终端」里删除 \(count) 项，腾出 \(FileInspection.formatBytes(size))？")
+        case let .clearCaches(ids, size):
+            return String(localized: "清掉 \(ids.count) 台模拟器的缓存和日志，腾出约 \(FileInspection.formatBytes(size))？")
+        case let .erase(ids):
+            return String(localized: "在「终端」里抹掉 \(ids.count) 台模拟器的内容？")
+        case .runtimes:
+            return String(localized: "在「终端」里检查没用的模拟器系统版本？")
+        }
+    }
+
+    static func message(_ action: PendingAction) -> String {
+        switch action {
+        case .delete:
+            return String(localized: "模拟器连同里面装的 App 和数据会被直接删除，不经过废纸篓，不能撤销。删除前会再核对一遍：开着的模拟器、正在跑的测试都会跳过。需要时可以在 Xcode 里重新添加同款设备。")
+        case .clearCaches:
+            return String(localized: "只删每台设备里 Library/Caches 和 var/db/diagnostics 里的东西，设备、装的 App 和数据都保留。直接删除，不经过废纸篓，不能撤销；模拟器下次启动时会自动重建。删之前逐台再核对：设备开着、或者「模拟器」App 正在运行，就先不删。")
+        case .erase:
+            return String(localized: "会在「终端」里运行 xcrun simctl erase：设备里装的 App、数据、钥匙串和设置全部清空，恢复成刚创建时的样子，不能撤销。设备本身和它的 UDID 保留，Xcode 里还能看到。运行前会再核对，开着的设备会跳过。")
+        case .runtimes:
+            return String(localized: "终端会列出没有任何模拟器在用的系统版本和各自的大小，逐个问你要不要删，直接回车就是不删。删掉的系统版本以后要测，得在 Xcode › 设置 › 组件 里重新下载（每个几 GB）。Tidy Mac 不会下载任何东西。")
+        }
+    }
+
+    @ViewBuilder
+    private func confirmButtons(_ action: PendingAction) -> some View {
+        switch action {
+        case let .delete(ids, clones, _):
+            Button(String(localized: "在终端中运行"), role: .destructive) {
+                let chosen = devices.filter { ids.contains($0.id) }
+                report(TerminalLauncher.runSimulatorCleanup(chosen, includeTestClones: clones))
+            }
+        case let .clearCaches(ids, _):
+            Button(String(localized: "直接删除缓存和日志"), role: .destructive) {
+                let udids = Set(ids)
+                Task { await model?.clearCaches(udids: udids) }
+            }
+        case let .erase(ids):
+            Button(String(localized: "在终端中抹掉"), role: .destructive) {
+                report(TerminalLauncher.runSimulatorErase(devices.filter { ids.contains($0.id) }))
+            }
+        case .runtimes:
+            Button(String(localized: "在终端中检查")) {
+                report(TerminalLauncher.runSimulatorRuntimeCheck(), rescan: false)
+            }
+        }
+        Button(String(localized: "取消"), role: .cancel) {}
+    }
+
+    private func report(_ outcome: TerminalLauncher.Outcome, rescan: Bool = true) {
+        switch outcome {
         case .ranInTerminal:
-            note = String(localized: "已在「终端」中运行。命令结束后回到 Tidy Mac，会自动重新检查。")
-            rescanOnActivate = true
+            note = rescan
+                ? String(localized: "已在「终端」中运行。命令结束后回到 Tidy Mac，会自动重新检查。")
+                : String(localized: "已在「终端」中打开。按提示逐个回答，直接回车就是不删。")
+            rescanOnActivate = rescan
         case .copiedAndOpenedTerminal:
-            note = String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。完成后回到这里会自动重新检查。")
-            rescanOnActivate = true
+            note = rescan
+                ? String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。完成后回到这里会自动重新检查。")
+                : String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车，再按提示逐个回答。")
+            rescanOnActivate = rescan
         case .refused:
             note = nil
         }

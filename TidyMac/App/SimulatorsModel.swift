@@ -1,7 +1,8 @@
 import Foundation
 import Observation
 
-/// 「模拟器」的状态。读设备信息要个人文件夹的授权；删除交给终端里的 `xcrun simctl`。
+/// 「模拟器」的状态。读设备信息、清缓存和日志要个人文件夹的授权；删除、抹掉、系统版本交给终端里的 `xcrun simctl`。
+/// 规矩见 SimulatorCleanup.swift 开头。
 @MainActor
 @Observable
 final class SimulatorsModel {
@@ -9,35 +10,96 @@ final class SimulatorsModel {
     private(set) var testClones: SimulatorTestClones = .empty
     private(set) var scannedAt: Date = .distantPast
     private(set) var isScanning = false
+    private(set) var isCleaning = false
+    /// 标了「保留」的设备（UDID）。
+    private(set) var kept: Set<String> = []
+    /// 上一次清缓存和日志的结果。
+    private(set) var lastCacheResult: (devices: Int, freed: Int64, skipped: Int, simulatorAppRunning: Bool)?
+    /// 清掉过的缓存和日志（直接删除，不能恢复）。
+    private(set) var log: [DevCleanupLogEntry] = []
 
     @ObservationIgnored private let access: any DevRootAccessing
     @ObservationIgnored private let scanner: SimulatorScanner
+    @ObservationIgnored private let keepList: SimulatorKeepList
+    @ObservationIgnored private let logStore: DevCleanupLog
+    @ObservationIgnored private let mutator: any FileSystemMutating
+    @ObservationIgnored private let isSimulatorAppRunning: @Sendable () -> Bool
 
-    init(access: any DevRootAccessing, scanner: SimulatorScanner = SimulatorScanner()) {
+    init(access: any DevRootAccessing,
+         scanner: SimulatorScanner = SimulatorScanner(),
+         defaults: UserDefaults = .standard,
+         logStore: DevCleanupLog = .simulators,
+         mutator: any FileSystemMutating = POSIXFileSystemMutator(),
+         isSimulatorAppRunning: @escaping @Sendable () -> Bool = SimulatorCacheCleaner.isSimulatorAppRunning) {
         self.access = access
         self.scanner = scanner
+        self.keepList = SimulatorKeepList(defaults: defaults)
+        self.logStore = logStore
+        self.mutator = mutator
+        self.isSimulatorAppRunning = isSimulatorAppRunning
+        kept = keepList.load()
+        log = logStore.load()
     }
 
     var hasAccess: Bool { access.hasHomeAccess }
     var totalSize: Int64 { devices.reduce(0) { $0 + $1.size } + testClones.size }
 
-    /// 默认就能放心删的：两周没用过的设备、残留文件夹、测试副本（没在跑测试时）。
-    func preselectedSize(now: Date = Date()) -> Int64 {
-        devices.filter { $0.isPreselected(now: now) }.reduce(0) { $0 + $1.size }
+    /// 建议项和理由：只有残留和重复的设备；标了保留、开着的不算（规则 3）。
+    var suggestions: [String: SimulatorSuggestion] { SimulatorSuggestions.reasons(for: devices, kept: kept) }
+    var suggestedIDs: Set<String> { Set(suggestions.keys) }
+
+    /// 建议项的大小：残留、重复的设备，加上测试副本（没在跑测试时）。
+    func preselectedSize() -> Int64 {
+        let ids = suggestedIDs
+        return devices.filter { ids.contains($0.udid) }.reduce(0) { $0 + $1.size }
             + (testClones.anyBooted ? 0 : testClones.size)
     }
 
+    /// 能清掉的缓存和日志（关着的、不是残留的设备）。
+    var clearableCacheSize: Int64 {
+        devices.filter { !$0.isBooted && !$0.isRemnant }.reduce(0) { $0 + $1.breakdown.cachesAndLogs }
+    }
+
+    /// 有设备在用的系统版本（规则 9）。
+    var runtimesInUse: [SimulatorRuntimeUsage] { SimulatorScanner.runtimesInUse(devices) }
+
+    func isKept(_ udid: String) -> Bool { kept.contains(udid) }
+
+    func setKept(_ udid: String, _ isKept: Bool) {
+        keepList.set(udid, kept: isKept)
+        kept = keepList.load()
+    }
+
     func scan() async {
-        guard !isScanning, let home = access.beginHome() else { return }
+        guard !isScanning, !isCleaning, let home = access.beginHome() else { return }
         isScanning = true
         defer { isScanning = false }
         let scanner = scanner
-        let result = await Task.detached(priority: .userInitiated) {
+        let result = await Task.detached(priority: .utility) {
             (scanner.scan(home: home.url), scanner.testClones(home: home.url))
         }.value
         home.end()
         devices = result.0
         testClones = result.1
         scannedAt = Date()
+    }
+
+    /// 清掉选中设备的缓存和日志（规则 7）：逐台再核对，开着的、「模拟器」App 在运行时跳过。
+    func clearCaches(udids: Set<String>) async {
+        let targets = devices.filter { udids.contains($0.udid) && !$0.isRemnant && !$0.isBooted }.map(\.udid)
+        guard !targets.isEmpty, !isCleaning, !isScanning, let home = access.beginHome() else { return }
+        isCleaning = true
+        let mutator = mutator
+        let isRunning = isSimulatorAppRunning
+        let result = await Task.detached(priority: .utility) {
+            SimulatorCacheCleaner.clear(targets, home: home.url, isSimulatorAppRunning: isRunning, mutator: mutator)
+        }.value
+        home.end()
+        logStore.append(result.removed)
+        log = logStore.load()
+        lastCacheResult = (result.cleanedDevices, result.freedSize, result.skipped.count,
+                           result.skipped.contains { $0.reason == .simulatorAppRunning })
+        isCleaning = false
+        await scan()
     }
 }

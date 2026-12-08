@@ -2,24 +2,41 @@ import Foundation
 import Testing
 @testable import TidyMac
 
+/// 模拟器清理的每条规矩（见 SimulatorCleanup.swift 开头）都有对应的测试。全部在临时目录里，用假的 xcrun。
 @Suite("模拟器：查找与清理脚本")
 struct SimulatorCleanupTests {
     private static let now = Date(timeIntervalSince1970: 1_800_000_000)
-    private static let ids = (0..<6).map { String(format: "0000000%d-AAAA-BBBB-CCCC-DDDDDDDDDDDD", $0) }
+    private static let ids = (0..<8).map { String(format: "0000000%d-AAAA-BBBB-CCCC-DDDDDDDDDDDD", $0) }
+    private static let iPhone = "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro"
+    private static let iPad = "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB"
+    private static let iOS27 = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
 
+    /// 在假的个人文件夹里放一台设备：data/blob 是「系统资源」，其余按参数放。
+    @discardableResult
     private func device(_ home: URL, _ base: String, _ udid: String, name: String?, state: Int = 1,
-                        daysAgo: Double? = nil, bytes: Int = 4_000) throws {
+                        daysAgo: Double? = nil, bytes: Int = 4_000, deviceType: String = Self.iPhone,
+                        runtime: String = Self.iOS27, isDeleted: Bool = false,
+                        caches: Int = 0, diagnostics: Int = 0, containers: Int = 0) throws -> URL {
         let folder = home.appendingPathComponent(base + "/" + udid)
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("data"), withIntermediateDirectories: true)
         try Data(count: bytes).write(to: folder.appendingPathComponent("data/blob"))
-        guard let name else { return }
-        var info: [String: Any] = ["name": name, "runtime": "com.apple.CoreSimulator.SimRuntime.iOS-27-0", "state": state, "UDID": udid]
+        for (relative, size) in [("data/Library/Caches/com.apple.coresymbolicationd", caches),
+                                 ("data/var/db/diagnostics/Persist", diagnostics),
+                                 ("data/Containers/Data", containers)] where size > 0 {
+            let dir = folder.appendingPathComponent(relative)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data(count: size).write(to: dir.appendingPathComponent("blob"))
+        }
+        guard let name else { return folder }
+        var info: [String: Any] = ["name": name, "runtime": runtime, "deviceType": deviceType, "state": state,
+                                   "UDID": udid, "isDeleted": isDeleted]
         if let daysAgo { info["lastUsedAt"] = Self.now.addingTimeInterval(-daysAgo * 86_400) }
         let data = try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)
         try data.write(to: folder.appendingPathComponent("device.plist"))
+        return folder
     }
 
-    @Test("系统版本名")
+    @Test("系统版本名、UDID 格式（规则 5）")
     func runtimeNames() {
         #expect(SimulatorScanner.runtimeName("com.apple.CoreSimulator.SimRuntime.iOS-27-0") == "iOS 27.0")
         #expect(SimulatorScanner.runtimeName("com.apple.CoreSimulator.SimRuntime.watchOS-26-5") == "watchOS 26.5")
@@ -28,33 +45,118 @@ struct SimulatorCleanupTests {
         #expect(!SimulatorScanner.isUDID(".DS_Store"))
     }
 
-    @Test("读设备：名字、上次使用、开着的；两周没用的默认勾，开着的、从没用过的不勾；残留文件夹单独标出")
+    @Test("读设备：名字、型号、系统版本、开着的；没有 device.plist 和 isDeleted 的都是残留（规则 1）")
     func scansDevices() throws {
         let home = try TestDirectory(); defer { home.cleanup() }
         let base = SimulatorScanner.devicesPath
         try device(home.root, base, Self.ids[0], name: "Old iPhone", daysAgo: 40)
-        try device(home.root, base, Self.ids[1], name: "Recent iPhone", daysAgo: 2)
-        try device(home.root, base, Self.ids[2], name: "Running iPhone", state: 3, daysAgo: 60)
-        try device(home.root, base, Self.ids[3], name: "Never Used")
-        try device(home.root, base, Self.ids[4], name: nil)
+        try device(home.root, base, Self.ids[1], name: "Running iPhone", state: 3, daysAgo: 60, deviceType: Self.iPad)
+        try device(home.root, base, Self.ids[2], name: nil)
+        try device(home.root, base, Self.ids[3], name: "Gone Watch", daysAgo: 1, isDeleted: true)
         try FileManager.default.createDirectory(at: home.root.appendingPathComponent(base + "/not-a-udid"), withIntermediateDirectories: true)
 
         let found = SimulatorScanner().scan(home: home.root)
         let byID = Dictionary(uniqueKeysWithValues: found.map { ($0.udid, $0) })
-        #expect(found.count == 5)
+        #expect(found.count == 4)
         #expect(byID[Self.ids[0]]?.name == "Old iPhone")
         #expect(byID[Self.ids[0]]?.runtime == "iOS 27.0")
-        #expect(byID[Self.ids[0]]?.isPreselected(now: Self.now) == true)
-        #expect(byID[Self.ids[1]]?.isPreselected(now: Self.now) == false)
-        #expect(byID[Self.ids[2]]?.isBooted == true)
-        #expect(byID[Self.ids[2]]?.isPreselected(now: Self.now) == false)
-        #expect(byID[Self.ids[3]]?.lastUsedAt == nil)
-        #expect(byID[Self.ids[3]]?.isPreselected(now: Self.now) == false)
-        #expect(byID[Self.ids[4]]?.isOrphan == true)
-        #expect(byID[Self.ids[4]]?.isPreselected(now: Self.now) == true)
+        #expect(byID[Self.ids[0]]?.runtimeIdentifier == Self.iOS27)
+        #expect(byID[Self.ids[0]]?.deviceType == Self.iPhone)
+        #expect(byID[Self.ids[0]]?.isRemnant == false)
+        #expect(byID[Self.ids[1]]?.isBooted == true)
+        #expect(byID[Self.ids[2]]?.isOrphan == true)
+        #expect(byID[Self.ids[2]]?.isRemnant == true)
+        #expect(byID[Self.ids[3]]?.isDeleted == true)
+        #expect(byID[Self.ids[3]]?.isRemnant == true)
+        #expect(SimulatorsView.title(try #require(byID[Self.ids[3]])) == "已删除设备的残留")
     }
 
-    @Test("测试副本：个数、大小、有没有开着的")
+    @Test("建议项不看年龄：只有残留和重复的设备；开着的、标了保留的永远不建议（规则 3）")
+    func suggestionsAreRemnantsAndDuplicates() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let base = SimulatorScanner.devicesPath
+        // 一台很久没用的独苗：不建议。
+        try device(home.root, base, Self.ids[0], name: "iPad", daysAgo: 400, deviceType: Self.iPad)
+        // 三台同型号同系统：最近用过的留着，另外两台建议；其中一台标了保留就不建议。
+        try device(home.root, base, Self.ids[1], name: "iPhone A", daysAgo: 1)
+        try device(home.root, base, Self.ids[2], name: "iPhone B", daysAgo: 30)
+        try device(home.root, base, Self.ids[3], name: "iPhone C", daysAgo: 60)
+        // 同型号但开着：不建议。
+        try device(home.root, base, Self.ids[4], name: "iPhone D", state: 3, daysAgo: 90)
+        // 残留：建议。
+        try device(home.root, base, Self.ids[5], name: nil)
+        try device(home.root, base, Self.ids[6], name: "Gone", daysAgo: 0, isDeleted: true)
+
+        let found = SimulatorScanner().scan(home: home.root)
+        let reasons = SimulatorSuggestions.reasons(for: found, kept: [])
+        #expect(reasons[Self.ids[0]] == nil, "不能只因为久没用就建议")
+        #expect(reasons[Self.ids[1]] == nil, "最近用过的那台留着")
+        #expect(reasons[Self.ids[2]] == .duplicate)
+        #expect(reasons[Self.ids[3]] == .duplicate)
+        #expect(reasons[Self.ids[4]] == nil, "开着的永远不建议")
+        #expect(reasons[Self.ids[5]] == .remnant)
+        #expect(reasons[Self.ids[6]] == .remnant)
+
+        let withKept = SimulatorSuggestions.reasons(for: found, kept: [Self.ids[3], Self.ids[6]])
+        #expect(withKept[Self.ids[3]] == nil, "标了保留的永远不建议")
+        #expect(withKept[Self.ids[6]] == nil)
+        #expect(withKept[Self.ids[2]] == .duplicate)
+    }
+
+    @Test("用户的 5 台常用设备（不同型号）一台都不会被建议")
+    func standingDevicesAreNeverSuggested() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let base = SimulatorScanner.devicesPath
+        let types = ["iPhone-18-Pro", "iPhone-18-Pro-Max", "iPad-Pro-13-inch-M5-12GB", "iPhone-Duo", "Apple-Watch-Series-12-46mm"]
+        for (index, type) in types.enumerated() {
+            try device(home.root, base, Self.ids[index], name: type, daysAgo: Double(30 + index * 20),
+                       deviceType: "com.apple.CoreSimulator.SimDeviceType." + type)
+        }
+        let found = SimulatorScanner().scan(home: home.root)
+        #expect(found.count == 5)
+        #expect(SimulatorSuggestions.reasons(for: found, kept: []).isEmpty)
+    }
+
+    @Test("「保留」标记按 UDID 存在 UserDefaults 里；不是 UDID 的不存（规则 3）")
+    func keepListPersists() throws {
+        let suite = "TidyMacTests.simulators.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let list = SimulatorKeepList(defaults: defaults)
+        list.set(Self.ids[0], kept: true)
+        list.set("bad; rm -rf ~", kept: true)
+        #expect(SimulatorKeepList(defaults: defaults).load() == [Self.ids[0]])
+        list.set(Self.ids[0], kept: false)
+        #expect(SimulatorKeepList(defaults: defaults).load().isEmpty)
+    }
+
+    @Test("每台设备的大小分三块：缓存和日志、App 数据、系统资源（规则 6）")
+    func sizeBreakdown() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1,
+                   bytes: 400_000, caches: 300_000, diagnostics: 200_000, containers: 100_000)
+        let found = try #require(SimulatorScanner().scan(home: home.root).first)
+        let b = found.breakdown
+        #expect(b.cachesAndLogs >= 500_000 && b.cachesAndLogs < 600_000)
+        #expect(b.appData >= 100_000 && b.appData < 200_000)
+        #expect(b.system >= 400_000)
+        #expect(b.cachesAndLogs + b.appData + b.system == found.size)
+    }
+
+    @Test("有设备在用的系统版本：按 device.plist 的 runtime 统计，残留不算（规则 9）")
+    func runtimesInUse() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let base = SimulatorScanner.devicesPath
+        try device(home.root, base, Self.ids[0], name: "A", daysAgo: 1)
+        try device(home.root, base, Self.ids[1], name: "B", daysAgo: 1, deviceType: Self.iPad)
+        try device(home.root, base, Self.ids[2], name: "W", daysAgo: 1, runtime: "com.apple.CoreSimulator.SimRuntime.watchOS-27-0")
+        try device(home.root, base, Self.ids[3], name: "Gone", daysAgo: 1, runtime: "com.apple.CoreSimulator.SimRuntime.watchOS-26-5", isDeleted: true)
+        let usage = SimulatorScanner.runtimesInUse(SimulatorScanner().scan(home: home.root))
+        #expect(usage.map(\.runtime) == ["iOS 27.0", "watchOS 27.0"])
+        #expect(usage.first?.devices == 2)
+    }
+
+    @Test("测试副本：个数、大小、有没有开着的（规则 4）")
     func testClones() throws {
         let home = try TestDirectory(); defer { home.cleanup() }
         let base = SimulatorScanner.testClonesPath
@@ -69,30 +171,183 @@ struct SimulatorCleanupTests {
         #expect(clones.anyBooted)
     }
 
-    /// 用一个假的 xcrun 真的跑一遍脚本：记录它被怎么调用。
-    @Test("真的跑一遍（假的 xcrun）：选中的用 simctl delete 删；开着的跳过；残留文件夹直接删；测试副本有在跑的不删")
-    func scriptRunsWithFakeXcrun() throws {
-        let dir = try TestDirectory(); defer { dir.cleanup() }
-        let home = dir.root.appendingPathComponent("home")
-        let bin = dir.root.appendingPathComponent("bin")
+    // MARK: 清掉缓存和日志（规则 7）
+
+    @Test("清缓存和日志：只删 Caches 和 diagnostics 里的东西，App 数据、系统资源、文件夹本身都留着；记一条直接删除的记录")
+    func clearsCachesOnly() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let folder = try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1,
+                                caches: 300_000, diagnostics: 200_000, containers: 100_000)
+        let result = SimulatorCacheCleaner.clear([Self.ids[0]], home: home.root, isSimulatorAppRunning: { false },
+                                                 mutator: POSIXFileSystemMutator(), now: Self.now)
+        let fm = FileManager.default
+        #expect(result.cleanedDevices == 1)
+        #expect(result.skipped.isEmpty)
+        #expect(result.freedSize >= 500_000)
+        #expect((try fm.contentsOfDirectory(atPath: folder.appendingPathComponent("data/Library/Caches").path)).isEmpty)
+        #expect((try fm.contentsOfDirectory(atPath: folder.appendingPathComponent("data/var/db/diagnostics").path)).isEmpty)
+        #expect(fm.fileExists(atPath: folder.appendingPathComponent("data/Containers/Data/blob").path), "App 数据不能动")
+        #expect(fm.fileExists(atPath: folder.appendingPathComponent("data/blob").path), "系统资源不能动")
+        #expect(fm.fileExists(atPath: folder.appendingPathComponent("device.plist").path))
+        #expect(result.removed.count == 2)
+        #expect(result.removed.allSatisfy { $0.isPermanent })
+        #expect(result.removed.map(\.homeRelativePath).sorted() == [
+            "Library/Developer/CoreSimulator/Devices/\(Self.ids[0])/data/Library/Caches",
+            "Library/Developer/CoreSimulator/Devices/\(Self.ids[0])/data/var/db/diagnostics",
+        ])
+    }
+
+    @Test("清缓存和日志：开着的设备、「模拟器」App 在运行时、残留，一个字节都不删")
+    func neverClearsBootedOrWhileSimulatorRuns() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let base = SimulatorScanner.devicesPath
+        let booted = try device(home.root, base, Self.ids[0], name: "Booted", state: 3, daysAgo: 0, caches: 10_000)
+        let idle = try device(home.root, base, Self.ids[1], name: "Idle", daysAgo: 1, caches: 10_000)
+        let gone = try device(home.root, base, Self.ids[2], name: "Gone", daysAgo: 1, isDeleted: true, caches: 10_000)
+        let blob = "data/Library/Caches/com.apple.coresymbolicationd/blob"
+
+        let running = SimulatorCacheCleaner.clear([Self.ids[1]], home: home.root, isSimulatorAppRunning: { true },
+                                                  mutator: POSIXFileSystemMutator())
+        #expect(running.removed.isEmpty)
+        #expect(running.skipped.map(\.reason) == [.simulatorAppRunning])
+        #expect(FileManager.default.fileExists(atPath: idle.appendingPathComponent(blob).path))
+
+        let result = SimulatorCacheCleaner.clear([Self.ids[0], Self.ids[2], "bad; rm -rf ~"], home: home.root,
+                                                 isSimulatorAppRunning: { false }, mutator: POSIXFileSystemMutator())
+        #expect(result.removed.isEmpty)
+        #expect(result.skipped.map(\.reason) == [.booted, .notEligible, .notEligible])
+        #expect(FileManager.default.fileExists(atPath: booted.appendingPathComponent(blob).path))
+        #expect(FileManager.default.fileExists(atPath: gone.appendingPathComponent(blob).path))
+    }
+
+    @Test("清缓存和日志：扫描后才开机的设备也不删（删之前重新读 device.plist）")
+    @MainActor
+    func rechecksStateRightBeforeDeleting() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let folder = try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1, caches: 10_000)
+        let suite = "TidyMacTests.simulators.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = SimulatorsModel(access: FakeHomeAccess(home: home.root), defaults: defaults,
+                                          logStore: DevCleanupLog(url: home.root.appendingPathComponent("log.json")),
+                                          isSimulatorAppRunning: { false })
+        await model.scan()
+        #expect(model.devices.first?.isBooted == false)
+        // 扫描之后设备开机了。
+        try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", state: 3, daysAgo: 0)
+        await model.clearCaches(udids: [Self.ids[0]])
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("data/Library/Caches/com.apple.coresymbolicationd/blob").path))
+        #expect(model.log.isEmpty)
+    }
+
+    @Test("清缓存和日志：不跟随符号链接——链接指向的外面的文件不动")
+    func neverFollowsSymlinks() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let base = SimulatorScanner.devicesPath
+        let outside = home.root.appendingPathComponent("outside")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data(count: 1_000).write(to: outside.appendingPathComponent("precious"))
+
+        // 设备 A：Caches 里有一个指向外面的链接。
+        let a = try device(home.root, base, Self.ids[0], name: "A", daysAgo: 1, caches: 1_000)
+        try FileManager.default.createSymbolicLink(at: a.appendingPathComponent("data/Library/Caches/link"), withDestinationURL: outside)
+        // 设备 B：Caches 本身就是指向外面的链接。
+        let b = try device(home.root, base, Self.ids[1], name: "B", daysAgo: 1)
+        try FileManager.default.createDirectory(at: b.appendingPathComponent("data/Library"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: b.appendingPathComponent("data/Library/Caches"), withDestinationURL: outside)
+
+        _ = SimulatorCacheCleaner.clear([Self.ids[0], Self.ids[1]], home: home.root, isSimulatorAppRunning: { false },
+                                        mutator: POSIXFileSystemMutator())
+        #expect(FileManager.default.fileExists(atPath: outside.appendingPathComponent("precious").path))
+        #expect((try? FileInspection.fileType(at: a.appendingPathComponent("data/Library/Caches/link"))) == nil, "链接本身删掉")
+        #expect((try? FileInspection.fileType(at: b.appendingPathComponent("data/Library/Caches"))) == .symlink, "是链接的 Caches 不碰")
+    }
+
+    @Test("模型：保留的设备不是建议项；清缓存后写记录并重新检查")
+    @MainActor
+    func modelKeepAndClear() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let base = SimulatorScanner.devicesPath
+        try device(home.root, base, Self.ids[0], name: "iPhone new", daysAgo: 1, caches: 50_000)
+        try device(home.root, base, Self.ids[1], name: "iPhone old", daysAgo: 9, caches: 50_000)
+        let suite = "TidyMacTests.simulators.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = SimulatorsModel(access: FakeHomeAccess(home: home.root), defaults: defaults,
+                                    logStore: DevCleanupLog(url: home.root.appendingPathComponent("log.json")),
+                                    isSimulatorAppRunning: { false })
+        await model.scan()
+        #expect(model.suggestedIDs == [Self.ids[1]])
+        #expect(model.preselectedSize() > 0)
+        model.setKept(Self.ids[1], true)
+        #expect(model.suggestedIDs.isEmpty)
+        #expect(model.preselectedSize() == 0)
+        #expect(SimulatorKeepList(defaults: defaults).load() == [Self.ids[1]])
+
+        #expect(model.clearableCacheSize >= 100_000)
+        await model.clearCaches(udids: [Self.ids[0], Self.ids[1]])
+        #expect(model.lastCacheResult?.devices == 2)
+        #expect(model.log.count == 2)
+        #expect(model.devices.allSatisfy { $0.breakdown.cachesAndLogs == 0 })
+    }
+
+    // MARK: 终端脚本（规则 2、4、5、8、9）
+
+    /// 假的 xcrun：记录被怎么调用，按 `cases` 回答。
+    private func fakeXcrun(in dir: URL, cases: String) throws -> (bin: URL, log: String) {
+        let bin = dir.appendingPathComponent("bin")
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
-        let log = dir.root.appendingPathComponent("calls.log").path
-        // 假的 xcrun：ids[1] 正开着；测试副本里有一个开着。
+        let log = dir.appendingPathComponent("calls.log").path
         let fake = """
         #!/bin/bash
         echo "$@" >> '\(log)'
         case "$*" in
+        \(cases)
+          *) exit 1 ;;
+        esac
+        """
+        let url = bin.appendingPathComponent("xcrun")
+        try fake.write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        return (bin, log)
+    }
+
+    /// 像「终端」那样运行：把 TerminalLauncher 生成的那一行命令交给 zsh。
+    private func runInline(_ script: String, bin: URL, home: URL, input: String = "", extraPath: String = ":/usr/bin:/bin") throws -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        process.arguments = ["-f", "-c", TerminalLauncher.inlineCommand(for: script)]
+        process.environment = ["PATH": bin.path + extraPath, "HOME": home.path]
+        let pipe = Pipe()
+        let stdin = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        process.standardInput = stdin
+        try process.run()
+        stdin.fileHandleForWriting.write(Data(input.utf8))
+        try stdin.fileHandleForWriting.close()
+        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        return output
+    }
+
+    @Test("删除（假的 xcrun）：选中的用 simctl delete；开着的跳过；残留只在 simctl 不认、没有 device.plist 或 isDeleted 时才删")
+    func scriptRunsWithFakeXcrun() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let home = dir.root.appendingPathComponent("home")
+        // 假的 xcrun：ids[1] 正开着；测试副本里有一个开着。
+        let (bin, log) = try fakeXcrun(in: dir.root, cases: """
           "simctl help") exit 0 ;;
           "simctl list devices") echo "    Old (\(Self.ids[0])) (Shutdown)"; echo "    Busy (\(Self.ids[1])) (Booted)" ;;
           "simctl --set testing list devices") echo "    Clone (\(Self.ids[5])) (Booted)" ;;
           simctl\\ delete\\ *) exit 0 ;;
-        esac
-        """
-        let fakeURL = bin.appendingPathComponent("xcrun")
-        try fake.write(to: fakeURL, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fakeURL.path)
-        let orphan = home.appendingPathComponent(SimulatorScanner.devicesPath + "/" + Self.ids[2])
+        """)
+        let base = SimulatorScanner.devicesPath
+        let orphan = home.appendingPathComponent(base + "/" + Self.ids[2])
         try FileManager.default.createDirectory(at: orphan.appendingPathComponent("data"), withIntermediateDirectories: true)
+        let ghost = try device(home, base, Self.ids[6], name: "Ghost", daysAgo: 1, isDeleted: true)
+        // 扫描时以为是残留，但 device.plist 并没有写 isDeleted：不删。
+        let alive = try device(home, base, Self.ids[7], name: "Alive", daysAgo: 1)
 
         let devices = [
             SimulatorDevice(udid: Self.ids[0], name: "Old", runtime: "iOS 27.0", lastUsedAt: nil, isBooted: false, isOrphan: false, size: 1),
@@ -100,31 +355,27 @@ struct SimulatorCleanupTests {
             SimulatorDevice(udid: Self.ids[2], name: "", runtime: "", lastUsedAt: nil, isBooted: false, isOrphan: true, size: 1),
             SimulatorDevice(udid: Self.ids[3], name: "Known booted", runtime: "", lastUsedAt: nil, isBooted: true, isOrphan: false, size: 1),
             SimulatorDevice(udid: "bad; rm -rf ~", name: "Evil", runtime: "", lastUsedAt: nil, isBooted: false, isOrphan: false, size: 1),
+            SimulatorDevice(udid: Self.ids[6], name: "Ghost", runtime: "", lastUsedAt: nil, isBooted: false, isOrphan: false, isDeleted: true, size: 1),
+            SimulatorDevice(udid: Self.ids[7], name: "Alive", runtime: "", lastUsedAt: nil, isBooted: false, isOrphan: false, isDeleted: true, size: 1),
         ]
         let script = SimulatorCleanupScript.make(devices, includeTestClones: true, messages: .init(
             removed: "REMOVED", booted: "BOOTED", failed: "FAILED", clonesRemoved: "CLONES_REMOVED",
             clonesBusy: "CLONES_BUSY", noXcode: "NO_XCODE", done: "DONE"))
         #expect(!script.contains("Evil") && !script.contains("rm -rf ~"))
         #expect(!script.contains(Self.ids[3]))
-        let scriptURL = dir.root.appendingPathComponent("sim.sh")
-        try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+        #expect(script.contains("'(Booted)'"), "删之前要核对开着的")
+        #expect(script.contains("plutil -extract isDeleted"), "残留要核对 isDeleted")
 
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/bash")
-        process.arguments = [scriptURL.path]
-        process.environment = ["PATH": bin.path + ":/usr/bin:/bin", "HOME": home.path]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        try process.run()
-        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        process.waitUntilExit()
+        let output = try runInline(script, bin: bin, home: home)
         let calls = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
-
         #expect(output.contains("Old (iOS 27.0): REMOVED"), "\(output)\n---\n\(calls)")
         #expect(output.contains("Busy (iOS 27.0): BOOTED"))
         #expect(output.contains("\(Self.ids[2]): REMOVED"))
         #expect(!FileManager.default.fileExists(atPath: orphan.path))
+        #expect(output.contains("Ghost (\(Self.ids[6])): REMOVED"))
+        #expect(!FileManager.default.fileExists(atPath: ghost.path))
+        #expect(output.contains("Alive (\(Self.ids[7])): FAILED"))
+        #expect(FileManager.default.fileExists(atPath: alive.appendingPathComponent("device.plist").path))
         #expect(output.contains("CLONES_BUSY"))
         #expect(calls.contains("simctl delete \(Self.ids[0])"))
         #expect(!calls.contains("simctl delete \(Self.ids[1])"))
@@ -137,19 +388,142 @@ struct SimulatorCleanupTests {
         let dir = try TestDirectory(); defer { dir.cleanup() }
         let script = SimulatorCleanupScript.make([], includeTestClones: true, messages: .init(
             removed: "R", booted: "B", failed: "F", clonesRemoved: "C", clonesBusy: "CB", noXcode: "NO_XCODE", done: "DONE"))
-        let url = dir.root.appendingPathComponent("s.sh")
-        try script.write(to: url, atomically: true, encoding: .utf8)
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/bash")
-        process.arguments = [url.path]
-        process.environment = ["PATH": dir.root.path, "HOME": dir.root.path]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        try process.run()
-        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        process.waitUntilExit()
+        // PATH 里没有 xcrun（不能让真的 xcrun 跑起来）。
+        let output = try runInline(script, bin: dir.root, home: dir.root, extraPath: "")
         #expect(output.contains("NO_XCODE"))
         #expect(!output.contains("DONE"))
+    }
+
+    @Test("抹掉内容（假的 xcrun）：只抹关着的；开着的、模拟器服务不认的跳过；残留和开着的不进脚本（规则 8）")
+    func eraseScript() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (bin, log) = try fakeXcrun(in: dir.root, cases: """
+          "simctl help") exit 0 ;;
+          "simctl list devices") echo "    Idle (\(Self.ids[0])) (Shutdown)"; echo "    Busy (\(Self.ids[1])) (Booted)"; echo "    Starting (\(Self.ids[4])) (Booting)" ;;
+          simctl\\ erase\\ *) exit 0 ;;
+        """)
+        let devices = [
+            SimulatorDevice(udid: Self.ids[0], name: "Idle", runtime: "iOS 27.0", lastUsedAt: nil, isBooted: false, isOrphan: false, size: 1),
+            SimulatorDevice(udid: Self.ids[1], name: "Busy", runtime: "iOS 27.0", lastUsedAt: nil, isBooted: false, isOrphan: false, size: 1),
+            SimulatorDevice(udid: Self.ids[2], name: "Missing", runtime: "iOS 27.0", lastUsedAt: nil, isBooted: false, isOrphan: false, size: 1),
+            SimulatorDevice(udid: Self.ids[3], name: "Known booted", runtime: "", lastUsedAt: nil, isBooted: true, isOrphan: false, size: 1),
+            SimulatorDevice(udid: Self.ids[4], name: "Starting", runtime: "iOS 27.0", lastUsedAt: nil, isBooted: false, isOrphan: false, size: 1),
+            SimulatorDevice(udid: Self.ids[5], name: "", runtime: "", lastUsedAt: nil, isBooted: false, isOrphan: true, size: 1),
+        ]
+        let script = SimulatorCleanupScript.makeErase(devices, messages: .init(
+            erased: "ERASED", booted: "BOOTED", missing: "MISSING", failed: "FAILED", noXcode: "NO_XCODE", done: "DONE"))
+        #expect(script.contains("'(Booted)'"), "抹掉前要核对开着的")
+        #expect(!script.contains(Self.ids[3]))
+        #expect(!script.contains(Self.ids[5]))
+        #expect(!script.contains("simctl delete"))
+
+        let output = try runInline(script, bin: bin, home: dir.root)
+        let calls = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
+        #expect(output.contains("Idle (iOS 27.0): ERASED"), "\(output)\n---\n\(calls)")
+        #expect(output.contains("Busy (iOS 27.0): BOOTED"))
+        #expect(output.contains("Starting (iOS 27.0): BOOTED"))
+        #expect(output.contains("Missing (iOS 27.0): MISSING"))
+        #expect(calls.contains("simctl erase \(Self.ids[0])"))
+        #expect(!calls.contains("simctl erase \(Self.ids[1])"))
+        #expect(!calls.contains("simctl erase \(Self.ids[4])"))
+        #expect(!calls.contains("simctl erase \(Self.ids[2])"))
+        #expect(output.contains("DONE"))
+    }
+
+    private static let runtimeMessages = SimulatorRuntimeScript.Messages(
+        intro: "INTRO", ask: "ASK \(SimulatorRuntimeScript.labelToken) \(SimulatorRuntimeScript.sizeToken)",
+        deleted: "DELETED", kept: "KEPT", inUse: "IN_USE", currentSDK: "SDK", failed: "FAILED", none: "NONE",
+        noXcode: "NO_XCODE", noJQ: "NO_JQ", done: "DONE")
+
+    private static let runtimesJSON = """
+    {
+      "11111111-0000-0000-0000-000000000001": {"identifier": "11111111-0000-0000-0000-000000000001", "runtimeIdentifier": "com.apple.CoreSimulator.SimRuntime.iOS-27-0", "version": "27.0", "sizeBytes": 8067000161, "platformIdentifier": "com.apple.platform.iphonesimulator", "deletable": true},
+      "11111111-0000-0000-0000-000000000002": {"identifier": "11111111-0000-0000-0000-000000000002", "runtimeIdentifier": "com.apple.CoreSimulator.SimRuntime.iOS-26-5", "version": "26.5", "sizeBytes": 8494282293, "platformIdentifier": "com.apple.platform.iphonesimulator", "deletable": true},
+      "11111111-0000-0000-0000-000000000003": {"identifier": "11111111-0000-0000-0000-000000000003", "runtimeIdentifier": "com.apple.CoreSimulator.SimRuntime.watchOS-26-5", "version": "26.5", "sizeBytes": 3935033546, "platformIdentifier": "com.apple.platform.watchsimulator", "deletable": true},
+      "11111111-0000-0000-0000-000000000004": {"identifier": "11111111-0000-0000-0000-000000000004", "runtimeIdentifier": "com.apple.CoreSimulator.SimRuntime.iOS-27-1", "version": "27.1", "sizeBytes": 7874596193, "platformIdentifier": "com.apple.platform.iphonesimulator", "deletable": true},
+      "11111111-0000-0000-0000-000000000005": {"identifier": "11111111-0000-0000-0000-000000000005", "runtimeIdentifier": "com.apple.CoreSimulator.SimRuntime.tvOS-26-0", "version": "26.0", "sizeBytes": 3000000000, "platformIdentifier": "com.apple.platform.appletvsimulator", "deletable": false},
+      "11111111-0000-0000-0000-000000000006": {"identifier": "11111111-0000-0000-0000-000000000006", "runtimeIdentifier": "com.apple.CoreSimulator.SimRuntime.xrOS-26-0", "version": "26.0", "sizeBytes": 9000000000, "platformIdentifier": "com.apple.platform.xrsimulator", "deletable": true}
+    }
+    """
+
+    /// 设备列表：iOS 27.0 有设备；第二次起（删之前再核对）xrOS 26.0 也有设备了。
+    private func runtimeFake(in dir: URL, devicesFails: Bool = false) throws -> (bin: URL, log: String) {
+        let runtimes = dir.appendingPathComponent("runtimes.json")
+        try Self.runtimesJSON.write(to: runtimes, atomically: true, encoding: .utf8)
+        let first = dir.appendingPathComponent("devices1.json")
+        let later = dir.appendingPathComponent("devices2.json")
+        try #"{"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-0": [{"udid": "X", "state": "Shutdown"}], "com.apple.CoreSimulator.SimRuntime.iOS-26-5": []}}"#
+            .write(to: first, atomically: true, encoding: .utf8)
+        try #"{"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-0": [{"udid": "X"}], "com.apple.CoreSimulator.SimRuntime.xrOS-26-0": [{"udid": "Y"}]}}"#
+            .write(to: later, atomically: true, encoding: .utf8)
+        let counter = dir.appendingPathComponent("count").path
+        let devicesCase = devicesFails
+            ? #""simctl list devices -j") exit 1 ;;"#
+            : """
+              "simctl list devices -j") n=$(cat '\(counter)' 2>/dev/null || echo 0); echo $((n+1)) > '\(counter)'; if [ "$n" = 0 ]; then cat '\(first.path)'; else cat '\(later.path)'; fi ;;
+            """
+        return try fakeXcrun(in: dir, cases: """
+          "simctl help") exit 0 ;;
+          \(devicesCase)
+          "simctl runtime list -j") cat '\(runtimes.path)' ;;
+          "--sdk iphonesimulator --show-sdk-version") echo 27.1 ;;
+          simctl\\ runtime\\ delete\\ *) exit 0 ;;
+        """)
+    }
+
+    @Test("系统版本（假的 xcrun）：只问没设备在用、不是当前 SDK 的；默认不删，回答 y 才删；删前再核对（规则 9）")
+    func runtimeScript() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (bin, log) = try runtimeFake(in: dir.root)
+        let script = SimulatorRuntimeScript.make(messages: Self.runtimeMessages)
+        #expect(script.contains("[y/N]"))
+        #expect(!script.contains("download"), "Tidy Mac 不下载任何东西")
+        // 问的顺序：iOS 26.5、watchOS 26.5、xrOS 26.0。回答：y、（回车）、y。
+        let output = try runInline(script, bin: bin, home: dir.root, input: "y\n\ny\n")
+        let calls = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
+        #expect(output.contains("INTRO"), "\(output)\n---\n\(calls)")
+        #expect(output.contains("ASK iOS 26.5 8.5 GB [y/N]"))
+        #expect(output.contains("iOS 26.5: DELETED"))
+        #expect(output.contains("watchOS 26.5: KEPT"))
+        #expect(output.contains("iOS 27.1: SDK"))
+        #expect(output.contains("xrOS 26.0: IN_USE"), "\(output)\n---\n\(calls)")
+        #expect(!output.contains("iOS 27.0"), "有设备在用的不列出")
+        #expect(!output.contains("tvOS"), "不能删的不列出")
+        #expect(calls.contains("simctl runtime delete 11111111-0000-0000-0000-000000000002"))
+        #expect(!calls.contains("runtime delete 11111111-0000-0000-0000-000000000001"))
+        #expect(!calls.contains("runtime delete 11111111-0000-0000-0000-000000000003"))
+        #expect(!calls.contains("runtime delete 11111111-0000-0000-0000-000000000004"))
+        #expect(!calls.contains("runtime delete 11111111-0000-0000-0000-000000000006"))
+        #expect(output.contains("DONE"))
+    }
+
+    @Test("系统版本：没有输入（直接结束）就一个都不删；读不出设备列表就整个停下")
+    func runtimeScriptDefaultsToNo() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (bin, log) = try runtimeFake(in: dir.root)
+        let output = try runInline(SimulatorRuntimeScript.make(messages: Self.runtimeMessages), bin: bin, home: dir.root)
+        let calls = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
+        #expect(output.contains("iOS 26.5: KEPT"), "\(output)")
+        #expect(!calls.contains("runtime delete"))
+
+        let failing = try TestDirectory(); defer { failing.cleanup() }
+        let (bin2, log2) = try runtimeFake(in: failing.root, devicesFails: true)
+        let output2 = try runInline(SimulatorRuntimeScript.make(messages: Self.runtimeMessages), bin: bin2, home: failing.root, input: "y\ny\ny\n")
+        let calls2 = (try? String(contentsOfFile: log2, encoding: .utf8)) ?? ""
+        #expect(output2.contains("FAILED"), "\(output2)")
+        #expect(!calls2.contains("runtime delete"))
+        #expect(!output2.contains("DONE"))
+    }
+
+    @Test("系统版本：没有 jq 就什么都不删")
+    func runtimeScriptWithoutJQ() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (bin, log) = try runtimeFake(in: dir.root)
+        // PATH 里只有假的 xcrun：找不到 jq。
+        let output = try runInline(SimulatorRuntimeScript.make(messages: Self.runtimeMessages), bin: bin, home: dir.root,
+                                   input: "y\ny\ny\n", extraPath: "")
+        let calls = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
+        #expect(output.contains("NO_JQ"), "\(output)")
+        #expect(!calls.contains("runtime delete"))
     }
 }
