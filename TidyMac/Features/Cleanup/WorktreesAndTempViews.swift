@@ -360,6 +360,7 @@ struct TempFilesView: View {
         case .other: item.root.displayPath
         }
         if item.isGitWorktree { return String(localized: "\(kind) · 是 git 工作树，请在「Git 工作树」里清理") }
+        if item.isTooLargeToCheck { return String(localized: "\(kind) · 东西太多，查不完是否还在用、有没有 git 工作树，不能选") }
         if item.isRecent, item.isClaudeSession { return String(localized: "\(kind) · 一天内还在用，不能选") }
         if item.isRecent { return String(localized: "\(kind) · 三天内还在用，不能选") }
         let when = item.lastModified.formatted(.relative(presentation: .named))

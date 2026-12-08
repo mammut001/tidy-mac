@@ -357,7 +357,7 @@ struct OverviewHonestyTests {
         #expect(!DiskCapacity(total: 256_000_000_000, available: 60_000_000_000, purgeable: 0).isLow)
     }
 
-    @Test("规则 4：正在用的（App 在运行、最近构建过、开着的、锁定的、还在改的、有工作树的）不算可腾出，单独记")
+    @Test("规则 4：正在用的（App 在运行、最近构建过、开着的、锁定的、还在改的、有工作树的、太大没查完的）不算可腾出，单独记")
     func inUseIsNotReclaimable() {
         func candidate(_ id: String, size: Int64, preselected: Bool, blockedBy: String? = nil) -> DevCandidate {
             DevCandidate(targetID: "npm.cache", root: .npm, homeRelativePath: id, owner: .npm, size: size,
@@ -391,8 +391,10 @@ struct OverviewHonestyTests {
         let temps = ReclaimableSummary.temp([
             temp("fresh", size: 1, recent: true), temp("wt", size: 5_400, worktree: true),
             temp("old", size: 20, preselected: true), temp("mid", size: 4),
+            TempItem(root: .shared, relativePath: "wide", kind: .other, size: 30_000, lastModified: .distantPast,
+                     isRecent: false, isPreselected: false, isTooLargeToCheck: true),
         ])
-        #expect(temps == ReclaimableSummary(safe: 20, review: 4, advisory: 0, inUse: 5_401))
+        #expect(temps == ReclaimableSummary(safe: 20, review: 4, advisory: 0, inUse: 35_401), "没查完的算正在用")
 
         let simulators = ReclaimableSummary.simulators(
             devices: [SimulatorDevice(udid: "A", name: "iPhone", runtime: "iOS 27.0", lastUsedAt: .now, isBooted: true,
@@ -409,7 +411,7 @@ struct OverviewHonestyTests {
             Worktree(repository: "/r", path: "/r/free", branch: "f", isLocked: false, isMissing: false, size: 6, lastModified: .now),
         ])
         #expect(worktrees == ReclaimableSummary(review: 6, inUse: 2))
-        #expect((artifacts + temps).inUse == 141 + 5_401)
+        #expect((artifacts + temps).inUse == 141 + 35_401)
     }
 
     @Test("规则 7：一分钟负载达到 CPU 个数的四分之三算忙；读不到负载不算忙")
@@ -550,9 +552,11 @@ struct LargestItemsTests {
                      lastModified: .now, isRecent: true, isPreselected: false, isClaudeSession: true),
             TempItem(root: .shared, relativePath: "ci.abc", kind: .other, size: 7,
                      lastModified: .distantPast, isRecent: false, isPreselected: true),
+            TempItem(root: .shared, relativePath: "wide", kind: .other, size: 5,
+                     lastModified: .distantPast, isRecent: false, isPreselected: false, isTooLargeToCheck: true),
         ])
-        #expect(temp.map(\.itemID) == ["shared:claude-501/s/456", "shared:ci.abc"], "有工作树的临时目录不列")
-        #expect(temp.map(\.status) == [.inUse, .suggested])
+        #expect(temp.map(\.itemID) == ["shared:claude-501/s/456", "shared:ci.abc", "shared:wide"], "有工作树的临时目录不列")
+        #expect(temp.map(\.status) == [.inUse, .suggested, .inUse], "没查完的算正在用")
         #expect(temp.first?.path == "/tmp/claude-501/s/456")
     }
 }

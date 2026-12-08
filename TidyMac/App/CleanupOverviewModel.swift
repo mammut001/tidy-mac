@@ -312,7 +312,7 @@ enum LargestItems {
             LargestItem(scope: .tempFiles, itemID: item.id,
                         name: item.isClaudeSession ? String(localized: "Claude Code 会话临时目录 \(item.name)") : item.name,
                         path: item.displayPath, size: item.size,
-                        status: item.isRecent ? .inUse : item.isPreselected ? .suggested : .needsReview)
+                        status: !item.isSelectable ? .inUse : item.isPreselected ? .suggested : .needsReview)
         }
     }
 

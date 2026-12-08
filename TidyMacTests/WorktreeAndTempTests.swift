@@ -484,6 +484,84 @@ struct TempSessionAndWorktreeTests {
         #expect(!TempScanner.containsGitWorktree(tmp.url("\(claude)/s/wt-session"), depth: 2), "超过层数不找")
     }
 
+    @Test("规则 6、4：会话目录项太多看不完：当作还在用，不能选、不算建议项；动之前看不完也不动")
+    func sessionTooLargeToCheckIsNeverOffered() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        // 十天没动的一堆文件，深处有一个刚写的；上限 3 项，看不完。
+        for index in 0..<6 { try make(tmp.root, "\(claude)/s/huge/old/\(index).bin", daysAgo: 10) }
+        try make(tmp.root, "\(claude)/s/huge/zz/deep/now.log", daysAgo: 0.1)
+        try age(tmp.root, "\(claude)/s/huge/zz/deep", daysAgo: 10)
+        // 只有一项、十天没动：看得完，能选。
+        try make(tmp.root, "\(claude)/s/small/x.bin", daysAgo: 10)
+
+        var scanner = TempScanner()
+        scanner.deepLimit = 3
+        let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
+        let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
+        let huge = try #require(byPath["\(claude)/s/huge"])
+        #expect(huge.isTooLargeToCheck)
+        #expect(huge.isRecent, "看不完当作刚改过")
+        #expect(!huge.isSelectable)
+        #expect(!huge.isPreselected)
+        #expect(byPath["\(claude)/s/small"]?.isTooLargeToCheck == false)
+        #expect(byPath["\(claude)/s/small"]?.isSelectable == true)
+        #expect(TempScanner.deepLastModified(tmp.url("\(claude)/s/huge"), limit: 3) == nil)
+        #expect(TempScanner.deepLastModified(tmp.url("\(claude)/s/small"), limit: 3) != nil)
+        #expect(TempScanner.deepScanLimit == 50_000)
+
+        // 扫描时看得完（两天没动、能选），动之前那次看不完：不动。
+        for index in 0..<6 { try make(tmp.root, "\(claude)/s/grown/x/\(index).bin", daysAgo: 2) }
+        let offered = try #require(TempScanner().scan(roots: [.shared: tmp.root], now: Date())
+            .first { $0.relativePath == "\(claude)/s/grown" })
+        #expect(offered.isSelectable)
+        let result = scanner.trash([offered], roots: [.shared: tmp.root], now: Date(),
+                                   mutator: FakeTrashMutator(trash: trash.root), permanently: true)
+        #expect(result.moved.isEmpty)
+        #expect(result.skipped == 1)
+        #expect(tmp.exists("\(claude)/s/grown/x/0.bin"))
+    }
+
+    @Test("规则 5、4：找工作树时文件夹太多找不完：当作可能有，不能选、不算建议项；动之前找不完也不动")
+    func worktreeSearchOverBudgetIsNeverOffered() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        // 第一层六个文件夹，工作树藏在第 3 层；上限 3 个文件夹，第一层都没看完就停了。
+        for index in 0..<6 { try make(tmp.root, "wide/d\(index)/x.bin", daysAgo: 20) }
+        try make(tmp.root, "wide/d5/sub/feature/.git", daysAgo: 20, bytes: 40)
+        try age(tmp.root, "wide/d5/sub/feature", daysAgo: 20)
+        // 只有一个文件：找得完，没有工作树。
+        try make(tmp.root, "narrow/x.bin", daysAgo: 20)
+
+        var scanner = TempScanner()
+        scanner.worktreeBudget = 3
+        #expect(TempScanner.searchGitWorktree(tmp.url("wide"), budget: 3) == .unknown)
+        #expect(TempScanner.containsGitWorktree(tmp.url("wide"), budget: 3), "找不完当作可能有")
+        #expect(TempScanner.searchGitWorktree(tmp.url("wide")) == .found)
+        #expect(TempScanner.searchGitWorktree(tmp.url("narrow"), budget: 3) == .none)
+        #expect(TempScanner.worktreeSearchBudget == 5_000)
+
+        let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
+        let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
+        let wide = try #require(byPath["wide"])
+        #expect(wide.isTooLargeToCheck)
+        #expect(!wide.isGitWorktree)
+        #expect(!wide.isSelectable)
+        #expect(!wide.isPreselected)
+        #expect(byPath["narrow"]?.isSelectable == true)
+        #expect(byPath["narrow"]?.isPreselected == true)
+
+        // 扫描时找得完（没有工作树、能选），动之前那次找不完：不动。
+        for index in 0..<6 { try make(tmp.root, "grown/d\(index)/x.bin", daysAgo: 20) }
+        let offered = try #require(TempScanner().scan(roots: [.shared: tmp.root], now: Date())
+            .first { $0.relativePath == "grown" })
+        #expect(offered.isSelectable)
+        let result = scanner.trash([offered], roots: [.shared: tmp.root], now: Date(),
+                                   mutator: FakeTrashMutator(trash: trash.root), permanently: true)
+        #expect(result.moved.isEmpty)
+        #expect(tmp.exists("grown/d0/x.bin"))
+    }
+
     @Test("规则 7：系统临时文件夹是沙盒里的「…/T/<bundle ID>」时用上一级")
     func userTempFolderDropsBundleID() {
         let base = "/var/folders/hv/abc123/T"
