@@ -17,12 +17,12 @@ struct DevCacheScanner: Sendable {
     /// 扫描。`sizeNotices` 为 false 时，只给建议／受保护的位置先不算大小（交给 `measureNotices`）。
     /// 可清理项的大小并行计算。
     func scan(_ input: Input, sizeNotices: Bool = true, isCancelled: @Sendable () -> Bool = { false }) -> DevCleanupReport {
-        struct Work { let target: DevTarget; let url: URL; let relative: String }
+        struct Work { let target: DevTarget; let root: URL; let url: URL; let relative: String }
         var work: [Work] = []
         for target in input.catalog {
             guard let root = input.roots[target.root] else { continue }
             for url in locations(of: target, root: root) {
-                work.append(Work(target: target, url: url, relative: homeRelativePath(url, root: root, target: target)))
+                work.append(Work(target: target, root: root, url: url, relative: homeRelativePath(url, root: root, target: target)))
             }
         }
         // 并行算大小：都是读元数据，SSD 上并行能快好几倍。
@@ -57,7 +57,12 @@ struct DevCacheScanner: Sendable {
                 let modified = Self.latestModification(of: item.url)
                 let blocked = target.guardingApps(forItemNamed: item.url.lastPathComponent)
                     .first { input.runningBundleIDs.contains($0) }
-                let oldEnough = input.now.timeIntervalSince(modified) >= minimumAge
+                // 规则 12：工具自己的使用记录也算活动；写了记录文件却一个都找不到，就看不出来，不算建议项。
+                var lastActivity: Date? = modified
+                if !target.activityMarkers.isEmpty {
+                    lastActivity = Self.latestMarkerModification(target.activityMarkers, root: item.root).map { max($0, modified) }
+                }
+                let oldEnough = lastActivity.map { input.now.timeIntervalSince($0) >= minimumAge } ?? false
                 let keptForModel = newestForModel.contains(item.url.standardizedFileURL.path)
                 candidates.append(DevCandidate(
                     targetID: target.id,
@@ -245,6 +250,16 @@ struct DevCacheScanner: Sendable {
             }
         }
         return latest
+    }
+
+    /// 工具使用记录文件里最新的修改时间；一个都不存在时为 nil（规则 12）。
+    /// 只认真正的文件（不跟随符号链接，规则 5 的精神）。
+    static func latestMarkerModification(_ markers: [String], root: URL) -> Date? {
+        markers.compactMap { marker -> Date? in
+            let attributes = try? FileManager.default.attributesOfItem(atPath: root.appendingPathComponent(marker).path)
+            guard attributes?[.type] as? FileAttributeType == .typeRegular else { return nil }
+            return attributes?[.modificationDate] as? Date
+        }.max()
     }
 
     /// 实际占用的磁盘空间（不跟随符号链接）。

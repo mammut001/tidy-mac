@@ -35,6 +35,17 @@ struct DevCacheScannerTests {
             try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
             return url
         }
+
+        /// 建一个空文件（工具的使用记录），修改时间设成 `daysAgo` 天前。
+        @discardableResult
+        func marker(_ path: String, daysAgo: Double) throws -> URL {
+            let url = dir.root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if !FileManager.default.fileExists(atPath: url.path) { try Data().write(to: url) }
+            try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-daysAgo * 86_400)],
+                                                  ofItemAtPath: url.path)
+            return url
+        }
     }
 
     private func scan(_ home: FakeHome, roots: [DevRoot] = DevRoot.allCases, running: Set<String> = []) -> DevCleanupReport {
@@ -346,6 +357,7 @@ struct DevCacheScannerTests {
         try home.folder(".cargo/git/checkouts", daysAgo: 5)
         try home.folder(".cargo/git/db", daysAgo: 5)
         try home.folder(".cargo/bin", daysAgo: 5)
+        try home.marker(".cargo/.global-cache", daysAgo: 5)
         let report = scan(home)
         #expect(Set(report.candidates.map(\.homeRelativePath))
                 == [".cargo/registry/src", ".cargo/registry/cache", ".cargo/git/checkouts"])
@@ -354,6 +366,50 @@ struct DevCacheScannerTests {
         #expect(candidate(report, ".cargo/git/checkouts")?.isPreselected == true)
         // 刚构建过（一天内）：可能正在用，不算建议项。
         try home.folder(".cargo/registry/src/index.crates.io-1949cf8c6b5b557f", daysAgo: 0)
+        #expect(candidate(scan(home), ".cargo/registry/src")?.isPreselected == false)
+    }
+
+    // MARK: 规则 12：只读不写的缓存看工具自己的使用记录
+
+    @Test("Cargo 今天用过（.global-cache 刚改过）：registry/src 和 git/checkouts 哪怕好几天没改也不算建议项，但照样能选")
+    func cargoRecentUseBlocksSuggestion() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        // 真实磁盘上的样子：构建只读已解压的包，文件夹几天没改，使用记录今天刚写过。
+        try home.folder(".cargo/registry/src/index.crates.io-1949cf8c6b5b557f", daysAgo: 5)
+        try home.folder(".cargo/registry/src", daysAgo: 5)
+        try home.folder(".cargo/git/checkouts", daysAgo: 5)
+        try home.marker(".cargo/.global-cache", daysAgo: 0.05)
+        let report = scan(home)
+        let src = try #require(candidate(report, ".cargo/registry/src"))
+        let checkouts = try #require(candidate(report, ".cargo/git/checkouts"))
+        #expect(src.isPreselected == false, "构建可能正在读这些源码")
+        #expect(checkouts.isPreselected == false)
+        #expect(src.blockedBy == nil, "只是不算建议项，你仍然可以手动选")
+        // 使用记录也旧了：才算建议项。
+        try home.marker(".cargo/.global-cache", daysAgo: 3)
+        #expect(candidate(scan(home), ".cargo/registry/src")?.isPreselected == true)
+        #expect(candidate(scan(home), ".cargo/git/checkouts")?.isPreselected == true)
+    }
+
+    @Test("没有 Cargo 的使用记录（老版本 Cargo）：看不出最近有没有在用，不算建议项")
+    func cargoWithoutActivityRecordIsNotSuggested() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        try home.folder(".cargo/registry/src", daysAgo: 30)
+        try home.folder(".cargo/git/checkouts", daysAgo: 30)
+        let report = scan(home)
+        #expect(candidate(report, ".cargo/registry/src")?.isPreselected == false)
+        #expect(candidate(report, ".cargo/git/checkouts")?.isPreselected == false)
+        #expect(report.candidates.count == 2, "照样列出，能手动选")
+    }
+
+    @Test("使用记录是符号链接时不算数（规则 5），一样不算建议项")
+    func cargoActivityMarkerSymlinkIgnored() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        try home.folder(".cargo/registry/src", daysAgo: 30)
+        let real = try home.marker("elsewhere/global-cache", daysAgo: 30)
+        _ = home.roots()
+        try FileManager.default.createSymbolicLink(
+            at: home.url.appendingPathComponent(".cargo/.global-cache"), withDestinationURL: real)
         #expect(candidate(scan(home), ".cargo/registry/src")?.isPreselected == false)
     }
 

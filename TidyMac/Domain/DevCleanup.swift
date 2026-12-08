@@ -22,6 +22,9 @@ import Foundation
 // 10. 只给建议的大目录，如果官方命令腾不出它显示的空间（模拟器设备），就不算大小、不算进可以腾出的空间，
 //     改由专门的页面（「模拟器」页）逐台处理。
 // 11. 后来加的位置（~/.cargo、~/.gradle、~/.android）只通过整个个人文件夹的授权访问，不再单独多一个授权按钮。
+// 12. 构建只读不写的缓存（Cargo 的 registry/src、git/checkouts），文件夹的修改时间说明不了最近有没有在用：
+//     改看工具自己记录使用的文件（Cargo 的 ~/.cargo/.global-cache），它最近改过就不算建议项；
+//     这个文件不存在（老版本 Cargo）就看不出来，也不算建议项。只影响建议项，照样能手动选。
 
 /// 需要你单独授权的位置（沙盒应用只能访问你在弹窗里选过的文件夹）。
 enum DevRoot: String, CaseIterable, Codable, Sendable, Identifiable {
@@ -107,6 +110,12 @@ struct DevTarget: Sendable, Identifiable, Equatable {
     var itemCommandTemplate: String? = nil
     /// 只给建议的项要不要算大小（规则 10）。
     var measuresSize = true
+    /// 工具自己记录使用的文件（相对 `root`）。它们里最新的修改时间也算这一项最近的活动；
+    /// 写了但一个都不存在时看不出最近有没有在用，不算建议项（规则 12）。
+    var activityMarkers: [String] = []
+
+    /// Cargo 每次运行都会更新的使用记录（Cargo 1.78 起的 last-use 数据库）。
+    static let cargoActivityMarkers = [".global-cache", ".global-cache-wal", ".global-cache-journal"]
 
     /// Electron／Chromium 的磁盘缓存子目录（规则 7）。存储类的（Local Storage、IndexedDB、Cookies、Session Storage）不在里面。
     static let electronCacheSubpaths = ["Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache",
@@ -307,13 +316,17 @@ enum DevTargetCatalog {
                   handling: .cleanable(preselect: true, minimumAge: 86_400)),
         // Cargo：registry/src 是从 registry/cache 里的压缩包解出来的，删了下次构建在本机重新解压；
         // registry/cache 是下载的压缩包，删了要重新下载，只列出；registry/index 和 git/db 不碰。
-        // 命令行工具检测不到在不在运行：一天没动过的才算建议项，免得打断正在进行的构建。
+        // 命令行工具检测不到在不在运行；构建只读这些文件夹、不改它们的修改时间，
+        // 所以看 Cargo 自己的使用记录：一天内用过 Cargo 就不算建议项，免得打断正在进行的构建（规则 12）。
         DevTarget(id: "cargo.registrySrc", root: .cargo, path: "registry/src", layout: .directory, owner: .cargo,
-                  handling: .cleanable(preselect: true, minimumAge: 86_400)),
+                  handling: .cleanable(preselect: true, minimumAge: 86_400),
+                  activityMarkers: DevTarget.cargoActivityMarkers),
         DevTarget(id: "cargo.registryCache", root: .cargo, path: "registry/cache", layout: .directory, owner: .cargo,
-                  handling: .cleanable(preselect: false, minimumAge: 86_400)),
+                  handling: .cleanable(preselect: false, minimumAge: 86_400),
+                  activityMarkers: DevTarget.cargoActivityMarkers),
         DevTarget(id: "cargo.gitCheckouts", root: .cargo, path: "git/checkouts", layout: .directory, owner: .cargo,
-                  handling: .cleanable(preselect: true, minimumAge: 86_400)),
+                  handling: .cleanable(preselect: true, minimumAge: 86_400),
+                  activityMarkers: DevTarget.cargoActivityMarkers),
         // Gradle：按版本的缓存（caches/8.9）和下载的依赖（caches/modules-2）删了要重新下载、重新转换，只列出；
         // 守护进程的日志（daemon/8.9）一天没写过就说明没有守护进程在跑，算建议项。
         DevTarget(id: "gradle.versionCaches", root: .gradle, path: "caches",
