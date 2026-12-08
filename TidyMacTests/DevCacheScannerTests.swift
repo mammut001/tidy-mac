@@ -75,10 +75,21 @@ struct DevCacheScannerTests {
         guard p.hasPrefix(base + "/") else { return false }
         let rest = p.dropFirst(base.count + 1).split(separator: "/").map(String.init)
         switch target.layout {
-        case .directory, .eachChild, .deviceSupport:
+        case .directory, .eachChild, .deviceSupport, .eachChildExceptNewest:
             return true
         case let .childrenWithSuffix(suffix):
             return rest[0].hasSuffix(suffix)
+        case let .childrenMatching(pattern):
+            return rest[0].range(of: pattern, options: .regularExpression) != nil
+        case .electronCaches:
+            func hits(_ inner: [String]) -> Bool {
+                let joined = inner.joined(separator: "/")
+                return DevTarget.electronCacheSubpaths.contains { sub in
+                    joined == sub || joined.hasPrefix(sub + "/") || sub.hasPrefix(joined + "/")
+                }
+            }
+            if rest[0] == "Partitions" { return rest.count <= 2 || hits(Array(rest.dropFirst(2))) }
+            return hits(rest)
         case let .matchingChildren(prefixes, subpath):
             guard prefixes.contains(where: { rest[0].hasPrefix($0) }) else { return false }
             return rest.count == 1 || rest[1] == subpath
@@ -100,6 +111,12 @@ struct DevCacheScannerTests {
 
     @Test("重叠判断本身能发现问题")
     func overlapCheckCatchesProblems() {
+        let electron = DevTarget(id: "t", root: .library, path: "Application Support/X", layout: .electronCaches, owner: .claude,
+                                 handling: .cleanable(preselect: true, minimumAge: 0))
+        #expect(Self.couldSelect(electron, protectedPath: "Library/Application Support/X/Partitions/p/Code Cache/js"))
+        #expect(Self.couldSelect(electron, protectedPath: "Library/Application Support/X/Service Worker"))
+        #expect(!Self.couldSelect(electron, protectedPath: "Library/Application Support/X/Local Storage"))
+        #expect(!Self.couldSelect(electron, protectedPath: "Library/Application Support/X/Partitions/p/IndexedDB"))
         let sweep = DevTarget(id: "t", root: .library, path: "Caches", layout: .eachChild, owner: .yarn,
                               handling: .cleanable(preselect: true, minimumAge: 0))
         #expect(Self.couldSelect(sweep, protectedPath: "Library/Caches/ms-playwright"))
@@ -171,6 +188,13 @@ struct DevCacheScannerTests {
         #expect(report.candidates.isEmpty)
         let commands = Dictionary(uniqueKeysWithValues: report.notices.map { ($0.targetID, $0.command) })
         #expect(commands["simulator.devices"] == "xcrun simctl delete unavailable")
+        // 规则 10：那条命令腾不出整个文件夹的空间，所以模拟器设备不算大小；测试副本照样算。
+        let devices = try #require(report.notices.first { $0.targetID == "simulator.devices" })
+        #expect(devices.size == nil && !devices.measuresSize)
+        #expect((report.notices.first { $0.targetID == "simulator.testDevices" }?.size ?? 0) > 0)
+        #expect(report.reclaimable.advisory
+                == report.notices.filter { $0.targetID != "simulator.devices" }.reduce(Int64(0)) { $0 + ($1.size ?? 0) })
+        #expect(DevCacheScanner().measureNotices(report.notices, home: home.roots())[devices.id] == nil)
         #expect(commands["simulator.testDevices"] == "xcrun simctl --set testing delete all")
         #expect(commands["codex.sessions"] == .some(nil))
         #expect(report.notices.first { $0.targetID == "codex.sessions" }?.appBundleID == "com.lanshuagent.kanjo")
@@ -206,7 +230,7 @@ struct DevCacheScannerTests {
         #expect(candidate(claudeRunning, "Library/Application Support/Claude/Cache")?.blockedBy == "com.anthropic.claudefordesktop")
     }
 
-    @Test("设备支持文件：保留每个平台最新的版本，认不出版本的也保留")
+    @Test("设备支持文件：最新的系统版本保留，认不出版本的也保留")
     func deviceSupportKeepsNewest() throws {
         let home = try FakeHome(); defer { home.dir.cleanup() }
         let base = "Library/Developer/Xcode/iOS DeviceSupport"
@@ -217,6 +241,28 @@ struct DevCacheScannerTests {
         let report = scan(home)
         #expect(report.candidates.map(\.homeRelativePath) == ["\(base)/iPhone15,2 17.4 (21E213)"])
         #expect(report.candidates.first?.isPreselected == true)
+    }
+
+    @Test("设备支持文件（规则 9）：旧的都能选，但只有「这台设备型号已经有更新版本」的算建议项；不看修改时间")
+    func deviceSupportSuggestsPerModel() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let base = "Library/Developer/Xcode/iOS DeviceSupport"
+        // 2026-12 真实磁盘上的情形（修改时间都很新：那是复制符号的时间）。
+        for name in ["iPad8,1 26.5.2 (23F80)", "iPhone11,2 18.7.7 (22H300)", "iPhone16,1 18.6.2 (22G100)",
+                     "iPhone16,1 26.5.2 (23F80)", "iPhone18,2 26.4.1 (23E254)", "iPhone18,2 26.6 (23G80)",
+                     "iPhone18,2 26.6.1 (23G93)"] {
+            try home.folder("\(base)/\(name)", daysAgo: 1)
+        }
+        let report = scan(home)
+        let listed = Set(report.candidates.map { ($0.homeRelativePath as NSString).lastPathComponent })
+        #expect(!listed.contains("iPhone18,2 26.6.1 (23G93)"), "最新的系统版本永远不列")
+        #expect(listed.count == 6)
+        let suggested = Set(report.candidates.filter(\.isPreselected).map { ($0.homeRelativePath as NSString).lastPathComponent })
+        #expect(suggested == ["iPhone16,1 18.6.2 (22G100)", "iPhone18,2 26.4.1 (23E254)", "iPhone18,2 26.6 (23G80)"])
+        // 每台设备自己最新的（iPad8,1、iPhone11,2 的最后一个系统、iPhone16,1 26.5.2）能选，但不算建议项。
+        #expect(candidate(report, "\(base)/iPad8,1 26.5.2 (23F80)")?.isPreselected == false)
+        #expect(DevCacheScanner.deviceSupportModel("iPhone18,2 26.6 (23G80)") == "iPhone18,2")
+        #expect(DevCacheScanner.deviceSupportModel("17.4 (21E213)") == "")
     }
 
     @Test func deviceSupportVersionParsing() {
@@ -266,5 +312,188 @@ struct DevCacheScannerTests {
         try home.folder(".gemini/other-tool/cache", daysAgo: 3)
         let paths = Set(scan(home).candidates.map(\.homeRelativePath))
         #expect(paths == [".gemini/antigravity/cache", ".gemini/antigravity-cli/cache"])
+    }
+
+    // MARK: 包管理器与工具链
+
+    @Test("npx：每个包一项、显示包名；一周没动过的才算建议项（MCP 服务器常从这里运行）；_npx 外的不碰")
+    func npxPackages() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let old = try home.folder(".npm/_npx/aaaa1111", daysAgo: 30)
+        try #"{"dependencies":{"@playwright/mcp":"^1"}}"#.write(to: old.appendingPathComponent("package.json"),
+                                                               atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-30 * 86_400)],
+                                              ofItemAtPath: old.appendingPathComponent("package.json").path)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-30 * 86_400)], ofItemAtPath: old.path)
+        try home.folder(".npm/_npx/bbbb2222", daysAgo: 2)
+        try home.folder(".npm/_logs", daysAgo: 30)
+        let report = scan(home)
+        let first = try #require(candidate(report, ".npm/_npx/aaaa1111"))
+        #expect(first.isPreselected)
+        #expect(first.label == "@playwright/mcp")
+        #expect(candidate(report, ".npm/_npx/bbbb2222")?.isPreselected == false, "最近用过：可能有 MCP 服务器正在从这里运行")
+        #expect(candidate(report, ".npm/_npx") == nil)
+        #expect(candidate(report, ".npm/_logs") == nil)
+    }
+
+    @Test("Cargo：registry/src 算建议项，registry/cache 只列出，git/checkouts 能清理；registry/index 和 git/db 不碰")
+    func cargoCaches() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        // 文件夹本身的修改时间也要是几天前：最后一层直接建成目标位置。
+        try home.folder(".cargo/registry/src", daysAgo: 5)
+        try home.folder(".cargo/registry/cache", daysAgo: 5)
+        try home.folder(".cargo/registry/index", daysAgo: 5)
+        try home.folder(".cargo/git/checkouts", daysAgo: 5)
+        try home.folder(".cargo/git/db", daysAgo: 5)
+        try home.folder(".cargo/bin", daysAgo: 5)
+        let report = scan(home)
+        #expect(Set(report.candidates.map(\.homeRelativePath))
+                == [".cargo/registry/src", ".cargo/registry/cache", ".cargo/git/checkouts"])
+        #expect(candidate(report, ".cargo/registry/src")?.isPreselected == true)
+        #expect(candidate(report, ".cargo/registry/cache")?.isPreselected == false, "删了要重新下载")
+        #expect(candidate(report, ".cargo/git/checkouts")?.isPreselected == true)
+        // 刚构建过（一天内）：可能正在用，不算建议项。
+        try home.folder(".cargo/registry/src/index.crates.io-1949cf8c6b5b557f", daysAgo: 0)
+        #expect(candidate(scan(home), ".cargo/registry/src")?.isPreselected == false)
+    }
+
+    @Test("Gradle：按版本的缓存和 modules-2 只列出，守护进程日志算建议项；别的缓存、wrapper、jars 不碰")
+    func gradleCaches() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        try home.folder(".gradle/caches/8.9", daysAgo: 30)
+        try home.folder(".gradle/caches/8.14.3", daysAgo: 30)
+        try home.folder(".gradle/caches/modules-2", daysAgo: 30)
+        try home.folder(".gradle/caches/jars-9", daysAgo: 30)
+        try home.folder(".gradle/caches/journal-1", daysAgo: 30)
+        try home.folder(".gradle/daemon/8.9", daysAgo: 30)
+        try home.folder(".gradle/wrapper/dists/gradle-8.9-bin", daysAgo: 30)
+        let report = scan(home)
+        #expect(Set(report.candidates.map(\.homeRelativePath)) == [
+            ".gradle/caches/8.9", ".gradle/caches/8.14.3", ".gradle/caches/modules-2", ".gradle/daemon/8.9",
+        ])
+        #expect(Set(report.candidates.filter(\.isPreselected).map(\.homeRelativePath)) == [".gradle/daemon/8.9"])
+    }
+
+    @Test("Android 模拟器：每台只给建议、显示大小和它自己的删除命令；不能选；终端不替你运行")
+    func androidVirtualDevices() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        try home.folder(".android/avd/Medium_Phone.avd", bytes: 4_096)
+        try home.folder(".android/avd/Bad Name.avd")
+        try home.folder(".android/cache", daysAgo: 30)
+        let report = scan(home)
+        #expect(report.candidates.isEmpty)
+        let avds = report.notices.filter { $0.targetID == "android.avd" }
+        #expect(avds.count == 2)
+        let phone = try #require(avds.first { $0.name == "Medium_Phone.avd" })
+        #expect(phone.command == "avdmanager delete avd -n Medium_Phone")
+        #expect((phone.size ?? 0) > 0)
+        #expect(!phone.isProtected)
+        #expect(avds.first { $0.name == "Bad Name.avd" }?.command == nil, "名字不安全就不生成命令")
+        #expect(!TerminalLauncher.isAllowed("avdmanager delete avd -n Medium_Phone"))
+    }
+
+    @Test("后来加的位置（.cargo、.gradle、.android）只通过整个个人文件夹访问：不多出授权按钮，没授权就不看")
+    func newRootsNeedHomeAccess() throws {
+        #expect(DevRoot.individuallyGrantable == [.library, .npm, .dotCache, .codex, .gemini])
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        try home.folder(".cargo/registry/src/x", daysAgo: 5)
+        try home.folder(".npm/_cacache", daysAgo: 5)
+        let report = scan(home, roots: DevRoot.individuallyGrantable)
+        #expect(report.candidates.map(\.homeRelativePath) == [".npm/_cacache"])
+    }
+
+    // MARK: Electron／Chromium App（规则 7）
+
+    @Test("Electron App：只列根目录和 Partitions 下的磁盘缓存；Local Storage、IndexedDB、Cookies、Session Storage 永远不列")
+    func electronCaches() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let app = "Library/Application Support/Antigravity"
+        for sub in ["Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache", "Service Worker/CacheStorage",
+                    "Service Worker/Database", "Local Storage", "IndexedDB", "Session Storage", "Cookies", "User"] {
+            try home.folder("\(app)/\(sub)", daysAgo: 2)
+        }
+        for sub in ["Cache", "Code Cache", "Local Storage", "IndexedDB", "Session Storage", "WebStorage"] {
+            try home.folder("\(app)/Partitions/hub-browser-55d7c036/\(sub)", daysAgo: 2)
+        }
+        let report = scan(home)
+        #expect(Set(report.candidates.map(\.homeRelativePath)) == Set([
+            "Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache", "Service Worker/CacheStorage",
+            "Partitions/hub-browser-55d7c036/Cache", "Partitions/hub-browser-55d7c036/Code Cache",
+        ].map { "\(app)/\($0)" }))
+        #expect(report.candidates.allSatisfy { $0.isPreselected && $0.owner == .antigravity })
+        // App 在运行：全部不能选，汇总成一条「退出后重新检查」。
+        let running = scan(home, running: [DevTargetCatalog.antigravityBundleID])
+        #expect(running.candidates.allSatisfy { $0.blockedBy == DevTargetCatalog.antigravityBundleID && !$0.isPreselected })
+        #expect(running.blockedApps.map(\.bundleID) == [DevTargetCatalog.antigravityBundleID])
+        #expect(running.blockedApps.first?.count == 8)
+    }
+
+    @Test("Electron App 的守卫用各自真正的 bundle ID（从 Info.plist 核对过），一个 App 运行不挡别的 App")
+    func electronAppsAreGuardedByTheirOwnBundleIDs() throws {
+        let expected: [String: (folder: String, bundleID: String)] = [
+            "claude.electronCache": ("Claude", "com.anthropic.claudefordesktop"),
+            "antigravity.electronCache": ("Antigravity", "com.google.antigravity"),
+            "cursor.electronCache": ("Cursor", "com.todesktop.230313mzl4w4u92"),
+            "manus.electronCache": ("Manus", "im.manus.desktop"),
+            "grok.electronCache": ("Grok Bot", "com.anysphere.sand"),
+        ]
+        for (id, entry) in expected {
+            let target = try #require(DevTargetCatalog.all.first { $0.id == id })
+            #expect(target.layout == .electronCaches)
+            #expect(target.path == "Application Support/" + entry.folder)
+            #expect(target.runningAppBundleIDs == [entry.bundleID])
+        }
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        try home.folder("Library/Application Support/Cursor/Cache", daysAgo: 2)
+        try home.folder("Library/Application Support/Manus/Code Cache", daysAgo: 2)
+        let report = scan(home, running: ["com.todesktop.230313mzl4w4u92"])
+        #expect(candidate(report, "Library/Application Support/Cursor/Cache")?.blockedBy == "com.todesktop.230313mzl4w4u92")
+        #expect(candidate(report, "Library/Application Support/Manus/Code Cache")?.blockedBy == nil)
+    }
+
+    @Test("Cursor CachedData：每个版本一项，最新的那个永远不列；旧的算建议项")
+    func cursorCachedDataKeepsNewest() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let base = "Library/Application Support/Cursor/CachedData"
+        try home.folder("\(base)/0c32194e", daysAgo: 90)
+        try home.folder("\(base)/25b52e7d", daysAgo: 30)
+        try home.folder("\(base)/f0df777c", daysAgo: 0.1)
+        let report = scan(home, running: [DevTargetCatalog.cursorBundleID])
+        let listed = report.candidates.filter { $0.targetID == "cursor.cachedData" }
+        #expect(Set(listed.map(\.homeRelativePath)) == ["\(base)/0c32194e", "\(base)/25b52e7d"])
+        #expect(candidate(report, "\(base)/f0df777c") == nil, "最新的正在用")
+        #expect(listed.allSatisfy { $0.isPreselected && $0.blockedBy == nil }, "旧版本的缓存跟 Cursor 运行与否无关")
+        // 只剩一个版本：什么都不列。
+        let single = try FakeHome(); defer { single.dir.cleanup() }
+        try single.folder("\(base)/only", daysAgo: 90)
+        #expect(scan(single).candidates.isEmpty)
+    }
+
+    @Test("Lark 下载好的更新：一周没动、Lark 没在运行才算建议项；更新程序文件不碰；Lark 别的数据不碰")
+    func larkPendingUpdate() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let base = "Library/Application Support/LarkShell"
+        try home.folder("\(base)/update/update.noindex", daysAgo: 140)
+        try home.folder("\(base)/update/update_downloading", daysAgo: 3)
+        try Data([1]).write(to: home.url.appendingPathComponent("\(base)/update/darwin-updater"))
+        try home.folder("\(base)/sdk_storage", daysAgo: 140)
+        let report = scan(home)
+        #expect(Set(report.candidates.map(\.homeRelativePath)) == ["\(base)/update/update.noindex", "\(base)/update/update_downloading"])
+        #expect(candidate(report, "\(base)/update/update.noindex")?.isPreselected == true)
+        #expect(candidate(report, "\(base)/update/update_downloading")?.isPreselected == false)
+        let running = scan(home, running: [DevTargetCatalog.larkBundleID])
+        #expect(running.candidates.allSatisfy { $0.blockedBy == "com.electron.lark" })
+    }
+
+    @Test("Antigravity 的 Caches 文件夹（运行时不能选）、Python 字节码缓存（建议项）")
+    func antigravityAppCacheAndPython() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        try home.folder("Library/Caches/com.google.antigravity", daysAgo: 3)
+        try home.folder("Library/Caches/com.apple.python", daysAgo: 3)
+        try home.folder("Library/Caches/com.apple.Safari", daysAgo: 3)
+        let report = scan(home, running: ["com.google.antigravity"])
+        #expect(candidate(report, "Library/Caches/com.google.antigravity")?.blockedBy == "com.google.antigravity")
+        #expect(candidate(report, "Library/Caches/com.apple.python")?.isPreselected == true)
+        #expect(candidate(report, "Library/Caches/com.apple.Safari") == nil)
     }
 }

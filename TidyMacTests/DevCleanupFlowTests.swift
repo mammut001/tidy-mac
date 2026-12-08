@@ -159,6 +159,7 @@ struct DevCleanupFlowTests {
         let trash = try TestDirectory(); defer { trash.cleanup() }
         try folder(home.root, "Library/Caches/Homebrew", daysAgo: 3)
         try folder(home.root, "Library/Developer/CoreSimulator/Devices/UDID")
+        try folder(home.root, "Library/Developer/XCTestDevices/UDID")
         try folder(home.root, ".cache/huggingface/hub")
         let (model, _) = makeModel(home: home, trash: trash, running: RunningAppsBox())
 
@@ -166,8 +167,12 @@ struct DevCleanupFlowTests {
         #expect(model.report.candidates.map(\.homeRelativePath) == ["Library/Caches/Homebrew"])
         #expect(model.report.candidates.allSatisfy { $0.size > 0 }, "可清理项的大小在第一步就算好")
         await model.waitForNoticeSizes()
-        #expect(model.report.notices.count == 2)
-        #expect(model.report.notices.allSatisfy { ($0.size ?? 0) > 0 })
+        #expect(model.report.notices.count == 3)
+        let measured = model.report.notices.filter(\.measuresSize)
+        #expect(measured.count == 2)
+        #expect(measured.allSatisfy { ($0.size ?? 0) > 0 })
+        // 模拟器设备不算大小（DevCleanup.swift 规则 10）：交给「模拟器」页。
+        #expect(model.report.notices.first { $0.targetID == "simulator.devices" }?.size == nil)
         #expect(!model.isMeasuringNotices)
     }
 
@@ -182,5 +187,41 @@ struct DevCleanupFlowTests {
         await model.scan()
         await model.waitForNoticeSizes()
         #expect(model.report.notices.isEmpty)
+    }
+
+    @Test("Electron App：勾选的缓存移走，Local Storage、IndexedDB、Cookies 原样留着")
+    func electronCachesLeaveStorageAlone() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let app = "Library/Application Support/Cursor"
+        for sub in ["Cache", "Code Cache", "Partitions/molten/Cache", "Local Storage", "IndexedDB", "Cookies",
+                    "Partitions/molten/Local Storage", "User/workspaceStorage"] {
+            try folder(home.root, "\(app)/\(sub)", daysAgo: 2)
+        }
+        let (model, mutator) = makeModel(home: home, trash: trash, running: RunningAppsBox())
+        await model.scan()
+        #expect(model.report.preselectedIDs == ["\(app)/Cache", "\(app)/Code Cache", "\(app)/Partitions/molten/Cache"])
+        await model.trash(ids: model.report.preselectedIDs)
+        #expect(mutator.trashed.count == 3)
+        for kept in ["Local Storage", "IndexedDB", "Cookies", "Partitions/molten/Local Storage", "User/workspaceStorage"] {
+            #expect(FileManager.default.fileExists(atPath: home.root.appendingPathComponent("\(app)/\(kept)").path), "\(kept)")
+        }
+    }
+
+    @Test("Cursor CachedData：扫描后最新的那个没了、旧的变成了最新的：执行时不动")
+    func cursorCachedDataRecheckedAtTrashTime() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let base = "Library/Application Support/Cursor/CachedData"
+        try folder(home.root, "\(base)/old", daysAgo: 30)
+        try folder(home.root, "\(base)/new", daysAgo: 0.1)
+        let (model, mutator) = makeModel(home: home, trash: trash, running: RunningAppsBox())
+        await model.scan()
+        #expect(model.report.preselectedIDs == ["\(base)/old"])
+        try FileManager.default.removeItem(at: home.root.appendingPathComponent("\(base)/new"))
+        await model.trash(ids: ["\(base)/old"])
+        #expect(mutator.trashed.isEmpty)
+        #expect(model.lastResult?.skipped == 1)
+        #expect(FileManager.default.fileExists(atPath: home.root.appendingPathComponent("\(base)/old").path))
     }
 }

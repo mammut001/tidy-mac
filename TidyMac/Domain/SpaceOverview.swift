@@ -78,7 +78,8 @@ extension DevCleanupReport {
         for candidate in candidates {
             if candidate.isPreselected { summary.safe += candidate.size } else { summary.review += candidate.size }
         }
-        for notice in notices where !notice.isProtected {
+        // 不算大小的（模拟器设备，见 DevCleanup.swift 规则 10）不算进来。
+        for notice in notices where !notice.isProtected && notice.measuresSize {
             summary.advisory += notice.size ?? 0
         }
         return summary

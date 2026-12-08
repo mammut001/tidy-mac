@@ -104,7 +104,7 @@ struct DeveloperCleanupView: View {
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(DevRoot.allCases) { root in
+                    ForEach(DevRoot.individuallyGrantable) { root in
                         let granted = dev.grantedRoots.contains(root)
                         Button {
                             if !granted { Task { await dev.grant(root) } }
@@ -118,6 +118,9 @@ struct DeveloperCleanupView: View {
                     }
                 }
             }
+            Text("Cargo、Gradle、Android 模拟器的缓存要授权整个个人文件夹后才能检查。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
@@ -140,7 +143,18 @@ struct DeveloperCleanupView: View {
                     .foregroundStyle(.tint)
                     .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
             }
-            let groups = Dictionary(grouping: report.candidates, by: \.group).sorted { $0.key < $1.key }
+            // 对应 App 正在运行的项不能选：每个 App 只给一条「退出后重新检查」，不一行一行地列（规则 4）。
+            let blockedApps = report.blockedApps
+            if !blockedApps.isEmpty {
+                Section {
+                    ForEach(blockedApps) { blockedAppRow($0) }
+                } header: {
+                    Text("正在运行的 App：它们的缓存现在不能清理")
+                        .font(.callout.weight(.semibold))
+                }
+            }
+            let groups = Dictionary(grouping: report.candidates.filter { $0.blockedBy == nil }, by: \.group)
+                .sorted { $0.key < $1.key }
             ForEach(groups, id: \.key) { group, items in
                 Section {
                     ForEach(items.sorted { $0.size > $1.size }) { row($0) }
@@ -172,6 +186,29 @@ struct DeveloperCleanupView: View {
         .tidyAnimation(value: report.candidates.map(\.id))
         .tidyAnimation(value: report.notices.map(\.size))
         .tidyAnimation(value: dev.lastResult?.moved)
+    }
+
+    private func blockedAppRow(_ app: DevCleanupReport.BlockedApp) -> some View {
+        let name = Self.appName(app.bundleID)
+        return HStack(spacing: 10) {
+            Image(systemName: "pause.circle")
+                .foregroundStyle(.orange)
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(String(localized: "\(name) 正在运行"))
+                Text(String(localized: "退出 \(name) 后重新检查：它的 \(app.count) 项缓存就能清理。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Text(FileInspection.formatBytes(app.size))
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+            Button(String(localized: "重新检查")) { Task { await dev.scan() } }
+                .controlSize(.small)
+                .disabled(dev.isScanning || dev.isCleaning)
+        }
+        .padding(.vertical, 2)
     }
 
     private func groupHeader(_ group: DevCandidate.Group, items: [DevCandidate]) -> some View {
@@ -239,9 +276,12 @@ struct DeveloperCleanupView: View {
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text(Self.noticeTitle(notice.targetID))
+                    Text(Self.noticeTitle(notice))
                     Spacer()
-                    if let size = notice.size {
+                    if !notice.measuresSize {
+                        // 规则 10：不显示大小，免得看起来能腾出这么多。
+                        EmptyView()
+                    } else if let size = notice.size {
                         Text(FileInspection.formatBytes(size))
                             .font(.callout.monospacedDigit())
                             .foregroundStyle(.secondary)
@@ -267,9 +307,12 @@ struct DeveloperCleanupView: View {
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
                             .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
-                        Button(String(localized: "在终端中运行…")) { pendingTerminal = notice }
-                            .controlSize(.small)
-                            .buttonStyle(.bordered)
+                        // 只有目录表写死的命令能在终端里运行；按项生成的（Android 模拟器）只给你复制。
+                        if TerminalLauncher.isAllowed(command) {
+                            Button(String(localized: "在终端中运行…")) { pendingTerminal = notice }
+                                .controlSize(.small)
+                                .buttonStyle(.bordered)
+                        }
                         Button(copiedCommand == command ? String(localized: "已复制") : String(localized: "复制")) {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(command, forType: .string)
@@ -380,10 +423,22 @@ struct DeveloperCleanupView: View {
     static func title(for candidate: DevCandidate) -> String {
         switch candidate.targetID {
         case "xcode.derivedData": String(localized: "构建缓存：\(candidate.name)")
-        case let id where id.hasPrefix("xcode.deviceSupport"): String(localized: "旧的设备支持文件：\(candidate.name)")
+        case let id where id.hasPrefix("xcode.deviceSupport"): String(localized: "设备支持文件：\(candidate.name)")
         case "xcode.cache": String(localized: "Xcode 缓存")
-        case "claude.desktopCache", "claude.desktopCodeCache", "claude.desktopGPUCache":
-            String(localized: "Claude 桌面版缓存：\(candidate.name)")
+        case "claude.electronCache", "antigravity.electronCache", "cursor.electronCache", "manus.electronCache",
+             "grok.electronCache":
+            String(localized: "\(ownerName(candidate.owner)) 缓存：\(candidate.electronCacheName)")
+        case "cursor.cachedData": String(localized: "Cursor 旧版本的代码缓存：\(String(candidate.name.prefix(8)))")
+        case "antigravity.appCache": String(localized: "Antigravity 缓存（下载与更新）")
+        case "npm.npx": String(localized: "npx 下载的包：\(candidate.label ?? candidate.name)")
+        case "python.bytecode": String(localized: "Python 字节码缓存")
+        case "cargo.registrySrc": String(localized: "Cargo 解压的依赖源码")
+        case "cargo.registryCache": String(localized: "Cargo 下载的依赖压缩包")
+        case "cargo.gitCheckouts": String(localized: "Cargo 的 git 依赖副本")
+        case "gradle.versionCaches": String(localized: "Gradle \(candidate.name) 缓存")
+        case "gradle.modules": String(localized: "Gradle 下载的依赖")
+        case "gradle.daemonLogs": String(localized: "Gradle 守护进程日志：\(candidate.name)")
+        case "lark.update": String(localized: "Lark 下载好的更新：\(candidate.name)")
         case "codex.logs": String(localized: "Codex 日志")
         case "updates.electron", "updates.shipit":
             String(localized: "已下载的 App 更新：\(appDisplayName(forUpdateFolder: candidate.name))")
@@ -399,6 +454,10 @@ struct DeveloperCleanupView: View {
     static func detail(for candidate: DevCandidate) -> String {
         if let blocked = candidate.blockedBy {
             return String(localized: "\(appName(blocked)) 正在运行：退出后再清理")
+        }
+        // 规则 9：这台设备最新的设备支持文件不算建议项；修改时间是复制符号的时间，不代表最近有没有用。
+        if candidate.targetID.hasPrefix("xcode.deviceSupport"), !candidate.isPreselected {
+            return String(localized: "这台设备最新的版本：删了下次连上调试时 Xcode 会重新复制几 GB")
         }
         let modified = candidate.modifiedAt.formatted(date: .abbreviated, time: .omitted)
         return String(localized: "~/\(candidate.homeRelativePath) · 最后改动于 \(modified)")
@@ -425,6 +484,14 @@ struct DeveloperCleanupView: View {
         case .swiftpm: "SwiftPM"
         case .huggingface: "Hugging Face"
         case .playwright: "Playwright"
+        case .cursor: "Cursor"
+        case .manus: "Manus"
+        case .grok: "Grok Bot"
+        case .lark: "Lark"
+        case .python: "Python"
+        case .cargo: "Cargo"
+        case .gradle: "Gradle"
+        case .android: "Android"
         }
     }
 
@@ -443,8 +510,9 @@ struct DeveloperCleanupView: View {
         return name
     }
 
-    static func noticeTitle(_ targetID: String) -> String {
-        switch targetID {
+    static func noticeTitle(_ notice: DevNotice) -> String {
+        switch notice.targetID {
+        case "android.avd": String(localized: "Android 模拟器：\(notice.name.replacingOccurrences(of: ".avd", with: ""))")
         case "simulator.devices": String(localized: "模拟器设备")
         case "simulator.testDevices": String(localized: "测试用的设备副本")
         case "codex.sessions": String(localized: "Codex 会话记录")
@@ -452,14 +520,16 @@ struct DeveloperCleanupView: View {
         case "playwright.browsers": String(localized: "Playwright 浏览器")
         case "xcode.archives": String(localized: "Xcode 归档")
         case "codex.browser": String(localized: "Codex 内置浏览器")
-        default: targetID
+        default: notice.targetID
         }
     }
 
     static func noticeExplanation(_ targetID: String) -> String {
         switch targetID {
         case "simulator.devices":
-            String(localized: "由模拟器服务管理，直接删文件夹会让它的记录错乱。在终端运行下面的命令删掉已不可用的设备，或在 Xcode › 设置 › 组件里管理。")
+            String(localized: "每台模拟器占多少、多久没用，请到「模拟器」页查看和删除。下面的命令只删除系统版本已经卸载、无法再用的设备，通常腾不出多少空间。")
+        case "android.avd":
+            String(localized: "模拟器里装着 App 和数据，删了就没了。不用的话，在 Android Studio 的 Device Manager 里删除，或在终端运行下面的命令（需要 Android SDK 的命令行工具）：")
         case "simulator.testDevices":
             String(localized: "跑测试时 Xcode 临时复制的模拟器，通常可以全部删除。由模拟器服务管理，请在终端运行：")
         case "codex.sessions":
@@ -479,6 +549,18 @@ struct DeveloperCleanupView: View {
 }
 
 private extension DevCandidate {
+    /// 「…/Antigravity/Partitions/hub-browser-55d7c036/Code Cache」→「hub-browser-55d7c036/Code Cache」；
+    /// 「…/Claude/Cache」→「Cache」；「…/Claude/Service Worker/CacheStorage」→「Service Worker」。
+    var electronCacheName: String {
+        let parts = homeRelativePath.split(separator: "/").map(String.init)
+        var tail = parts
+        if tail.last == "CacheStorage", tail.dropLast().last == "Service Worker" { tail.removeLast() }
+        if let index = tail.lastIndex(of: "Partitions"), index + 1 < tail.count {
+            return tail[(index + 1)...].joined(separator: "/")
+        }
+        return tail.last ?? name
+    }
+
     /// 「Caches/Google/Chrome/Default/Cache」→「Default/Cache」。
     var profileAndName: String {
         let parts = homeRelativePath.split(separator: "/")

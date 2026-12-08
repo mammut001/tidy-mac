@@ -264,13 +264,19 @@ struct SnapshotTests {
         try folder("Library/Caches/Yarn", daysAgo: 4, bytes: 1_000_000)
         try folder(".cache/uv", daysAgo: 4, bytes: 5_000_000)
         try folder("Library/Application Support/Claude/Cache", daysAgo: 2, bytes: 1_500_000)
+        try folder("Library/Application Support/Claude/Code Cache", daysAgo: 2, bytes: 500_000)
+        try folder("Library/Application Support/Antigravity/Partitions/hub-browser-55d7c036/Cache", daysAgo: 2, bytes: 2_500_000)
+        try folder("Library/Application Support/Cursor/CachedData/0c32194e3fb5ffaced9fb36430b860ec301e1fc0", daysAgo: 40, bytes: 800_000)
+        try folder("Library/Application Support/Cursor/CachedData/f0df777c412b670d09e3eaf214967d779e67c080", daysAgo: 0.1, bytes: 800_000)
+        try folder(".npm/_npx/04c93779852ad6b7", daysAgo: 20, bytes: 1_300_000)
+        try folder(".android/avd/Medium_Phone.avd", daysAgo: 30, bytes: 4_000_000)
         try folder("Library/Developer/CoreSimulator/Devices/UDID", daysAgo: 2, bytes: 8_000_000)
         try folder("Library/Developer/XCTestDevices/UDID", daysAgo: 2, bytes: 6_000_000)
         try folder(".cache/huggingface/hub", daysAgo: 2, bytes: 7_000_000)
         let trash = try TestDirectory(name: "snapshot-dev-trash-\(UUID().uuidString)")
         defer { trash.cleanup() }
         let dev = DevCleanupModel(
-            access: FakeDevRootAccess(home: home.root, granted: [.library, .dotCache]),
+            access: FakeDevRootAccess(home: home.root, granted: [.library, .dotCache, .npm, .android]),
             mutator: FakeTrashMutator(trash: trash.root),
             logStore: DevCleanupLog(url: trash.root.appendingPathComponent("log.json")),
             runningApps: { ["com.anthropic.claudefordesktop"] },

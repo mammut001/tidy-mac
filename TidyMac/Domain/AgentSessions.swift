@@ -5,11 +5,13 @@ import Foundation
 //
 // 规矩（每条都有测试，见 AgentSessionTests）：
 // 1. 只处理会话本身的文件：Claude Code 的「<会话>.jsonl」和同名附件文件夹、对应的文件历史；
-//    Codex 的「rollout-*.jsonl」。项目记忆（memory/）、设置、技能、插件一律不碰。
+//    Codex 的「rollout-*.jsonl」和它压缩存档的「rollout-*.jsonl.zst」。项目记忆（memory/）、设置、技能、插件一律不碰。
 // 2. 正在进行的会话不能选：Claude Code 登记为运行中的，或者一小时内还在写的。
 // 3. 默认一个都不勾选：先让你看清每个会话聊了什么、聊了多少，再由你决定。
 // 4. 移动前再核对：文件在扫描后变过（大小或修改时间不同）就不动。
 // 5. 只移到废纸篓；移走之前把标题和用量记进清理记录。
+// 6. 压缩存档的会话（Codex 的 .jsonl.zst）读不出内容：照样列出大小和日期，写明「已压缩，看不到内容」，
+//    同样默认不勾选、只移到废纸篓。同一个会话既有 .jsonl 又有 .jsonl.zst 时只列 .jsonl。
 
 enum AgentKind: String, Codable, Sendable, CaseIterable, Identifiable {
     case claudeCode, codex, grok, antigravity, workBuddy, codeBuddy, qoder
@@ -32,7 +34,7 @@ enum AgentKind: String, Codable, Sendable, CaseIterable, Identifiable {
     enum Layout: Sendable {
         /// 「<根>/projects/<项目>/<会话 ID>.jsonl」，同名文件夹是附件（Claude Code 一类）。
         case projectFiles(roots: [String])
-        /// Codex：「rollout-*.jsonl」，按日期分文件夹。
+        /// Codex：「rollout-*.jsonl」或压缩存档「rollout-*.jsonl.zst」，按日期分文件夹。
         case codexRollouts
         /// Grok：「.grok/sessions/<目录>/<会话 ID>/」，一个文件夹一个会话。
         case grokFolders
@@ -139,6 +141,9 @@ struct AgentSession: Identifiable, Sendable, Equatable, Codable {
         default: [mainPath]
         }
     }
+
+    /// 压缩存档的会话（规则 6）：读不出提问和用量。
+    var isCompressed: Bool { mainPath.hasSuffix(".zst") }
 
     /// 显示用的标题：会话的标题，没有就用第一条提问。
     var displayTitle: String? { stats.title ?? stats.firstPrompts.first }
