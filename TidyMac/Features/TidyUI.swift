@@ -264,7 +264,9 @@ struct CleanupLogRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 8)
-            Text(entry.isPermanent
+            Text(entry.isTrim
+                 ? String(localized: "精简", comment: "Cleanup log row: only the stale parts of this Rust build folder were deleted permanently; the folder itself is kept")
+                 : entry.isPermanent
                  ? String(localized: "直接删除", comment: "Cleanup log row: this item was deleted permanently and cannot be recovered")
                  : String(localized: "废纸篓", comment: "Cleanup log row: this item is in the Trash and can be put back"))
                 .font(.caption)

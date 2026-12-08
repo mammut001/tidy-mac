@@ -149,6 +149,8 @@ struct DevCleanupLogEntry: Codable, Identifiable, Equatable, Sendable {
     let size: Int64
     /// 移到废纸篓时系统给出的位置；直接删除时为空。
     let trashPath: String
+    /// 「精简」：只删了 Rust target 里过时的部分，文件夹本身还在（直接删除，不可恢复）。旧记录里没有这一项。
+    var trimmed: Bool? = nil
 
     /// 界面显示用的路径：个人文件夹里的用 ~ 开头。
     var displayPath: String {
@@ -157,6 +159,9 @@ struct DevCleanupLogEntry: Codable, Identifiable, Equatable, Sendable {
 
     /// 直接删除，没有废纸篓位置可恢复。
     var isPermanent: Bool { trashPath.isEmpty }
+
+    /// 是一次「精简」。
+    var isTrim: Bool { trimmed == true }
 }
 
 /// 记录保存在应用自己的数据目录里，最多留 500 条。
