@@ -7,6 +7,14 @@ import Foundation
 // 2. 别的 App 的数据（~/Library/Containers 等）由系统保护，读它会弹窗问你，所以不进去量，
 //    记作「未测量」，算进「系统、App 和其他」。
 // 3. 不跟随符号链接，不重复计算（~/Library 拆成它的子文件夹，自己不再算一份）。
+// 4. 数字只算现在能选的：正在用的（最近改过、对应 App 在运行、开着的模拟器、锁定的工作树、
+//    正在进行的会话、里面有工作树的临时目录）单独记作「正在使用，暂时不能清」，不算可腾出。
+// 5. 移到废纸篓不腾出空间：按 Tidy Mac 自己的清理记录估计还有多少在废纸篓里，单独一行；
+//    废纸篓本身不进去量。磁盘快满时，确认框提醒「直接删除」才会马上腾出空间。
+// 6. 「最大的几项」只用各页已经查过的数据，不再读磁盘；点「去处理」才打开那一页、勾上那一项
+//    （默认零选中不变：那是你自己点的），删除前那一页照样让你确认。
+// 7. 不给卡住的电脑添乱：检查在 .utility 优先级跑；定时检查在 .background 跑，
+//    系统负载高时推迟到下一分钟再看；空间分布最多同时量 3 个文件夹。
 
 /// 启动磁盘的容量。
 struct DiskCapacity: Codable, Sendable, Equatable {
@@ -17,6 +25,16 @@ struct DiskCapacity: Codable, Sendable, Equatable {
     let purgeable: Int64
 
     var used: Int64 { max(0, total - available) }
+
+    /// 可用不到这个比例算「快满了」。
+    static let lowFraction = 0.10
+    /// 可用不到这么多也算「快满了」（大磁盘上 10% 也有几十 GB，小磁盘上 30 GB 很要紧）。
+    static let lowBytes: Int64 = 30_000_000_000
+
+    /// 磁盘快满了（规则 5）：这时移到废纸篓腾不出空间，要提醒直接删除才会马上腾出。
+    var isLow: Bool {
+        total > 0 && (available < Self.lowBytes || Double(available) / Double(total) < Self.lowFraction)
+    }
 
     /// 读取启动磁盘的容量。沙盒里也能读。
     static func current(volume: URL = URL(fileURLWithPath: "/")) -> DiskCapacity? {
@@ -63,11 +81,126 @@ struct ReclaimableSummary: Sendable, Equatable {
     var review: Int64 = 0
     /// 只给建议、要用官方命令处理的（模拟器设备等）。
     var advisory: Int64 = 0
+    /// 正在用、现在选不了的（规则 4）：不算可腾出。
+    var inUse: Int64 = 0
 
+    /// 现在能腾出的（不含正在用的）。
     var total: Int64 { safe + review + advisory }
 
     static func + (lhs: ReclaimableSummary, rhs: ReclaimableSummary) -> ReclaimableSummary {
-        ReclaimableSummary(safe: lhs.safe + rhs.safe, review: lhs.review + rhs.review, advisory: lhs.advisory + rhs.advisory)
+        ReclaimableSummary(safe: lhs.safe + rhs.safe, review: lhs.review + rhs.review,
+                           advisory: lhs.advisory + rhs.advisory, inUse: lhs.inUse + rhs.inUse)
+    }
+
+    /// 项目构建产物：建议项放心腾出；最近构建过的选不了，算正在用。
+    static func artifacts(_ items: [ProjectArtifact]) -> ReclaimableSummary {
+        var summary = ReclaimableSummary()
+        for item in items {
+            if item.isRecent { summary.inUse += item.size }
+            else if item.isPreselected { summary.safe += item.size }
+            else { summary.review += item.size }
+        }
+        return summary
+    }
+
+    /// 临时文件：还在改的、里面有工作树的选不了，算正在用。
+    static func temp(_ items: [TempItem]) -> ReclaimableSummary {
+        var summary = ReclaimableSummary()
+        for item in items {
+            if !item.isSelectable { summary.inUse += item.size }
+            else if item.isPreselected { summary.safe += item.size }
+            else { summary.review += item.size }
+        }
+        return summary
+    }
+
+    /// 模拟器：开着的设备、正在跑测试的副本算正在用；测试副本放心删，其余设备要你看一眼。
+    static func simulators(devices: [SimulatorDevice], clones: SimulatorTestClones) -> ReclaimableSummary {
+        var summary = ReclaimableSummary()
+        for device in devices {
+            if device.isBooted { summary.inUse += device.size } else { summary.review += device.size }
+        }
+        if clones.anyBooted { summary.inUse += clones.size } else { summary.safe += clones.size }
+        return summary
+    }
+
+    /// Git 工作树：锁定的选不了；其余要你确认（git 在终端里核对）。
+    static func worktrees(_ worktrees: [Worktree]) -> ReclaimableSummary {
+        var summary = ReclaimableSummary()
+        for worktree in worktrees {
+            if worktree.isLocked { summary.inUse += worktree.size } else { summary.review += worktree.size }
+        }
+        return summary
+    }
+
+    /// AI 会话：一律要你确认；正在进行的选不了。
+    static func sessions(_ sessions: [AgentSession]) -> ReclaimableSummary {
+        var summary = ReclaimableSummary()
+        for session in sessions {
+            if session.isActive { summary.inUse += session.size } else { summary.review += session.size }
+        }
+        return summary
+    }
+}
+
+/// 移到了废纸篓、还没清空的（规则 5）：按 Tidy Mac 自己的清理记录估计。
+struct TrashEstimate: Sendable, Equatable {
+    var size: Int64 = 0
+    var count = 0
+    /// 有的记录核对不了（沙盒里看不到废纸篓里有没有）：数字只是估计。
+    var isEstimate = false
+
+    static let empty = TrashEstimate()
+    /// 核对不了的记录只算这么久以内的（系统可能设了 30 天自动清空废纸篓）。
+    static let unverifiableWindow: TimeInterval = 30 * 86_400
+
+    /// `probe` 看废纸篓里的位置还在不在：true 在、false 不在了（清空或放回原处）、nil 看不了。
+    static func make(entries: [DevCleanupLogEntry], now: Date, probe: (String) -> Bool?) -> TrashEstimate {
+        var result = TrashEstimate()
+        var seen: Set<String> = []
+        for entry in entries where !entry.isPermanent && seen.insert(entry.trashPath).inserted {
+            switch probe(entry.trashPath) {
+            case true?:
+                result.size += entry.size
+                result.count += 1
+            case false?:
+                continue
+            case nil:
+                guard now.timeIntervalSince(entry.at) <= unverifiableWindow else { continue }
+                result.size += entry.size
+                result.count += 1
+                result.isEstimate = true
+            }
+        }
+        return result
+    }
+
+    /// 真看一眼：lstat 那个位置。不存在 → false；没权限等别的错误 → nil。
+    static func probeTrashPath(_ path: String) -> Bool? {
+        var info = stat()
+        if lstat(path, &info) == 0 { return true }
+        return errno == ENOENT || errno == ENOTDIR ? false : nil
+    }
+}
+
+/// 系统忙不忙（规则 7）：一分钟平均负载和 CPU 个数比。
+enum SystemLoad {
+    /// 负载达到 CPU 个数的这个比例算忙（编译时常常远超 CPU 个数）。
+    static let busyRatio = 0.75
+
+    static func isBusy(loadAverage: Double?, cpuCount: Int) -> Bool {
+        guard let loadAverage else { return false }
+        return loadAverage >= Double(max(cpuCount, 1)) * busyRatio
+    }
+
+    /// 一分钟平均负载；读不到时为 nil。
+    static func oneMinuteAverage() -> Double? {
+        var loads = [Double](repeating: 0, count: 3)
+        return getloadavg(&loads, 3) >= 1 ? loads[0] : nil
+    }
+
+    static func isBusyNow() -> Bool {
+        isBusy(loadAverage: oneMinuteAverage(), cpuCount: ProcessInfo.processInfo.activeProcessorCount)
     }
 }
 
@@ -76,7 +209,9 @@ extension DevCleanupReport {
     var reclaimable: ReclaimableSummary {
         var summary = ReclaimableSummary()
         for candidate in candidates {
-            if candidate.isPreselected { summary.safe += candidate.size } else { summary.review += candidate.size }
+            if candidate.blockedBy != nil { summary.inUse += candidate.size }
+            else if candidate.isPreselected { summary.safe += candidate.size }
+            else { summary.review += candidate.size }
         }
         // 不算大小的（模拟器设备，见 DevCleanup.swift 规则 10）不算进来。
         for notice in notices where !notice.isProtected && notice.measuresSize {
@@ -85,9 +220,14 @@ extension DevCleanupReport {
         return summary
     }
 
-    /// 某一组的可清理大小。
+    /// 某一组现在能清理的大小（对应 App 在运行、选不了的不算，规则 4）。
     func size(of group: DevCandidate.Group) -> Int64 {
-        candidates.filter { $0.group == group }.reduce(0) { $0 + $1.size }
+        candidates.filter { $0.group == group && $0.blockedBy == nil }.reduce(0) { $0 + $1.size }
+    }
+
+    /// 某一组正在用、选不了的大小。
+    func inUseSize(of group: DevCandidate.Group) -> Int64 {
+        candidates.filter { $0.group == group && $0.blockedBy != nil }.reduce(0) { $0 + $1.size }
     }
 }
 

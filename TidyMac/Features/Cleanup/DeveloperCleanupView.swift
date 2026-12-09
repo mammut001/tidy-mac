@@ -4,6 +4,8 @@ import SwiftUI
 /// 清理窗口的「开发者空间」：Xcode、包管理器和 AI 工具的缓存。
 struct DeveloperCleanupView: View {
     @Environment(DevCleanupModel.self) private var dev
+    /// 概览（可选：单独显示这一页时没有，例如测试里）。
+    @Environment(CleanupOverviewModel.self) private var overview: CleanupOverviewModel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var chosen: Set<String>?
     @State private var confirming = false
@@ -13,6 +15,10 @@ struct DeveloperCleanupView: View {
     @State private var terminalNote: String?
     /// 在终端里运行过命令：回到 Tidy Mac 时自动重新检查。
     @State private var rescanOnActivate = false
+    /// 从概览「去处理」过来的那一项：高亮、勾上（是你点的）。
+    @State private var focusedID: String?
+    /// 点「去处理」时正在扫描：扫完再勾一次（扫完会清空勾选）。
+    @State private var reapplyFocus: String?
 
     private var report: DevCleanupReport { dev.report }
     private var selectable: Set<String> { Set(report.candidates.filter { $0.blockedBy == nil }.map(\.id)) }
@@ -54,7 +60,10 @@ struct DeveloperCleanupView: View {
             actionBar
         }
         .task { if dev.report.scannedAt == .distantPast { await dev.scan() } }
-        .onChange(of: report.scannedAt) { _, _ in chosen = nil }
+        .onChange(of: report.scannedAt) { _, _ in
+            chosen = reapplyFocus.map { [$0] }
+            reapplyFocus = nil
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             guard rescanOnActivate else { return }
             rescanOnActivate = false
@@ -77,16 +86,41 @@ struct DeveloperCleanupView: View {
         ) {
             Button(String(localized: "移到废纸篓")) {
                 let ids = selection
+                focusedID = nil
                 Task { await dev.trash(ids: ids) }
             }
             Button(String(localized: "直接删除，马上腾出空间"), role: .destructive) {
                 let ids = selection
+                focusedID = nil
                 Task { await dev.trash(ids: ids, permanently: true) }
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
-            Text("这些都是工具会自己重建的缓存，删除前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。")
+            Text(confirmMessage)
         }
+    }
+
+    /// 确认框的说明；磁盘快满时加一句：移到废纸篓腾不出空间。
+    private var confirmMessage: String {
+        LocalizedText.sentences([
+            String(localized: "这些都是工具会自己重建的缓存，删除前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。"),
+            overview?.isDiskLow == true ? CleanupOverviewView.lowDiskWarning : "",
+        ])
+    }
+
+    /// 概览里点了「去处理」：勾上那一项（能选的话）、滚过去。
+    private func focus(_ id: String, proxy: ScrollViewProxy) {
+        focusedID = id
+        if selectable.contains(id) {
+            chosen = [id]
+            if dev.isScanning { reapplyFocus = id }
+        }
+        scrollToCleanupFocus(id, with: proxy)
+    }
+
+    private func focusBackground(_ id: String) -> some View {
+        RoundedRectangle(cornerRadius: 6)
+            .fill(focusedID == id ? TidyPalette.accent.opacity(0.12) : Color.clear)
     }
 
     // MARK: 位置
@@ -130,6 +164,7 @@ struct DeveloperCleanupView: View {
     // MARK: 列表
 
     private var list: some View {
+        ScrollViewReader { proxy in
         List {
             if let terminalNote {
                 Label(terminalNote, systemImage: "terminal")
@@ -186,6 +221,8 @@ struct DeveloperCleanupView: View {
         .tidyAnimation(value: report.candidates.map(\.id))
         .tidyAnimation(value: report.notices.map(\.size))
         .tidyAnimation(value: dev.lastResult?.moved)
+        .onCleanupFocus(.developer) { focus($0, proxy: proxy) }
+        }
     }
 
     private func blockedAppRow(_ app: DevCleanupReport.BlockedApp) -> some View {
@@ -267,6 +304,7 @@ struct DeveloperCleanupView: View {
         }
         .padding(.vertical, 2)
         .opacity(candidate.blockedBy == nil ? 1 : 0.6)
+        .background(focusBackground(candidate.id))
     }
 
     private func notice(_ notice: DevNotice) -> some View {
@@ -338,6 +376,7 @@ struct DeveloperCleanupView: View {
             }
         }
         .padding(.vertical, 3)
+        .background(focusBackground(notice.id))
     }
 
     // MARK: 底部
@@ -356,7 +395,10 @@ struct DeveloperCleanupView: View {
                 .disabled(dev.isScanning || dev.isCleaning || report.preselectedIDs.isEmpty)
             Button(String(localized: "重新检查")) { Task { await dev.scan() } }
                 .disabled(dev.isScanning || dev.isCleaning || dev.grantedRoots.isEmpty)
-            Button(String(localized: "清理…")) { confirming = true }
+            Button(String(localized: "清理…")) {
+                overview?.refreshCapacity()
+                confirming = true
+            }
                 .buttonStyle(.borderedProminent)
                 .disabled(selection.isEmpty || dev.isCleaning || dev.isScanning)
         }

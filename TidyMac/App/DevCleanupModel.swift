@@ -86,7 +86,8 @@ final class DevCleanupModel {
         return (roots, { ends.forEach { $0() } })
     }
 
-    func scan() async {
+    /// 扫描默认在 .utility 优先级跑：电脑卡的时候不跟前台抢磁盘（定时检查传 .background）。
+    func scan(priority: TaskPriority = .utility) async {
         guard !isScanning, !isCleaning else { return }
         isScanning = true
         defer { isScanning = false }
@@ -100,14 +101,14 @@ final class DevCleanupModel {
         let current = generation
         measureTask?.cancel()
         // 先出可以清理的项；只给建议、受保护的大目录随后在后台补算大小。
-        // 用 .utility：扫描要读几十万个文件的元数据，不能和你手上的工作（编译等）抢磁盘。
-        report = await Task.detached(priority: .utility) {
+        // 扫描要读几十万个文件的元数据，不能和你手上的工作（编译等）抢磁盘：默认 .utility，定时检查用 .background。
+        report = await Task.detached(priority: priority) {
             scanner.scan(.init(roots: roots, runningBundleIDs: running, now: Date()), sizeNotices: false)
         }.value
-        measureNotices(generation: current)
+        measureNotices(generation: current, priority: priority)
     }
 
-    private func measureNotices(generation current: Int) {
+    private func measureNotices(generation current: Int, priority: TaskPriority) {
         let notices = report.notices.filter { $0.size == nil && $0.measuresSize }
         guard !notices.isEmpty else { return }
         isMeasuringNotices = true
@@ -115,7 +116,7 @@ final class DevCleanupModel {
         let roots = session.roots
         let scanner = scanner
         measureTask = Task { [weak self] in
-            let sizes = await Task.detached(priority: .utility) {
+            let sizes = await Task.detached(priority: priority) {
                 scanner.measureNotices(notices, home: roots, isCancelled: { Task.isCancelled })
             }.value
             session.end()
