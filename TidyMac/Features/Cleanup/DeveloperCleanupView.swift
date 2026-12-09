@@ -207,12 +207,11 @@ struct DeveloperCleanupView: View {
             }
             if !dev.log.isEmpty {
                 Section {
+                    Text("最近清理的缓存（移到废纸篓的，可以在废纸篓里「放回原处」；直接删除的不能恢复）")
+                        .listNoteTitle()
                     ForEach(dev.log.prefix(5)) { entry in
                         CleanupLogRow(entry: entry)
                     }
-                } header: {
-                    Text("最近清理的缓存（移到废纸篓的，可以在废纸篓里「放回原处」；直接删除的不能恢复）")
-                        .font(.callout.weight(.semibold))
                 }
             }
         }

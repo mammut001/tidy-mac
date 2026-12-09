@@ -49,21 +49,17 @@ struct ProjectArtifactsView: View {
                             .font(.callout).foregroundStyle(.tint)
                     }
                     Section {
-                        ForEach(items) { row($0) }
-                    } header: {
                         Text("都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时会重新生成。两周没构建过的是建议项；三天内构建过的可能正在用，不能选。Rust 的 target 例外：只要 cargo 没在编译就能选，也可以只「精简」，保留当前构建。指向别处的链接不会列出。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .listNote()
+                        ForEach(items) { row($0) }
                     }
                     if let log = model?.log, !log.isEmpty {
                         Section {
+                            Text("最近清理的构建产物（移到废纸篓的可以在废纸篓里「放回原处」；直接删除和精简的不能恢复）")
+                                .listNoteTitle()
                             ForEach(log.prefix(5)) { entry in
                                 CleanupLogRow(entry: entry)
                             }
-                        } header: {
-                            Text("最近清理的构建产物（移到废纸篓的可以在废纸篓里「放回原处」；直接删除和精简的不能恢复）")
-                                .font(.callout.weight(.semibold))
                         }
                     }
                 }

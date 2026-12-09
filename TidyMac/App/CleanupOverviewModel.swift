@@ -48,6 +48,8 @@ final class CleanupOverviewModel {
     @ObservationIgnored private let probeTrash: @Sendable (String) -> Bool?
     @ObservationIgnored private var measureTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
+    /// 这次启动以来检查过没有：各页的检查结果不存盘。
+    @ObservationIgnored private var hasCheckedThisLaunch = false
 
     init(
         dev: DevCleanupModel,
@@ -86,10 +88,11 @@ final class CleanupOverviewModel {
     }
 
     /// 打开概览时调用：上次检查不久就只更新容量，否则重新检查。
+    /// 上次检查不久、但应用刚启动：各页的结果只在内存里，还是空的，也要检查一次（否则概览显示「0」）。
     func refreshIfStale() async {
         capacity = readCapacity()
         refreshPendingTrash()
-        if now().timeIntervalSince(lastCheckedAt) >= Self.freshness {
+        if !hasCheckedThisLaunch || now().timeIntervalSince(lastCheckedAt) >= Self.freshness {
             await check()
         } else if needsBreakdown {
             measureBreakdown()
@@ -126,6 +129,7 @@ final class CleanupOverviewModel {
         await simulators?.scan()
         await artifacts?.scan()
         lastCheckedAt = now()
+        hasCheckedThisLaunch = true
         defaults.set(lastCheckedAt, forKey: Self.lastCheckKey)
         refreshPendingTrash()
         if remeasure || needsBreakdown { measureBreakdown(priority: priority) }

@@ -68,6 +68,9 @@ struct CleanupOverviewView: View {
                 .padding(20)
                 .tidyAnimation(value: dev.hasHomeAccess)
             }
+            // 从最上面开始看；后台检查完、上面多出「最大的几项」时也不往下跳。
+            .defaultScrollAnchor(.top, for: .initialOffset)
+            .defaultScrollAnchor(.top, for: .sizeChanges)
             Divider()
             footer
         }
@@ -168,7 +171,7 @@ struct CleanupOverviewView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(String(localized: "最大的几项"), systemImage: "list.number")
                 .font(.headline)
-            Text("各页查到的最大的单项。点「去处理」会打开那一页并勾上这一项，清理前那一页还会让你确认。")
+            Text("各页查到的最大的单项。点「去处理」会打开那一页、标出这一项，清理前那一页还会让你确认。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -312,11 +315,9 @@ struct CleanupOverviewView: View {
                               size: artifactsSummary.total, inUse: artifactsSummary.inUse, scope: .buildArtifacts)
                 }
                 if devReclaimable.advisory > 0 {
-                    sourceRow(title: simulators == nil
-                                  ? String(localized: "模拟器与测试设备（按建议处理）")
-                                  : String(localized: "其他（按建议处理）"),
-                              symbol: simulators == nil ? "iphone" : "lightbulb",
-                              size: devReclaimable.advisory, scope: simulators == nil ? .simulators : .developer)
+                    // 模拟器设备不再按这里算（模拟器页单独列）；剩下的是 Android 模拟器、测试副本等要用官方命令处理的，都在开发者空间。
+                    sourceRow(title: String(localized: "其他（按建议处理）"), symbol: "lightbulb",
+                              size: devReclaimable.advisory, scope: .developer)
                 }
                 if sessionsSummary.total > 0 || sessionsSummary.inUse > 0 {
                     sourceRow(title: String(localized: "AI 会话记录（由你确认）"), symbol: "bubble.left.and.text.bubble.right",

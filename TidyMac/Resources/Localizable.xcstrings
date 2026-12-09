@@ -14256,42 +14256,42 @@
         }
       }
     },
-    "各页查到的最大的单项。点「去处理」会打开那一页并勾上这一项，清理前那一页还会让你确认。": {
+    "各页查到的最大的单项。点「去处理」会打开那一页、标出这一项，清理前那一页还会让你确认。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The largest single items found on each page. Click Handle to open that page with the item selected; that page still asks you to confirm before cleaning."
+            "value": "The largest single items found on each page. Click Go to Item to open that page with the item highlighted; that page still asks you to confirm before cleaning."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les éléments les plus volumineux trouvés sur chaque page. « Traiter » ouvre la page concernée et y coche l'élément ; cette page vous demandera encore confirmation avant le nettoyage."
+            "value": "Les plus gros éléments trouvés sur chaque page. Cliquez sur « Traiter » pour ouvrir cette page avec l’élément mis en évidence ; la page vous demandera toujours de confirmer avant de nettoyer."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "हर पेज पर मिले सबसे बड़े आइटम। \"संभालें\" पर क्लिक करने से वह पेज खुलेगा और यह आइटम चुन लिया जाएगा; साफ़ करने से पहले वह पेज आपसे पुष्टि भी लेगा।"
+            "value": "हर पेज पर मिले सबसे बड़े अकेले आइटम। «संभालें» पर क्लिक करने से वह पेज खुलता है और यह आइटम हाइलाइट होता है; साफ़ करने से पहले वह पेज फिर भी आपसे पुष्टि मांगेगा।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "各ページで見つかった最も大きい項目です。「処理する」をクリックするとそのページが開いてこの項目がチェックされます。整理する前に、そのページでもう一度確認を求められます。"
+            "value": "各ページで見つかった最も大きい項目です。「処理する」をクリックするとそのページを開いてこの項目を示します。整理する前に、そのページで改めて確認を求められます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "각 페이지에서 찾은 가장 큰 단일 항목입니다. ‘처리하기’를 클릭하면 해당 페이지가 열리고 이 항목이 선택되며, 정리하기 전에 그 페이지에서 다시 확인을 받습니다."
+            "value": "각 페이지에서 찾은 가장 큰 항목입니다. 「처리하기」를 클릭하면 해당 페이지가 열리고 이 항목이 표시됩니다. 정리하기 전에 그 페이지에서 다시 확인을 받습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "各页查到的最大的单项。点「去处理」会打开那一页并勾上这一项，清理前那一页还会让你确认。"
+            "value": "各页查到的最大的单项。点「去处理」会打开那一页、标出这一项，清理前那一页还会让你确认。"
           }
         }
       }
@@ -29600,46 +29600,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "模拟器与测试副本"
-          }
-        }
-      }
-    },
-    "模拟器与测试设备（按建议处理）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Simulators and test devices (follow the suggestions)"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Simulateurs et appareils de test (suivre les suggestions)"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "सिम्युलेटर और टेस्ट डिवाइस (सुझाव के मुताबिक़ संभालें)"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "シミュレータとテストデバイス（提案に沿って処理）"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "시뮬레이터와 테스트 기기(제안에 따라 처리)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "模拟器与测试设备（按建议处理）"
           }
         }
       }

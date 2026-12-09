@@ -218,6 +218,22 @@ struct CleanupOverviewModelTests {
         #expect(downloads.count == 1)
     }
 
+    @Test("刚启动时即使上次检查不久也要检查一次：各页结果只在内存里，不检查概览就是 0")
+    func checksOnceAfterLaunchEvenIfRecent() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let defaults = freshDefaults()
+        let now = Date(timeIntervalSince1970: 2_000_000)
+        defaults.set(now.addingTimeInterval(-60), forKey: CleanupOverviewModel.lastCheckKey)
+        let downloads = CallCounter()
+        let overview = makeOverview(home: home.root, store: store.root, defaults: defaults, now: now, downloads: downloads)
+        await overview.refreshIfStale()
+        await overview.waitForBreakdown()
+        #expect(downloads.count == 1)
+        await overview.refreshIfStale()
+        #expect(downloads.count == 1, "这次启动已经检查过、又不久：不再检查")
+    }
+
     @Test("定时检查：到点才检查；关掉后不检查；没授权不检查")
     func scheduledCheck() async throws {
         let home = try TestDirectory(); defer { home.cleanup() }

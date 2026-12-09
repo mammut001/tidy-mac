@@ -280,3 +280,26 @@ struct CleanupLogRow: View {
         }
     }
 }
+
+// MARK: 列表里的说明
+
+/// macOS 的列表分组标题只显示一行，长说明会被截成「…」。说明放进分组里当第一行，才能完整换行。
+extension View {
+    /// 分组开头的说明文字（小字、次要颜色、可以换行）。
+    func listNote() -> some View {
+        self.font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .listRowSeparator(.hidden)
+    }
+
+    /// 分组开头的小标题（可以换行）。
+    func listNoteTitle() -> some View {
+        self.font(.callout.weight(.semibold))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .listRowSeparator(.hidden)
+            .padding(.top, 6)
+    }
+}

@@ -66,22 +66,18 @@ struct SimulatorsView: View {
                     if let result = model?.lastCacheResult { cacheResultLabel(result) }
                     if clones.count > 0 { clonesSection }
                     Section {
-                        ForEach(devices) { row($0) }
-                    } header: {
                         Text("建议项只有残留和重复的设备（同型号同系统里最近用过的那台不算），多久没用只作参考。标了「保留」的不会被建议、也不能勾选。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .listNote()
+                        ForEach(devices) { row($0) }
                     }
                     runtimesSection
                     if let log = model?.log, !log.isEmpty {
                         Section {
+                            Text("最近清掉的模拟器缓存和日志（直接删除，不能恢复；模拟器下次启动时会重建）")
+                                .listNoteTitle()
                             ForEach(log.prefix(5)) { entry in
                                 CleanupLogRow(entry: entry)
                             }
-                        } header: {
-                            Text("最近清掉的模拟器缓存和日志（直接删除，不能恢复；模拟器下次启动时会重建）")
-                                .font(.callout.weight(.semibold))
                         }
                     }
                 }
@@ -122,14 +118,40 @@ struct SimulatorsView: View {
 
     // MARK: 底部操作栏
 
+    /// 按钮多、译文长时一行放不下：放不下就把按钮挪到第二行，再不行分成两行按钮，不截断文字。
     private var bottomBar: some View {
-        HStack(spacing: 10) {
-            Text(selectedCount == 0
-                 ? String(localized: "未选择")
-                 : String(localized: "已选择 \(selectedCount) 项 · \(FileInspection.formatBytes(selectedSize))"))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            Spacer()
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                selectionSummary
+                Spacer()
+                generalButtons
+                actionButtons
+            }
+            VStack(alignment: .trailing, spacing: 8) {
+                HStack { selectionSummary; Spacer(); generalButtons }
+                HStack(spacing: 10) { actionButtons }
+            }
+            VStack(alignment: .trailing, spacing: 8) {
+                selectionSummary.frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 10) { generalButtons }
+                VStack(alignment: .trailing, spacing: 8) { actionButtons }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(.bar)
+    }
+
+    private var selectionSummary: some View {
+        Text(selectedCount == 0
+             ? String(localized: "未选择")
+             : String(localized: "已选择 \(selectedCount) 项 · \(FileInspection.formatBytes(selectedSize))"))
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize()
+    }
+
+    @ViewBuilder private var generalButtons: some View {
             if busy && model != nil { ProgressView().controlSize(.small) }
             Button(String(localized: "全选建议项")) {
                 selection = model?.suggestedIDs ?? []
@@ -138,6 +160,9 @@ struct SimulatorsView: View {
             .disabled(busy || !overview.dev.hasHomeAccess)
             Button(String(localized: "重新检查")) { Task { await model?.scan() } }
                 .disabled(busy || !overview.dev.hasHomeAccess)
+    }
+
+    @ViewBuilder private var actionButtons: some View {
             Button(String(localized: "清掉缓存和日志…")) {
                 let targets = selectedLiveDevices
                 pending = .clearCaches(ids: targets.map(\.id), size: targets.reduce(0) { $0 + $1.breakdown.cachesAndLogs })
@@ -152,10 +177,6 @@ struct SimulatorsView: View {
                 pending = .delete(ids: selectedDevices.map(\.id), clones: includeClones, size: selectedSize)
             }
             .disabled(selectedCount == 0 || busy)
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .background(.bar)
     }
 
     // MARK: 各部分

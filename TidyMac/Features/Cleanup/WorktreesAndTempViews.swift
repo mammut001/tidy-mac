@@ -38,8 +38,6 @@ struct WorktreesView: View {
                         Label(note, systemImage: "terminal").font(.callout).foregroundStyle(.tint)
                     }
                     Section {
-                        ForEach(model.worktrees) { row($0) }
-                    } header: {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("删除时在「终端」里由 git 逐个核对：没有未提交的改动、已经进了主分支（包括 squash 合并），才会移除工作树并删除分支；不满足的会跳过并说明原因。")
                                 .font(.caption)
@@ -51,6 +49,8 @@ struct WorktreesView: View {
                             }
                             .toggleStyle(.checkbox)
                         }
+                        .listRowSeparator(.hidden)
+                        ForEach(model.worktrees) { row($0) }
                     }
                 }
                 .listStyle(.inset)
@@ -245,12 +245,11 @@ struct TempFilesView: View {
                     ForEach(model.items) { row($0) }
                     if !model.log.isEmpty {
                         Section {
+                            Text("最近清理的临时文件（移到废纸篓的可以在废纸篓里「放回原处」；直接删除的不能恢复）")
+                                .listNoteTitle()
                             ForEach(model.log.prefix(5)) { entry in
                                 CleanupLogRow(entry: entry)
                             }
-                        } header: {
-                            Text("最近清理的临时文件（移到废纸篓的可以在废纸篓里「放回原处」；直接删除的不能恢复）")
-                                .font(.callout.weight(.semibold))
                         }
                     }
                 }
