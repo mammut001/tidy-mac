@@ -14,7 +14,8 @@ import Foundation
 //    确认后也可以直接删除（马上腾出空间，不可恢复）。直接删除中途失败的，重新量一遍，按实际删掉的记。
 // 6. Rust 的 target 不看三天：cargo 正在编译（锁被拿着，见 CargoTargetSweep）时不能选、不能精简，
 //    其余时候都能选，但两周内构建过的不算建议项，而且要说清楚整个删掉下次得全量重编。
-//    删或精简时拿住 cargo 的锁，动完就放。「精简」只删被新版本取代、三天没用过的部分，保留当前构建。
+//    删或精简时拿住 cargo 的锁，动完就放。「精简」只删三天里没有任何构建用到的部分（按 cargo 记下的依赖关系算），
+//    三天里用过的构建连同它依赖的 crate 都保留。
 // 7. Xcode 构建数据（xcodebuild -derivedDataPath build/…）按内容认：在 build、dist、DerivedData、…DerivedData 文件夹里
 //    往下最多两层，找真的文件夹，里面有 Build/Intermediates.noindex，并且有 info.plist、Logs 或 ModuleCache.noindex。
 //    认出来的是这个文件夹本身，绝不是装着它的 build/、dist/（旁边的 .app、.dmg 不能跟着没了）。三天、两周的规矩照旧。
@@ -294,7 +295,7 @@ struct ProjectArtifactScanner: Sendable {
         return (removed, skipped)
     }
 
-    /// 「精简」一个 Rust target（规则 6）：再核对一遍，拿住 cargo 的锁，只删被新版本取代、三天没用过的部分。直接删除。
+    /// 「精简」一个 Rust target（规则 6）：再核对一遍，拿住 cargo 的锁，只删三天里没有任何构建用到的部分。直接删除。
     func trim(_ item: ProjectArtifact, home: URL, now: Date) -> ProjectArtifactTrimOutcome {
         let url = URL(fileURLWithPath: item.path, isDirectory: true)
         guard item.kind == .rustTarget, Self.stillMatches(item, url, home: home) else { return .unavailable }

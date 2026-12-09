@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// 清理里的「项目构建产物」：git 项目里的 target、node_modules、.next、.build、.venv 和 Xcode 构建数据。
-/// 下次构建会重新生成。Rust 的 target 还可以只「精简」：删掉过时的部分，保留当前构建。
+/// 下次构建会重新生成。Rust 的 target 还可以只「精简」：删掉三天里没有任何构建用到的部分，保留最近用过的构建。
 struct ProjectArtifactsView: View {
     @Environment(CleanupOverviewModel.self) private var overview
     @State private var chosen: Set<String>?
@@ -113,7 +113,7 @@ struct ProjectArtifactsView: View {
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: { item in
-            Text("只删被新版本取代、三天没用过的编译中间文件，大约 \(FileInspection.formatBytes(item.trimmableSize))。当前构建保留，下次编译照常增量进行，最坏是部分 crate 重新编译。这些是编译器输出，几十万个文件移到废纸篓腾不出空间，所以直接删除，不能恢复。精简期间会占住 cargo 的锁，这时启动的 cargo 会等它做完。")
+            Text("只删三天里没有任何构建用到的编译中间文件，大约 \(FileInspection.formatBytes(item.trimmableSize))。三天里用过的构建，连同 cargo 记下的它依赖的每一个 crate，都保留，下次编译照常增量进行。三天没用过的构建配置（比如很久没跑的 cargo test、别的 feature 组合）会被删掉，下次用它时要重新编译；有些 crate 的增量缓存也会删掉，它们下次改动后编译慢一些。这些是编译器输出，几十万个文件移到废纸篓腾不出空间，所以直接删除，不能恢复。精简期间会占住 cargo 的锁，这时启动的 cargo 会等它做完。")
         }
     }
 
@@ -150,7 +150,7 @@ struct ProjectArtifactsView: View {
                     }
                     .controlSize(.small)
                     .disabled(busy || !item.canTrim)
-                    .help(String(localized: "只删被新版本取代、三天没用过的编译中间文件，当前构建保留"))
+                    .help(String(localized: "只删三天里没有任何构建用到的编译中间文件；三天里用过的构建和它依赖的 crate 都保留"))
                 }
             }
             Spacer(minLength: 8)
