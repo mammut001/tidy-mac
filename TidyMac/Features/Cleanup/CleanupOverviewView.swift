@@ -26,7 +26,7 @@ struct CleanupOverviewView: View {
     // 规则 4：每一页只算现在能选的；正在用的单独记，不算可腾出。
     /// 测试副本下次跑测试会重新创建：放心删；其余设备要你看一眼；开着的算正在用。
     private var simulatorsSummary: ReclaimableSummary {
-        simulators.map { ReclaimableSummary.simulators(devices: $0.devices, clones: $0.testClones) } ?? ReclaimableSummary()
+        simulators.map { ReclaimableSummary.simulators(devices: $0.devices, clones: $0.testClones, kept: $0.kept) } ?? ReclaimableSummary()
     }
     /// 项目构建产物：两周没构建过的放心删，其余要你看一眼；最近构建过的算正在用。
     private var artifactsSummary: ReclaimableSummary {

@@ -374,16 +374,20 @@ struct OverviewHonestyTests {
         #expect(report.size(of: .packageManagers) == 15)
         #expect(report.inUseSize(of: .packageManagers) == 7)
 
-        func artifact(_ name: String, size: Int64, recent: Bool, preselected: Bool) -> ProjectArtifact {
-            ProjectArtifact(project: "/p/" + name, path: "/p/\(name)/target", kind: .rustTarget, size: size,
-                            lastBuilt: .now, isRecent: recent, isPreselected: preselected)
+        func artifact(_ name: String, size: Int64, recent: Bool, preselected: Bool, building: Bool = false,
+                      kind: ProjectArtifact.Kind = .rustTarget) -> ProjectArtifact {
+            ProjectArtifact(project: "/p/" + name, path: "/p/\(name)/target", kind: kind, size: size,
+                            lastBuilt: .now, isRecent: recent, isPreselected: preselected, isBuilding: building)
         }
         let artifacts = ReclaimableSummary.artifacts([
-            artifact("busy", size: 141, recent: true, preselected: false),
+            artifact("busy", size: 100, recent: true, preselected: false, building: true),
+            artifact("fresh-node", size: 41, recent: true, preselected: false, kind: .nodeModules),
+            artifact("today", size: 7, recent: true, preselected: false),
             artifact("old", size: 30, recent: false, preselected: true),
             artifact("mid", size: 3, recent: false, preselected: false),
         ])
-        #expect(artifacts == ReclaimableSummary(safe: 30, review: 3, advisory: 0, inUse: 141))
+        // 正在编译的 Rust target、三天内构建过的其他产物选不了；今天构建过但没在编译的 Rust target 可以选，要你确认。
+        #expect(artifacts == ReclaimableSummary(safe: 30, review: 10, advisory: 0, inUse: 141))
 
         func temp(_ path: String, size: Int64, recent: Bool = false, preselected: Bool = false,
                   worktree: Bool = false) -> TempItem {
@@ -516,18 +520,18 @@ struct LargestItemsTests {
         #expect(dev[".npm/_cacache"]?.path == "~/.npm/_cacache")
         #expect(dev[".cache/uv"]?.status == .needsReview)
         #expect(dev["Library/Caches/Google/Chrome/Default/Cache"]?.status == .inUse)
-        #expect(dev["simulator.devices"]?.status == .terminal)
-        #expect(dev["xcode.archives"] == nil, "受保护的不列")
-        #expect(dev["codex.sessions"] == nil, "要在别的 App 里处理的不列")
+        #expect(dev["Library/Developer/CoreSimulator/Devices"]?.status == .terminal)
+        #expect(dev["Library/Developer/Xcode/Archives"] == nil, "受保护的不列")
+        #expect(dev[".codex/sessions"] == nil, "要在别的 App 里处理的不列")
         #expect(Set(dev.values.map(\.scope)) == [.developer])
         // 模拟器页查过之后，模拟器以那一页为准，不重复列。
-        #expect(!LargestItems.dev(report, includeSimulatorNotices: false).contains { $0.itemID == "simulator.devices" })
+        #expect(!LargestItems.dev(report, includeSimulatorNotices: false).contains { $0.itemID == "Library/Developer/CoreSimulator/Devices" })
 
         let artifacts = LargestItems.artifacts([
             ProjectArtifact(project: "/Users/x/pipi", path: "/Users/x/pipi/src-tauri/target", kind: .rustTarget,
-                            size: 141, lastBuilt: .now, isRecent: true, isPreselected: false),
+                            size: 141, lastBuilt: .now, isRecent: true, isPreselected: false, isBuilding: true),
         ])
-        #expect(artifacts.first?.status == .inUse)
+        #expect(artifacts.first?.status == .inUse, "正在编译")
         #expect(artifacts.first?.name == "pipi › src-tauri/target")
         #expect(artifacts.first?.scope == .buildArtifacts)
         #expect(artifacts.first?.itemID == "/Users/x/pipi/src-tauri/target")

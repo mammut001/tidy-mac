@@ -10,6 +10,8 @@ struct SimulatorsView: View {
     @State private var pending: PendingAction?
     @State private var note: String?
     @State private var rescanOnActivate = false
+    /// 从概览「去处理」过来的那一项：高亮并滚到它。
+    @State private var focusedID: String?
 
     /// 等你确认的操作（动之前都要确认，说清楚会发生什么、能不能撤销）。
     enum PendingAction: Equatable {
@@ -56,6 +58,7 @@ struct SimulatorsView: View {
                                        description: Text("会在 ~/Library/Developer 里找 Xcode 的模拟器和测试副本。"))
                     .frame(maxHeight: .infinity)
             } else {
+                ScrollViewReader { proxy in
                 List {
                     if let note {
                         Label(note, systemImage: "terminal").font(.callout).foregroundStyle(.tint)
@@ -84,6 +87,16 @@ struct SimulatorsView: View {
                 }
                 .listStyle(.inset)
                 .scrollContentBackground(.hidden)
+                .onCleanupFocus(.simulators) { id in
+                    focusedID = id
+                    if id == LargestItem.testClonesID {
+                        if !clones.anyBooted { includeClones = true }
+                    } else if selectable.contains(id) {
+                        selection = [id]
+                    }
+                    scrollToCleanupFocus(id, with: proxy)
+                }
+                }
             }
             Divider()
             bottomBar
@@ -262,6 +275,9 @@ struct SimulatorsView: View {
         }
         .padding(.vertical, 3)
         .opacity(device.isBooted ? 0.6 : 1)
+        .id(device.id)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(focusedID == device.id ? TidyPalette.accent.opacity(0.12) : Color.clear))
     }
 
     /// 每台设备自己的操作：清缓存和日志、抹掉内容、保留。标了保留的设备也能清缓存和抹掉（设备本身留着）。

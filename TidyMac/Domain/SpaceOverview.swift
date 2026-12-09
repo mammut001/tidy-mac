@@ -96,7 +96,8 @@ struct ReclaimableSummary: Sendable, Equatable {
     static func artifacts(_ items: [ProjectArtifact]) -> ReclaimableSummary {
         var summary = ReclaimableSummary()
         for item in items {
-            if item.isRecent { summary.inUse += item.size }
+            // 选不了的（正在编译的 Rust target、三天内构建过的其他产物）算正在用。
+            if !item.isSelectable { summary.inUse += item.size }
             else if item.isPreselected { summary.safe += item.size }
             else { summary.review += item.size }
         }
@@ -115,10 +116,14 @@ struct ReclaimableSummary: Sendable, Equatable {
     }
 
     /// 模拟器：开着的设备、正在跑测试的副本算正在用；测试副本放心删，其余设备要你看一眼。
-    static func simulators(devices: [SimulatorDevice], clones: SimulatorTestClones) -> ReclaimableSummary {
+    /// 标了「保留」的设备不会整台删，只算它能清掉的缓存和日志。
+    static func simulators(devices: [SimulatorDevice], clones: SimulatorTestClones,
+                           kept: Set<String> = []) -> ReclaimableSummary {
         var summary = ReclaimableSummary()
         for device in devices {
-            if device.isBooted { summary.inUse += device.size } else { summary.review += device.size }
+            if device.isBooted { summary.inUse += device.size }
+            else if kept.contains(device.udid) { summary.review += device.breakdown.cachesAndLogs }
+            else { summary.review += device.size }
         }
         if clones.anyBooted { summary.inUse += clones.size } else { summary.safe += clones.size }
         return summary

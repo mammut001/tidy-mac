@@ -367,7 +367,18 @@ struct BookmarkTempRootAccess: TempRootAccessing {
         UserDefaults.standard.dictionary(forKey: Self.defaultsKey) as? [String: Data] ?? [:]
     }
 
-    func grantedRoots() -> Set<TempRoot> { Set(bookmarks().keys.compactMap(TempRoot.init(rawValue:))) }
+    /// 只算书签还指向现在这个位置的：旧版本存的系统临时文件夹书签指向 …/T/<bundle id>，
+    /// 规则 7 改成 …/T 之后它打不开，不能当作已授权（否则那一页一直是空的，也不会再请你授权）。
+    func grantedRoots() -> Set<TempRoot> {
+        Set(bookmarks().compactMap { key, data -> TempRoot? in
+            guard let root = TempRoot(rawValue: key) else { return nil }
+            var stale = false
+            guard let url = try? URL(resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI],
+                                     relativeTo: nil, bookmarkDataIsStale: &stale),
+                  url.resolvingSymlinksInPath().path == root.url.resolvingSymlinksInPath().path else { return nil }
+            return root
+        })
+    }
 
     func begin(_ root: TempRoot) -> (url: URL, end: @Sendable () -> Void)? {
         guard let data = bookmarks()[root.rawValue] else { return nil }

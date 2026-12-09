@@ -7,6 +7,8 @@ struct ProjectArtifactsView: View {
     @Environment(CleanupOverviewModel.self) private var overview
     @State private var chosen: Set<String>?
     @State private var confirming = false
+    /// 从概览「去处理」过来的那一项：高亮并滚到它。
+    @State private var focusedID: String?
     @State private var trimming: ProjectArtifact?
 
     private var model: ProjectArtifactsModel? { overview.artifacts }
@@ -34,6 +36,7 @@ struct ProjectArtifactsView: View {
                         .frame(maxHeight: .infinity)
                 }
             } else {
+                ScrollViewReader { proxy in
                 List {
                     if let result = model?.lastResult {
                         Label(Self.resultText(result), systemImage: result.incomplete > 0 ? "exclamationmark.triangle" : "checkmark.circle")
@@ -64,6 +67,13 @@ struct ProjectArtifactsView: View {
                 }
                 .listStyle(.inset)
                 .scrollContentBackground(.hidden)
+                .onCleanupFocus(.buildArtifacts) { id in
+                    focusedID = id
+                    // 能精简的 Rust target 不替你勾「整个删」：高亮出来，用那一行的「精简」。
+                    if let item = items.first(where: { $0.id == id }), item.isSelectable, !item.canTrim { selection = [id] }
+                    scrollToCleanupFocus(id, with: proxy)
+                }
+                }
             }
             Divider()
             HStack(spacing: 10) {
@@ -89,7 +99,7 @@ struct ProjectArtifactsView: View {
         .task {
             if overview.dev.hasHomeAccess, let model, model.scannedAt == .distantPast { await model.scan() }
         }
-        .onChange(of: model?.scannedAt) { _, _ in chosen = nil }
+        .onChange(of: model?.scannedAt) { _, _ in chosen = nil; focusedID = nil }
         .confirmationDialog(String(localized: "清理 \(selection.count) 项构建产物（\(FileInspection.formatBytes(selectedSize))）？"),
                             isPresented: $confirming, titleVisibility: .visible) {
             Button(String(localized: "移到废纸篓")) {
@@ -102,7 +112,7 @@ struct ProjectArtifactsView: View {
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
-            Text(verbatim: Self.removeMessage(selectedItems))
+            Text(verbatim: Self.removeMessage(selectedItems, diskLow: overview.isDiskLow))
         }
         .confirmationDialog(trimming.map { String(localized: "精简 \($0.projectName) 的 \($0.relativePath)？") } ?? "",
                             isPresented: Binding(get: { trimming != nil }, set: { if !$0 { trimming = nil } }),
@@ -165,6 +175,9 @@ struct ProjectArtifactsView: View {
         }
         .padding(.vertical, 3)
         .opacity(item.isSelectable ? 1 : 0.6)
+        .id(item.id)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(focusedID == item.id ? TidyPalette.accent.opacity(0.12) : Color.clear))
     }
 
     static func kindName(_ kind: ProjectArtifact.Kind) -> String {
@@ -222,8 +235,9 @@ struct ProjectArtifactsView: View {
     }
 
     /// 删除确认里的说明：会再核对什么、能不能恢复；选了 Rust target 或 Xcode 构建数据时多说一句代价。
-    static func removeMessage(_ selected: [ProjectArtifact]) -> String {
-        var parts = [String(localized: "都是依赖和编译输出，下次构建或安装依赖时会重新生成。动之前会再核对一遍：还是真的文件夹、还认得出是构建产物；Rust 的 target 不能正在编译，其他的三天内没有构建过。直接删除会马上腾出空间，不能恢复；移到废纸篓的话，清空废纸篓之前可以「放回原处」，但清空之前腾不出空间。")]
+    static func removeMessage(_ selected: [ProjectArtifact], diskLow: Bool = false) -> String {
+        var parts = diskLow ? [CleanupOverviewView.lowDiskWarning] : []
+        parts += [String(localized: "都是依赖和编译输出，下次构建或安装依赖时会重新生成。动之前会再核对一遍：还是真的文件夹、还认得出是构建产物；Rust 的 target 不能正在编译，其他的三天内没有构建过。直接删除会马上腾出空间，不能恢复；移到废纸篓的话，清空废纸篓之前可以「放回原处」，但清空之前腾不出空间。")]
         if selected.contains(where: { $0.kind == .rustTarget }) {
             parts.append(String(localized: "选中的 Rust target 整个删掉后，下次 cargo build 要全量重编，磁盘读写很重，别和别的编译同时进行；想保留当前构建，用那一行的「精简」。"))
         }

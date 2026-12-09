@@ -115,6 +115,8 @@ final class CleanupOverviewModel {
         guard !isChecking else { return }
         isChecking = true
         defer { isChecking = false }
+        // 任何一次检查都算数：之前因为忙而推迟的定时检查不用再提示。
+        scheduledCheckDeferred = false
         capacity = readCapacity()
         await dev.scan(priority: priority)
         await scanDownloads()
@@ -268,7 +270,7 @@ enum LargestItems {
         let notices = report.notices.filter { notice in
             !notice.isProtected && notice.command != nil && (includeSimulatorNotices || notice.owner != .simulator)
         }.map { notice in
-            LargestItem(scope: .developer, itemID: notice.id, name: DeveloperCleanupView.noticeTitle(notice.targetID),
+            LargestItem(scope: .developer, itemID: notice.id, name: DeveloperCleanupView.noticeTitle(notice),
                         path: "~/" + notice.homeRelativePath, size: notice.size ?? 0, status: .terminal)
         }
         return candidates + notices
@@ -278,7 +280,7 @@ enum LargestItems {
         items.map { item in
             LargestItem(scope: .buildArtifacts, itemID: item.id, name: item.projectName + " › " + item.relativePath,
                         path: ProjectArtifact.tildePath(item.path), size: item.size,
-                        status: item.isRecent ? .inUse : item.isPreselected ? .suggested : .needsReview)
+                        status: !item.isSelectable ? .inUse : item.isPreselected ? .suggested : .needsReview)
         }
     }
 
