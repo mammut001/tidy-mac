@@ -148,7 +148,8 @@ struct WorktreesView: View {
     }
 
     private func run() {
-        switch TerminalLauncher.runWorktreeCleanup(effective, includePushed: includePushed) {
+        switch TerminalLauncher.runWorktreeCleanup(effective, includePushed: includePushed,
+                                                    staging: model.terminalStaging) {
         case .ranInTerminal:
             note = String(localized: "已在「终端」中运行。命令结束后回到 Tidy Mac，会自动重新检查。")
             rescanOnActivate = true

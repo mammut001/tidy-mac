@@ -31,7 +31,9 @@ func makeTestOverview(home: URL, homeAccess: Bool, scanDownloads: @escaping @Mai
     let name = "TidyMacTests.overview.\(UUID().uuidString)"
     return CleanupOverviewModel(
         dev: dev,
-        simulators: simulators ? SimulatorsModel(access: access) : nil,
+        simulators: simulators ? SimulatorsModel(access: access, defaults: UserDefaults(suiteName: name + ".simulators")!,
+                                                 logStore: DevCleanupLog(url: temp.appendingPathComponent("simulators-log.json")),
+                                                 isSimulatorAppRunning: { false }) : nil,
         artifacts: artifacts ? ProjectArtifactsModel(access: access, mutator: FakeTrashMutator(trash: temp),
                                                     logStore: DevCleanupLog(url: temp.appendingPathComponent("artifacts-log.json"))) : nil,
         scanDownloads: scanDownloads,
