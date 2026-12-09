@@ -100,14 +100,15 @@ final class DevCleanupModel {
         let current = generation
         measureTask?.cancel()
         // 先出可以清理的项；只给建议、受保护的大目录随后在后台补算大小。
-        report = await Task.detached(priority: .userInitiated) {
+        // 用 .utility：扫描要读几十万个文件的元数据，不能和你手上的工作（编译等）抢磁盘。
+        report = await Task.detached(priority: .utility) {
             scanner.scan(.init(roots: roots, runningBundleIDs: running, now: Date()), sizeNotices: false)
         }.value
         measureNotices(generation: current)
     }
 
     private func measureNotices(generation current: Int) {
-        let notices = report.notices.filter { $0.size == nil }
+        let notices = report.notices.filter { $0.size == nil && $0.measuresSize }
         guard !notices.isEmpty else { return }
         isMeasuringNotices = true
         let session = beginAll()

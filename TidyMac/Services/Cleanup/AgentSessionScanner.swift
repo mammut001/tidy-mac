@@ -188,6 +188,20 @@ enum AgentSessionParser {
 
     // MARK: Codex
 
+    /// 压缩存档的 Codex 会话（规则 6）：系统没有 zstd 解压，读不出内容；开始时间从文件名里读
+    /// （「rollout-2026-06-30T02-56-16-<ID>.jsonl.zst」，本地时间）。
+    static func codexCompressed(fileName: String) -> AgentSessionStats {
+        var stats = AgentSessionStats()
+        stats.countsKnown = false
+        let stamp = fileName.dropFirst("rollout-".count).prefix(19)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd'T'HH-mm-ss"
+        stats.startedAt = formatter.date(from: String(stamp))
+        return stats
+    }
+
     static func codex(_ url: URL) -> AgentSessionStats {
         var stats = AgentSessionStats()
         JSONLineReader.forEachLine(url) { line in
@@ -282,7 +296,18 @@ struct AgentSessionScanner: Sendable {
         return found
     }
 
-    /// Codex：「.codex/sessions」和「.codex/archived_sessions」里的「rollout-*.jsonl」。
+    /// Codex 会话文件的两种后缀：明文，和压缩存档（规则 6）。
+    static let codexSuffixes = [".jsonl", ".jsonl.zst"]
+
+    /// 「rollout-….jsonl」「rollout-….jsonl.zst」→ 会话 ID（去掉后缀）。别的名字返回 nil。
+    static func codexSessionID(fileName name: String) -> String? {
+        guard name.hasPrefix("rollout-"),
+              let suffix = codexSuffixes.first(where: { name.hasSuffix($0) && name.count > $0.count + "rollout-".count })
+        else { return nil }
+        return String(name.dropLast(suffix.count))
+    }
+
+    /// Codex：「.codex/sessions」和「.codex/archived_sessions」里的「rollout-*.jsonl」和「rollout-*.jsonl.zst」。
     func findCodex(home: URL) -> [Found] {
         var found: [Found] = []
         for folder in [".codex/sessions", ".codex/archived_sessions"] {
@@ -292,17 +317,18 @@ struct AgentSessionScanner: Sendable {
                                                                   options: [.skipsHiddenFiles]) else { continue }
             for case let url as URL in enumerator {
                 let name = url.lastPathComponent
-                guard name.hasPrefix("rollout-"), name.hasSuffix(".jsonl"),
+                guard let id = Self.codexSessionID(fileName: name),
                       (try? FileInspection.fileType(at: url)) == .regular else { continue }
                 let root = home.standardizedFileURL.path + "/"
                 let path = url.standardizedFileURL.path
                 guard path.hasPrefix(root) else { continue }
                 let relative = String(path.dropFirst(root.count))
-                found.append(Found(agent: .codex, sessionID: String(name.dropLast(".jsonl".count)),
-                                   main: relative, extras: [], version: relative))
+                found.append(Found(agent: .codex, sessionID: id, main: relative, extras: [], version: relative))
             }
         }
-        return found
+        // 规则 6：同一个会话两种都有时只列明文的（ID 不能重复）。
+        let plain = Set(found.filter { !$0.main.hasSuffix(".zst") }.map(\.sessionID))
+        return found.filter { !$0.main.hasSuffix(".zst") || !plain.contains($0.sessionID) }
     }
 
     /// Grok：「.grok/sessions/<目录>/<会话 ID>/」，有 summary.json 的才算。
@@ -399,6 +425,8 @@ struct AgentSessionScanner: Sendable {
                 stats = hit.stats
             } else {
                 switch item.agent {
+                case .codex where item.main.hasSuffix(".zst"):
+                    stats = AgentSessionParser.codexCompressed(fileName: versionURL.lastPathComponent)
                 case .codex: stats = AgentSessionParser.codex(versionURL)
                 case .grok: stats = AgentSessionParser.grok(home.appendingPathComponent(item.main, isDirectory: true))
                 case .antigravity:
@@ -497,7 +525,7 @@ enum AgentSessionCleanupService {
             }
         case .codexRollouts:
             return (path.hasPrefix(".codex/sessions/") || path.hasPrefix(".codex/archived_sessions/"))
-                && parts.last == id + ".jsonl"
+                && AgentSessionScanner.codexSuffixes.contains { parts.last == id + $0 }
         case .grokFolders:
             return parts.count == 4 && parts[0] == ".grok" && parts[1] == "sessions" && parts[3] == id
         case let .antigravityDatabases(roots):

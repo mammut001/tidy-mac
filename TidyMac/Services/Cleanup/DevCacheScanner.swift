@@ -17,12 +17,12 @@ struct DevCacheScanner: Sendable {
     /// 扫描。`sizeNotices` 为 false 时，只给建议／受保护的位置先不算大小（交给 `measureNotices`）。
     /// 可清理项的大小并行计算。
     func scan(_ input: Input, sizeNotices: Bool = true, isCancelled: @Sendable () -> Bool = { false }) -> DevCleanupReport {
-        struct Work { let target: DevTarget; let url: URL; let relative: String }
+        struct Work { let target: DevTarget; let root: URL; let url: URL; let relative: String }
         var work: [Work] = []
         for target in input.catalog {
             guard let root = input.roots[target.root] else { continue }
             for url in locations(of: target, root: root) {
-                work.append(Work(target: target, url: url, relative: homeRelativePath(url, root: root, target: target)))
+                work.append(Work(target: target, root: root, url: url, relative: homeRelativePath(url, root: root, target: target)))
             }
         }
         // 并行算大小：都是读元数据，SSD 上并行能快好几倍。
@@ -33,9 +33,17 @@ struct DevCacheScanner: Sendable {
             let item = work[index]
             if case .cleanable = item.target.handling {
                 sizes.set(index, sizer(item.url))
-            } else if sizeNotices {
+            } else if sizeNotices, item.target.measuresSize {
                 sizes.set(index, sizer(item.url))
             }
+        }
+        // 设备支持文件：每个设备型号最新的那个不算建议项（规则 9）。
+        var newestForModel: Set<String> = []
+        for target in input.catalog where target.layout == .deviceSupport {
+            guard let root = input.roots[target.root] else { continue }
+            let base = root.appendingPathComponent(target.path, isDirectory: true)
+            guard Self.isRealDirectoryPath(base, under: root) else { continue }
+            newestForModel.formUnion(Self.newestDeviceSupportPerModel(in: base).map(\.standardizedFileURL.path))
         }
 
         var candidates: [DevCandidate] = []
@@ -49,7 +57,13 @@ struct DevCacheScanner: Sendable {
                 let modified = Self.latestModification(of: item.url)
                 let blocked = target.guardingApps(forItemNamed: item.url.lastPathComponent)
                     .first { input.runningBundleIDs.contains($0) }
-                let oldEnough = input.now.timeIntervalSince(modified) >= minimumAge
+                // 规则 12：工具自己的使用记录也算活动；写了记录文件却一个都找不到，就看不出来，不算建议项。
+                var lastActivity: Date? = modified
+                if !target.activityMarkers.isEmpty {
+                    lastActivity = Self.latestMarkerModification(target.activityMarkers, root: item.root).map { max($0, modified) }
+                }
+                let oldEnough = lastActivity.map { input.now.timeIntervalSince($0) >= minimumAge } ?? false
+                let keptForModel = newestForModel.contains(item.url.standardizedFileURL.path)
                 candidates.append(DevCandidate(
                     targetID: target.id,
                     root: target.root,
@@ -58,12 +72,14 @@ struct DevCacheScanner: Sendable {
                     size: size,
                     modifiedAt: modified,
                     blockedBy: blocked,
-                    isPreselected: preselect && blocked == nil && oldEnough
+                    isPreselected: preselect && blocked == nil && oldEnough && !keptForModel,
+                    label: Self.itemLabel(target: target, url: item.url)
                 ))
-            case let .advisory(command):
+            case .advisory:
                 notices.append(DevNotice(targetID: target.id, homeRelativePath: item.relative, owner: target.owner,
-                                          size: sizes.get(index), isProtected: false, command: command,
-                                          appBundleID: target.advisoryApp))
+                                          size: sizes.get(index), isProtected: false,
+                                          command: target.advisoryCommand(forItemNamed: item.url.lastPathComponent),
+                                          appBundleID: target.advisoryApp, measuresSize: target.measuresSize))
             case .protected:
                 notices.append(DevNotice(targetID: target.id, homeRelativePath: item.relative, owner: target.owner,
                                           size: sizes.get(index), isProtected: true, command: nil))
@@ -76,6 +92,7 @@ struct DevCacheScanner: Sendable {
     /// 补算建议／受保护位置的大小（并行）。返回 ID → 大小。
     func measureNotices(_ notices: [DevNotice], home: [DevRoot: URL], isCancelled: @Sendable () -> Bool = { false }) -> [String: Int64] {
         let urls: [(String, URL?)] = notices.map { notice in
+            guard notice.measuresSize else { return (notice.id, nil) }   // 规则 10
             let rootKey = DevRoot.allCases.first { notice.homeRelativePath == $0.homeRelativePath
                 || notice.homeRelativePath.hasPrefix($0.homeRelativePath + "/") }
             guard let rootKey, let root = home[rootKey] else { return (notice.id, nil) }
@@ -117,7 +134,40 @@ struct DevCacheScanner: Sendable {
             return Self.childDirectories(of: base).filter {
                 $0.lastPathComponent.hasSuffix(suffix) && $0.lastPathComponent.count > suffix.count
             }
+        case .eachChildExceptNewest:
+            return Self.allButNewest(Self.childDirectories(of: base))
+        case let .childrenMatching(pattern):
+            return Self.childDirectories(of: base).filter {
+                $0.lastPathComponent.range(of: pattern, options: .regularExpression) != nil
+            }
+        case .electronCaches:
+            // 规则 7：只认写明的缓存子目录；Partitions 下每个分区同样只认这几个。
+            let partitions = base.appendingPathComponent("Partitions", isDirectory: true)
+            let owners = [base] + (Self.isRealDirectoryPath(partitions, under: root) ? Self.childDirectories(of: partitions) : [])
+            return owners.flatMap { owner in
+                DevTarget.electronCacheSubpaths.map { owner.appendingPathComponent($0, isDirectory: true) }
+            }
+            .filter { Self.isRealDirectoryPath($0, under: root) }
         }
+    }
+
+    /// 比文件夹名更好认的名字：npx 的文件夹名是哈希，包名在它的 package.json 里。
+    static func itemLabel(target: DevTarget, url: URL) -> String? {
+        guard target.id == "npm.npx" else { return nil }
+        let file = url.appendingPathComponent("package.json")
+        guard (try? FileInspection.fileType(at: file)) == .regular,
+              let data = try? Data(contentsOf: file), data.count < 256 * 1024,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let dependencies = json["dependencies"] as? [String: Any], !dependencies.isEmpty
+        else { return nil }
+        return dependencies.keys.sorted().joined(separator: ", ")
+    }
+
+    /// 去掉最近改动的那个（同样新的都保留）。只有一个时什么都不剩（规则 8）。
+    static func allButNewest(_ children: [URL]) -> [URL] {
+        let dated = children.map { ($0, latestModification(of: $0)) }
+        guard let newest = dated.map(\.1).max() else { return [] }
+        return dated.filter { $0.1 < newest }.map(\.0)
     }
 
     private func homeRelativePath(_ url: URL, root: URL, target: DevTarget) -> String {
@@ -161,12 +211,30 @@ struct DevCacheScanner: Sendable {
         return name[match].split(separator: ".").compactMap { Int($0) }
     }
 
-    /// 除了最新版本之外的设备支持文件。认不出版本的一律保留（不确定就不动）。
+    /// 设备型号：名字里第一个空格前的部分（「iPhone18,2 26.6 (23G80)」→「iPhone18,2」）。
+    /// 老版本 Xcode 的文件夹没有型号（「17.4 (21E213)」），这些算作同一组「」。
+    static func deviceSupportModel(_ name: String) -> String {
+        let first = name.split(separator: " ", maxSplits: 1).first.map(String.init) ?? ""
+        return first.contains(where: \.isLetter) ? first : ""
+    }
+
+    /// 除了最新系统版本之外的设备支持文件（不分型号，规则 9）。认不出版本的一律保留（不确定就不动）。
     static func olderDeviceSupport(in url: URL) -> [URL] {
         let children = childDirectories(of: url)
         let versions = children.compactMap { child in deviceSupportVersion(child.lastPathComponent).map { (child, $0) } }
         guard let newest = versions.map(\.1).max(by: { $0.lexicographicallyPrecedes($1) }) else { return [] }
         return versions.filter { $0.1.lexicographicallyPrecedes(newest) }.map(\.0)
+    }
+
+    /// 每个设备型号最新版本的设备支持文件：这台设备下次连上调试还要用，不算建议项（规则 9）。
+    static func newestDeviceSupportPerModel(in url: URL) -> [URL] {
+        let versions = childDirectories(of: url).compactMap { child in
+            deviceSupportVersion(child.lastPathComponent).map { (url: child, version: $0, model: deviceSupportModel(child.lastPathComponent)) }
+        }
+        return Dictionary(grouping: versions, by: \.model).values.flatMap { group -> [URL] in
+            guard let newest = group.map(\.version).max(by: { $0.lexicographicallyPrecedes($1) }) else { return [] }
+            return group.filter { $0.version == newest }.map(\.url)
+        }
     }
 
     // MARK: 时间与大小
@@ -182,6 +250,16 @@ struct DevCacheScanner: Sendable {
             }
         }
         return latest
+    }
+
+    /// 工具使用记录文件里最新的修改时间；一个都不存在时为 nil（规则 12）。
+    /// 只认真正的文件（不跟随符号链接，规则 5 的精神）。
+    static func latestMarkerModification(_ markers: [String], root: URL) -> Date? {
+        markers.compactMap { marker -> Date? in
+            let attributes = try? FileManager.default.attributesOfItem(atPath: root.appendingPathComponent(marker).path)
+            guard attributes?[.type] as? FileAttributeType == .typeRegular else { return nil }
+            return attributes?[.modificationDate] as? Date
+        }.max()
     }
 
     /// 实际占用的磁盘空间（不跟随符号链接）。

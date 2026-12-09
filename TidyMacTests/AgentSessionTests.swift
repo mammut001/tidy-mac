@@ -183,6 +183,58 @@ struct AgentSessionTests {
     }
 }
 
+extension AgentSessionTests {
+    /// 压缩存档的 Codex 会话（规则 6）：列出、读不出内容、只能移到废纸篓、默认不勾选。
+    @Test("Codex 的 .jsonl.zst：照样列出（读不出内容，写明已压缩），允许移到废纸篓；别的 .zst 不算")
+    func codexCompressedSessions() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let name = "rollout-2026-06-30T02-56-16-019f1750-7277-7f50-8187-804ff9c04f25"
+        let zst = ".codex/sessions/2026/06/30/\(name).jsonl.zst"
+        let archived = ".codex/archived_sessions/rollout-2026-07-03T22-22-57-019f2aef.jsonl.zst"
+        for path in [zst, archived, ".codex/sessions/other.zst", ".codex/archived_sessions/rollout-.jsonl.zst"] {
+            let url = home.root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data([0x28, 0xB5, 0x2F, 0xFD, 1, 2, 3]).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-40 * 86_400)], ofItemAtPath: url.path)
+        }
+        // 同一个会话两种都有：只列明文的。
+        let both = "rollout-2026-08-01T00-00-00-dup"
+        let url = home.root.appendingPathComponent(".codex/sessions/\(both).jsonl")
+        try Self.codexLines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-40 * 86_400)], ofItemAtPath: url.path)
+        try Data([1]).write(to: home.root.appendingPathComponent(".codex/sessions/\(both).jsonl.zst"))
+
+        let report = AgentSessionScanner().scan(home: home.root, now: Date(), running: [])
+        #expect(Set(report.sessions.map(\.sessionID)) == [name, "rollout-2026-07-03T22-22-57-019f2aef", both])
+        #expect(Set(report.sessions.map(\.id)).count == report.sessions.count, "ID 不能重复")
+        let session = try #require(report.sessions.first { $0.sessionID == name })
+        #expect(session.isCompressed)
+        #expect(!session.stats.countsKnown)
+        #expect(session.size > 0)
+        #expect(!session.isActive)
+        let started = try #require(session.stats.startedAt)
+        let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: started)
+        #expect([parts.year, parts.month, parts.day, parts.hour, parts.minute] == [2026, 6, 30, 2, 56])
+        #expect(AgentSessionsView.counts(session) == String(localized: "已压缩，看不到内容"))
+        #expect(report.sessions.first { $0.sessionID == both }?.isCompressed == false)
+
+        // 允许的路径：只有这个会话自己的 .jsonl／.jsonl.zst。
+        #expect(AgentSessionCleanupService.isAllowedPath(zst, for: session))
+        #expect(!AgentSessionCleanupService.isAllowedPath(".codex/sessions/other.zst", for: session))
+        #expect(!AgentSessionCleanupService.isAllowedPath(".codex/config.toml", for: session))
+        #expect(!AgentSessionCleanupService.isAllowedPath(".codex/sessions/2026/06/30/\(name).zst", for: session))
+
+        // 只移到废纸篓（FileSystemMutating.moveToTrash），记录里有废纸篓位置。
+        let mutator = FakeTrashMutator(trash: trash.root)
+        let result = AgentSessionCleanupService.trash([session], home: home.root, running: [], mutator: mutator)
+        #expect(result.moved.map(\.sessionID) == [name])
+        #expect(result.moved.first?.trashPaths.count == 1)
+        #expect(!home.exists(zst))
+        #expect(home.exists(archived))
+    }
+}
+
 @MainActor
 @Suite("AI 会话：界面状态")
 struct AgentSessionsModelTests {

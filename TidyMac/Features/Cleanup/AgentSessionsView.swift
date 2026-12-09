@@ -211,7 +211,7 @@ struct AgentSessionsView: View {
                         .foregroundStyle(session.isActive ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Text(Self.counts(session.stats))
+                    Text(Self.counts(session))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -241,7 +241,11 @@ struct AgentSessionsView: View {
 
     private func detail(_ session: AgentSession) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            if session.stats.firstPrompts.isEmpty {
+            if session.isCompressed {
+                Text("Codex 把这个会话压缩存档了（.jsonl.zst），Tidy Mac 读不出里面聊了什么。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if session.stats.firstPrompts.isEmpty {
                 Text("这个会话里没有你的提问。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -319,7 +323,9 @@ struct AgentSessionsView: View {
         return String(localized: "\(session.agent.displayName) · 最后使用 \(when)")
     }
 
-    static func counts(_ stats: AgentSessionStats) -> String {
+    static func counts(_ session: AgentSession) -> String {
+        if session.isCompressed { return String(localized: "已压缩，看不到内容") }
+        let stats = session.stats
         guard stats.countsKnown else { return String(localized: "存在数据库里，读不出提问和用量") }
         let tokens = stats.tokens.formatted(.number.notation(.compactName))
         return String(localized: "提问 \(stats.prompts) · 回复 \(stats.replies) · \(tokens) tokens")
