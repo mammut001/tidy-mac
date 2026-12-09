@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// 「项目构建产物」的状态：读和删都在个人文件夹的授权里做。
+/// 「项目构建产物」的状态：读和删都在个人文件夹的授权里做，都在低优先级（.utility）里跑，免得拖住正在编译的电脑。
 @MainActor
 @Observable
 final class ProjectArtifactsModel {
@@ -9,7 +9,10 @@ final class ProjectArtifactsModel {
     private(set) var scannedAt: Date = .distantPast
     private(set) var isScanning = false
     private(set) var isCleaning = false
-    private(set) var lastResult: (removed: Int, freed: Int64, skipped: Int, permanently: Bool)?
+    /// 上次删除：删了几项、腾出多少、跳过几项、是不是直接删除、有几项删到一半没删干净。
+    private(set) var lastResult: (removed: Int, freed: Int64, skipped: Int, permanently: Bool, incomplete: Int)?
+    /// 上次精简：哪个文件夹、结果如何。
+    private(set) var lastTrim: (path: String, outcome: ProjectArtifactTrimOutcome)?
     /// 动过哪些构建产物、去了哪里（直接删除的不可恢复）。
     private(set) var log: [DevCleanupLogEntry] = []
 
@@ -31,13 +34,19 @@ final class ProjectArtifactsModel {
     var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
     var preselectedIDs: Set<String> { Set(items.filter(\.isPreselected).map(\.id)) }
     var preselectedSize: Int64 { items.filter(\.isPreselected).reduce(0) { $0 + $1.size } }
+    /// 现在能勾选整个删掉的。
+    var selectableSize: Int64 { items.filter(\.isSelectable).reduce(0) { $0 + $1.size } }
+    /// 没在编译的 Rust target「精简」能腾出的（保留当前构建）。和 `selectableSize` 有重叠：同一个 target 要么精简、要么整个删。
+    var trimmableSize: Int64 { items.filter(\.canTrim).reduce(0) { $0 + $1.trimmableSize } }
+    /// 暂时动不了的：正在编译的 Rust target，三天内构建过的其他产物。
+    var blockedSize: Int64 { items.filter { !$0.isSelectable }.reduce(0) { $0 + $1.size } }
 
     func scan() async {
         guard !isScanning, !isCleaning, let home = access.beginHome() else { return }
         isScanning = true
         defer { isScanning = false }
         let scanner = scanner
-        items = await Task.detached(priority: .userInitiated) { scanner.scan(home: home.url, now: Date()) }.value
+        items = await Task.detached(priority: .utility) { scanner.scan(home: home.url, now: Date()) }.value
         home.end()
         scannedAt = Date()
     }
@@ -45,20 +54,44 @@ final class ProjectArtifactsModel {
     func remove(ids: Set<String>, permanently: Bool = false) async {
         guard !ids.isEmpty, !isCleaning, !isScanning, let home = access.beginHome() else { return }
         isCleaning = true
-        let selected = items.filter { ids.contains($0.id) && !$0.isRecent }
+        let selected = items.filter { ids.contains($0.id) && $0.isSelectable }
         let scanner = scanner
         let mutator = mutator
-        let result = await Task.detached(priority: .userInitiated) {
+        let result = await Task.detached(priority: .utility) {
             scanner.remove(selected, home: home.url, now: Date(), mutator: mutator, permanently: permanently)
         }.value
         home.end()
         let now = Date()
         logStore.append(result.removed.map { removal in
             DevCleanupLogEntry(id: UUID(), at: now, homeRelativePath: Self.logPath(removal.item.path, home: home.url),
-                               size: removal.item.size, trashPath: removal.trashPath)
+                               size: removal.freed, trashPath: removal.trashPath)
         })
         log = logStore.load()
-        lastResult = (result.removed.count, result.removed.reduce(0) { $0 + $1.item.size }, result.skipped, permanently)
+        lastResult = (result.removed.count, result.removed.reduce(0) { $0 + $1.freed }, result.skipped, permanently,
+                      result.removed.filter { !$0.isComplete }.count)
+        lastTrim = nil
+        isCleaning = false
+        await scan()
+    }
+
+    /// 精简一个 Rust target（保留当前构建）。直接删除，记进清理记录（标成「精简」，记实际腾出的大小）。
+    func trim(id: String) async {
+        guard !isCleaning, !isScanning, let item = items.first(where: { $0.id == id && $0.canTrim }),
+              let home = access.beginHome() else { return }
+        isCleaning = true
+        let scanner = scanner
+        let outcome = await Task.detached(priority: .utility) {
+            scanner.trim(item, home: home.url, now: Date())
+        }.value
+        home.end()
+        if case let .trimmed(freed, _) = outcome, freed > 0 {
+            logStore.append([DevCleanupLogEntry(id: UUID(), at: Date(),
+                                                homeRelativePath: Self.logPath(item.path, home: home.url),
+                                                size: freed, trashPath: "", trimmed: true)])
+            log = logStore.load()
+        }
+        lastTrim = (item.path, outcome)
+        lastResult = nil
         isCleaning = false
         await scan()
     }

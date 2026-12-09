@@ -1,21 +1,24 @@
 import AppKit
 import SwiftUI
 
-/// 清理里的「项目构建产物」：git 项目里的 target、node_modules、.next、.build、.venv。直接删除，下次构建会重新生成。
+/// 清理里的「项目构建产物」：git 项目里的 target、node_modules、.next、.build、.venv 和 Xcode 构建数据。
+/// 下次构建会重新生成。Rust 的 target 还可以只「精简」：删掉三天里没有任何构建用到的部分，保留最近用过的构建。
 struct ProjectArtifactsView: View {
     @Environment(CleanupOverviewModel.self) private var overview
     @State private var chosen: Set<String>?
     @State private var confirming = false
+    @State private var trimming: ProjectArtifact?
 
     private var model: ProjectArtifactsModel? { overview.artifacts }
     private var items: [ProjectArtifact] { model?.items ?? [] }
-    private var selectable: Set<String> { Set(items.filter { !$0.isRecent }.map(\.id)) }
+    private var selectable: Set<String> { Set(items.filter(\.isSelectable).map(\.id)) }
     /// 默认零选中：规则只给建议，删什么由你勾。点「全选建议项」才按规则勾上。
     private var selection: Set<String> {
         get { (chosen ?? []).intersection(selectable) }
         nonmutating set { chosen = newValue }
     }
-    private var selectedSize: Int64 { items.filter { selection.contains($0.id) }.reduce(0) { $0 + $1.size } }
+    private var selectedItems: [ProjectArtifact] { items.filter { selection.contains($0.id) } }
+    private var selectedSize: Int64 { selectedItems.reduce(0) { $0 + $1.size } }
     private var busy: Bool { (model?.isScanning ?? false) || (model?.isCleaning ?? false) }
 
     var body: some View {
@@ -27,22 +30,23 @@ struct ProjectArtifactsView: View {
                     ScanningPlaceholder(text: String(localized: "正在项目里找构建产物…"))
                 } else {
                     ContentUnavailableView(String(localized: "没有找到构建产物"), systemImage: "checkmark.seal",
-                                           description: Text("会在个人文件夹的 git 项目和工作树里找 target、node_modules、.next、.build、.venv。"))
+                                           description: Text("会在个人文件夹的 git 项目和工作树里找 target、node_modules、.next、.build、.venv 和 Xcode 构建数据。"))
                         .frame(maxHeight: .infinity)
                 }
             } else {
                 List {
                     if let result = model?.lastResult {
-                        Label(result.permanently
-                              ? String(localized: "已删除 \(result.removed) 项，腾出了 \(FileInspection.formatBytes(result.freed))。")
-                              : String(localized: "已把 \(result.removed) 项（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。"),
-                              systemImage: "checkmark.circle")
+                        Label(Self.resultText(result), systemImage: result.incomplete > 0 ? "exclamationmark.triangle" : "checkmark.circle")
+                            .font(.callout).foregroundStyle(.tint)
+                    }
+                    if let trim = model?.lastTrim {
+                        Label(Self.trimText(trim.path, trim.outcome), systemImage: Self.trimSymbol(trim.outcome))
                             .font(.callout).foregroundStyle(.tint)
                     }
                     Section {
                         ForEach(items) { row($0) }
                     } header: {
-                        Text("都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时会重新生成。两周没构建过的是建议项；三天内构建过的可能正在用，不能选。指向别处的链接不会列出。")
+                        Text("都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时会重新生成。两周没构建过的是建议项；三天内构建过的可能正在用，不能选。Rust 的 target 例外：只要 cargo 没在编译就能选，也可以只「精简」，保留当前构建。指向别处的链接不会列出。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -53,7 +57,7 @@ struct ProjectArtifactsView: View {
                                 CleanupLogRow(entry: entry)
                             }
                         } header: {
-                            Text("最近清理的构建产物（移到废纸篓的可以在废纸篓里「放回原处」；直接删除的不能恢复）")
+                            Text("最近清理的构建产物（移到废纸篓的可以在废纸篓里「放回原处」；直接删除和精简的不能恢复）")
                                 .font(.callout.weight(.semibold))
                         }
                     }
@@ -98,7 +102,18 @@ struct ProjectArtifactsView: View {
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
-            Text("都是依赖和编译输出，下次构建或安装依赖时会重新生成，动之前会再核对一遍：还是真的文件夹、旁边还有项目文件、三天内没有构建过。直接删除会马上腾出空间，不能恢复；移到废纸篓的话，清空废纸篓之前可以「放回原处」。")
+            Text(verbatim: Self.removeMessage(selectedItems))
+        }
+        .confirmationDialog(trimming.map { String(localized: "精简 \($0.projectName) 的 \($0.relativePath)？") } ?? "",
+                            isPresented: Binding(get: { trimming != nil }, set: { if !$0 { trimming = nil } }),
+                            titleVisibility: .visible, presenting: trimming) { item in
+            Button(String(localized: "精简，直接删除约 \(FileInspection.formatBytes(item.trimmableSize))"), role: .destructive) {
+                let id = item.id
+                Task { await model?.trim(id: id) }
+            }
+            Button(String(localized: "取消"), role: .cancel) {}
+        } message: { item in
+            Text("只删三天里没有任何构建用到的编译中间文件，大约 \(FileInspection.formatBytes(item.trimmableSize))。三天里用过的构建，连同 cargo 记下的它依赖的每一个 crate，都保留，下次编译照常增量进行。三天没用过的构建配置（比如很久没跑的 cargo test、别的 feature 组合）会被删掉，下次用它时要重新编译；有些 crate 的增量缓存也会删掉，它们下次改动后编译慢一些。这些是编译器输出，几十万个文件移到废纸篓腾不出空间，所以直接删除，不能恢复。精简期间会占住 cargo 的锁，这时启动的 cargo 会等它做完。")
         }
     }
 
@@ -114,7 +129,7 @@ struct ProjectArtifactsView: View {
             )) { EmptyView() }
             .toggleStyle(.checkbox)
             .labelsHidden()
-            .disabled(item.isRecent)
+            .disabled(!item.isSelectable)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(verbatim: item.projectName).font(.callout.weight(.medium))
@@ -125,9 +140,18 @@ struct ProjectArtifactsView: View {
                 }
                 Text(Self.detail(item))
                     .font(.caption)
-                    .foregroundStyle(item.isRecent ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                    .lineLimit(1)
+                    .foregroundStyle(Self.isWarning(item) ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .lineLimit(2)
                     .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
+                if item.kind == .rustTarget, item.trimmableSize > 0 {
+                    Button(String(localized: "精简（保留当前构建）· 可腾出 \(FileInspection.formatBytes(item.trimmableSize))")) {
+                        trimming = item
+                    }
+                    .controlSize(.small)
+                    .disabled(busy || !item.canTrim)
+                    .help(String(localized: "只删三天里没有任何构建用到的编译中间文件；三天里用过的构建和它依赖的 crate 都保留"))
+                }
             }
             Spacer(minLength: 8)
             Text(FileInspection.formatBytes(item.size))
@@ -140,7 +164,7 @@ struct ProjectArtifactsView: View {
             .help(String(localized: "在 Finder 中显示"))
         }
         .padding(.vertical, 3)
-        .opacity(item.isRecent ? 0.6 : 1)
+        .opacity(item.isSelectable ? 1 : 0.6)
     }
 
     static func kindName(_ kind: ProjectArtifact.Kind) -> String {
@@ -150,13 +174,62 @@ struct ProjectArtifactsView: View {
         case .nextBuild: String(localized: "Next.js 构建")
         case .swiftBuild: String(localized: "SwiftPM 构建")
         case .pythonVenv: String(localized: "Python 虚拟环境")
+        case .xcodeDerivedData: String(localized: "Xcode 构建数据")
         }
+    }
+
+    /// 橙色：不能选的，以及两周内构建过、整个删掉要全量重编的 Rust target。
+    static func isWarning(_ item: ProjectArtifact) -> Bool {
+        !item.isSelectable || (item.kind == .rustTarget && !item.isPreselected)
     }
 
     static func detail(_ item: ProjectArtifact) -> String {
         let kind = kindName(item.kind)
-        if item.isRecent { return String(localized: "\(kind) · 三天内构建过，可能正在用") }
+        if item.isBuilding { return String(localized: "\(kind) · 正在编译，编完才能删或精简") }
+        if !item.isSelectable { return String(localized: "\(kind) · 三天内构建过，可能正在用") }
         let when = item.lastBuilt.formatted(.relative(presentation: .named))
+        if item.kind == .rustTarget, !item.isPreselected {
+            return String(localized: "\(kind) · 上次构建 \(when) · 整个删掉下次要全量重编，磁盘读写很重，别和别的编译同时进行")
+        }
         return String(localized: "\(kind) · 上次构建 \(when) · \(ProjectArtifact.tildePath(item.project))")
+    }
+
+    static func resultText(_ result: (removed: Int, freed: Int64, skipped: Int, permanently: Bool, incomplete: Int)) -> String {
+        let main = result.permanently
+            ? String(localized: "已删除 \(result.removed) 项，腾出了 \(FileInspection.formatBytes(result.freed))。")
+            : String(localized: "已把 \(result.removed) 项（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。")
+        guard result.incomplete > 0 else { return main }
+        return main + String(localized: "其中 \(result.incomplete) 项没删干净，按实际删掉的算。")
+    }
+
+    static func trimText(_ path: String, _ outcome: ProjectArtifactTrimOutcome) -> String {
+        let name = ProjectArtifact.tildePath(path)
+        switch outcome {
+        case let .trimmed(freed, true):
+            return String(localized: "已精简 \(name)，腾出了 \(FileInspection.formatBytes(freed))，当前构建还在。")
+        case let .trimmed(freed, false):
+            return String(localized: "精简 \(name) 时有一部分没删掉，实际腾出了 \(FileInspection.formatBytes(freed))。")
+        case .building:
+            return String(localized: "没有精简 \(name)：cargo 正在编译，编完再试。")
+        case .unavailable:
+            return String(localized: "没有精简 \(name)：文件夹已经变了，重新检查一下。")
+        }
+    }
+
+    static func trimSymbol(_ outcome: ProjectArtifactTrimOutcome) -> String {
+        if case .trimmed(_, true) = outcome { return "checkmark.circle" }
+        return "exclamationmark.triangle"
+    }
+
+    /// 删除确认里的说明：会再核对什么、能不能恢复；选了 Rust target 或 Xcode 构建数据时多说一句代价。
+    static func removeMessage(_ selected: [ProjectArtifact]) -> String {
+        var parts = [String(localized: "都是依赖和编译输出，下次构建或安装依赖时会重新生成。动之前会再核对一遍：还是真的文件夹、还认得出是构建产物；Rust 的 target 不能正在编译，其他的三天内没有构建过。直接删除会马上腾出空间，不能恢复；移到废纸篓的话，清空废纸篓之前可以「放回原处」，但清空之前腾不出空间。")]
+        if selected.contains(where: { $0.kind == .rustTarget }) {
+            parts.append(String(localized: "选中的 Rust target 整个删掉后，下次 cargo build 要全量重编，磁盘读写很重，别和别的编译同时进行；想保留当前构建，用那一行的「精简」。"))
+        }
+        if selected.contains(where: { $0.kind == .xcodeDerivedData }) {
+            parts.append(String(localized: "Xcode 构建数据里编好的 App 也会一起删，下次 xcodebuild 会重新编。"))
+        }
+        return parts.joined(separator: "\n\n")
     }
 }

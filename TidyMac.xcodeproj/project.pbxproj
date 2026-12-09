@@ -128,6 +128,7 @@
 		E88E2E14D29EC3C3EB96445A /* WorktreesAndTempViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6705481F1FE645E0C8DA8D57 /* WorktreesAndTempViews.swift */; };
 		EB68A9F43FC78C285DA7C940 /* MenuBarActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = C197464DB31344FD45321880 /* MenuBarActivity.swift */; };
 		EB95176861CE33EFF971CE27 /* CleanupScannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E069AF60B7758C929757514F /* CleanupScannerTests.swift */; };
+		ED8A18CBBBE18287409DCAF7 /* CargoTargetSweep.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B9D432299FC97895B0594CA /* CargoTargetSweep.swift */; };
 		F1F91E4F05F03F42205A24C4 /* Suggestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F00A5E87FE3600E029F5A96 /* Suggestions.swift */; };
 		F40D204F2D3C56FA8F76F0CF /* AgentSessionsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C143A56AB718C76EEE74ABC /* AgentSessionsModel.swift */; };
 		F52A0A3DCF75CA5EB9A01A04 /* RestoreService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E52717DB13651EB576BBF20 /* RestoreService.swift */; };
@@ -181,6 +182,7 @@
 		3519015777093DEAB196C22E /* InterfaceLanguage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceLanguage.swift; sourceTree = "<group>"; };
 		388939E035752942872E5882 /* SpaceAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceAnalyzer.swift; sourceTree = "<group>"; };
 		3991F978106BB2B722850549 /* WhereaboutsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhereaboutsTests.swift; sourceTree = "<group>"; };
+		3B9D432299FC97895B0594CA /* CargoTargetSweep.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CargoTargetSweep.swift; sourceTree = "<group>"; };
 		3C05A621C6A084655FEA3931 /* Operations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Operations.swift; sourceTree = "<group>"; };
 		3EE416ECE29C6E8D2FBEF7A8 /* TidyMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TidyMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		40C9E6C68C1E767A79BB7B9E /* RuleBasedSuggester.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuleBasedSuggester.swift; sourceTree = "<group>"; };
@@ -500,6 +502,7 @@
 			isa = PBXGroup;
 			children = (
 				BD879E2A4E7149C8B1BCE320 /* AgentSessionScanner.swift */,
+				3B9D432299FC97895B0594CA /* CargoTargetSweep.swift */,
 				D0F3AC1DB1ED216676E26410 /* CleanupScanner.swift */,
 				F619DB7F9351114E45DEA51B /* CleanupService.swift */,
 				195F836366F0CD14BA4CE796 /* DevCacheScanner.swift */,
@@ -760,6 +763,7 @@
 				5AD100C46782562CFC179EDD /* AutoSortPreview.swift in Sources */,
 				8155365F5B60C03B4AC19E3E /* AutoSorter.swift in Sources */,
 				B3650AA0344FEEF10EA4FD82 /* BookmarkDirectoryAccess.swift in Sources */,
+				ED8A18CBBBE18287409DCAF7 /* CargoTargetSweep.swift in Sources */,
 				4232A364F96ED19F088C9D61 /* ClassificationCoordinator.swift in Sources */,
 				FB7999DF0C74CFE6444EACB0 /* ClassificationValidator.swift in Sources */,
 				1E84BD0ED050B6C9CF78BEEC /* ClassifierStatus.swift in Sources */,
