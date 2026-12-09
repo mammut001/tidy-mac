@@ -18,6 +18,8 @@ final class WorktreesModel {
     }
 
     var hasAccess: Bool { access.hasHomeAccess }
+    /// 交给终端的脚本写在哪里（个人文件夹授权下，见 TerminalLauncher）。
+    var terminalStaging: TerminalScriptStaging { TerminalScriptStaging(access: access) }
     var totalSize: Int64 { worktrees.reduce(0) { $0 + $1.size } }
 
     func scan() async {

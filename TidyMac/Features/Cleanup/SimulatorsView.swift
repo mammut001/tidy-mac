@@ -20,6 +20,7 @@ struct SimulatorsView: View {
     }
 
     private var model: SimulatorsModel? { overview.simulators }
+    private var staging: TerminalScriptStaging { model?.terminalStaging ?? .unavailable }
     private var devices: [SimulatorDevice] { model?.devices ?? [] }
     private var clones: SimulatorTestClones { model?.testClones ?? .empty }
     private var kept: Set<String> { model?.kept ?? [] }
@@ -343,7 +344,7 @@ struct SimulatorsView: View {
         case let .delete(ids, clones, _):
             Button(String(localized: "在终端中运行"), role: .destructive) {
                 let chosen = devices.filter { ids.contains($0.id) }
-                report(TerminalLauncher.runSimulatorCleanup(chosen, includeTestClones: clones))
+                report(TerminalLauncher.runSimulatorCleanup(chosen, includeTestClones: clones, staging: staging))
             }
         case let .clearCaches(ids, _):
             Button(String(localized: "直接删除缓存和日志"), role: .destructive) {
@@ -352,11 +353,11 @@ struct SimulatorsView: View {
             }
         case let .erase(ids):
             Button(String(localized: "在终端中抹掉"), role: .destructive) {
-                report(TerminalLauncher.runSimulatorErase(devices.filter { ids.contains($0.id) }))
+                report(TerminalLauncher.runSimulatorErase(devices.filter { ids.contains($0.id) }, staging: staging))
             }
         case .runtimes:
             Button(String(localized: "在终端中检查")) {
-                report(TerminalLauncher.runSimulatorRuntimeCheck(), rescan: false)
+                report(TerminalLauncher.runSimulatorRuntimeCheck(staging: staging), rescan: false)
             }
         }
         Button(String(localized: "取消"), role: .cancel) {}

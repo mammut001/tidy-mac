@@ -13,7 +13,7 @@ struct SimulatorCleanupTests {
 
     /// 在假的个人文件夹里放一台设备：data/blob 是「系统资源」，其余按参数放。
     @discardableResult
-    private func device(_ home: URL, _ base: String, _ udid: String, name: String?, state: Int = 1,
+    private func device(_ home: URL, _ base: String, _ udid: String, name: String?, state: Int? = 1,
                         daysAgo: Double? = nil, bytes: Int = 4_000, deviceType: String = Self.iPhone,
                         runtime: String = Self.iOS27, isDeleted: Bool = false,
                         caches: Int = 0, diagnostics: Int = 0, containers: Int = 0) throws -> URL {
@@ -28,8 +28,9 @@ struct SimulatorCleanupTests {
             try Data(count: size).write(to: dir.appendingPathComponent("blob"))
         }
         guard let name else { return folder }
-        var info: [String: Any] = ["name": name, "runtime": runtime, "deviceType": deviceType, "state": state,
+        var info: [String: Any] = ["name": name, "runtime": runtime, "deviceType": deviceType,
                                    "UDID": udid, "isDeleted": isDeleted]
+        if let state { info["state"] = state }
         if let daysAgo { info["lastUsedAt"] = Self.now.addingTimeInterval(-daysAgo * 86_400) }
         let data = try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)
         try data.write(to: folder.appendingPathComponent("device.plist"))
@@ -69,6 +70,23 @@ struct SimulatorCleanupTests {
         #expect(byID[Self.ids[3]]?.isDeleted == true)
         #expect(byID[Self.ids[3]]?.isRemnant == true)
         #expect(SimulatorsView.title(try #require(byID[Self.ids[3]])) == "已删除设备的残留")
+    }
+
+    @Test("只有 state == 1（Shutdown）才算关着：正在创建、启动、关机、读不出状态的都当开着（规则 1）")
+    func onlyShutdownCountsAsOff() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let base = SimulatorScanner.devicesPath
+        // 0 创建中、1 关着、2 启动中、3 开着、4 关机中、没有 state、state 是乱的。
+        let states: [Int?] = [0, 1, 2, 3, 4, nil, 99]
+        for (index, state) in states.enumerated() {
+            try device(home.root, base, Self.ids[index], name: "D\(index)", state: state, daysAgo: 1)
+        }
+        let found = SimulatorScanner().scan(home: home.root)
+        let byID = Dictionary(uniqueKeysWithValues: found.map { ($0.udid, $0) })
+        #expect(found.count == states.count)
+        for (index, state) in states.enumerated() {
+            #expect(byID[Self.ids[index]]?.isBooted == (state != 1), "state \(String(describing: state))")
+        }
     }
 
     @Test("建议项不看年龄：只有残留和重复的设备；开着的、标了保留的永远不建议（规则 3）")
@@ -166,7 +184,8 @@ struct SimulatorCleanupTests {
         #expect(clones.count == 2)
         #expect(clones.size > 0)
         #expect(!clones.anyBooted)
-        try device(home.root, base, Self.ids[2], name: "Clone 3", state: 3, daysAgo: 0)
+        // 正在启动的副本也算（测试刚开始跑）。
+        try device(home.root, base, Self.ids[2], name: "Clone 3", state: 2, daysAgo: 0)
         clones = SimulatorScanner().testClones(home: home.root)
         #expect(clones.anyBooted)
     }
@@ -220,6 +239,28 @@ struct SimulatorCleanupTests {
         #expect(FileManager.default.fileExists(atPath: gone.appendingPathComponent(blob).path))
     }
 
+    @Test("清缓存和日志：正在启动（xcodebuild test 在后台开机，不开「模拟器」App）、正在关机、正在创建、读不出状态的设备也不删")
+    func neverClearsBootingOrShuttingDown() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let base = SimulatorScanner.devicesPath
+        let blob = "data/Library/Caches/com.apple.coresymbolicationd/blob"
+        let busy: [(Int?, URL)] = try [(2, 0), (4, 1), (0, 2), (nil, 3)].map { state, index in
+            (state, try device(home.root, base, Self.ids[index], name: "Busy \(index)", state: state, daysAgo: 0,
+                               caches: 10_000, diagnostics: 10_000))
+        }
+        let idle = try device(home.root, base, Self.ids[4], name: "Idle", daysAgo: 1, caches: 10_000)
+        let result = SimulatorCacheCleaner.clear(Array(Self.ids[0...4]), home: home.root, isSimulatorAppRunning: { false },
+                                                 mutator: POSIXFileSystemMutator())
+        #expect(result.skipped.map(\.udid) == Array(Self.ids[0...3]))
+        #expect(result.skipped.allSatisfy { $0.reason == .booted })
+        for (state, folder) in busy {
+            #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent(blob).path), "state \(String(describing: state))")
+            #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("data/var/db/diagnostics/Persist/blob").path))
+        }
+        #expect(result.cleanedDevices == 1)
+        #expect(!FileManager.default.fileExists(atPath: idle.appendingPathComponent(blob).path))
+    }
+
     @Test("清缓存和日志：扫描后才开机的设备也不删（删之前重新读 device.plist）")
     @MainActor
     func rechecksStateRightBeforeDeleting() async throws {
@@ -233,8 +274,8 @@ struct SimulatorCleanupTests {
                                           isSimulatorAppRunning: { false })
         await model.scan()
         #expect(model.devices.first?.isBooted == false)
-        // 扫描之后设备开机了。
-        try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", state: 3, daysAgo: 0)
+        // 扫描之后设备开始启动了（还没到 Booted）。
+        try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", state: 2, daysAgo: 0)
         await model.clearCaches(udids: [Self.ids[0]])
         #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("data/Library/Caches/com.apple.coresymbolicationd/blob").path))
         #expect(model.log.isEmpty)
@@ -338,8 +379,8 @@ struct SimulatorCleanupTests {
         // 假的 xcrun：ids[1] 正开着；测试副本里有一个开着。
         let (bin, log) = try fakeXcrun(in: dir.root, cases: """
           "simctl help") exit 0 ;;
-          "simctl list devices") echo "    Old (\(Self.ids[0])) (Shutdown)"; echo "    Busy (\(Self.ids[1])) (Booted)" ;;
-          "simctl --set testing list devices") echo "    Clone (\(Self.ids[5])) (Booted)" ;;
+          "simctl list devices") echo "    Old (\(Self.ids[0])) (Shutdown)"; echo "    Busy (\(Self.ids[1])) (Booted)"; echo "    Starting (\(Self.ids[4])) (Booting)" ;;
+          "simctl --set testing list devices") echo "-- iOS 27.0 --"; echo "    Clone 1 (\(Self.ids[3])) (Shutdown)"; echo "    Clone 2 (\(Self.ids[5])) (Shutting Down)" ;;
           simctl\\ delete\\ *) exit 0 ;;
         """)
         let base = SimulatorScanner.devicesPath
@@ -355,6 +396,7 @@ struct SimulatorCleanupTests {
             SimulatorDevice(udid: Self.ids[2], name: "", runtime: "", lastUsedAt: nil, isBooted: false, isOrphan: true, size: 1),
             SimulatorDevice(udid: Self.ids[3], name: "Known booted", runtime: "", lastUsedAt: nil, isBooted: true, isOrphan: false, size: 1),
             SimulatorDevice(udid: "bad; rm -rf ~", name: "Evil", runtime: "", lastUsedAt: nil, isBooted: false, isOrphan: false, size: 1),
+            SimulatorDevice(udid: Self.ids[4], name: "Starting", runtime: "iOS 27.0", lastUsedAt: nil, isBooted: false, isOrphan: false, size: 1),
             SimulatorDevice(udid: Self.ids[6], name: "Ghost", runtime: "", lastUsedAt: nil, isBooted: false, isOrphan: false, isDeleted: true, size: 1),
             SimulatorDevice(udid: Self.ids[7], name: "Alive", runtime: "", lastUsedAt: nil, isBooted: false, isOrphan: false, isDeleted: true, size: 1),
         ]
@@ -370,6 +412,7 @@ struct SimulatorCleanupTests {
         let calls = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
         #expect(output.contains("Old (iOS 27.0): REMOVED"), "\(output)\n---\n\(calls)")
         #expect(output.contains("Busy (iOS 27.0): BOOTED"))
+        #expect(output.contains("Starting (iOS 27.0): BOOTED"), "正在启动的也不删")
         #expect(output.contains("\(Self.ids[2]): REMOVED"))
         #expect(!FileManager.default.fileExists(atPath: orphan.path))
         #expect(output.contains("Ghost (\(Self.ids[6])): REMOVED"))
@@ -379,8 +422,28 @@ struct SimulatorCleanupTests {
         #expect(output.contains("CLONES_BUSY"))
         #expect(calls.contains("simctl delete \(Self.ids[0])"))
         #expect(!calls.contains("simctl delete \(Self.ids[1])"))
+        #expect(!calls.contains("simctl delete \(Self.ids[4])"))
         #expect(!calls.contains("--set testing delete all"))
         #expect(output.contains("DONE"))
+    }
+
+    @Test("测试副本（假的 xcrun）：全部关着才 delete all；有一个正在启动或关机就不删（规则 4）")
+    func testClonesScript() throws {
+        for (status, expectDelete) in [("Shutdown", true), ("Booting", false), ("Shutting Down", false), ("Booted", false)] {
+            let dir = try TestDirectory(); defer { dir.cleanup() }
+            let (bin, log) = try fakeXcrun(in: dir.root, cases: """
+              "simctl help") exit 0 ;;
+              "simctl --set testing list devices") echo "== Devices =="; echo "-- iOS 27.0 --"; echo "    Clone 1 of iPhone (\(Self.ids[0])) (Shutdown)"; echo "    Clone 2 of iPhone (\(Self.ids[1])) (\(status))" ;;
+              "simctl --set testing delete all") exit 0 ;;
+            """)
+            let script = SimulatorCleanupScript.make([], includeTestClones: true, messages: .init(
+                removed: "R", booted: "B", failed: "F", clonesRemoved: "CLONES_REMOVED", clonesBusy: "CLONES_BUSY",
+                noXcode: "NO_XCODE", done: "DONE"))
+            let output = try runInline(script, bin: bin, home: dir.root)
+            let calls = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
+            #expect(calls.contains("--set testing delete all") == expectDelete, "\(status)\n\(output)")
+            #expect(output.contains(expectDelete ? "CLONES_REMOVED" : "CLONES_BUSY"), "\(status)\n\(output)")
+        }
     }
 
     @Test("没有 Xcode 命令行工具：什么都不删")

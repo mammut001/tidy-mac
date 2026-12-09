@@ -5,23 +5,25 @@ import Foundation
 //
 // 规矩（见 SimulatorCleanupTests）：
 // 1. 设备从 ~/Library/Developer/CoreSimulator/Devices/<UDID>/device.plist 读：名字、型号、系统版本、上次使用、是否开着。
+//    只有 state == 1（Shutdown）才算关着；0 正在创建、2 正在启动、3 开着、4 正在关机、读不出状态，一律当开着
+//    （`xcodebuild test`、`simctl boot` 不开「模拟器」App 也会在后台启动设备）。
 //    没有 device.plist、或者 device.plist 里 isDeleted == true 的文件夹是残留（模拟器服务已经不认它了），
 //    后者标为「已删除设备的残留」。
 // 2. Tidy Mac 不直接删模拟器：删除交给「终端」里的 `xcrun simctl delete <UDID>`（Apple 的官方做法，
-//    模拟器服务会同步更新自己的登记）。脚本删之前再核对：开着的不删；残留只有在 simctl 不认这个 UDID、
+//    模拟器服务会同步更新自己的登记）。脚本删之前再核对：simctl 显示的不是 Shutdown 就不删；残留只有在 simctl 不认这个 UDID、
 //    并且没有 device.plist 或 device.plist 写着 isDeleted 时才删文件夹。
 // 3. 建议项不看多久没用：只有残留，和重复的设备（同型号、同系统版本有好几台时，除了最近用过的那台）。
 //    开着的、标了「保留」的设备永远不是建议项；标了「保留」的不能勾选，先取消保留才行。多久没用只作参考。
 // 4. 测试副本（~/Library/Developer/XCTestDevices）是 Xcode 跑测试时自动复制的，下次跑测试会重新创建：
-//    用 `xcrun simctl --set testing delete all` 一次删掉；有副本开着（测试正在跑）就不删。
+//    用 `xcrun simctl --set testing delete all` 一次删掉；有副本不是关着的（测试正在跑）就不删。
 // 5. UDID 只接受标准格式，脚本里不会出现任何别的字符串。
 // 6. 每台设备的大小分三块：缓存和日志（data/Library/Caches、data/var/db/diagnostics）、
 //    App 数据（data/Containers）、系统资源（其余，例如墙纸缓存、MobileAsset）。
 // 7. 「清掉缓存和日志」由 Tidy Mac 自己（个人文件夹授权）直接删除那两个文件夹里的东西，App 和数据保留；
-//    只清关着的设备（device.plist 的 state 不是 3），并且「模拟器」App（com.apple.iphonesimulator）没在运行；
+//    只清关着的设备（device.plist 的 state 是 1），并且「模拟器」App（com.apple.iphonesimulator）没在运行；
 //    删之前逐台再核对这两条；不跟随符号链接；每个文件夹记一条清理记录（直接删除，不能恢复）。
 // 8. 「抹掉内容」交给「终端」里的 `xcrun simctl erase <UDID>`：设备和 UDID 保留，装的 App 和数据清空；
-//    脚本运行前再核对设备是关着的（不是 Booted）。永远不是建议项。
+//    脚本运行前再核对设备是关着的（simctl 显示 Shutdown）。永远不是建议项。
 // 9. 模拟器系统版本装在 /Library/Developer/CoreSimulator，沙盒读不到也跑不了 simctl：
 //    界面只根据 device.plist 的 runtime 列出哪些版本有设备在用；检查和删除交给「终端」里的脚本——
 //    只考虑没有任何设备在用、也不是当前 Xcode SDK 的版本，逐个问 [y/N]（默认不删），删之前再核对一次没有设备在用。
@@ -51,6 +53,7 @@ struct SimulatorDevice: Identifiable, Sendable, Equatable {
     /// 「com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro」；读不出时为空。
     var deviceType: String = ""
     let lastUsedAt: Date?
+    /// 不是关着的：开着，或者正在创建、启动、关机，或者读不出状态（规则 1）。只有 state == 1 才是 false。
     let isBooted: Bool
     /// 没有 device.plist：模拟器服务已经不认它，只剩文件夹。
     let isOrphan: Bool
@@ -66,7 +69,7 @@ struct SimulatorDevice: Identifiable, Sendable, Equatable {
 struct SimulatorTestClones: Sendable, Equatable {
     var count: Int
     var size: Int64
-    /// 有副本开着：测试可能正在跑。
+    /// 有副本不是关着的（开着、正在启动或关机）：测试可能正在跑。
     var anyBooted: Bool
 
     static let empty = SimulatorTestClones(count: 0, size: 0, anyBooted: false)
@@ -131,8 +134,8 @@ struct SimulatorKeepList {
 // MARK: - 扫描
 
 struct SimulatorScanner: Sendable {
-    /// device.plist 里「开着」的状态值。
-    static let bootedState = 3
+    /// device.plist 里「关着」的状态值（0 创建中、1 关着、2 启动中、3 开着、4 关机中）。只有它能清（规则 1、7）。
+    static let shutdownState = 1
 
     var sizer: @Sendable (URL) -> Int64 = DevCacheScanner.allocatedSize
 
@@ -180,7 +183,7 @@ struct SimulatorScanner: Sendable {
             runtimeIdentifier: runtimeIdentifier,
             deviceType: info["deviceType"] as? String ?? "",
             lastUsedAt: info["lastUsedAt"] as? Date,
-            isBooted: (info["state"] as? Int) == bootedState,
+            isBooted: (info["state"] as? Int) != shutdownState,
             isOrphan: false,
             isDeleted: info["isDeleted"] as? Bool ?? false,
             size: size,
@@ -271,7 +274,7 @@ enum SimulatorCacheCleaner {
     enum SkipReason: Equatable, Sendable {
         /// 「模拟器」App 正在运行。
         case simulatorAppRunning
-        /// 设备开着。
+        /// 设备不是关着的（开着、正在启动、正在关机、正在创建或读不出状态）。
         case booted
         /// 已经不是一台能清的设备（文件夹没了、成了残留或符号链接）。
         case notEligible
@@ -407,7 +410,7 @@ enum SimulatorCleanupScript {
             "if ! xcrun simctl help >/dev/null 2>&1; then echo \(quote(messages.noXcode)); exit 1; fi",
             "DEVICES=\"$HOME/\(SimulatorScanner.devicesPath)\"",
             "tidy_delete() {",
-            "  local udid=\"$1\" name=\"$2\" remnant=\"$3\"",
+            "  local udid=\"$1\" name=\"$2\" remnant=\"$3\" line",
             "  if [ \"$remnant\" = 1 ]; then",
             // 残留：模拟器服务不认它，并且没有 device.plist 或 device.plist 写着 isDeleted，才删文件夹。
             "    if xcrun simctl list devices 2>/dev/null | grep -qF \"$udid\"; then echo \"– $name: $M_FAILED\"; return; fi",
@@ -415,7 +418,10 @@ enum SimulatorCleanupScript {
             "    if [ -d \"$DEVICES/$udid\" ] && [ ! -L \"$DEVICES/$udid\" ] && rm -rf \"$DEVICES/$udid\"; then echo \"✓ $name: $M_REMOVED\"; else echo \"– $name: $M_FAILED\"; fi",
             "    return",
             "  fi",
-            "  if xcrun simctl list devices 2>/dev/null | grep -F \"($udid)\" | grep -q '(Booted)'; then echo \"– $name: $M_BOOTED\"; return; fi",
+            "  line=\"$(xcrun simctl list devices 2>/dev/null | grep -F \"($udid)\")\"",
+            "  if printf '%s\\n' \"$line\" | grep -q '(Booted)'; then echo \"– $name: $M_BOOTED\"; return; fi",
+            // 只删关着的：正在启动、正在关机的也跳过。
+            "  if [ -n \"$line\" ] && ! printf '%s\\n' \"$line\" | grep -q '(Shutdown)'; then echo \"– $name: $M_BOOTED\"; return; fi",
             "  if xcrun simctl delete \"$udid\" 2>/dev/null; then echo \"✓ $name: $M_REMOVED\"; else echo \"– $name: $M_FAILED\"; fi",
             "}",
         ]
@@ -423,7 +429,8 @@ enum SimulatorCleanupScript {
             lines.append("tidy_delete \(device.udid) \(quote(label(device))) \(device.isRemnant ? 1 : 0)")
         }
         if includeTestClones {
-            lines.append("if xcrun simctl --set testing list devices 2>/dev/null | grep -q '(Booted)'; then echo \(quote("– " + messages.clonesBusy))")
+            // 有任何一个副本不是关着的（开着、正在启动或关机）：测试可能正在跑，不删。
+            lines.append("if xcrun simctl --set testing list devices 2>/dev/null | grep -E '\\([0-9A-Fa-f-]{36}\\)' | grep -vq '(Shutdown)'; then echo \(quote("– " + messages.clonesBusy))")
             lines.append("elif xcrun simctl --set testing delete all; then echo \(quote("✓ " + messages.clonesRemoved))")
             lines.append("else echo \(quote("– " + messages.failed)); fi")
         }

@@ -42,6 +42,8 @@ final class SimulatorsModel {
     }
 
     var hasAccess: Bool { access.hasHomeAccess }
+    /// 交给终端的脚本写在哪里（个人文件夹授权下，见 TerminalLauncher）。
+    var terminalStaging: TerminalScriptStaging { TerminalScriptStaging(access: access) }
     var totalSize: Int64 { devices.reduce(0) { $0 + $1.size } + testClones.size }
 
     /// 建议项和理由：只有残留和重复的设备；标了保留、开着的不算（规则 3）。
