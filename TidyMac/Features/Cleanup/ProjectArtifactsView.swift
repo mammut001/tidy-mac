@@ -9,6 +9,8 @@ struct ProjectArtifactsView: View {
     @State private var confirming = false
     /// 从概览「去处理」过来的那一项：高亮并滚到它。
     @State private var focusedID: String?
+    /// 概览的检查还在跑时点了「去处理」：这一页扫完会清空勾选，扫完再勾回去。
+    @State private var reapplyFocus: String?
     @State private var trimming: ProjectArtifact?
 
     private var model: ProjectArtifactsModel? { overview.artifacts }
@@ -71,6 +73,7 @@ struct ProjectArtifactsView: View {
                     focusedID = id
                     // 能精简的 Rust target 不替你勾「整个删」：高亮出来，用那一行的「精简」。
                     if let item = items.first(where: { $0.id == id }), item.isSelectable, !item.canTrim { selection = [id] }
+                    if overview.isChecking || (model?.isScanning ?? false) { reapplyFocus = id }
                     scrollToCleanupFocus(id, with: proxy)
                 }
                 }
@@ -88,7 +91,7 @@ struct ProjectArtifactsView: View {
                     .disabled(busy || (model?.preselectedIDs ?? []).isEmpty)
                 Button(String(localized: "重新检查")) { Task { await model?.scan() } }
                     .disabled(busy || !overview.dev.hasHomeAccess)
-                Button(String(localized: "清理…")) { confirming = true }
+                Button(String(localized: "清理…")) { overview.refreshCapacity(); confirming = true }
                     .buttonStyle(.borderedProminent)
                     .disabled(selection.isEmpty || busy)
             }
@@ -99,7 +102,15 @@ struct ProjectArtifactsView: View {
         .task {
             if overview.dev.hasHomeAccess, let model, model.scannedAt == .distantPast { await model.scan() }
         }
-        .onChange(of: model?.scannedAt) { _, _ in chosen = nil; focusedID = nil }
+        .onChange(of: model?.scannedAt) { _, _ in
+            if let id = reapplyFocus, let item = items.first(where: { $0.id == id }) {
+                chosen = item.isSelectable && !item.canTrim ? [id] : nil
+            } else {
+                chosen = nil
+                focusedID = nil
+            }
+            reapplyFocus = nil
+        }
         .confirmationDialog(String(localized: "清理 \(selection.count) 项构建产物（\(FileInspection.formatBytes(selectedSize))）？"),
                             isPresented: $confirming, titleVisibility: .visible) {
             Button(String(localized: "移到废纸篓")) {

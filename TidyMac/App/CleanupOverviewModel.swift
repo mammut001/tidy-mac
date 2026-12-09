@@ -241,6 +241,8 @@ struct LargestItem: Identifiable, Equatable, Sendable {
 
     /// 模拟器页的「测试用的设备副本」那一项。
     static let testClonesID = "simulator.testClones"
+    /// 开发者空间里「某个 App 正在运行」那一行。
+    static func blockedAppID(_ bundleID: String) -> String { "blocked:" + bundleID }
 
     var id: String { "\(scope)|\(itemID)" }
     let scope: CleanupWindow.CleanupScope
@@ -262,10 +264,16 @@ enum LargestItems {
     }
 
     static func dev(_ report: DevCleanupReport, includeSimulatorNotices: Bool) -> [LargestItem] {
-        let candidates = report.candidates.map { candidate in
+        let candidates = report.candidates.filter { $0.blockedBy == nil }.map { candidate in
             LargestItem(scope: .developer, itemID: candidate.id, name: DeveloperCleanupView.title(for: candidate),
                         path: "~/" + candidate.homeRelativePath, size: candidate.size,
-                        status: candidate.blockedBy != nil ? .inUse : candidate.isPreselected ? .suggested : .needsReview)
+                        status: candidate.isPreselected ? .suggested : .needsReview)
+        }
+        // 对应 App 正在运行的：开发者空间那一页把它们合成每个 App 一行，这里也一样，「去处理」才找得到那一行。
+        let blocked = report.blockedApps.map { app in
+            LargestItem(scope: .developer, itemID: LargestItem.blockedAppID(app.bundleID),
+                        name: String(localized: "\(DeveloperCleanupView.appName(app.bundleID)) 的缓存"),
+                        path: String(localized: "\(app.count) 项"), size: app.size, status: .inUse)
         }
         let notices = report.notices.filter { notice in
             !notice.isProtected && notice.command != nil && (includeSimulatorNotices || notice.owner != .simulator)
@@ -273,7 +281,7 @@ enum LargestItems {
             LargestItem(scope: .developer, itemID: notice.id, name: DeveloperCleanupView.noticeTitle(notice),
                         path: "~/" + notice.homeRelativePath, size: notice.size ?? 0, status: .terminal)
         }
-        return candidates + notices
+        return candidates + blocked + notices
     }
 
     static func artifacts(_ items: [ProjectArtifact]) -> [LargestItem] {
@@ -284,12 +292,16 @@ enum LargestItems {
         }
     }
 
-    static func simulators(_ devices: [SimulatorDevice], clones: SimulatorTestClones) -> [LargestItem] {
+    /// 标了「保留」的设备不会整台删：只按能清掉的缓存和日志算，要你确认。
+    static func simulators(_ devices: [SimulatorDevice], clones: SimulatorTestClones,
+                           kept: Set<String> = []) -> [LargestItem] {
         var items = devices.map { device in
-            LargestItem(scope: .simulators, itemID: device.id,
-                        name: device.runtime.isEmpty ? device.name : device.name + " · " + device.runtime,
-                        path: "~/" + SimulatorScanner.devicesPath + "/" + device.udid, size: device.size,
-                        status: device.isBooted ? .inUse : .terminal)
+            let isKept = kept.contains(device.udid) && !device.isBooted
+            return LargestItem(scope: .simulators, itemID: device.id,
+                               name: device.runtime.isEmpty ? device.name : device.name + " · " + device.runtime,
+                               path: "~/" + SimulatorScanner.devicesPath + "/" + device.udid,
+                               size: isKept ? device.breakdown.cachesAndLogs : device.size,
+                               status: device.isBooted ? .inUse : isKept ? .needsReview : .terminal)
         }
         if clones.size > 0 {
             items.append(LargestItem(scope: .simulators, itemID: LargestItem.testClonesID,
@@ -335,7 +347,8 @@ extension CleanupOverviewModel {
         var items = LargestItems.dev(dev.report, includeSimulatorNotices: scannedSimulators == nil)
         if let artifacts { items += LargestItems.artifacts(artifacts.items) }
         if let scannedSimulators {
-            items += LargestItems.simulators(scannedSimulators.devices, clones: scannedSimulators.testClones)
+            items += LargestItems.simulators(scannedSimulators.devices, clones: scannedSimulators.testClones,
+                                             kept: scannedSimulators.kept)
         }
         if let worktrees { items += LargestItems.worktrees(worktrees.worktrees) }
         if let tempFiles { items += LargestItems.temp(tempFiles.items) }

@@ -113,7 +113,7 @@ struct DeveloperCleanupView: View {
         focusedID = id
         if selectable.contains(id) {
             chosen = [id]
-            if dev.isScanning { reapplyFocus = id }
+            if dev.isScanning || overview?.isChecking == true { reapplyFocus = id }
         }
         scrollToCleanupFocus(id, with: proxy)
     }
@@ -246,6 +246,8 @@ struct DeveloperCleanupView: View {
                 .disabled(dev.isScanning || dev.isCleaning)
         }
         .padding(.vertical, 2)
+        .id(LargestItem.blockedAppID(app.bundleID))
+        .background(focusBackground(LargestItem.blockedAppID(app.bundleID)))
     }
 
     private func groupHeader(_ group: DevCandidate.Group, items: [DevCandidate]) -> some View {

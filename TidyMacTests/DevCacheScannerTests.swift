@@ -327,7 +327,7 @@ struct DevCacheScannerTests {
 
     // MARK: 包管理器与工具链
 
-    @Test("npx：每个包一项、显示包名；一周没动过的才算建议项（MCP 服务器常从这里运行）；_npx 外的不碰")
+    @Test("npx：每个包一项、显示包名；从不算建议项（MCP 服务器从这里运行时不改动文件，看不出在不在用）；_npx 外的不碰")
     func npxPackages() throws {
         let home = try FakeHome(); defer { home.dir.cleanup() }
         let old = try home.folder(".npm/_npx/aaaa1111", daysAgo: 30)
@@ -340,7 +340,7 @@ struct DevCacheScannerTests {
         try home.folder(".npm/_logs", daysAgo: 30)
         let report = scan(home)
         let first = try #require(candidate(report, ".npm/_npx/aaaa1111"))
-        #expect(first.isPreselected)
+        #expect(!first.isPreselected, "一个月没改过也可能正被 MCP 服务器运行")
         #expect(first.label == "@playwright/mcp")
         #expect(candidate(report, ".npm/_npx/bbbb2222")?.isPreselected == false, "最近用过：可能有 MCP 服务器正在从这里运行")
         #expect(candidate(report, ".npm/_npx") == nil)
@@ -525,7 +525,7 @@ struct DevCacheScannerTests {
         #expect(scan(single).candidates.isEmpty)
     }
 
-    @Test("Lark 下载好的更新：一周没动、Lark 没在运行才算建议项；更新程序文件不碰；Lark 别的数据不碰")
+    @Test("Lark 下载好的更新：整个 update 文件夹算一项（安装任务和包一起走），只列出不建议；Lark 运行时不能选；Lark 别的数据不碰")
     func larkPendingUpdate() throws {
         let home = try FakeHome(); defer { home.dir.cleanup() }
         let base = "Library/Application Support/LarkShell"
@@ -534,9 +534,8 @@ struct DevCacheScannerTests {
         try Data([1]).write(to: home.url.appendingPathComponent("\(base)/update/darwin-updater"))
         try home.folder("\(base)/sdk_storage", daysAgo: 140)
         let report = scan(home)
-        #expect(Set(report.candidates.map(\.homeRelativePath)) == ["\(base)/update/update.noindex", "\(base)/update/update_downloading"])
-        #expect(candidate(report, "\(base)/update/update.noindex")?.isPreselected == true)
-        #expect(candidate(report, "\(base)/update/update_downloading")?.isPreselected == false)
+        #expect(report.candidates.map(\.homeRelativePath) == ["\(base)/update"])
+        #expect(candidate(report, "\(base)/update")?.isPreselected == false)
         let running = scan(home, running: [DevTargetCatalog.larkBundleID])
         #expect(running.candidates.allSatisfy { $0.blockedBy == "com.electron.lark" })
     }

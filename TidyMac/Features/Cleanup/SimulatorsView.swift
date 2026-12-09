@@ -197,6 +197,9 @@ struct SimulatorsView: View {
                     .foregroundStyle(.secondary)
             }
             .padding(.vertical, 3)
+            .id(LargestItem.testClonesID)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(focusedID == LargestItem.testClonesID ? TidyPalette.accent.opacity(0.12) : Color.clear))
         }
     }
 

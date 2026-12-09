@@ -296,9 +296,10 @@ enum DevTargetCatalog {
         // 包管理器
         DevTarget(id: "npm.cache", root: .npm, path: "_cacache", layout: .directory, owner: .npm,
                   handling: .cleanable(preselect: true, minimumAge: 3_600)),
-        // npx 下载的包，每个一个文件夹。MCP 服务器常从这里运行：一周没动过的才算建议项，删了下次 npx 会重新下载。
+        // npx 下载的包，每个一个文件夹。MCP 服务器常从这里运行，而 npx 复用缓存时不改动任何文件，
+        // 所以「多久没改过」看不出是不是正在跑：只列出、不算建议项，删了下次 npx 会重新下载。
         DevTarget(id: "npm.npx", root: .npm, path: "_npx", layout: .eachChild, owner: .npm,
-                  handling: .cleanable(preselect: true, minimumAge: 7 * 86_400)),
+                  handling: .cleanable(preselect: false, minimumAge: 7 * 86_400)),
         DevTarget(id: "yarn.cache", root: .library, path: "Caches/Yarn", layout: .directory, owner: .yarn,
                   handling: .cleanable(preselect: true, minimumAge: 3_600)),
         DevTarget(id: "pnpm.cache", root: .library, path: "Caches/pnpm", layout: .directory, owner: .pnpm,
@@ -382,10 +383,11 @@ enum DevTargetCatalog {
         DevTarget(id: "updates.shipit", root: .library, path: "Caches", layout: .childrenWithSuffix(".ShipIt"),
                   owner: .appUpdates, handling: .cleanable(preselect: true, minimumAge: 86_400),
                   appBundleIDFromChildSuffix: ".ShipIt"),
-        // Lark（飞书）下载好、等着安装的更新包（update.noindex、update_downloading）。更新程序本身（darwin-updater 文件）不碰。
-        // 一周没动过、Lark 没在运行才算建议项；删了只是 Lark 下次重新下载更新。
-        DevTarget(id: "lark.update", root: .library, path: "Application Support/LarkShell/update", layout: .eachChild,
-                  owner: .lark, handling: .cleanable(preselect: true, minimumAge: 7 * 86_400),
+        // Lark（飞书）下载好、等着安装的更新：整个 update 文件夹一起算一项——update.task 记着要装 update.noindex 里的包，
+        // 只删包会留下指向空处的安装任务。里面还有更新程序 darwin-updater，删了要靠 Lark 下次更新时重新下载，
+        // 所以只列出、不算建议项；Lark 运行时不能选。
+        DevTarget(id: "lark.update", root: .library, path: "Application Support/LarkShell/update", layout: .directory,
+                  owner: .lark, handling: .cleanable(preselect: false, minimumAge: 7 * 86_400),
                   runningAppBundleIDs: [larkBundleID]),
         // 浏览器：只碰磁盘缓存子目录，不碰配置文件。
         DevTarget(id: "chrome.cache", root: .library, path: "Caches/Google/Chrome",

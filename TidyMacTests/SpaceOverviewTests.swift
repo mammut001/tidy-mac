@@ -519,7 +519,9 @@ struct LargestItemsTests {
         #expect(dev[".npm/_cacache"]?.status == .suggested)
         #expect(dev[".npm/_cacache"]?.path == "~/.npm/_cacache")
         #expect(dev[".cache/uv"]?.status == .needsReview)
-        #expect(dev["Library/Caches/Google/Chrome/Default/Cache"]?.status == .inUse)
+        #expect(dev["Library/Caches/Google/Chrome/Default/Cache"] == nil, "App 正在运行的缓存合成一行")
+        #expect(dev[LargestItem.blockedAppID("com.google.Chrome")]?.status == .inUse)
+        #expect(dev[LargestItem.blockedAppID("com.google.Chrome")]?.size == 8)
         #expect(dev["Library/Developer/CoreSimulator/Devices"]?.status == .terminal)
         #expect(dev["Library/Developer/Xcode/Archives"] == nil, "受保护的不列")
         #expect(dev[".codex/sessions"] == nil, "要在别的 App 里处理的不列")
@@ -543,6 +545,14 @@ struct LargestItemsTests {
             clones: SimulatorTestClones(count: 3, size: 9, anyBooted: false))
         #expect(simulators.map(\.status) == [.inUse, .terminal, .terminal])
         #expect(simulators.last?.itemID == LargestItem.testClonesID)
+        // 标了保留的设备只按缓存和日志算，要你确认（不会整台删）。
+        var keptDevice = SimulatorDevice(udid: "U3", name: "iPhone Duo", runtime: "iOS 27.1", lastUsedAt: .now, isBooted: false,
+                                         isOrphan: false, size: 25)
+        keptDevice.breakdown = SimulatorSizeBreakdown(cachesAndLogs: 6, appData: 2, system: 17)
+        let kept = LargestItems.simulators([keptDevice], clones: .empty, kept: ["U3"])
+        #expect(kept.first?.size == 6)
+        #expect(kept.first?.status == .needsReview)
+        #expect(ReclaimableSummary.simulators(devices: [keptDevice], clones: .empty, kept: ["U3"]) == ReclaimableSummary(review: 6))
 
         let worktrees = LargestItems.worktrees([
             Worktree(repository: "/r/app", path: "/r/wt/a", branch: "a", isLocked: true, isMissing: false, size: 2, lastModified: .now),

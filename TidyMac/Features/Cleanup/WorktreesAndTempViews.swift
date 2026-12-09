@@ -260,7 +260,7 @@ struct TempFilesView: View {
                     focusedID = id
                     if selectable.contains(id) {
                         chosen = [id]
-                        if model.isScanning { reapplyFocus = id }
+                        if model.isScanning || overview.isChecking { reapplyFocus = id }
                     }
                     scrollToCleanupFocus(id, with: proxy)
                 }
