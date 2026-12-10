@@ -100,6 +100,7 @@ actor OperationExecutor {
     func execute(
         plan: OperationPlan,
         grant: DirectoryGrant,
+        chainStop: StopFlag? = nil,
         onItemUpdate: (@Sendable (OperationItem) -> Void)? = nil
     ) async throws -> ExecutionOutcome {
         guard plan.status == .confirmed, !plan.items.isEmpty else {
@@ -150,7 +151,8 @@ actor OperationExecutor {
         var stoppedByUser = false
 
         for index in running.items.indices {
-            if stopFlag.isSet {
+            // 执行器的停止标记会为每个计划重置，整条自动整理链的停止标记必须保留。
+            if stopFlag.isSet || chainStop?.isSet == true {
                 running.items[index].status = .skipped
                 running.items[index].issue = .userStopped
                 running.items[index].finishedAt = clock.now

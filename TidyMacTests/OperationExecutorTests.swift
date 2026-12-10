@@ -318,13 +318,9 @@ struct OperationExecutorTests {
         let firstName = try directory.writeFile("1.pdf")
         let secondName = try directory.writeFile("2.pdf")
 
-        let mutator = FlakyMutator()
-        mutator.delayPerMove = 0.15
-
         let repository = InMemoryRepository()
         let executor = OperationExecutor(
             repository: repository,
-            mutator: mutator,
             access: TemporaryDirectoryAccess()
         )
 
@@ -333,18 +329,13 @@ struct OperationExecutorTests {
             try makeItem(for: secondName, in: directory, target: "已归档/票据/\(secondName)"),
         ]
 
-        let task = Task {
-            try await executor.execute(
-                plan: makePlan(directory: directory, items: items),
-                grant: makeGrant(for: directory)
-            )
+        let firstID = items[0].id
+        let outcome = try await executor.execute(
+            plan: makePlan(directory: directory, items: items),
+            grant: makeGrant(for: directory)
+        ) { item in
+            if item.id == firstID, item.status == .executing { executor.stopFlag.set() }
         }
-
-        // 在第一项执行期间请求停止：第一项应完成，第二项不执行。
-        try await Task.sleep(for: .milliseconds(60))
-        executor.stopFlag.set()
-
-        let outcome = try await task.value
 
         #expect(outcome.stoppedByUser)
         #expect(outcome.plan.items[0].status == .succeeded)
@@ -352,6 +343,33 @@ struct OperationExecutorTests {
         #expect(outcome.plan.items[1].issue == .userStopped)
         #expect(directory.exists("已归档/票据/\(firstName)"))
         #expect(directory.exists(secondName))
+    }
+
+    @Test("自动整理在批次交接时收到停止，下一批不会移动文件")
+    func stoppedChainCannotStartMovingInNextPlan() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("waiting.pdf")
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let grant = makeGrant(for: directory)
+        let item = try makeItem(for: name, in: directory, target: "已归档/票据/\(name)")
+        let chainStop = StopFlag()
+        chainStop.set()
+
+        let stopped = try await executor.execute(
+            plan: makePlan(directory: directory, items: [item]), grant: grant, chainStop: chainStop
+        )
+        #expect(stopped.stoppedByUser)
+        #expect(stopped.plan.items.first?.issue == .userStopped)
+        #expect(directory.exists(name))
+        #expect(await repository.snapshot().records.isEmpty)
+
+        let manual = try await executor.execute(
+            plan: makePlan(directory: directory, items: [item]), grant: grant
+        )
+        #expect(manual.plan.succeededCount == 1)
+        #expect(!directory.exists(name))
     }
 
     // MARK: A08

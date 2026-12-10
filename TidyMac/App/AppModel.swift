@@ -1245,7 +1245,8 @@ final class AppModel {
 
             do {
                 let outcome = try await executor.execute(
-                    plan: plan, grant: grant, onItemUpdate: executionProgressHandler(offset: finished)
+                    plan: plan, grant: grant, chainStop: autoSortStop,
+                    onItemUpdate: executionProgressHandler(offset: finished)
                 )
                 for item in outcome.plan.items where item.status == .succeeded {
                     markRecentlyMoved(item.sourceRelativePath)
@@ -1429,7 +1430,8 @@ final class AppModel {
                 collisionPolicy: .appendSuffix
             )
             if let outcome = try? await executor.execute(
-                plan: plan, grant: grant, onItemUpdate: executionProgressHandler(offset: finished)
+                plan: plan, grant: grant, chainStop: autoSortStop,
+                onItemUpdate: executionProgressHandler(offset: finished)
             ) {
                 moved += outcome.plan.succeededCount
             }
