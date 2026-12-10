@@ -15,7 +15,9 @@ final class AgentSessionsModel {
     private var unsavedHistory: [AgentSessionLogEntry] = []
     private var historyReadFailed = false
 
-    var log: [AgentSessionLogEntry] { unsavedHistory + savedHistory }
+    var log: [AgentSessionLogEntry] {
+        unsavedHistory.isEmpty ? savedHistory : AgentSessionLog.merging(unsavedHistory, into: savedHistory)
+    }
 
     var historyIssue: String? {
         if !unsavedHistory.isEmpty {
@@ -27,6 +29,7 @@ final class AgentSessionsModel {
         return nil
     }
     private(set) var lastResult: (moved: Int, freed: Int64, partial: Int, skipped: Int)?
+    private(set) var restoreNotice: String?
 
     @ObservationIgnored private let access: any DevRootAccessing
     @ObservationIgnored private let mutator: any FileSystemMutating
@@ -110,6 +113,7 @@ final class AgentSessionsModel {
         guard batch.scannedAt == report.scannedAt, !batch.ids.isEmpty,
               !isCleaning, !isScanning, let home = access.beginHome() else { return }
         isCleaning = true
+        restoreNotice = nil
         let selected = report.sessions.filter { batch.ids.contains($0.id) && !$0.isActive }
         let mutator = mutator
         let stamp = now()
@@ -127,5 +131,43 @@ final class AgentSessionsModel {
                       result.moved.count - complete.count, result.skipped.count)
         isCleaning = false
         await scan()
+    }
+
+    func restore(_ id: UUID) async {
+        guard !isCleaning, !isScanning, var entry = log.first(where: { $0.id == id }) else { return }
+        let items = entry.itemsToRestore
+        guard !items.isEmpty else { return }
+        guard let home = access.beginHome() else {
+            restoreNotice = OperationIssue.grantUnavailable.localizedDescription
+            return
+        }
+
+        isCleaning = true
+        restoreNotice = nil
+        let mutator = mutator
+        let result = await Task.detached(priority: .userInitiated) {
+            AgentSessionCleanupService.restore(items, home: home.url, mutator: mutator)
+        }.value
+        home.end()
+
+        if !result.restored.isEmpty {
+            entry.restoredPaths = (entry.restoredPaths ?? []) + result.restored
+            unsavedHistory.removeAll { $0.id == id }
+            unsavedHistory.insert(entry, at: 0)
+            refreshHistory()
+            lastResult = nil
+        }
+
+        let restoredCount = result.restored.count
+        let failureCount = result.failures.count
+        if let issue = result.failures.first {
+            let summary = String(localized: "已恢复 \(restoredCount) 项，\(failureCount) 项被跳过或失败。")
+            let reason = issue == .sourceMissing ? String(localized: "文件已不在废纸篓中") : issue.localizedDescription
+            restoreNotice = LocalizedText.sentences([summary, reason])
+        } else {
+            restoreNotice = String(localized: "已恢复 \(restoredCount) 项。")
+        }
+        isCleaning = false
+        if !result.restored.isEmpty { await scan() }
     }
 }

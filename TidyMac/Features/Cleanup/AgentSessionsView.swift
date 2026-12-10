@@ -124,7 +124,10 @@ struct AgentSessionsView: View {
         }
         .sheet(isPresented: $showingHistory) {
             AgentSessionHistoryView(
-                entries: sessions.log, issue: sessions.historyIssue, onRetry: { sessions.refreshHistory() }
+                entries: sessions.log, issue: sessions.historyIssue, onRetry: { sessions.refreshHistory() },
+                restoreNotice: sessions.restoreNotice,
+                canRestore: overview.dev.hasHomeAccess && !sessions.isScanning && !sessions.isCleaning,
+                onRestore: { id in Task { await sessions.restore(id) } }
             )
         }
         .confirmationDialog(
@@ -139,7 +142,7 @@ struct AgentSessionsView: View {
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: { _ in
-            Text("移走后，在对应的 AI 助手里就不能再继续这些对话了。标题和用量会留在清理记录里；清空废纸篓之前可以在废纸篓里「放回原处」。项目记忆、设置不会动。")
+            Text("标题和用量会留在清理记录里。会话文件还在废纸篓且原位置可用时，可以从清理记录恢复。")
         }
     }
 
@@ -450,6 +453,9 @@ struct AgentSessionHistoryView: View {
     let entries: [AgentSessionLogEntry]
     var issue: String? = nil
     var onRetry: () -> Void = {}
+    var restoreNotice: String? = nil
+    var canRestore = false
+    var onRestore: ((UUID) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
 
@@ -476,6 +482,14 @@ struct AgentSessionHistoryView: View {
                 .padding(12)
             }
 
+            if let restoreNotice {
+                Text(restoreNotice)
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+            }
+
             if entries.isEmpty {
                 if issue == nil {
                     ContentUnavailableView("还没有清理记录", systemImage: "clock")
@@ -497,11 +511,15 @@ struct AgentSessionHistoryView: View {
                     }
                     .frame(maxHeight: .infinity)
                 } else {
-                    List(matches) { entry in
-                        historyRow(entry)
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(matches) { entry in
+                                historyRow(entry)
+                                if entry.id != matches.last?.id { Divider() }
+                            }
+                        }
+                        .padding(.horizontal, 16)
                     }
-                    .listStyle(.inset)
-                    .scrollContentBackground(.hidden)
                 }
             }
         }
@@ -549,10 +567,25 @@ struct AgentSessionHistoryView: View {
                 }
             }
             Spacer(minLength: 12)
-            Text(entry.at, format: .dateTime.year().month().day().hour().minute())
-                .foregroundStyle(.secondary)
+            VStack(alignment: .trailing, spacing: 5) {
+                Text(entry.at, format: .dateTime.year().month().day().hour().minute())
+                    .foregroundStyle(.secondary)
+                if let restored = entry.restoredPaths, !restored.isEmpty {
+                    Text("已恢复 \(restored.count) 项。")
+                        .foregroundStyle(.secondary)
+                }
+                if !entry.itemsToRestore.isEmpty, let onRestore {
+                    Button("恢复") { onRestore(entry.id) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(!canRestore)
+                        .accessibilityLabel("恢复 \(entry.title ?? entry.sessionID)")
+                        .accessibilityHint("移回原位置；有同名文件时不会覆盖")
+                }
+            }
         }
         .font(.caption)
         .padding(.vertical, 6)
+        .accessibilityElement(children: .contain)
     }
 }

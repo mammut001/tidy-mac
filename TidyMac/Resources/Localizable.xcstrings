@@ -29435,6 +29435,46 @@
         }
       }
     },
+    "标题和用量会留在清理记录里。会话文件还在废纸篓且原位置可用时，可以从清理记录恢复。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titles and usage stay in cleanup history. You can restore session files from cleanup history while they're still in the Trash and the original locations are available."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les titres et les données d’utilisation restent dans l’historique de nettoyage. Vous pouvez y restaurer les fichiers de session tant qu’ils sont dans la corbeille et que leurs emplacements d’origine sont disponibles."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "शीर्षक और उपयोग का डेटा सफ़ाई के इतिहास में रहेगा। सेशन फ़ाइलें अभी ट्रैश में हों और उनकी मूल जगहें उपलब्ध हों, तो आप उन्हें सफ़ाई के इतिहास से वापस रख सकते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タイトルと使用量はクリーンアップ履歴に残ります。セッションのファイルがゴミ箱にあり、元の場所が利用できる場合は、クリーンアップ履歴から復元できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "제목과 사용량은 정리 기록에 남아요. 세션 파일이 휴지통에 있고 원래 위치를 사용할 수 있으면 정리 기록에서 복원할 수 있어요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标题和用量会留在清理记录里。会话文件还在废纸篓且原位置可用时，可以从清理记录恢复。"
+          }
+        }
+      }
+    },
     "根据文字片段，可能属于工作文档": {
       "localizations": {
         "en": {
@@ -36261,46 +36301,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "移回原位置；有同名文件时不会覆盖"
-          }
-        }
-      }
-    },
-    "移走后，在对应的 AI 助手里就不能再继续这些对话了。标题和用量会留在清理记录里；清空废纸篓之前可以在废纸篓里「放回原处」。项目记忆、设置不会动。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "After they're removed, you can't continue these conversations in their AI assistants. Titles and usage stay in the cleanup history; until you empty the Trash you can use Put Back. Project memory and settings aren't touched."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Une fois retirées, ces conversations ne peuvent plus être poursuivies dans leurs assistants IA. Les titres et la consommation restent dans l'historique de nettoyage ; tant que la Corbeille n'est pas vidée, vous pouvez utiliser « Remettre ». La mémoire des projets et les réglages ne sont pas touchés."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "हटाने के बाद इन बातचीत को उनके AI असिस्टेंट में आगे नहीं बढ़ा सकेंगे। टाइटल और इस्तेमाल साफ़-सफ़ाई के इतिहास में रहेंगे; ट्रैश खाली करने से पहले 'वापस रखें' से लौटा सकते हैं। प्रोजेक्ट मेमोरी और सेटिंग्स को छुआ नहीं जाता।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "移動すると、対応する AI アシスタントでこれらの会話を続けられなくなります。タイトルと使用量は整理の履歴に残ります。ゴミ箱を空にするまでは「戻す」で元に戻せます。プロジェクトのメモリと設定には触れません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "옮기고 나면 해당 AI 도우미에서 이 대화를 이어 갈 수 없습니다. 제목과 사용량은 정리 기록에 남으며, 휴지통을 비우기 전에는 '되돌려 놓기'로 복원할 수 있습니다. 프로젝트 메모리와 설정은 건드리지 않습니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "移走后，在对应的 AI 助手里就不能再继续这些对话了。标题和用量会留在清理记录里；清空废纸篓之前可以在废纸篓里「放回原处」。项目记忆、设置不会动。"
           }
         }
       }

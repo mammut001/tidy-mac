@@ -207,6 +207,14 @@ struct AgentSessionTrashSelection: Sendable {
     }
 }
 
+struct AgentSessionTrashedItem: Codable, Equatable, Sendable {
+    let originalPath: String
+    let trashPath: String
+    let version: FileVersion
+    let isDirectory: Bool
+    let bookmark: Data?
+}
+
 /// 移到废纸篓的会话记录：标题和用量留下来，会话文件没了也知道当时聊了什么、用了多少。
 struct AgentSessionLogEntry: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
@@ -225,6 +233,13 @@ struct AgentSessionLogEntry: Codable, Identifiable, Equatable, Sendable {
     var wasPartial: Bool? = nil
     /// 相对个人文件夹的路径，记录当时未移动的文件，不代表目前仍存在。
     var unmovedPaths: [String]? = nil
+    var trashedItems: [AgentSessionTrashedItem]? = nil
+    var restoredPaths: [String]? = nil
+
+    var itemsToRestore: [AgentSessionTrashedItem] {
+        let restored = Set(restoredPaths ?? [])
+        return (trashedItems ?? []).filter { $0.bookmark != nil && !restored.contains($0.originalPath) }
+    }
 
     var hasUsage: Bool {
         countsKnown ?? (prompts > 0 || replies > 0 || tokens > 0)
@@ -233,7 +248,7 @@ struct AgentSessionLogEntry: Codable, Identifiable, Equatable, Sendable {
     func matches(_ query: String) -> Bool {
         guard !query.isEmpty else { return true }
         let fields = [title, project, agent.displayName, sessionID].compactMap { $0 }
-        let paths = unmovedPaths ?? []
+        let paths = (unmovedPaths ?? []) + (trashedItems ?? []).map(\.originalPath)
         return (fields + paths).contains { $0.localizedCaseInsensitiveContains(query) }
     }
 }

@@ -629,10 +629,13 @@ enum AgentSessionCleanupService {
             }
 
             var trashed: [String] = []
+            var trashedItems: [AgentSessionTrashedItem] = []
             var movedSize: Int64 = 0
             for path in session.allPaths {
                 let url = home.appendingPathComponent(path)
-                guard stillMatches(path, session: session, home: home) else { break }
+                guard let version = session.scannedVersions[path],
+                      stillMatches(path, session: session, home: home) else { break }
+                let isDirectory = (try? FileInspection.fileType(at: url)) == .directory
                 let size = AgentSessionScanner.allocatedSize(url)
                 guard stillMatches(path, session: session, home: home),
                       path != session.mainPath || stillMatches(session.versionPath, session: session, home: home)
@@ -640,6 +643,13 @@ enum AgentSessionCleanupService {
                 do {
                     let destination = try mutator.moveToTrash(url)
                     trashed.append(destination.path)
+                    let bookmark = try? destination.bookmarkData(
+                        options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil
+                    )
+                    trashedItems.append(AgentSessionTrashedItem(
+                        originalPath: path, trashPath: destination.standardizedFileURL.path,
+                        version: version, isDirectory: isDirectory, bookmark: bookmark
+                    ))
                     movedSize += size
                 } catch {
                     break
@@ -656,7 +666,8 @@ enum AgentSessionCleanupService {
                 prompts: session.stats.prompts, replies: session.stats.replies, tokens: session.stats.tokens,
                 size: movedSize, trashPaths: trashed, countsKnown: session.stats.countsKnown,
                 wasPartial: !unmovedPaths.isEmpty,
-                unmovedPaths: unmovedPaths.isEmpty ? nil : unmovedPaths))
+                unmovedPaths: unmovedPaths.isEmpty ? nil : unmovedPaths,
+                trashedItems: trashedItems))
         }
         return result
     }
@@ -665,6 +676,53 @@ enum AgentSessionCleanupService {
         guard let expected = session.scannedVersions[path],
               let current = AgentSessionScanner.version(of: path, under: home) else { return false }
         return expected == current
+    }
+
+    static func restore(_ items: [AgentSessionTrashedItem], home: URL, mutator: any FileSystemMutating)
+        -> (restored: [String], failures: [OperationIssue]) {
+        var restored: [String] = []
+        var failures: [OperationIssue] = []
+        for item in items {
+            if let issue = restoreItem(item, home: home, mutator: mutator) {
+                failures.append(issue)
+            } else {
+                restored.append(item.originalPath)
+            }
+        }
+        return (restored, failures)
+    }
+
+    private static func restoreItem(_ item: AgentSessionTrashedItem, home: URL, mutator: any FileSystemMutating)
+        -> OperationIssue? {
+        guard let target = try? PathSafety.resolve(relative: item.originalPath, under: home),
+              (try? PathSafety.ensureNoSymbolicLinkInParents(of: target, under: home)) != nil
+        else { return .targetDirectoryUnavailable }
+        // 上次已移回、但清理记录没来得及保存时，按文件身份确认成功。
+        if FileIdentityCheck.issue(at: target, expected: item.version, allowDirectory: item.isDirectory) == nil {
+            return nil
+        }
+        if (try? FileInspection.fileType(at: target)) != nil { return .targetExists }
+
+        var stale = false
+        guard let bookmark = item.bookmark,
+              let source = try? URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI],
+                                    relativeTo: nil, bookmarkDataIsStale: &stale),
+              source.standardizedFileURL.path == item.trashPath,
+              FileIdentityCheck.isInsideTrash(source)
+        else { return .sourceMissing }
+        let started = source.startAccessingSecurityScopedResource()
+        defer { if started { source.stopAccessingSecurityScopedResource() } }
+        if let issue = FileIdentityCheck.issue(at: source, expected: item.version, allowDirectory: item.isDirectory) {
+            return issue
+        }
+        do {
+            try mutator.moveWithoutOverwrite(from: source, to: target)
+            return nil
+        } catch FileSystemMutationError.targetExists {
+            return .targetExists
+        } catch {
+            return .permissionDenied
+        }
     }
 }
 
@@ -689,10 +747,15 @@ struct AgentSessionLog: Sendable {
     func append(_ new: [AgentSessionLogEntry]) throws -> [AgentSessionLogEntry] {
         let previous = try load()
         guard !new.isEmpty else { return previous }
-        let newIDs = Set(new.map(\.id))
-        let entries = new + previous.filter { !newIDs.contains($0.id) }
+        let entries = Self.merging(new, into: previous)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(entries).write(to: url, options: .atomic)
         return entries
+    }
+
+    static func merging(_ updates: [AgentSessionLogEntry], into previous: [AgentSessionLogEntry]) -> [AgentSessionLogEntry] {
+        let previousIDs = Set(previous.map(\.id))
+        let replacements = Dictionary(updates.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return updates.filter { !previousIDs.contains($0.id) } + previous.map { replacements[$0.id] ?? $0 }
     }
 }

@@ -200,11 +200,13 @@ struct AgentSessionTests {
     func partialCleanupRecordsOnlyMovedFiles() throws {
         let home = try makeHome(); defer { home.cleanup() }
         let trash = try TestDirectory(); defer { trash.cleanup() }
+        let trashRoot = trash.url(".Trash")
+        try FileManager.default.createDirectory(at: trashRoot, withIntermediateDirectories: true)
         let report = AgentSessionScanner().scan(home: home.root, now: Date(), running: [])
         let session = try #require(report.sessions.first { $0.sessionID == Self.idA })
         let firstAttachment = try #require(session.extraPaths.first)
         let mainSize = AgentSessionScanner.allocatedSize(home.url(session.mainPath))
-        let mutator = AttachmentFailureMutator(trash: FakeTrashMutator(trash: trash.root), rejected: home.url(firstAttachment))
+        let mutator = AttachmentFailureMutator(trash: FakeTrashMutator(trash: trashRoot), rejected: home.url(firstAttachment))
 
         let result = AgentSessionCleanupService.trash([session], home: home.root, running: [], mutator: mutator)
 
@@ -220,7 +222,26 @@ struct AgentSessionTests {
 
         let log = AgentSessionLog(url: trash.url("history.json"))
         _ = try log.append([entry])
-        #expect(try log.load().first?.unmovedPaths == session.extraPaths)
+        let saved = try #require(log.load().first)
+        #expect(saved.unmovedPaths == session.extraPaths)
+        #expect(saved.itemsToRestore.map(\.originalPath) == [session.mainPath])
+
+        // 同名文件占着原位置时，恢复不覆盖，也不移动废纸篓里的文件。
+        try "replacement".write(to: home.url(session.mainPath), atomically: true, encoding: .utf8)
+        let blocked = AgentSessionCleanupService.restore(saved.itemsToRestore, home: home.root, mutator: mutator)
+        #expect(blocked.restored.isEmpty)
+        #expect(blocked.failures == [.targetExists])
+        #expect(try String(contentsOf: home.url(session.mainPath), encoding: .utf8) == "replacement")
+        #expect(FileManager.default.fileExists(atPath: try #require(saved.trashPaths.first)))
+
+        try FileManager.default.removeItem(at: home.url(session.mainPath))
+        let restored = AgentSessionCleanupService.restore(saved.itemsToRestore, home: home.root, mutator: mutator)
+        #expect(restored.restored == [session.mainPath])
+        #expect(restored.failures.isEmpty)
+        #expect(session.extraPaths.allSatisfy { home.exists($0) })
+        let repeated = AgentSessionCleanupService.restore(saved.itemsToRestore, home: home.root, mutator: mutator)
+        #expect(repeated.restored == [session.mainPath])
+        #expect(repeated.failures.isEmpty)
     }
 
     @Test("Grok 已有用量文件更新时刷新缓存，旧扫描不能清理该会话")
@@ -497,7 +518,9 @@ struct AgentSessionsModelTests {
         try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-86_400 * 40)], ofItemAtPath: url.path)
 
         let logStore = AgentSessionLog(url: trash.root.appendingPathComponent("log.json"))
-        let model = AgentSessionsModel(access: FakeHomeAccess(home: home.root), mutator: FakeTrashMutator(trash: trash.root),
+        let trashRoot = trash.url(".Trash")
+        try FileManager.default.createDirectory(at: trashRoot, withIntermediateDirectories: true)
+        let model = AgentSessionsModel(access: FakeHomeAccess(home: home.root), mutator: FakeTrashMutator(trash: trashRoot),
                                        logStore: logStore, cache: nil)
         await model.scan()
         #expect(model.report.sessions.count == 1)
@@ -538,6 +561,14 @@ struct AgentSessionsModelTests {
         model.refreshHistory()
         #expect(model.historyIssue == nil)
         #expect(try logStore.load() == [entry])
+
+        await model.restore(entry.id)
+        #expect(home.exists(path))
+        #expect(model.report.sessions.count == 1)
+        let saved = try #require(logStore.load().first)
+        #expect(saved.restoredPaths == [path])
+        #expect(saved.itemsToRestore.isEmpty)
+        #expect(model.log == [saved])
 
         let locked = AgentSessionsModel(access: FakeDevRootAccess(home: home.root, granted: []),
                                         logStore: AgentSessionLog(url: trash.root.appendingPathComponent("log2.json")), cache: nil)
