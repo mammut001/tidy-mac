@@ -13,7 +13,11 @@ struct CleanupWindow: View {
     @State private var focusedID: String?
     /// 点「去处理」时正在检查：检查完再勾一次（检查完会清空勾选）。
     @State private var reapplyFocus: String?
-    @State private var confirming = false
+    @State private var pendingCleanup: AppModel.CleanupConfirmation?
+
+    private var confirming: Binding<Bool> {
+        Binding(get: { pendingCleanup != nil }, set: { if !$0 { pendingCleanup = nil } })
+    }
     @State private var notice: String?
     @State private var localSection: CleanupScope
     /// 嵌在主窗口里时由侧边栏决定显示哪一页，不再显示顶部的分段选择。
@@ -100,10 +104,6 @@ struct CleanupWindow: View {
         nonmutating set { chosen = newValue }
     }
     private var selectedSize: Int64 { report.totalSize(of: selection) }
-    private var selectedSensitiveCount: Int {
-        report.candidates.filter { selection.contains($0.id) && $0.isSensitive }.count
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             TidyPageHeader(
@@ -160,14 +160,15 @@ struct CleanupWindow: View {
         .frame(minWidth: 640, minHeight: 520)
         .tidyAppearance()
         .task { await rescan() }
-        .onChange(of: report.scannedAt) { _, _ in
+        .onChange(of: report) {
+            pendingCleanup = nil
             resetSelectionAfterScan()
         }
-        .confirmationDialog(confirmTitle, isPresented: $confirming, titleVisibility: .visible) {
-            Button(String(localized: "移到废纸篓"), role: .destructive) { runCleanup() }
+        .confirmationDialog(confirmTitle, isPresented: confirming, titleVisibility: .visible, presenting: pendingCleanup) { batch in
+            Button(String(localized: "移到废纸篓"), role: .destructive) { runCleanup(batch) }
             Button(String(localized: "取消"), role: .cancel) {}
-        } message: {
-            Text(confirmMessage)
+        } message: { batch in
+            Text(confirmMessage(sensitiveCount: batch.sensitiveCount))
         }
     }
 
@@ -335,9 +336,11 @@ struct CleanupWindow: View {
                 .disabled(model.isScanningCleanup || model.isExecuting || report.preselectedIDs.isEmpty)
             Button(String(localized: "重新检查")) { Task { await rescan() } }
                 .disabled(model.isScanningCleanup || model.isExecuting)
-            Button(String(localized: "移到废纸篓…")) { confirming = true }
+            Button(String(localized: "移到废纸篓…")) {
+                pendingCleanup = try? model.prepareCleanup(ids: selection)
+            }
                 .buttonStyle(.borderedProminent)
-                .disabled(selection.isEmpty || model.isExecuting || model.storageIssue != nil)
+                .disabled(selection.isEmpty || model.isScanningCleanup || model.isExecuting || model.storageIssue != nil)
         }
         .controlSize(.regular)
         .padding(.horizontal, 20)
@@ -346,13 +349,13 @@ struct CleanupWindow: View {
     }
 
     private var confirmTitle: String {
-        String(localized: "把 \(selection.count) 个文件（\(FileInspection.formatBytes(selectedSize))）移到废纸篓？")
+        String(localized: "把 \(pendingCleanup?.count ?? 0) 个文件（\(FileInspection.formatBytes(pendingCleanup?.size ?? 0))）移到废纸篓？")
     }
 
-    private var confirmMessage: String {
+    private func confirmMessage(sensitiveCount: Int) -> String {
         var sentences = [String(localized: "移动前会再核对一遍，期间被改过的文件不会移动。可以在「整理记录」里恢复。")]
-        if selectedSensitiveCount > 0 {
-            sentences.append(String(localized: "其中 \(selectedSensitiveCount) 个可能含敏感信息，请确认不再需要。"))
+        if sensitiveCount > 0 {
+            sentences.append(String(localized: "其中 \(sensitiveCount) 个可能含敏感信息，请确认不再需要。"))
         }
         return LocalizedText.sentences(sentences)
     }
@@ -366,12 +369,11 @@ struct CleanupWindow: View {
         if focusedID == nil { chosen = nil }
     }
 
-    private func runCleanup() {
-        let ids = selection
+    private func runCleanup(_ confirmation: AppModel.CleanupConfirmation) {
         focusedID = nil
         Task {
             do {
-                let (plan, dropped) = try await model.makeCleanupPlan(ids: ids)
+                let (plan, dropped) = try await model.makeCleanupPlan(confirmation)
                 notice = dropped.isEmpty
                     ? nil
                     : String(localized: "有 \(dropped.count) 个文件在确认后发生了变化，没有移动。")

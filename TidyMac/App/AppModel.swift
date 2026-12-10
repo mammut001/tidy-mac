@@ -25,7 +25,14 @@ final class AppModel {
 
     private(set) var grant: DirectoryGrant? {
         // 分类文件夹名跟随当前授权目录（见 FolderNaming）：执行器、扫描、自动整理都从这里取名字。
-        didSet { FolderNaming.current = grant?.folderNaming ?? .legacy }
+        didSet {
+            FolderNaming.current = grant?.folderNaming ?? .legacy
+            if oldValue?.id != grant?.id || oldValue?.status != grant?.status
+                || oldValue?.rootIdentity != grant?.rootIdentity {
+                cleanupScopeRevision += 1
+                cleanupReport = .empty
+            }
+        }
     }
     private(set) var reviewItems: [ReviewItem] = []
     private(set) var lastScan: ScanSummary = .empty(at: Date())
@@ -2177,6 +2184,7 @@ final class AppModel {
     /// 最近一次清理扫描的结果。只是候选，任何文件都要用户勾选并确认后才会移到废纸篓。
     private(set) var cleanupReport: CleanupReport = .empty
     private(set) var isScanningCleanup = false
+    @ObservationIgnored private var cleanupScopeRevision = 0
 
     /// 菜单栏面板打开时调用：上次清理检查超过 `maxAge` 才重新检查（只读），
     /// 面板据此显示「可清理 N 个文件」。忙着扫描、整理或已暂停时不检查。
@@ -2195,7 +2203,8 @@ final class AppModel {
 
     /// 在授权目录顶层找可以清理的文件（只读）。
     func scanForCleanup() async {
-        guard let grant, !isScanningCleanup else { return }
+        guard let grant, grant.status == .active, !grantTransitionInProgress, !isScanningCleanup else { return }
+        let scopeRevision = cleanupScopeRevision
         isScanningCleanup = true
         defer { isScanningCleanup = false }
         guard let grantAccess = try? access.beginAccess(grant: grant) else {
@@ -2216,7 +2225,7 @@ final class AppModel {
             )
         }.value
         // 扫描期间换了目录：结果作废。
-        guard self.grant?.id == grant.id else { return }
+        guard cleanupScopeRevision == scopeRevision, !grantTransitionInProgress else { return }
         cleanupReport = report
     }
 
@@ -2227,20 +2236,43 @@ final class AppModel {
         case nothingLeftAfterVerification
     }
 
-    /// 用户确认后：再核对一遍，生成移到废纸篓的计划。`dropped` 是核对时被剔除的候选。
-    func makeCleanupPlan(ids: Set<String>) async throws -> (plan: OperationPlan, dropped: [CleanupCandidate]) {
+    struct CleanupConfirmation: Sendable {
+        fileprivate let scopeRevision: Int
+        fileprivate let candidates: [CleanupCandidate]
+        fileprivate let ids: Set<String>
+
+        var count: Int { candidates.count }
+        var size: Int64 { candidates.reduce(0) { $0 + $1.size } }
+        var sensitiveCount: Int { candidates.filter(\.isSensitive).count }
+    }
+
+    func prepareCleanup(ids: Set<String>) throws -> CleanupConfirmation {
         guard !ids.isEmpty else { throw CleanupPlanError.nothingSelected }
-        guard storageIssue == nil, let grant, grant.status == .active else { throw CleanupPlanError.unavailable }
-        let selected = cleanupReport.candidates.filter { ids.contains($0.id) }
-        guard selected.count == ids.count else { throw CleanupPlanError.unavailable }
+        guard storageIssue == nil, grant?.status == .active, !grantTransitionInProgress
+        else { throw CleanupPlanError.unavailable }
+        let candidates = cleanupReport.candidates.filter { ids.contains($0.id) }
+        guard candidates.count == ids.count else { throw CleanupPlanError.unavailable }
+        return CleanupConfirmation(scopeRevision: cleanupScopeRevision, candidates: candidates, ids: ids)
+    }
+
+    /// 用户确认后：再核对一遍，生成移到废纸篓的计划。`dropped` 是核对时被剔除的候选。
+    func makeCleanupPlan(_ confirmation: CleanupConfirmation) async throws -> (plan: OperationPlan, dropped: [CleanupCandidate]) {
+        guard let grant, cleanupConfirmationIsCurrent(confirmation) else { throw CleanupPlanError.unavailable }
         guard let grantAccess = try? access.beginAccess(grant: grant) else { throw CleanupPlanError.unavailable }
         defer { grantAccess.end() }
         let root = grantAccess.rootURL
         let result = await Task.detached(priority: .userInitiated) {
-            CleanupService.verify(selected, root: root)
+            CleanupService.verify(confirmation.candidates, root: root)
         }.value
+        guard cleanupConfirmationIsCurrent(confirmation) else { throw CleanupPlanError.unavailable }
         guard !result.kept.isEmpty else { throw CleanupPlanError.nothingLeftAfterVerification }
         return (CleanupService.trashPlan(for: result.kept, grantID: grant.id, now: clock.now), result.dropped)
+    }
+
+    private func cleanupConfirmationIsCurrent(_ confirmation: CleanupConfirmation) -> Bool {
+        guard confirmation.scopeRevision == cleanupScopeRevision,
+              let current = try? prepareCleanup(ids: confirmation.ids) else { return false }
+        return current.candidates == confirmation.candidates
     }
 
     // MARK: 概览

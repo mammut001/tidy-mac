@@ -67,7 +67,7 @@ struct CleanupFlowTests {
         let ids = model.cleanupReport.preselectedIDs
         #expect(ids == ["报告 (1).pdf", "空.txt"])
 
-        let (plan, dropped) = try await model.makeCleanupPlan(ids: ids)
+        let (plan, dropped) = try await model.makeCleanupPlan(model.prepareCleanup(ids: ids))
         #expect(dropped.isEmpty)
         #expect(plan.action == .trash)
         #expect(plan.origin == .manual)
@@ -90,7 +90,7 @@ struct CleanupFlowTests {
         await model.scanForCleanup()
 
         try write(dir, "a.txt", "now has content", daysAgo: 3)   // 改了内容
-        let (plan, dropped) = try await model.makeCleanupPlan(ids: ["a.txt", "b.txt"])
+        let (plan, dropped) = try await model.makeCleanupPlan(model.prepareCleanup(ids: ["a.txt", "b.txt"]))
         #expect(dropped.map(\.relativePath) == ["a.txt"])
         #expect(plan.items.map(\.sourceRelativePath) == ["b.txt"])
         _ = await model.execute(plan)
@@ -110,9 +110,51 @@ struct CleanupFlowTests {
 
         try FileManager.default.removeItem(at: dir.root.appendingPathComponent("照片.jpg"))
         await #expect(throws: AppModel.CleanupPlanError.nothingLeftAfterVerification) {
-            try await model.makeCleanupPlan(ids: ["照片 (1).jpg"])
+            try await model.makeCleanupPlan(model.prepareCleanup(ids: ["照片 (1).jpg"]))
         }
         #expect(dir.exists("照片 (1).jpg"), "唯一剩下的那份绝不能被删")
+    }
+
+    @Test("重新扫描替换了同名候选，旧确认不能清理新文件")
+    func confirmationRejectsReplacement() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(dir, "a.txt", "")
+        let (model, mutator) = await makeModel(dir, trash: trash)
+        await model.scanForCleanup()
+        let confirmation = try model.prepareCleanup(ids: ["a.txt"])
+
+        try FileManager.default.removeItem(at: dir.root.appendingPathComponent("a.txt"))
+        try write(dir, "a.txt", "", daysAgo: 15)
+        await model.scanForCleanup()
+        #expect(model.cleanupReport.preselectedIDs == ["a.txt"])
+        await #expect(throws: AppModel.CleanupPlanError.unavailable) {
+            try await model.makeCleanupPlan(confirmation)
+        }
+        #expect(dir.exists("a.txt"))
+        #expect(mutator.trashed.isEmpty)
+    }
+
+    @Test("更换目录后立即清除旧候选，旧确认不能用于新目录")
+    func confirmationRejectsNewDirectory() async throws {
+        let first = try TestDirectory(); defer { first.cleanup() }
+        let second = try TestDirectory(); defer { second.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(first, "a.txt", "")
+        try write(second, "a.txt", "")
+        let (model, mutator) = await makeModel(first, trash: trash)
+        await model.scanForCleanup()
+        let confirmation = try model.prepareCleanup(ids: ["a.txt"])
+
+        await model.authorize(url: second.root)
+        #expect(model.cleanupReport.candidates.isEmpty)
+        await model.scanForCleanup()
+        #expect(model.cleanupReport.preselectedIDs == ["a.txt"])
+        await #expect(throws: AppModel.CleanupPlanError.unavailable) {
+            try await model.makeCleanupPlan(confirmation)
+        }
+        #expect(second.exists("a.txt"))
+        #expect(mutator.trashed.isEmpty)
     }
 
     @Test("用户选了「这次保留」的文件不会出现在清理列表里")
@@ -135,8 +177,8 @@ struct CleanupFlowTests {
         let trash = try TestDirectory(); defer { trash.cleanup() }
         let (model, _) = await makeModel(dir, trash: trash)
         await model.scanForCleanup()
-        await #expect(throws: AppModel.CleanupPlanError.nothingSelected) { try await model.makeCleanupPlan(ids: []) }
-        await #expect(throws: AppModel.CleanupPlanError.unavailable) { try await model.makeCleanupPlan(ids: ["不存在.txt"]) }
+        await #expect(throws: AppModel.CleanupPlanError.nothingSelected) { try await model.makeCleanupPlan(model.prepareCleanup(ids: [])) }
+        await #expect(throws: AppModel.CleanupPlanError.unavailable) { try await model.makeCleanupPlan(model.prepareCleanup(ids: ["不存在.txt"])) }
     }
 
     @Test("面板提示：超过 30 分钟才重新检查；暂停时不检查")
