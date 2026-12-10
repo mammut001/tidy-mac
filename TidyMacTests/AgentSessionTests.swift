@@ -223,6 +223,54 @@ struct AgentSessionTests {
         #expect(try log.load().first?.unmovedPaths == session.extraPaths)
     }
 
+    @Test("Grok 已有用量文件更新时刷新缓存，旧扫描不能清理该会话")
+    func grokUsageChangesInvalidateCacheAndCleanup() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let folder = ".grok/sessions/group/example"
+        try write(home.root, folder + "/summary.json", [#"{"generated_title":"Grok example"}"#])
+        try write(home.root, folder + "/usage.json", [#"{"session":{"totalTokens":100}}"#])
+        let date = Date().addingTimeInterval(-40 * 86_400)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: home.url(folder).path)
+        let cache = AgentSessionCache(url: home.url("cache.json"))
+        let scanner = AgentSessionScanner(agents: [.grok])
+        let before = try #require(scanner.scan(home: home.root, now: Date(), running: [], cache: cache).sessions.first)
+        #expect(before.stats.tokens == 100)
+        #expect(!before.isActive)
+
+        let usage = home.url(folder + "/usage.json")
+        let file = try FileHandle(forWritingTo: usage)
+        try file.write(contentsOf: Data(#"{"session":{"totalTokens":200}}"#.utf8))
+        try file.close()
+        let mutator = FakeTrashMutator(trash: trash.root)
+        let result = AgentSessionCleanupService.trash([before], home: home.root, running: [], mutator: mutator)
+        #expect(result.skipped.first?.reason == .changed)
+        #expect(mutator.trashed.isEmpty)
+
+        let after = try #require(scanner.scan(home: home.root, now: Date(), running: [], cache: cache).sessions.first)
+        #expect(after.stats.tokens == 200)
+        #expect(after.isActive)
+        #expect(after.scannedVersions[folder + "/summary.json"] == before.scannedVersions[folder + "/summary.json"])
+    }
+
+    @Test("Antigravity 只改标题注解也会刷新缓存")
+    func antigravityAnnotationChangesInvalidateCache() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let root = ".gemini/antigravity"
+        let annotation = root + "/annotations/\(Self.idA).pbtxt"
+        try write(home.root, root + "/conversations/\(Self.idA).db", ["sqlite"])
+        try write(home.root, annotation, [#"title:"Before""#])
+        let cache = AgentSessionCache(url: home.url("cache.json"))
+        let scanner = AgentSessionScanner(agents: [.antigravity])
+        let before = try #require(scanner.scan(home: home.root, now: Date(), running: [], cache: cache).sessions.first)
+        #expect(before.displayTitle == "Before")
+
+        try write(home.root, annotation, [#"title:"After""#])
+        let after = try #require(scanner.scan(home: home.root, now: Date(), running: [], cache: cache).sessions.first)
+        #expect(after.displayTitle == "After")
+        #expect(after.scannedVersions == before.scannedVersions)
+    }
+
     @Test("搜索范围限制批量勾选和清理确认")
     func searchLimitsCleanupSelection() throws {
         let home = try makeHome(); defer { home.cleanup() }

@@ -126,6 +126,7 @@ struct AgentSession: Identifiable, Sendable, Equatable, Codable {
     let versionPath: String
     /// 主文件、核对文件和附件在扫描时的身份及版本。
     let scannedVersions: [String: FileVersion]
+    let statisticsVersions: [String: FileVersion]
     let lastActiveAt: Date
     let stats: AgentSessionStats
     /// 不能选的原因（正在进行）。

@@ -139,10 +139,19 @@ enum AgentSessionParser {
 
     // MARK: Grok
 
+    static let grokUsageFileName = "usage.json"
+    static let grokHistoryFileName = "chat_history.jsonl"
+
+    private static func jsonObject(at url: URL) -> [String: Any]? {
+        guard (try? FileInspection.fileType(at: url)) == .regular,
+              let data = try? Data(contentsOf: url) else { return nil }
+        return object(data)
+    }
+
     /// Grok 的会话文件夹：「summary.json」有标题、消息数，「usage.json」有用量。
     static func grok(_ folder: URL, isCancelled: () -> Bool = { false }) -> AgentSessionStats {
         var stats = AgentSessionStats()
-        if let data = try? Data(contentsOf: folder.appendingPathComponent("summary.json")), let summary = object(data) {
+        if let summary = jsonObject(at: folder.appendingPathComponent("summary.json")) {
             let info = summary["info"] as? [String: Any] ?? [:]
             stats.title = (summary["generated_title"] as? String) ?? (summary["session_summary"] as? String)
             stats.workingDirectory = (info["cwd"] as? String) ?? (summary["git_root_dir"] as? String)
@@ -153,14 +162,16 @@ enum AgentSessionParser {
             stats.replies = chat / 2
             if let title = stats.title { stats.firstPrompts = [title] }
         }
-        if let data = try? Data(contentsOf: folder.appendingPathComponent("usage.json")), let usage = object(data),
+        if let usage = jsonObject(at: folder.appendingPathComponent(grokUsageFileName)),
            let session = usage["session"] as? [String: Any] {
             stats.tokens = (session["totalTokens"] as? NSNumber)?.int64Value ?? 0
             stats.outputTokens = (session["outputTokens"] as? NSNumber)?.int64Value ?? 0
         }
         // 第一条提问在 chat_history.jsonl 里（可能很大：只读前面几行）。
+        let history = folder.appendingPathComponent(grokHistoryFileName)
+        guard (try? FileInspection.fileType(at: history)) == .regular else { return stats }
         var read = 0
-        JSONLineReader.forEachLine(folder.appendingPathComponent("chat_history.jsonl"), shouldStop: {
+        JSONLineReader.forEachLine(history, shouldStop: {
             isCancelled() || read >= 400 || (stats.firstPrompts.count >= 2 && stats.title != nil)
         }) { line in
             read += 1
@@ -179,10 +190,11 @@ enum AgentSessionParser {
     // MARK: Antigravity
 
     /// Antigravity 的会话存在数据库里，只读标题（「annotations/<ID>.pbtxt」里的 title:"…"）。
-    static func antigravity(annotation: URL) -> AgentSessionStats {
+    static func antigravity(annotation: URL?) -> AgentSessionStats {
         var stats = AgentSessionStats()
         stats.countsKnown = false
-        if let text = try? String(contentsOf: annotation, encoding: .utf8),
+        if let annotation, (try? FileInspection.fileType(at: annotation)) == .regular,
+           let text = try? String(contentsOf: annotation, encoding: .utf8),
            let range = text.range(of: #"title:"((?:[^"\\]|\\.)*)""#, options: .regularExpression) {
             let raw = String(text[range]).dropFirst("title:\"".count).dropLast()
             stats.title = raw.replacingOccurrences(of: "\\\"", with: "\"")
@@ -448,14 +460,28 @@ struct AgentSessionScanner: Sendable {
             }
             guard let mainVersion = versions[item.version],
                   (try? FileInspection.fileType(at: versionURL)) == .regular else { return }
+            var statisticsVersions = [item.version: mainVersion]
+            if item.agent == .grok {
+                for name in [AgentSessionParser.grokUsageFileName, AgentSessionParser.grokHistoryFileName] {
+                    let path = item.main + "/" + name
+                    let version = Self.version(of: path, under: home)
+                    statisticsVersions[path] = version
+                    versions[path] = version
+                }
+            }
+            let annotationURL = item.annotation.flatMap { path -> URL? in
+                guard let version = Self.version(of: path, under: home) else { return nil }
+                statisticsVersions[path] = version
+                return home.appendingPathComponent(path)
+            }
             let activityPaths: [String] = switch item.agent {
             case .antigravity: [item.main] + extras
-            case .grok: [item.version, item.main]
+            case .grok: Array(versions.keys)
             default: [item.main]
             }
             let lastActive = activityPaths.compactMap { versions[$0]?.modifiedAt }.max() ?? mainVersion.modifiedAt
             let stats: AgentSessionStats
-            if let hit = cached[item.main], hit.version == mainVersion {
+            if let hit = cached[item.main], hit.versions == statisticsVersions {
                 stats = hit.stats
             } else {
                 switch item.agent {
@@ -464,7 +490,7 @@ struct AgentSessionScanner: Sendable {
                 case .codex: stats = AgentSessionParser.codex(versionURL, isCancelled: isCancelled)
                 case .grok: stats = AgentSessionParser.grok(home.appendingPathComponent(item.main, isDirectory: true), isCancelled: isCancelled)
                 case .antigravity:
-                    stats = AgentSessionParser.antigravity(annotation: home.appendingPathComponent(item.annotation ?? ""))
+                    stats = AgentSessionParser.antigravity(annotation: annotationURL)
                 default: stats = AgentSessionParser.claudeCode(versionURL, isCancelled: isCancelled)
                 }
             }
@@ -476,7 +502,8 @@ struct AgentSessionScanner: Sendable {
                 || now.timeIntervalSince(lastActive) < Self.activeWindow
             box.set(index, AgentSession(agent: item.agent, sessionID: item.sessionID, mainPath: item.main,
                                         extraPaths: extras, sharedPaths: shared, size: size, versionPath: item.version,
-                                        scannedVersions: versions, lastActiveAt: lastActive, stats: stats, isActive: active))
+                                        scannedVersions: versions, statisticsVersions: statisticsVersions,
+                                        lastActiveAt: lastActive, stats: stats, isActive: active))
         }
         guard !isCancelled() else { return .empty }
         let sessions = box.values.compactMap { $0 }.sorted { $0.size > $1.size }
@@ -497,8 +524,8 @@ struct AgentSessionScanner: Sendable {
 /// 解析结果缓存：文件没变就不用重新读几百 MB。
 struct AgentSessionCache: Sendable {
     struct Entry: Codable, Sendable {
-        // 旧缓存没有身份，下一次扫描重新读取会话内容。
-        let version: FileVersion?
+        // 旧缓存没有记录所有统计来源，下一次扫描重新读取。
+        let versions: [String: FileVersion]?
         let stats: AgentSessionStats
     }
 
@@ -518,7 +545,7 @@ struct AgentSessionCache: Sendable {
     func save(_ sessions: [AgentSession]) {
         var entries: [String: Entry] = [:]
         for session in sessions {
-            entries[session.mainPath] = Entry(version: session.scannedVersions[session.versionPath], stats: session.stats)
+            entries[session.mainPath] = Entry(versions: session.statisticsVersions, stats: session.stats)
         }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(entries) { try? data.write(to: url, options: .atomic) }
