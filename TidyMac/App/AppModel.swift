@@ -126,6 +126,15 @@ final class AppModel {
     /// 跨授权目录的待核对条目。用只读列表展示历史位置，不打开旧授权。
     private(set) var pendingOperationEntries: [PendingOperationEntry] = []
     var pendingReconciliationCount: Int { pendingOperationEntries.count }
+    private(set) var isReconcilingHistory = false
+    private var isClearingOperationHistory = false
+    private var isUpdatingHistory: Bool { isReconcilingHistory || isClearingOperationHistory }
+
+    var canReconcileCurrentDirectory: Bool {
+        guard isBootstrapped, storageIssue == nil, let grant, grant.status == .active,
+              !isUpdatingHistory, !isScanning, !isExecuting, !grantTransitionInProgress else { return false }
+        return pendingOperationEntries.contains { $0.grantID == grant.id }
+    }
 
     // MARK: 自动整理的调度与状态
 
@@ -338,6 +347,7 @@ final class AppModel {
     /// 只有 `NSOpenPanel.runModal()` 返回 `.OK` 才会走到这里，
     /// 也就是说授权必然来自一次真实的目录选择。代码中没有任何自动授权路径。
     func authorize(url: URL) async {
+        guard !isUpdatingHistory else { return }
         grantTransitionInProgress = true
         defer { grantTransitionInProgress = false }
         do {
@@ -413,7 +423,7 @@ final class AppModel {
     }
 
     func removeGrant() async {
-        guard grant != nil else { return }
+        guard grant != nil, !isUpdatingHistory else { return }
         grantTransitionInProgress = true
         defer { grantTransitionInProgress = false }
         cancelScan()
@@ -467,7 +477,7 @@ final class AppModel {
             banner = Banner(level: .info, text: String(localized: "先选择一个下载目录。"))
             return
         }
-        guard !grantTransitionInProgress, !isScanning, !isExecuting, !settings.isPaused else { return }
+        guard !grantTransitionInProgress, !isUpdatingHistory, !isScanning, !isExecuting, !settings.isPaused else { return }
         // 访问曾经失败的目录：先试一次能否重新访问。以前失败一次就永久停用，
         // 而目录监视还在不停触发扫描、每次都失败。
         if grant.status != .active {
@@ -769,6 +779,7 @@ final class AppModel {
                 plan.items.filter { $0.status == .needsReconciliation }.map { item in
                     PendingOperationEntry(
                         id: .init(planID: plan.id, itemID: item.id),
+                        grantID: plan.grantID,
                         action: plan.action,
                         origin: plan.origin,
                         directoryPath: directoryPaths[plan.grantID],
@@ -964,7 +975,7 @@ final class AppModel {
             banner = Banner(level: .warning, text: String(localized: "文件状态已变化，请重新选择。"))
             return nil
         }
-        guard !isExecuting else {
+        guard !isExecuting, !isUpdatingHistory else {
             // 以前这里静默返回，用户点了按钮却没有任何反应。
             banner = Banner(level: .info, text: String(localized: "正在整理文件，请等这一批完成后再操作。"))
             return nil
@@ -1172,7 +1183,7 @@ final class AppModel {
     private func runAutoSort(ignoreDelay: Bool) async {
         guard !grantTransitionInProgress, isAutoSortActive, !settings.isPaused, let grant, grant.status == .active else { return }
         // 与手动整理走同一道闸：存储不可用时不动文件；有别的整理在进行时不叠加。
-        guard storageIssue == nil, !isExecuting else { return }
+        guard storageIssue == nil, !isExecuting, !isUpdatingHistory else { return }
 
         // 占用「执行中」状态。以前自动整理不占用：用户可以同时点手动整理，两批操作交错执行，
         // 界面上也完全看不出正在整理。
@@ -1383,7 +1394,7 @@ final class AppModel {
 
         // 同样走存储检查并占用执行状态，不与手动整理交错。
         // 注意绝不在这里重置 autoSortStop：前一步自动整理里收到的停止或移除授权，必须一并拦住重评估。
-        guard storageIssue == nil, !isExecuting, !grantTransitionInProgress, !autoSortStop.isSet,
+        guard storageIssue == nil, !isExecuting, !isUpdatingHistory, !grantTransitionInProgress, !autoSortStop.isSet,
               shouldContinueAutoSort(grantID: grant.id) else { return }
         isExecuting = true
         currentExecutionOrigin = .autoSort
@@ -1655,7 +1666,7 @@ final class AppModel {
 
     /// 之前因为正在扫描／执行而积压的补扫请求，在空闲时兑现。
     private func runPendingRescanIfNeeded() {
-        guard !grantTransitionInProgress, rescanRequested, !isScanning, !isExecuting else { return }
+        guard !grantTransitionInProgress, !isUpdatingHistory, rescanRequested, !isScanning, !isExecuting else { return }
         startScan()
     }
 
@@ -1938,7 +1949,7 @@ final class AppModel {
         guard affectsTopLevel || event.requiresFullRescan else { return }
 
         // 正在扫描或整理：不丢事件，记下来，结束后补扫一次。
-        guard !isScanning, !isExecuting else {
+        guard !isScanning, !isExecuting, !isUpdatingHistory else {
             rescanRequested = true
             return
         }
@@ -2206,7 +2217,36 @@ final class AppModel {
         }
     }
 
+    /// 只重新核对当前授权目录，核对服务只读取文件并补记已发生的操作。
+    func retryCurrentDirectoryReconciliation() async {
+        guard canReconcileCurrentDirectory, let grant else { return }
+        isReconcilingHistory = true
+        defer {
+            isReconcilingHistory = false
+            runPendingRescanIfNeeded()
+        }
+        let report = await reconciliation.reconcilePendingWork(grantID: grant.id)
+        await refreshFromRepository()
+        if report.writeFailed {
+            banner = Banner(
+                level: .error,
+                text: String(localized: "上次整理的核对结果未能保存。重新打开 Tidy Mac 后会再次核对。")
+            )
+        } else {
+            let remaining = pendingOperationEntries.filter { $0.grantID == grant.id }.count
+            banner = remaining == 0
+                ? Banner(level: .info, text: String(localized: "当前目录的待核对操作已处理完毕。"))
+                : Banner(level: .warning, text: String(localized: "\(remaining) 项待核对"))
+        }
+    }
+
     func clearOperationHistory() async {
+        guard !isUpdatingHistory, !isExecuting else { return }
+        isClearingOperationHistory = true
+        defer {
+            isClearingOperationHistory = false
+            runPendingRescanIfNeeded()
+        }
         do {
             let snapshot = await repository.snapshot()
             let now = clock.now

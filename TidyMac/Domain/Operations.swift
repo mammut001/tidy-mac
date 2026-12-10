@@ -275,6 +275,7 @@ struct PendingOperationEntry: Identifiable, Sendable {
     }
 
     let id: ID
+    let grantID: UUID
     let action: OperationAction
     let origin: PlanOrigin
     let directoryPath: String?

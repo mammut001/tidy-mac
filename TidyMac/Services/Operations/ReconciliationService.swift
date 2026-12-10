@@ -31,7 +31,7 @@ actor ReconciliationService {
     }
 
     /// 核对所有处于 running／confirmed 的计划，以及仍有未定条目的已结束计划。
-    func reconcilePendingWork() async -> Report {
+    func reconcilePendingWork(grantID: UUID? = nil) async -> Report {
         let snapshot = await repository.snapshot()
         var report = Report(
             inspectedItems: 0,
@@ -45,7 +45,8 @@ actor ReconciliationService {
         // 计划会以 completedWithIssues 落盘。以前这类计划从不再核对，移动过的文件没有记录，
         // 「需要核对」的提示也永远不消失。草稿从未执行，不核对。
         let pendingPlans = snapshot.plans.filter { plan in
-            guard plan.status != .draft, plan.status != .cancelled else { return false }
+            guard grantID == nil || plan.grantID == grantID,
+                  plan.status != .draft, plan.status != .cancelled else { return false }
             return plan.status == .running || plan.status == .confirmed
                 || plan.items.contains { !$0.isResolved }
         }

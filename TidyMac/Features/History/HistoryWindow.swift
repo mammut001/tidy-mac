@@ -120,7 +120,19 @@ struct HistoryWindow: View {
                                     PendingOperationRow(entry: entry)
                                 }
                             } header: {
-                                Label(String(localized: "待核对"), systemImage: "exclamationmark.triangle")
+                                HStack {
+                                    Label(String(localized: "待核对"), systemImage: "exclamationmark.triangle")
+                                    Spacer()
+                                    if model.isReconcilingHistory {
+                                        ProgressView().controlSize(.small)
+                                    } else if model.pendingOperationEntries.contains(where: { $0.grantID == model.grant?.id }) {
+                                        Button("重新核对当前目录") {
+                                            Task { await model.retryCurrentDirectoryReconciliation() }
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .disabled(!model.canReconcileCurrentDirectory)
+                                    }
+                                }
                             }
                         }
                         ForEach(records) { record in
@@ -148,6 +160,7 @@ struct HistoryWindow: View {
                     Button("清除操作记录…", role: .destructive) {
                         showingClearConfirmation = true
                     }
+                    .disabled(model.isReconcilingHistory || model.isExecuting)
                 } label: {
                     Label("更多", systemImage: "ellipsis.circle")
                         .foregroundStyle(TidyPalette.accent)

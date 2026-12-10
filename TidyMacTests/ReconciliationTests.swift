@@ -288,6 +288,61 @@ struct ReconciliationTests {
         #expect(entry.issue == .grantUnavailable)
     }
 
+    @MainActor
+    @Test("整理记录重新核对只补记当前目录，不移动文件")
+    func retryHistoryReconcilesOnlyCurrentGrant() async throws {
+        let current = try TestDirectory(); defer { current.cleanup() }
+        let other = try TestDirectory(); defer { other.cleanup() }
+        let repository = InMemoryRepository()
+        let targetPath = "文档/report.pdf"
+
+        func seed(_ directory: TestDirectory, lastVerifiedAt: Date) async throws -> DirectoryGrant {
+            var grant = makeGrant(for: directory)
+            grant.lastVerifiedAt = lastVerifiedAt
+            try await repository.upsertGrant(grant)
+            try directory.writeFile("waiting.pdf", contents: "original")
+            try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
+            let item = OperationItem(
+                fileID: UUID(), sourceRelativePath: "report.pdf", targetRelativePath: targetPath,
+                expectedVersion: try FileInspection.version(at: directory.url("waiting.pdf")),
+                status: .needsReconciliation
+            )
+            try await repository.savePlan(OperationPlan(
+                grantID: grant.id, action: .archive, targetCategoryID: FileKind.documents.categoryID,
+                items: [item], status: .running, createdAt: Date(), confirmedAt: Date()
+            ))
+            return grant
+        }
+
+        let otherGrant = try await seed(other, lastVerifiedAt: .distantPast)
+        let grant = try await seed(current, lastVerifiedAt: Date())
+        var settings = AppSettings.default
+        settings.isPaused = true
+        let model = AppModel(
+            repository: repository, access: TemporaryDirectoryAccess(), thresholds: .default,
+            classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await model.bootstrap()
+        #expect(model.grant?.id == grant.id)
+        #expect(model.pendingReconciliationCount == 2)
+        #expect(model.canReconcileCurrentDirectory)
+
+        for directory in [current, other] {
+            try FileManager.default.moveItem(at: directory.url("waiting.pdf"), to: directory.url(targetPath))
+        }
+        await model.retryCurrentDirectoryReconciliation()
+
+        #expect(model.records.map(\.grantID) == [grant.id])
+        #expect(model.pendingOperationEntries.map(\.grantID) == [otherGrant.id])
+        #expect(!model.canReconcileCurrentDirectory)
+        #expect(await repository.snapshot().records.count == 1)
+        #expect(current.contents(of: targetPath) == "original")
+        #expect(other.contents(of: targetPath) == "original")
+    }
+
     // MARK: A10
 
     @Test("A10 归档后可恢复，恢复记录关联原始操作")

@@ -21074,6 +21074,46 @@
         }
       }
     },
+    "当前目录的待核对操作已处理完毕。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The pending operations in this folder have been checked."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les opérations en attente dans ce dossier ont été vérifiées."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस फ़ोल्डर में लंबित कार्रवाइयों की जाँच पूरी हो गई है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在のフォルダで確認が必要な操作の確認が完了しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 폴더에서 확인이 필요한 작업을 모두 확인했습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前目录的待核对操作已处理完毕。"
+          }
+        }
+      }
+    },
     "当前目录顶层没有可手动整理的文件夹。": {
       "localizations": {
         "en": {
@@ -42042,6 +42082,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新授权"
+          }
+        }
+      }
+    },
+    "重新核对当前目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recheck current folder"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revérifier le dossier actuel"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "मौजूदा फ़ोल्डर फिर जाँचें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在のフォルダを再確認"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 폴더 다시 확인"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新核对当前目录"
           }
         }
       }
