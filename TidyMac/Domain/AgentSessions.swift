@@ -211,6 +211,8 @@ struct AgentSessionLogEntry: Codable, Identifiable, Equatable, Sendable {
     /// 旧记录没有保存这一字段。全零的旧记录无法区分无用量与未能读取。
     var countsKnown: Bool? = nil
     var wasPartial: Bool? = nil
+    /// 相对个人文件夹的路径，记录当时未移动的文件，不代表目前仍存在。
+    var unmovedPaths: [String]? = nil
 
     var hasUsage: Bool {
         countsKnown ?? (prompts > 0 || replies > 0 || tokens > 0)
@@ -218,7 +220,8 @@ struct AgentSessionLogEntry: Codable, Identifiable, Equatable, Sendable {
 
     func matches(_ query: String) -> Bool {
         guard !query.isEmpty else { return true }
-        return [title, project, agent.displayName, sessionID].compactMap { $0 }
-            .contains { $0.localizedCaseInsensitiveContains(query) }
+        let fields = [title, project, agent.displayName, sessionID].compactMap { $0 }
+        let paths = unmovedPaths ?? []
+        return (fields + paths).contains { $0.localizedCaseInsensitiveContains(query) }
     }
 }

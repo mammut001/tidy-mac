@@ -584,12 +584,14 @@ enum AgentSessionCleanupService {
                 result.skipped.append((session, .trashFailed))
                 continue
             }
+            let unmovedPaths = Array(session.allPaths.dropFirst(trashed.count))
             result.moved.append(AgentSessionLogEntry(
                 id: UUID(), at: now, agent: session.agent, sessionID: session.sessionID,
                 title: session.displayTitle, project: session.projectName,
                 prompts: session.stats.prompts, replies: session.stats.replies, tokens: session.stats.tokens,
                 size: movedSize, trashPaths: trashed, countsKnown: session.stats.countsKnown,
-                wasPartial: trashed.count < urls.count))
+                wasPartial: !unmovedPaths.isEmpty,
+                unmovedPaths: unmovedPaths.isEmpty ? nil : unmovedPaths))
         }
         return result
     }

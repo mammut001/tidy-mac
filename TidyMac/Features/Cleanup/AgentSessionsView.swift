@@ -420,7 +420,7 @@ struct AgentSessionHistoryView: View {
                     Spacer()
                 }
             } else {
-                TextField("搜索标题、项目或助手", text: $searchText)
+                TextField("搜索清理记录", text: $searchText)
                     .textFieldStyle(.roundedBorder)
                     .padding(12)
                 let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -460,6 +460,20 @@ struct AgentSessionHistoryView: View {
                             .monospacedDigit()
                     }
                     .foregroundStyle(TidyPalette.warning)
+                }
+                if let paths = entry.unmovedPaths, !paths.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("本次未移走的文件")
+                            .fontWeight(.medium)
+                        ForEach(paths, id: \.self) { path in
+                            Text(verbatim: "~/" + path)
+                                .font(.caption.monospaced())
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 3)
                 }
                 if entry.hasUsage {
                     let tokens = entry.tokens.formatted(.number.notation(.compactName))

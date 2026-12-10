@@ -313,7 +313,8 @@ struct SnapshotTests {
             AgentSessionLogEntry(
                 id: UUID(), at: Date(timeIntervalSince1970: 1_797_000_000), agent: .claudeCode,
                 sessionID: "archive-2", title: nil, project: nil,
-                prompts: 0, replies: 0, tokens: 0, size: 32_000, trashPaths: [], wasPartial: true
+                prompts: 0, replies: 0, tokens: 0, size: 32_000, trashPaths: [], wasPartial: true,
+                unmovedPaths: [".claude/file-history/archive-2", ".claude/projects/-Users-me-TidyMac/archive-2"]
             )
         ]
         render(AgentSessionHistoryView(entries: entries), name: "cleanup-ai-session-history", width: 600, height: 430)

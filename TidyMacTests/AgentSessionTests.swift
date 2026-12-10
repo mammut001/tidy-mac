@@ -198,10 +198,17 @@ struct AgentSessionTests {
 
         let entry = try #require(result.moved.first)
         #expect(entry.wasPartial == true)
+        #expect(entry.unmovedPaths == session.extraPaths)
+        #expect(entry.matches(".claude/file-history"))
+        #expect(!entry.matches(".codex"))
         #expect(entry.trashPaths.count == 1)
         #expect(entry.size == mainSize)
         #expect(!home.exists(session.mainPath))
         #expect(session.extraPaths.allSatisfy { home.exists($0) })
+
+        let log = AgentSessionLog(url: trash.url("history.json"))
+        _ = try log.append([entry])
+        #expect(try log.load().first?.unmovedPaths == session.extraPaths)
     }
 
     @Test("移到废纸篓：会话和附件一起走、记下标题和用量；记忆不动；正在进行的、扫描后变过的不动")

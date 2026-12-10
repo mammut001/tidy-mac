@@ -23445,42 +23445,42 @@
         }
       }
     },
-    "搜索标题、项目或助手": {
+    "搜索清理记录": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Search by title, project, or assistant"
+            "value": "Search cleanup history"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rechercher par titre, projet ou assistant"
+            "value": "Rechercher dans l’historique du nettoyage"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "शीर्षक, प्रोजेक्ट या असिस्टेंट से खोजें"
+            "value": "सफ़ाई के इतिहास में खोजें"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "タイトル、プロジェクト、アシスタントで検索"
+            "value": "クリーンアップ履歴を検索"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "제목, 프로젝트 또는 어시스턴트 검색"
+            "value": "정리 기록 검색"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "搜索标题、项目或助手"
+            "value": "搜索清理记录"
           }
         }
       }
@@ -28791,6 +28791,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "本机模型可用"
+          }
+        }
+      }
+    },
+    "本次未移走的文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files left in place"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fichiers laissés en place"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस बार अपनी जगह पर छोड़ी गई फ़ाइलें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今回移動しなかったファイル"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이번에 옮기지 않은 파일"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本次未移走的文件"
           }
         }
       }
