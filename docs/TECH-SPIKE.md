@@ -87,7 +87,7 @@ xcodebuild -project TidyMac.xcodeproj -scheme TidyMac \
 
 ```text
 [3] 系统废纸篓（沙盒内）
-    系统返回位置：/Users/dogecoin/.Trash/junk-....txt
+    系统返回位置：~/.Trash/junk-....txt
     立即访问：true
     可为废纸篓位置创建书签：true
 
@@ -110,7 +110,7 @@ xcodebuild -project TidyMac.xcodeproj -scheme TidyMac \
 
 ```text
 移至废纸篓：succeeded
-记录位置：/Users/dogecoin/.Trash/restore-test-....txt
+记录位置：~/.Trash/restore-test-....txt
 记录书签：824 字节
 ```
 

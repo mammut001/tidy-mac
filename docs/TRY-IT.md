@@ -4,12 +4,12 @@
 
 ## 打开与构建
 
-固定应用位置：`/Users/dogecoin/Documents/ChatGPT/tidy mac/Untitled/build/Tidy Mac.app`。在 Finder 中双击打开；应用运行后位于菜单栏，关闭整理窗口不会退出应用，可在菜单栏底部点「退出」或按 ⌘Q 退出。
+固定应用位置：`~/Documents/ChatGPT/tidy mac/Untitled/build/Tidy Mac.app`。在 Finder 中双击打开；应用运行后位于菜单栏，关闭整理窗口不会退出应用，可在菜单栏底部点「退出」或按 ⌘Q 退出。
 
 从源码重新生成：
 
 ```sh
-cd '/Users/dogecoin/Documents/ChatGPT/tidy mac/Untitled'
+cd "$HOME/Documents/ChatGPT/tidy mac/Untitled"
 bash scripts/build-local.sh
 ```
 

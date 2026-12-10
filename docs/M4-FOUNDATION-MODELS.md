@@ -317,7 +317,7 @@ xcodebuild -project TidyMac.xcodeproj -scheme TidyMac -configuration Debug -dest
 可直接转交给编码 agent：
 
 ```text
-请在 /Users/dogecoin/Documents/ChatGPT/tidy mac/Untitled 接着现有工程实现 M4。
+请在 ~/Documents/ChatGPT/tidy mac/Untitled 接着现有工程实现 M4。
 先读 docs/M4-FOUNDATION-MODELS.md、docs/IMPLEMENTATION-STATUS.md 和适用的 AGENTS.md，保留当前未提交的 UI 修复与测试。
 
 按 M4.1–M4.4 接入 Foundation Models 系统本地模型，只增强未被人工决策或明确偏好覆盖的 txt/md/文字 PDF。保持 macOS 26.0 最低目标。先显示规则建议，再串行分析；模型只输出有限类别，不接工具或文件操作。
