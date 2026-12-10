@@ -208,4 +208,16 @@ struct AgentSessionLogEntry: Codable, Identifiable, Equatable, Sendable {
     let tokens: Int64
     let size: Int64
     let trashPaths: [String]
+    /// 旧记录没有保存这一字段。全零的旧记录无法区分无用量与未能读取。
+    var countsKnown: Bool? = nil
+
+    var hasUsage: Bool {
+        countsKnown ?? (prompts > 0 || replies > 0 || tokens > 0)
+    }
+
+    func matches(_ query: String) -> Bool {
+        guard !query.isEmpty else { return true }
+        return [title, project, agent.displayName, sessionID].compactMap { $0 }
+            .contains { $0.localizedCaseInsensitiveContains(query) }
+    }
 }

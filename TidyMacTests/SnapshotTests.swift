@@ -301,6 +301,24 @@ struct SnapshotTests {
                name: "cleanup-ai-sessions", width: 1_100, height: 760)
     }
 
+    @Test("清理：AI 会话记录")
+    func agentSessionHistory() {
+        let entries = [
+            AgentSessionLogEntry(
+                id: UUID(), at: Date(timeIntervalSince1970: 1_798_000_000), agent: .codex,
+                sessionID: "rollout-1", title: "App Store 上线规划", project: "TidyMac",
+                prompts: 61, replies: 54, tokens: 1_500_000, size: 21_000, trashPaths: [],
+                countsKnown: true
+            ),
+            AgentSessionLogEntry(
+                id: UUID(), at: Date(timeIntervalSince1970: 1_797_000_000), agent: .claudeCode,
+                sessionID: "archive-2", title: nil, project: nil,
+                prompts: 0, replies: 0, tokens: 0, size: 32_000, trashPaths: []
+            )
+        ]
+        render(AgentSessionHistoryView(entries: entries), name: "cleanup-ai-session-history", width: 600, height: 430)
+    }
+
     @Test("清理：模拟器、项目构建产物")
     func cleanupSimulatorsAndArtifacts() async throws {
         let home = try TestDirectory(name: "snapshot-sim-\(UUID().uuidString)")

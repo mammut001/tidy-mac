@@ -11,6 +11,7 @@ struct AgentSessionsView: View {
     @State private var sortByRecent = false
     @State private var expanded: Set<String> = []
     @State private var pendingTrash: AgentSessionTrashSelection?
+    @State private var showingHistory = false
 
     private var confirming: Binding<Bool> {
         Binding(get: { pendingTrash != nil }, set: { if !$0 { pendingTrash = nil } })
@@ -91,6 +92,9 @@ struct AgentSessionsView: View {
             pendingTrash = nil
             if let agentFilter, !presentAgents.contains(agentFilter) { self.agentFilter = nil }
             selection.formIntersection(selectable)
+        }
+        .sheet(isPresented: $showingHistory) {
+            AgentSessionHistoryView(entries: sessions.log)
         }
         .confirmationDialog(
             String(localized: "把 \(pendingTrash?.ids.count ?? 0) 个会话（\(FileInspection.formatBytes(pendingTrash?.size ?? 0))）移到废纸篓？"),
@@ -313,6 +317,7 @@ struct AgentSessionsView: View {
                 Button(String(localized: "全不选")) { selection.removeAll() }
                     .buttonStyle(.borderless)
             }
+            Button("清理记录") { showingHistory = true }
             Button(String(localized: "重新检查")) { Task { await sessions.scan() } }
                 .disabled(sessions.isScanning || sessions.isCleaning || !overview.dev.hasHomeAccess)
             Button(String(localized: "移到废纸篓…")) {
@@ -353,5 +358,78 @@ struct AgentSessionsView: View {
             sentences.append(String(localized: "\(result.skipped) 个没有移动：正在进行，或者在确认后发生了变化。"))
         }
         return LocalizedText.sentences(sentences)
+    }
+}
+
+/// 保存的清理记录可直接查看，无需再次访问个人文件夹。
+struct AgentSessionHistoryView: View {
+    let entries: [AgentSessionLogEntry]
+    @Environment(\.dismiss) private var dismiss
+    @State private var searchText = ""
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Label("清理记录", systemImage: "clock.arrow.circlepath")
+                    .font(.headline)
+                Spacer()
+                Button("关闭") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(16)
+            Divider()
+
+            if entries.isEmpty {
+                ContentUnavailableView("还没有清理记录", systemImage: "clock")
+                    .frame(maxHeight: .infinity)
+            } else {
+                TextField("搜索标题、项目或助手", text: $searchText)
+                    .textFieldStyle(.roundedBorder)
+                    .padding(12)
+                let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                let matches = entries.filter { $0.matches(query) }
+                if matches.isEmpty {
+                    ContentUnavailableView {
+                        Label("没有匹配的记录", systemImage: "magnifyingglass")
+                    } actions: {
+                        Button("显示全部") { searchText = "" }
+                    }
+                    .frame(maxHeight: .infinity)
+                } else {
+                    List(matches) { entry in
+                        historyRow(entry)
+                    }
+                    .listStyle(.inset)
+                    .scrollContentBackground(.hidden)
+                }
+            }
+        }
+        .frame(minWidth: 560, minHeight: 400)
+        .tidyAppearance()
+    }
+
+    private func historyRow(_ entry: AgentSessionLogEntry) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: entry.title ?? entry.sessionID)
+                    .font(.callout.weight(.medium))
+                    .textSelection(.enabled)
+                Text(verbatim: [entry.agent.displayName, entry.project].compactMap { $0 }.joined(separator: " · "))
+                    .foregroundStyle(.secondary)
+                if entry.hasUsage {
+                    let tokens = entry.tokens.formatted(.number.notation(.compactName))
+                    Text("提问 \(entry.prompts) · 回复 \(entry.replies) · \(tokens) tokens")
+                        .monospacedDigit()
+                } else {
+                    Text("未记录用量")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 12)
+            Text(entry.at, format: .dateTime.year().month().day().hour().minute())
+                .foregroundStyle(.secondary)
+        }
+        .font(.caption)
+        .padding(.vertical, 6)
     }
 }

@@ -293,6 +293,12 @@ struct AgentSessionsModelTests {
         await model.trash(confirmed)
         #expect(model.lastResult?.moved == 1)
         #expect(model.log.first?.prompts == 1)
+        let entry = try #require(model.log.first)
+        #expect(entry.countsKnown == true)
+        #expect(entry.matches("你好"))
+        #expect(entry.matches("CODEX"))
+        #expect(!entry.matches("Claude"))
+
         #expect(model.report.sessions.isEmpty)
 
         let locked = AgentSessionsModel(access: FakeDevRootAccess(home: home.root, granted: []),

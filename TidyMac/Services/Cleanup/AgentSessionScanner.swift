@@ -575,7 +575,7 @@ enum AgentSessionCleanupService {
                 id: UUID(), at: now, agent: session.agent, sessionID: session.sessionID,
                 title: session.displayTitle, project: session.projectName,
                 prompts: session.stats.prompts, replies: session.stats.replies, tokens: session.stats.tokens,
-                size: session.size, trashPaths: trashed))
+                size: session.size, trashPaths: trashed, countsKnown: session.stats.countsKnown))
         }
         return result
     }
