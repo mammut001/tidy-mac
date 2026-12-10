@@ -5,14 +5,15 @@ import Foundation
 /// 超过 `maxLineLength` 的行（多半是工具输出、截图）不解析，交给回调一个 nil。
 enum JSONLineReader {
     static func forEachLine(_ url: URL, maxLineLength: Int = 512 * 1024, chunkSize: Int = 4 * 1024 * 1024,
-                            _ body: (Data?) -> Void) {
+                            shouldStop: () -> Bool = { false }, _ body: (Data?) -> Void) {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return }
         defer { try? handle.close() }
         var pending = Data()
         var skipping = false
-        while let chunk = try? handle.read(upToCount: chunkSize), !chunk.isEmpty {
+        while !shouldStop(), let chunk = try? handle.read(upToCount: chunkSize), !chunk.isEmpty {
             var start = chunk.startIndex
             while start < chunk.endIndex {
+                guard !shouldStop() else { return }
                 guard let newline = chunk[start...].firstIndex(of: 0x0A) else {
                     if !skipping {
                         pending.append(chunk[start...])
@@ -31,6 +32,7 @@ enum JSONLineReader {
                 start = chunk.index(after: newline)
             }
         }
+        guard !shouldStop() else { return }
         if skipping { body(nil) } else if !pending.isEmpty, pending.count <= maxLineLength { body(pending) }
     }
 }
@@ -64,12 +66,12 @@ enum AgentSessionParser {
 
     // MARK: Claude Code 一类（Claude Code、Qoder、WorkBuddy、CodeBuddy）
 
-    static func claudeCode(_ url: URL) -> AgentSessionStats {
+    static func claudeCode(_ url: URL, isCancelled: () -> Bool = { false }) -> AgentSessionStats {
         var stats = AgentSessionStats()
         var agentName: String?
         var usageByMessage: [String: (total: Int64, output: Int64)] = [:]
         var repliedMessages: Set<String> = []
-        JSONLineReader.forEachLine(url) { line in
+        JSONLineReader.forEachLine(url, shouldStop: isCancelled) { line in
             guard let line, let entry = object(line) else { return }
             if stats.workingDirectory == nil, let cwd = entry["cwd"] as? String { stats.workingDirectory = cwd }
             if stats.startedAt == nil, let date = date(entry["timestamp"]) { stats.startedAt = date }
@@ -138,7 +140,7 @@ enum AgentSessionParser {
     // MARK: Grok
 
     /// Grok 的会话文件夹：「summary.json」有标题、消息数，「usage.json」有用量。
-    static func grok(_ folder: URL) -> AgentSessionStats {
+    static func grok(_ folder: URL, isCancelled: () -> Bool = { false }) -> AgentSessionStats {
         var stats = AgentSessionStats()
         if let data = try? Data(contentsOf: folder.appendingPathComponent("summary.json")), let summary = object(data) {
             let info = summary["info"] as? [String: Any] ?? [:]
@@ -158,9 +160,11 @@ enum AgentSessionParser {
         }
         // 第一条提问在 chat_history.jsonl 里（可能很大：只读前面几行）。
         var read = 0
-        JSONLineReader.forEachLine(folder.appendingPathComponent("chat_history.jsonl")) { line in
+        JSONLineReader.forEachLine(folder.appendingPathComponent("chat_history.jsonl"), shouldStop: {
+            isCancelled() || read >= 400 || (stats.firstPrompts.count >= 2 && stats.title != nil)
+        }) { line in
             read += 1
-            guard read < 400, stats.firstPrompts.count < 2 || stats.title == nil, let line, let entry = object(line),
+            guard let line, let entry = object(line),
                   entry["role"] as? String == "user" else { return }
             let text = (entry["content"] as? String)
                 ?? (entry["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.first
@@ -202,9 +206,9 @@ enum AgentSessionParser {
         return stats
     }
 
-    static func codex(_ url: URL) -> AgentSessionStats {
+    static func codex(_ url: URL, isCancelled: () -> Bool = { false }) -> AgentSessionStats {
         var stats = AgentSessionStats()
-        JSONLineReader.forEachLine(url) { line in
+        JSONLineReader.forEachLine(url, shouldStop: isCancelled) { line in
             guard let line, let entry = object(line) else { return }
             let payload = entry["payload"] as? [String: Any] ?? [:]
             switch (entry["type"] as? String, payload["type"] as? String) {
@@ -242,11 +246,12 @@ struct AgentSessionScanner: Sendable {
 
     var agents: [AgentKind] = AgentKind.allCases
 
-    var sizer: @Sendable (URL) -> Int64 = Self.allocatedSize
+    var sizer: @Sendable (URL, @Sendable () -> Bool) -> Int64 = Self.allocatedSize
 
-    static func allocatedSize(_ url: URL) -> Int64 {
-        (try? FileInspection.fileType(at: url)) == .directory
-            ? DevCacheScanner.allocatedSize(url)
+    static func allocatedSize(_ url: URL, isCancelled: @Sendable () -> Bool = { false }) -> Int64 {
+        guard !isCancelled() else { return 0 }
+        return (try? FileInspection.fileType(at: url)) == .directory
+            ? DevCacheScanner.allocatedSize(url, isCancelled: isCancelled)
             : Int64((try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0)
     }
 
@@ -408,7 +413,8 @@ struct AgentSessionScanner: Sendable {
 
     func scan(home: URL, now: Date, running: Set<String>, cache: AgentSessionCache? = nil,
               isCancelled: @escaping @Sendable () -> Bool = { false }) -> AgentSessionReport {
-        let found = agents.flatMap { find($0, home: home) }
+        let found = agents.flatMap { isCancelled() ? [] : find($0, home: home) }
+        guard !isCancelled() else { return .empty }
         let attachmentReferences = found.flatMap(\.extras).reduce(into: [String: Int]()) { counts, path in
             counts[path, default: 0] += 1
         }
@@ -443,29 +449,36 @@ struct AgentSessionScanner: Sendable {
                 switch item.agent {
                 case .codex where item.main.hasSuffix(".zst"):
                     stats = AgentSessionParser.codexCompressed(fileName: versionURL.lastPathComponent)
-                case .codex: stats = AgentSessionParser.codex(versionURL)
-                case .grok: stats = AgentSessionParser.grok(home.appendingPathComponent(item.main, isDirectory: true))
+                case .codex: stats = AgentSessionParser.codex(versionURL, isCancelled: isCancelled)
+                case .grok: stats = AgentSessionParser.grok(home.appendingPathComponent(item.main, isDirectory: true), isCancelled: isCancelled)
                 case .antigravity:
                     stats = AgentSessionParser.antigravity(annotation: home.appendingPathComponent(item.annotation ?? ""))
-                default: stats = AgentSessionParser.claudeCode(versionURL)
+                default: stats = AgentSessionParser.claudeCode(versionURL, isCancelled: isCancelled)
                 }
             }
-            let size = ([item.main] + extras).reduce(Int64(0)) { $0 + sizer(home.appendingPathComponent($1)) }
+            guard !isCancelled() else { return }
+            let size = ([item.main] + extras).reduce(Int64(0)) {
+                $0 + sizer(home.appendingPathComponent($1), isCancelled)
+            }
             let active = (item.agent == .claudeCode && running.contains(item.sessionID))
                 || now.timeIntervalSince(lastActive) < Self.activeWindow
             box.set(index, AgentSession(agent: item.agent, sessionID: item.sessionID, mainPath: item.main,
                                         extraPaths: extras, sharedPaths: shared, size: size, versionPath: item.version,
                                         scannedVersions: versions, lastActiveAt: lastActive, stats: stats, isActive: active))
         }
+        guard !isCancelled() else { return .empty }
         let sessions = box.values.compactMap { $0 }.sorted { $0.size > $1.size }
-        cache?.save(sessions)
         let databases = AgentDatabase.known.compactMap { entry -> AgentDatabase? in
             let url = home.appendingPathComponent(entry.path)
             guard (try? FileInspection.fileType(at: url)) == .regular else { return nil }
-            let size = ["", "-wal", "-shm"].reduce(Int64(0)) { $0 + sizer(URL(fileURLWithPath: url.path + $1)) }
+            let size = ["", "-wal", "-shm"].reduce(Int64(0)) {
+                $0 + sizer(URL(fileURLWithPath: url.path + $1), isCancelled)
+            }
             return AgentDatabase(name: entry.name, homeRelativePath: entry.path, size: size)
         }
-        return AgentSessionReport(sessions: isCancelled() ? [] : sessions, databases: databases, scannedAt: now)
+        guard !isCancelled() else { return .empty }
+        cache?.save(sessions)
+        return AgentSessionReport(sessions: sessions, databases: databases, scannedAt: now)
     }
 }
 

@@ -364,8 +364,13 @@ struct AgentSessionsView: View {
                 sessions.refreshHistory()
                 showingHistory = true
             }
-            Button(String(localized: "重新检查")) { Task { await sessions.scan() } }
-                .disabled(sessions.isScanning || sessions.isCleaning || !overview.dev.hasHomeAccess)
+            if sessions.isScanning {
+                Button("取消扫描") { sessions.cancelScan() }
+                    .disabled(sessions.isCancellingScan)
+            } else {
+                Button(String(localized: "重新检查")) { Task { await sessions.scan() } }
+                    .disabled(sessions.isCleaning || !overview.dev.hasHomeAccess)
+            }
             Button(String(localized: "移到废纸篓…")) {
                 pendingTrash = AgentSessionTrashSelection(
                     report: report, selectedIDs: selection, agent: agentFilter, matching: searchQuery

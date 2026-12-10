@@ -267,6 +267,10 @@ struct DevCacheScanner: Sendable {
     /// 它们不占这块磁盘，算进来会凭空多出几十 GB。
     /// 硬链接（同一个文件出现在好几处，Rust 的 target 里很多）只算一次。
     static func allocatedSize(_ url: URL) -> Int64 {
+        allocatedSize(url, isCancelled: { false })
+    }
+
+    static func allocatedSize(_ url: URL, isCancelled: () -> Bool) -> Int64 {
         let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .isRegularFileKey, .isVolumeKey, .linkCountKey]
         var seenLinked: Set<FileID> = []
         if (try? url.resourceValues(forKeys: [.isVolumeKey]))?.isVolume == true { return 0 }
@@ -278,6 +282,7 @@ struct DevCacheScanner: Sendable {
         ) else { return 0 }
         var total: Int64 = 0
         for case let file as URL in enumerator {
+            guard !isCancelled() else { break }
             guard let values = try? file.resourceValues(forKeys: Set(keys)) else { continue }
             if values.isVolume == true { enumerator.skipDescendants(); continue }
             guard values.isRegularFile == true else { continue }

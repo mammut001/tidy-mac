@@ -7,6 +7,8 @@ import Observation
 final class AgentSessionsModel {
     private(set) var report: AgentSessionReport = .empty
     private(set) var isScanning = false
+    private(set) var isCancellingScan = false
+    @ObservationIgnored private var scanStop: StopFlag?
     private(set) var isCleaning = false
     private var savedHistory: [AgentSessionLogEntry] = []
     private var unsavedHistory: [AgentSessionLogEntry] = []
@@ -65,15 +67,29 @@ final class AgentSessionsModel {
     func scan(priority: TaskPriority = .utility) async {
         guard !isScanning, !isCleaning, let home = access.beginHome() else { return }
         isScanning = true
-        defer { isScanning = false }
+        let stop = StopFlag()
+        scanStop = stop
+        defer {
+            home.end()
+            scanStop = nil
+            isScanning = false
+            isCancellingScan = false
+        }
         let scanner = scanner
         let cache = cache
         let stamp = now()
-        report = await Task.detached(priority: priority) {
+        let scanned = await Task.detached(priority: priority) {
             let running = AgentSessionScanner.runningClaudeSessions(home: home.url)
-            return scanner.scan(home: home.url, now: stamp, running: running, cache: cache)
+            return scanner.scan(home: home.url, now: stamp, running: running, cache: cache, isCancelled: { stop.isSet })
         }.value
-        home.end()
+        guard !stop.isSet else { return }
+        report = scanned
+    }
+
+    func cancelScan() {
+        guard let scanStop else { return }
+        isCancellingScan = true
+        scanStop.set()
     }
 
     /// 把确认过的会话移到废纸篓（移动前逐个再核对）。

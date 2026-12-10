@@ -73,6 +73,18 @@ struct AgentSessionTests {
         #expect(seen == ["short-1", nil, "short-2", "last"])
     }
 
+    @Test("停止读取 JSONL 后不再交付后续行")
+    func stopsReadingBetweenLines() throws {
+        let directory = try TestDirectory(); defer { directory.cleanup() }
+        let url = directory.url("session.jsonl")
+        try Data("first\nsecond\nthird".utf8).write(to: url)
+        var lines: [Data] = []
+        JSONLineReader.forEachLine(url, shouldStop: { !lines.isEmpty }) { line in
+            if let line { lines.append(line) }
+        }
+        #expect(lines == [Data("first".utf8)])
+    }
+
     @Test("Claude Code：标题、只算你真正的提问、回复按条去重、用量不重复计算")
     func claudeParser() throws {
         let dir = try TestDirectory(); defer { dir.cleanup() }
@@ -376,6 +388,48 @@ extension AgentSessionTests {
 @MainActor
 @Suite("AI 会话：界面状态")
 struct AgentSessionsModelTests {
+    @Test("取消会话扫描后保留上次完整结果与解析缓存")
+    func cancellingScanKeepsLastReportAndCache() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let file = home.url(".codex/sessions/rollout-cancel-test.jsonl")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: file)
+        let armed = StopFlag()
+        let entered = StopFlag()
+        var scanner = AgentSessionScanner()
+        scanner.sizer = { _, isCancelled in
+            if armed.isSet {
+                entered.set()
+                while !isCancelled() { Thread.sleep(forTimeInterval: 0.001) }
+            }
+            return 1
+        }
+        let cache = AgentSessionCache(url: home.url("cache.json"))
+        let model = AgentSessionsModel(
+            access: FakeHomeAccess(home: home.root),
+            logStore: AgentSessionLog(url: home.url("log.json")), cache: cache, scanner: scanner
+        )
+        await model.scan()
+        let previousReport = model.report
+        let savedCache = try Data(contentsOf: cache.url)
+        #expect(previousReport.sessions.count == 1)
+        armed.set()
+
+        let rescan = Task { await model.scan() }
+        let deadline = Date().addingTimeInterval(5)
+        while !entered.isSet && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(entered.isSet)
+        model.cancelScan()
+        await rescan.value
+
+        #expect(!model.isScanning)
+        #expect(!model.isCancellingScan)
+        #expect(model.report == previousReport)
+        #expect(try Data(contentsOf: cache.url) == savedCache)
+    }
+
     @Test("扫描、移走、记录、重新扫描；没授权个人文件夹时什么都不做")
     func modelFlow() async throws {
         let home = try TestDirectory(); defer { home.cleanup() }
