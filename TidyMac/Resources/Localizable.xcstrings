@@ -23445,6 +23445,46 @@
         }
       }
     },
+    "搜索会话标题、项目或路径": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search by session title, project, or path"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher par titre, projet ou chemin"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सेशन के शीर्षक, प्रोजेक्ट या पथ से खोजें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セッションのタイトル、プロジェクト、パスで検索"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "세션 제목, 프로젝트 또는 경로 검색"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索会话标题、项目或路径"
+          }
+        }
+      }
+    },
     "搜索文件名": {
       "localizations": {
         "en": {

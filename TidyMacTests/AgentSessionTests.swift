@@ -211,6 +211,26 @@ struct AgentSessionTests {
         #expect(try log.load().first?.unmovedPaths == session.extraPaths)
     }
 
+    @Test("搜索范围限制批量勾选和清理确认")
+    func searchLimitsCleanupSelection() throws {
+        let home = try makeHome(); defer { home.cleanup() }
+        let report = AgentSessionScanner().scan(home: home.root, now: Date(), running: [])
+        let claude = try #require(report.sessions.first { $0.sessionID == Self.idA })
+        let codex = try #require(report.sessions.first { $0.agent == .codex })
+        let query = "  -Users-me-Dogether/  "
+
+        #expect(report.filtered(for: nil, matching: query).map(\.id) == [claude.id])
+        #expect(report.filtered(for: .codex, matching: query).isEmpty)
+        #expect(report.filtered(for: .claudeCode, matching: "app store 上线规划").count == 2)
+        #expect(report.filtered(for: .claudeCode, matching: "Dogether").count == 2)
+        #expect(report.idle(for: 30 * 86_400, now: Date(), matching: query).map(\.id) == [claude.id])
+        let batch = AgentSessionTrashSelection(
+            report: report, selectedIDs: [claude.id, codex.id], agent: nil, matching: query
+        )
+        #expect(batch.ids == [claude.id])
+        #expect(batch.size == claude.size)
+    }
+
     @Test("同一会话 ID 的两个副本可分别清理，共用文件历史不随其中一个移动")
     func duplicateSessionCopiesHaveSeparateSelections() throws {
         let home = try makeHome(); defer { home.cleanup() }

@@ -8,6 +8,7 @@ struct AgentSessionsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: Set<String> = []
     @State private var agentFilter: AgentKind?
+    @State private var searchText = ""
     @State private var sortByRecent = false
     @State private var expanded: Set<String> = []
     @State private var pendingTrash: AgentSessionTrashSelection?
@@ -21,15 +22,16 @@ struct AgentSessionsView: View {
     static let idleInterval: TimeInterval = 30 * 86_400
 
     private var report: AgentSessionReport { sessions.report }
+    private var searchQuery: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var visible: [AgentSession] {
-        let filtered = report.sessions.filter { agentFilter == nil || $0.agent == agentFilter }
+        let filtered = report.filtered(for: agentFilter, matching: searchQuery)
         return sortByRecent ? filtered.sorted { $0.lastActiveAt > $1.lastActiveAt } : filtered
     }
     /// 本机上真的有会话的助手。
     private var presentAgents: [AgentKind] {
         AgentKind.allCases.filter { agent in report.sessions.contains { $0.agent == agent } }
     }
-    private var selectable: Set<String> { report.selectableIDs(for: agentFilter) }
+    private var selectable: Set<String> { report.selectableIDs(for: agentFilter, matching: searchQuery) }
     private var effectiveSelection: Set<String> { selection.intersection(selectable) }
     private var selectedSize: Int64 { report.totalSize(of: effectiveSelection) }
 
@@ -79,10 +81,17 @@ struct AgentSessionsView: View {
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if report.sessions.isEmpty {
+                } else if report.sessions.isEmpty && report.databases.isEmpty {
                     ContentUnavailableView(String(localized: "没有找到 AI 会话记录"), systemImage: "bubble.left.and.bubble.right",
                                            description: Text("会在 ~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder 里找对话记录。"))
                         .frame(maxHeight: .infinity)
+                } else if visible.isEmpty && !searchQuery.isEmpty {
+                    ContentUnavailableView {
+                        Label("没有匹配的记录", systemImage: "magnifyingglass")
+                    } actions: {
+                        Button("显示全部") { searchText = "" }
+                    }
+                    .frame(maxHeight: .infinity)
                 } else {
                     list
                 }
@@ -96,6 +105,10 @@ struct AgentSessionsView: View {
         .onChange(of: agentFilter) {
             pendingTrash = nil
             selection.removeAll()
+        }
+        .onChange(of: searchQuery) {
+            pendingTrash = nil
+            selection.formIntersection(selectable)
         }
         .onChange(of: report.scannedAt) {
             pendingTrash = nil
@@ -155,12 +168,15 @@ struct AgentSessionsView: View {
                 Spacer()
                 Button(String(localized: "勾选 30 天没用过的")) {
                     let now = Date()
-                    selection.formUnion(report.idle(for: Self.idleInterval, now: now)
-                        .filter { agentFilter == nil || $0.agent == agentFilter }.map(\.id))
+                    let idle = report.idle(for: Self.idleInterval, now: now, agent: agentFilter, matching: searchQuery)
+                    selection.formUnion(idle.map(\.id))
                 }
                 .buttonStyle(.borderless)
                 .font(.callout)
             }
+            TextField("搜索会话标题、项目或路径", text: $searchText)
+                .textFieldStyle(.roundedBorder)
+                .disabled(report.sessions.isEmpty)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
@@ -183,7 +199,7 @@ struct AgentSessionsView: View {
             ForEach(visible) { session in
                 row(session)
             }
-            if !report.databases.isEmpty {
+            if searchQuery.isEmpty && !report.databases.isEmpty {
                 Section {
                     ForEach(report.databases) { database in
                         HStack(spacing: 10) {
@@ -351,7 +367,9 @@ struct AgentSessionsView: View {
             Button(String(localized: "重新检查")) { Task { await sessions.scan() } }
                 .disabled(sessions.isScanning || sessions.isCleaning || !overview.dev.hasHomeAccess)
             Button(String(localized: "移到废纸篓…")) {
-                pendingTrash = AgentSessionTrashSelection(report: report, selectedIDs: selection, agent: agentFilter)
+                pendingTrash = AgentSessionTrashSelection(
+                    report: report, selectedIDs: selection, agent: agentFilter, matching: searchQuery
+                )
             }
                 .buttonStyle(.borderedProminent)
                 .disabled(effectiveSelection.isEmpty || sessions.isCleaning || sessions.isScanning)

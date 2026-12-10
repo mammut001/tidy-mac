@@ -143,6 +143,14 @@ struct AgentSession: Identifiable, Sendable, Equatable, Codable {
     var projectName: String? {
         stats.workingDirectory.map { ($0 as NSString).lastPathComponent }.flatMap { $0.isEmpty ? nil : $0 }
     }
+
+    func matchesSearch(_ query: String) -> Bool {
+        guard !query.isEmpty else { return true }
+        return mainPath.localizedCaseInsensitiveContains(query)
+            || displayTitle?.localizedCaseInsensitiveContains(query) == true
+            || projectName?.localizedCaseInsensitiveContains(query) == true
+            || agent.displayName.localizedCaseInsensitiveContains(query)
+    }
 }
 
 struct AgentSessionReport: Sendable, Equatable {
@@ -159,8 +167,14 @@ struct AgentSessionReport: Sendable, Equatable {
         sessions.filter { $0.agent == agent }.reduce(0) { $0 + $1.size }
     }
 
-    func selectableIDs(for agent: AgentKind?) -> Set<String> {
-        Set(sessions.lazy.filter { !$0.isActive && (agent == nil || $0.agent == agent) }.map(\.id))
+    func filtered(for agent: AgentKind?, matching query: String) -> [AgentSession] {
+        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard agent != nil || !search.isEmpty else { return sessions }
+        return sessions.filter { (agent == nil || $0.agent == agent) && $0.matchesSearch(search) }
+    }
+
+    func selectableIDs(for agent: AgentKind?, matching query: String = "") -> Set<String> {
+        Set(filtered(for: agent, matching: query).lazy.filter { !$0.isActive }.map(\.id))
     }
 
     func totalSize(of ids: Set<String>) -> Int64 {
@@ -168,8 +182,9 @@ struct AgentSessionReport: Sendable, Equatable {
     }
 
     /// 「多久没用过」的会话（不含正在进行的）。
-    func idle(for interval: TimeInterval, now: Date) -> [AgentSession] {
-        sessions.filter { !$0.isActive && now.timeIntervalSince($0.lastActiveAt) >= interval }
+    func idle(for interval: TimeInterval, now: Date, agent: AgentKind? = nil, matching query: String = "") -> [AgentSession] {
+        filtered(for: agent, matching: query)
+            .filter { !$0.isActive && now.timeIntervalSince($0.lastActiveAt) >= interval }
     }
 }
 
@@ -179,8 +194,8 @@ struct AgentSessionTrashSelection: Sendable {
     let size: Int64
     let scannedAt: Date
 
-    init(report: AgentSessionReport, selectedIDs: Set<String>, agent: AgentKind?) {
-        ids = selectedIDs.intersection(report.selectableIDs(for: agent))
+    init(report: AgentSessionReport, selectedIDs: Set<String>, agent: AgentKind?, matching query: String = "") {
+        ids = selectedIDs.intersection(report.selectableIDs(for: agent, matching: query))
         size = report.totalSize(of: ids)
         scannedAt = report.scannedAt
     }
