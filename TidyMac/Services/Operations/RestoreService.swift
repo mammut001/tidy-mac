@@ -50,10 +50,17 @@ actor RestoreService {
     /// 列出可查看的历史记录，并标注每项是否能尝试恢复。
     func restoreCandidates() async -> [RestoreCandidate] {
         let snapshot = await repository.snapshot()
-        var candidates: [RestoreCandidate] = []
+        return restoreCandidates(
+            for: snapshot.records.sorted { $0.recordedAt > $1.recordedAt },
+            grants: snapshot.grants
+        )
+    }
 
-        // 已经恢复过的记录 ID，一次算好。以前对每条记录都扫一遍全部记录，是 O(n²)。
-        let restoredIDs = Set(snapshot.records.compactMap { record in
+    /// 界面传入同一次刷新中已经筛选、排序的记录，保留原顺序。
+    func restoreCandidates(for records: [OperationRecord], grants: [DirectoryGrant]) -> [RestoreCandidate] {
+        var candidates: [RestoreCandidate] = []
+        let grantsByID = Dictionary(grants.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let restoredIDs = Set(records.compactMap { record in
             record.status == .succeeded ? record.restoresRecordID : nil
         })
         // 每个授权只解析一次书签、只开一次访问会话。以前每条记录都重新解析一遍，
@@ -61,9 +68,9 @@ actor RestoreService {
         let sessions = GrantSessionCache(access: access)
         defer { sessions.endAll() }
 
-        for record in snapshot.records.sorted(by: { $0.recordedAt > $1.recordedAt }) {
+        for record in records {
             guard record.status == .succeeded else { continue }
-            guard let grant = snapshot.grants.first(where: { $0.id == record.grantID }) else {
+            guard let grant = grantsByID[record.grantID] else {
                 candidates.append(RestoreCandidate(
                     record: record,
                     displayName: record.originalDisplayName,

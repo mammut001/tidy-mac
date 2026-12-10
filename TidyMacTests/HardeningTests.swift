@@ -933,6 +933,36 @@ struct ScaleHardeningTests {
         #expect(access.openCount == 1, "授权被解析了 \(access.openCount) 次")
     }
 
+    @Test("仅检查当前授权目录的记录，不打开旧目录")
+    func restoreCandidatesCheckOnlyVisibleRecords() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let grant = makeGrant(for: directory)
+        let other = DirectoryGrant(bookmark: Data(), displayPath: "/old", createdAt: Date())
+        let v = version(1)
+        func record(_ grant: DirectoryGrant) -> OperationRecord {
+            OperationRecord(
+                planID: UUID(), itemID: UUID(), fileID: UUID(), grantID: grant.id, action: .archive,
+                originalRelativePath: "a.pdf", originalDisplayName: "a.pdf",
+                resultingRelativePath: "文档/a.pdf", resultingTrashPath: nil,
+                versionBefore: v, versionAfter: v, categoryID: "documents",
+                status: .succeeded, issue: nil, recordedAt: Date()
+            )
+        }
+        let current = record(grant)
+        var snapshot = RepositorySnapshot()
+        snapshot.grants = [grant, other]
+        snapshot.records = [current, record(other)]
+        let repo = InMemoryRepository(snapshot)
+        let access = CountingAccess(root: directory.root)
+        let executor = OperationExecutor(repository: repo, access: access)
+        let service = RestoreService(repository: repo, access: access, executor: executor)
+
+        let candidates = await service.restoreCandidates(for: [current], grants: [grant])
+        #expect(candidates.map(\.id) == [current.id])
+        #expect(access.openCount == 1)
+    }
+
     @Test("清理只删「完全成功且早已结束」的计划，历史记录一条不动")
     func compactionOnlyDropsOldFullySuccessfulPlans() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)

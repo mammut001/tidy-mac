@@ -749,16 +749,23 @@ final class AppModel {
         reviewItems = items
         // 记录与可恢复项只显示当前目录的：换过目录后，旧目录的记录按当前目录去「显示」「恢复」
         // 会指到错误的位置。旧目录的记录仍保存着，重新授权那个目录即可看到。
-        let currentGrantID = grant?.id
-        records = snapshot.records
-            .filter { $0.grantID == currentGrantID }
+        let currentGrant = grant
+        let visibleRecords = snapshot.records
+            .filter { $0.grantID == currentGrant?.id }
             .sorted { $0.recordedAt > $1.recordedAt }
-        restoreCandidates = await restoreService.restoreCandidates()
-            .filter { $0.record.grantID == currentGrantID }
+        if records != visibleRecords || currentGrant == nil {
+            restoreCandidates = []
+        }
+        records = visibleRecords
         pendingReconciliationCount = snapshot.plans
             .flatMap(\.items)
             .filter { $0.status == .needsReconciliation }
             .count
+
+        guard let currentGrant, !visibleRecords.isEmpty else { return }
+        let candidates = await restoreService.restoreCandidates(for: visibleRecords, grants: [currentGrant])
+        guard grant == currentGrant, records == visibleRecords else { return }
+        restoreCandidates = candidates
     }
 
     /// 确保界面持有一份目录访问权。
