@@ -22,6 +22,7 @@ struct AgentSessionsView: View {
     static let idleInterval: TimeInterval = 30 * 86_400
 
     private var report: AgentSessionReport { sessions.report }
+    private var hasCompletedScan: Bool { report.scannedAt != .distantPast }
     private var searchQuery: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var visible: [AgentSession] {
         let filtered = report.filtered(for: agentFilter, matching: searchQuery)
@@ -73,7 +74,7 @@ struct AgentSessionsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
                 }
-                if sessions.isScanning && report.sessions.isEmpty {
+                if sessions.isScanning && !hasCompletedScan {
                     VStack(spacing: 10) {
                         scanProgress
                         if sessions.scanProgress == nil {
@@ -84,6 +85,9 @@ struct AgentSessionsView: View {
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if !hasCompletedScan {
+                    ContentUnavailableView("尚未完成会话扫描", systemImage: "magnifyingglass")
+                        .frame(maxHeight: .infinity)
                 } else if report.sessions.isEmpty && report.databases.isEmpty {
                     ContentUnavailableView(String(localized: "没有找到 AI 会话记录"), systemImage: "bubble.left.and.bubble.right",
                                            description: Text("会在 ~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder 里找对话记录。"))
@@ -103,7 +107,7 @@ struct AgentSessionsView: View {
             actionBar
         }
         .task {
-            if overview.dev.hasHomeAccess, report.scannedAt == .distantPast { await sessions.scan() }
+            if overview.dev.hasHomeAccess, !hasCompletedScan { await sessions.scan() }
         }
         .onChange(of: agentFilter) {
             pendingTrash = nil
@@ -179,7 +183,7 @@ struct AgentSessionsView: View {
             TextField("搜索会话标题、项目或路径", text: $searchText)
                 .textFieldStyle(.roundedBorder)
                 .disabled(report.sessions.isEmpty)
-            if sessions.isScanning && !report.sessions.isEmpty {
+            if sessions.isScanning && hasCompletedScan {
                 scanProgress
             }
         }
@@ -387,7 +391,9 @@ struct AgentSessionsView: View {
                 Button("取消扫描") { sessions.cancelScan() }
                     .disabled(sessions.isCancellingScan)
             } else {
-                Button(String(localized: "重新检查")) { Task { await sessions.scan() } }
+                Button(hasCompletedScan ? String(localized: "重新检查") : String(localized: "扫描")) {
+                    Task { await sessions.scan() }
+                }
                     .disabled(sessions.isCleaning || !overview.dev.hasHomeAccess)
             }
             Button(String(localized: "移到废纸篓…")) {

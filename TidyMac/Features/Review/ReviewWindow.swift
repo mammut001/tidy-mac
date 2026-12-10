@@ -136,6 +136,7 @@ struct ReviewWindow: View {
                     .transition(.opacity)
             } else {
                 detailPane
+                    .searchable(text: $searchText, prompt: "搜索文件名")
                     .transition(.opacity)
             }
         }
@@ -147,8 +148,9 @@ struct ReviewWindow: View {
             guard request != nil, let scope = router.takeCleanupRequest() else { return }
             withAnimation(TidyMotion.gentle) { cleanupScope = scope }
         }
-        .toolbar { toolbarContent }
-        .searchable(text: $searchText, prompt: "搜索文件名")
+        .toolbar {
+            if cleanupScope != .aiSessions { toolbarContent }
+        }
         .focusedSceneValue(\.reviewCommands, ReviewCommands(
             selectAll: {
                 if filter == .folders {

@@ -153,13 +153,13 @@ struct CleanupWindow: View {
                     .transition(.opacity)
             case .downloads:
                 downloadsBody
+                    .task { await rescan() }
                     .transition(.opacity)
             }
         }
         .tidyAnimation(value: notice)
         .frame(minWidth: 640, minHeight: 520)
         .tidyAppearance()
-        .task { await rescan() }
         .onChange(of: report) {
             pendingCleanup = nil
             resetSelectionAfterScan()
