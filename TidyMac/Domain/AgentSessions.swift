@@ -168,6 +168,10 @@ struct AgentSessionReport: Sendable, Equatable {
         sessions.filter { $0.agent == agent }.reduce(0) { $0 + $1.size }
     }
 
+    func selectableIDs(for agent: AgentKind?) -> Set<String> {
+        Set(sessions.lazy.filter { !$0.isActive && (agent == nil || $0.agent == agent) }.map(\.id))
+    }
+
     func totalSize(of ids: Set<String>) -> Int64 {
         sessions.filter { ids.contains($0.id) }.reduce(0) { $0 + $1.size }
     }
@@ -175,6 +179,19 @@ struct AgentSessionReport: Sendable, Equatable {
     /// 「多久没用过」的会话（不含正在进行的）。
     func idle(for interval: TimeInterval, now: Date) -> [AgentSession] {
         sessions.filter { !$0.isActive && now.timeIntervalSince($0.lastActiveAt) >= interval }
+    }
+}
+
+/// 确认弹窗显示的批次，绑定到生成时的扫描结果。
+struct AgentSessionTrashSelection: Sendable {
+    let ids: Set<String>
+    let size: Int64
+    let scannedAt: Date
+
+    init(report: AgentSessionReport, selectedIDs: Set<String>, agent: AgentKind?) {
+        ids = selectedIDs.intersection(report.selectableIDs(for: agent))
+        size = report.totalSize(of: ids)
+        scannedAt = report.scannedAt
     }
 }
 

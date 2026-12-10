@@ -274,7 +274,23 @@ struct AgentSessionsModelTests {
         #expect(model.report.sessions.count == 1)
         let session = try #require(model.report.sessions.first)
         #expect(model.report.idle(for: 30 * 86_400, now: Date()).map(\.id) == [session.id])
-        await model.trash(ids: [session.id])
+        let selectedIDs: Set<String> = [session.id, "claudeCode:hidden"]
+        let otherSource = AgentSessionTrashSelection(report: model.report, selectedIDs: selectedIDs, agent: .claudeCode)
+        #expect(otherSource.ids.isEmpty)
+        await model.trash(otherSource)
+        #expect(home.exists(path))
+
+        var oldReport = model.report
+        oldReport.scannedAt = .distantPast
+        let expired = AgentSessionTrashSelection(report: oldReport, selectedIDs: selectedIDs, agent: .codex)
+        #expect(expired.ids == [session.id])
+        await model.trash(expired)
+        #expect(home.exists(path))
+
+        let confirmed = AgentSessionTrashSelection(report: model.report, selectedIDs: selectedIDs, agent: .codex)
+        #expect(confirmed.ids == [session.id])
+        #expect(confirmed.size == session.size)
+        await model.trash(confirmed)
         #expect(model.lastResult?.moved == 1)
         #expect(model.log.first?.prompts == 1)
         #expect(model.report.sessions.isEmpty)

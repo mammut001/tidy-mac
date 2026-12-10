@@ -52,11 +52,12 @@ final class AgentSessionsModel {
         home.end()
     }
 
-    /// 把选中的会话移到废纸篓（移动前逐个再核对）。
-    func trash(ids: Set<String>) async {
-        guard !ids.isEmpty, !isCleaning, !isScanning, let home = access.beginHome() else { return }
+    /// 把确认过的会话移到废纸篓（移动前逐个再核对）。
+    func trash(_ batch: AgentSessionTrashSelection) async {
+        guard batch.scannedAt == report.scannedAt, !batch.ids.isEmpty,
+              !isCleaning, !isScanning, let home = access.beginHome() else { return }
         isCleaning = true
-        let selected = report.sessions.filter { ids.contains($0.id) && !$0.isActive }
+        let selected = report.sessions.filter { batch.ids.contains($0.id) && !$0.isActive }
         let mutator = mutator
         let stamp = now()
         let result = await Task.detached(priority: .userInitiated) {

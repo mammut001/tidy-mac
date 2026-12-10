@@ -10,7 +10,11 @@ struct AgentSessionsView: View {
     @State private var agentFilter: AgentKind?
     @State private var sortByRecent = false
     @State private var expanded: Set<String> = []
-    @State private var confirming = false
+    @State private var pendingTrash: AgentSessionTrashSelection?
+
+    private var confirming: Binding<Bool> {
+        Binding(get: { pendingTrash != nil }, set: { if !$0 { pendingTrash = nil } })
+    }
 
     /// 「很久没用」的门槛。
     static let idleInterval: TimeInterval = 30 * 86_400
@@ -24,7 +28,7 @@ struct AgentSessionsView: View {
     private var presentAgents: [AgentKind] {
         AgentKind.allCases.filter { agent in report.sessions.contains { $0.agent == agent } }
     }
-    private var selectable: Set<String> { Set(report.sessions.filter { !$0.isActive }.map(\.id)) }
+    private var selectable: Set<String> { report.selectableIDs(for: agentFilter) }
     private var effectiveSelection: Set<String> { selection.intersection(selectable) }
     private var selectedSize: Int64 { report.totalSize(of: effectiveSelection) }
 
@@ -48,6 +52,15 @@ struct AgentSessionsView: View {
             } else {
                 toolbar
                 Divider()
+                if let result = sessions.lastResult {
+                    Label(resultText(result), systemImage: "checkmark.circle")
+                        .font(.callout)
+                        .foregroundStyle(.tint)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
+                }
                 if sessions.isScanning && report.sessions.isEmpty {
                     VStack(spacing: 10) {
                         ProgressView()
@@ -70,20 +83,27 @@ struct AgentSessionsView: View {
         .task {
             if overview.dev.hasHomeAccess, report.scannedAt == .distantPast { await sessions.scan() }
         }
-        .onChange(of: report.scannedAt) { _, _ in selection = selection.intersection(selectable) }
+        .onChange(of: agentFilter) {
+            pendingTrash = nil
+            selection.removeAll()
+        }
+        .onChange(of: report.scannedAt) {
+            pendingTrash = nil
+            if let agentFilter, !presentAgents.contains(agentFilter) { self.agentFilter = nil }
+            selection.formIntersection(selectable)
+        }
         .confirmationDialog(
-            String(localized: "把 \(effectiveSelection.count) 个会话（\(FileInspection.formatBytes(selectedSize))）移到废纸篓？"),
-            isPresented: $confirming, titleVisibility: .visible
-        ) {
+            String(localized: "把 \(pendingTrash?.ids.count ?? 0) 个会话（\(FileInspection.formatBytes(pendingTrash?.size ?? 0))）移到废纸篓？"),
+            isPresented: confirming, titleVisibility: .visible, presenting: pendingTrash
+        ) { batch in
             Button(String(localized: "移到废纸篓"), role: .destructive) {
-                let ids = effectiveSelection
                 Task {
-                    await sessions.trash(ids: ids)
-                    selection.removeAll()
+                    await sessions.trash(batch)
+                    selection.subtract(batch.ids)
                 }
             }
             Button(String(localized: "取消"), role: .cancel) {}
-        } message: {
+        } message: { _ in
             Text("移走后，在对应的 AI 助手里就不能再继续这些对话了。标题和用量会留在清理记录里；清空废纸篓之前可以在废纸篓里「放回原处」。项目记忆、设置不会动。")
         }
     }
@@ -145,12 +165,6 @@ struct AgentSessionsView: View {
 
     private var list: some View {
         List {
-            if let result = sessions.lastResult {
-                Label(resultText(result), systemImage: "checkmark.circle")
-                    .font(.callout)
-                    .foregroundStyle(.tint)
-                    .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
-            }
             ForEach(visible) { session in
                 row(session)
             }
@@ -194,7 +208,7 @@ struct AgentSessionsView: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 10) {
                 Toggle(isOn: Binding(
-                    get: { effectiveSelection.contains(session.id) },
+                    get: { !session.isActive && selection.contains(session.id) },
                     set: { on in if on { selection.insert(session.id) } else { selection.remove(session.id) } }
                 )) { EmptyView() }
                 .toggleStyle(.checkbox)
@@ -301,7 +315,9 @@ struct AgentSessionsView: View {
             }
             Button(String(localized: "重新检查")) { Task { await sessions.scan() } }
                 .disabled(sessions.isScanning || sessions.isCleaning || !overview.dev.hasHomeAccess)
-            Button(String(localized: "移到废纸篓…")) { confirming = true }
+            Button(String(localized: "移到废纸篓…")) {
+                pendingTrash = AgentSessionTrashSelection(report: report, selectedIDs: selection, agent: agentFilter)
+            }
                 .buttonStyle(.borderedProminent)
                 .disabled(effectiveSelection.isEmpty || sessions.isCleaning || sessions.isScanning)
         }
