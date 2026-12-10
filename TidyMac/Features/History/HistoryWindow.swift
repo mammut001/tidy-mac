@@ -113,15 +113,13 @@ struct HistoryWindow: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    List {
-                        if !pending.isEmpty {
-                            Section {
-                                ForEach(pending) { entry in
-                                    PendingOperationRow(entry: entry)
-                                }
-                            } header: {
+                    // macOS List 会把同一行的「显示」和「恢复」合并成行标签。
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            if !pending.isEmpty {
                                 HStack {
                                     Label(String(localized: "待核对"), systemImage: "exclamationmark.triangle")
+                                        .accessibilityAddTraits(.isHeader)
                                     Spacer()
                                     if model.isReconcilingHistory {
                                         ProgressView().controlSize(.small)
@@ -133,21 +131,34 @@ struct HistoryWindow: View {
                                         .disabled(!model.canReconcileCurrentDirectory)
                                     }
                                 }
+                                .font(.callout.weight(.semibold))
+                                .padding(.vertical, 8)
+
+                                ForEach(pending) { entry in
+                                    PendingOperationRow(entry: entry)
+                                    if entry.id != pending.last?.id || !records.isEmpty {
+                                        Divider().padding(.leading, 46)
+                                    }
+                                }
+                            }
+
+                            ForEach(records) { record in
+                                HistoryRow(
+                                    record: record,
+                                    candidate: lookup[record.id],
+                                    onRestore: { candidate in
+                                        Task { await model.restore(candidate) }
+                                    },
+                                    onReveal: { reveal(record) }
+                                )
+                                if record.id != records.last?.id {
+                                    Divider().padding(.leading, 46)
+                                }
                             }
                         }
-                        ForEach(records) { record in
-                            HistoryRow(
-                                record: record,
-                                candidate: lookup[record.id],
-                                onRestore: { candidate in
-                                    Task { await model.restore(candidate) }
-                                },
-                                onReveal: { reveal(record) }
-                            )
-                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
                     }
-                    .listStyle(.inset)
-                    .scrollContentBackground(.hidden)
                 }
             }
         }
@@ -391,6 +402,7 @@ private struct HistoryRow: View {
                     .buttonStyle(.borderless)
                     .font(.caption)
                     .accessibilityLabel("在 Finder 中显示 \(record.originalDisplayName)")
+                    .accessibilityIdentifier("history.reveal.\(record.id)")
 
                 if let candidate, candidate.availability.isAvailable {
                     Button("恢复") { onRestore(candidate) }
@@ -399,6 +411,7 @@ private struct HistoryRow: View {
                         .font(.caption)
                         .accessibilityLabel("恢复 \(record.originalDisplayName)")
                         .accessibilityHint("移回原位置；有同名文件时不会覆盖")
+                        .accessibilityIdentifier("history.restore.\(record.id)")
                 } else if let candidate, case let .unavailable(reason) = candidate.availability {
                     Text(reason)
                         .font(.caption2)
