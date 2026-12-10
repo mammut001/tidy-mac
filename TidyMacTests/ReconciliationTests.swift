@@ -251,6 +251,43 @@ struct ReconciliationTests {
         #expect(external.contents(of: name) == "original")
     }
 
+    @MainActor
+    @Test("没有完成记录时，整理记录仍有待核对条目和原授权路径")
+    func pendingHistoryEntriesWithoutCompletedRecords() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("pending.pdf")
+        var grant = makeGrant(for: directory)
+        grant.status = .removed
+        let item = OperationItem(
+            fileID: UUID(), sourceRelativePath: name, targetRelativePath: "文档/" + name,
+            expectedVersion: try FileInspection.version(at: directory.url(name)), status: .executing
+        )
+        let plan = OperationPlan(
+            grantID: grant.id, action: .archive, targetCategoryID: FileKind.documents.categoryID,
+            items: [item], status: .running, createdAt: Date(), confirmedAt: Date()
+        )
+        let repository = InMemoryRepository()
+        try await repository.upsertGrant(grant)
+        try await repository.savePlan(plan)
+        let model = AppModel(
+            repository: repository, access: TemporaryDirectoryAccess(), thresholds: .default,
+            classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await model.bootstrap()
+
+        #expect(model.records.isEmpty)
+        #expect(model.pendingReconciliationCount == 1)
+        let entry = try #require(model.pendingOperationEntries.first)
+        #expect(entry.sourcePath == name)
+        #expect(entry.targetPath == item.targetRelativePath)
+        #expect(entry.directoryPath == grant.displayPath)
+        #expect(entry.issue == .grantUnavailable)
+    }
+
     // MARK: A10
 
     @Test("A10 归档后可恢复，恢复记录关联原始操作")

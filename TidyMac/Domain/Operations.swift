@@ -267,6 +267,22 @@ struct OperationPlan: Identifiable, Hashable, Sendable, Codable {
 // MARK: - 操作记录
 
 /// 操作记录既是历史查询来源，也是恢复入口。
+/// 尚未核对的条目可以在历史页查看，即使还没有对应的操作记录。
+struct PendingOperationEntry: Identifiable, Sendable {
+    struct ID: Hashable, Sendable {
+        let planID: UUID
+        let itemID: UUID
+    }
+
+    let id: ID
+    let action: OperationAction
+    let origin: PlanOrigin
+    let directoryPath: String?
+    let sourcePath: String
+    let targetPath: String?
+    let issue: OperationIssue?
+}
+
 /// 日志先落盘再动文件；恢复基于这里的实际路径与版本。
 struct OperationRecord: Identifiable, Hashable, Sendable, Codable {
     let id: UUID

@@ -26,12 +26,17 @@ enum HistoryFilter: String, CaseIterable, Identifiable, Sendable {
         filter: HistoryFilter,
         restorableIDs: Set<UUID>
     ) -> Bool {
-        switch filter {
+        if filter == .restorable { return restorableIDs.contains(record.id) }
+        return filter.includes(action: record.action, origin: record.origin)
+    }
+
+    func includes(action: OperationAction, origin: PlanOrigin) -> Bool {
+        switch self {
         case .all: true
-        case .autoSort: record.origin == .autoSort
-        case .manual: record.origin == .manual
-        case .trash: record.action == .trash
-        case .restorable: restorableIDs.contains(record.id)
+        case .autoSort: origin == .autoSort
+        case .manual: origin == .manual
+        case .trash: action == .trash
+        case .restorable: false
         }
     }
 }
@@ -82,7 +87,7 @@ struct HistoryWindow: View {
             Divider()
             OperationBanner()
 
-            if model.records.isEmpty {
+            if model.records.isEmpty && model.pendingOperationEntries.isEmpty {
                 ContentUnavailableView(
                     "还没有整理记录",
                     systemImage: "clock",
@@ -93,7 +98,9 @@ struct HistoryWindow: View {
                 Divider()
 
                 let lookup = candidateLookup
-                if filteredRecords.isEmpty {
+                let records = filteredRecords
+                let pending = filteredPendingEntries
+                if records.isEmpty && pending.isEmpty {
                     ContentUnavailableView {
                         Label("没有匹配的记录", systemImage: "magnifyingglass")
                     } description: {
@@ -107,7 +114,16 @@ struct HistoryWindow: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List {
-                        ForEach(filteredRecords) { record in
+                        if !pending.isEmpty {
+                            Section {
+                                ForEach(pending) { entry in
+                                    PendingOperationRow(entry: entry)
+                                }
+                            } header: {
+                                Label(String(localized: "待核对"), systemImage: "exclamationmark.triangle")
+                            }
+                        }
+                        ForEach(records) { record in
                             HistoryRow(
                                 record: record,
                                 candidate: lookup[record.id],
@@ -164,7 +180,7 @@ struct HistoryWindow: View {
     }
 
     private var filterCount: some View {
-        Text("\(filteredRecords.count) 条")
+        Text("\(filteredRecords.count + filteredPendingEntries.count) 条")
             .font(.caption)
             .foregroundStyle(.secondary)
             .monospacedDigit()
@@ -207,6 +223,16 @@ struct HistoryWindow: View {
             return record.originalDisplayName.localizedCaseInsensitiveContains(searchText)
                 || (record.resultingRelativePath?.localizedCaseInsensitiveContains(searchText) ?? false)
                 || (record.resultingTrashPath?.localizedCaseInsensitiveContains(searchText) ?? false)
+        }
+    }
+
+    private var filteredPendingEntries: [PendingOperationEntry] {
+        model.pendingOperationEntries.filter { entry in
+            guard filter.includes(action: entry.action, origin: entry.origin) else { return false }
+            guard !searchText.isEmpty else { return true }
+            return entry.sourcePath.localizedCaseInsensitiveContains(searchText)
+                || (entry.targetPath?.localizedCaseInsensitiveContains(searchText) ?? false)
+                || (entry.directoryPath?.localizedCaseInsensitiveContains(searchText) ?? false)
         }
     }
 
@@ -261,6 +287,47 @@ struct HistoryWindow: View {
             return
         }
         NSWorkspace.shared.activateFileViewerSelecting([trashURL])
+    }
+}
+
+private struct PendingOperationRow: View {
+    let entry: PendingOperationEntry
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            TidyIconTile(systemImage: "exclamationmark.triangle", color: TidyPalette.warning)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: (entry.sourcePath as NSString).lastPathComponent)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if entry.sourcePath.contains("/") {
+                    Text(verbatim: entry.sourcePath)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                if let path = entry.directoryPath {
+                    Text(verbatim: path)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                if let target = entry.targetPath {
+                    Text(verbatim: "→ " + target)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                if let issue = entry.issue, issue != .unknown {
+                    Text(issue.localizedDescription)
+                        .foregroundStyle(TidyPalette.warning)
+                }
+            }
+            Spacer(minLength: 8)
+            Text(entry.action.localizedName)
+                .foregroundStyle(.secondary)
+        }
+        .font(.caption)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
     }
 }
 

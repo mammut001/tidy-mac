@@ -123,8 +123,9 @@ final class AppModel {
     /// 因此界面需要单独持有一份访问权。用户重新授权或切换目录时替换。
     private var uiAccess: GrantAccess?
 
-    /// 待核对的操作条目数量（来自上次中断的计划）。
-    private(set) var pendingReconciliationCount = 0
+    /// 跨授权目录的待核对条目。用只读列表展示历史位置，不打开旧授权。
+    private(set) var pendingOperationEntries: [PendingOperationEntry] = []
+    var pendingReconciliationCount: Int { pendingOperationEntries.count }
 
     // MARK: 自动整理的调度与状态
 
@@ -760,10 +761,23 @@ final class AppModel {
             restoreCandidates = []
         }
         records = visibleRecords
-        pendingReconciliationCount = snapshot.plans
-            .flatMap(\.items)
-            .filter { $0.status == .needsReconciliation }
-            .count
+        let directoryPaths = Dictionary(snapshot.grants.map { ($0.id, $0.displayPath) }, uniquingKeysWith: { first, _ in first })
+        pendingOperationEntries = snapshot.plans
+            .filter { $0.pendingReconciliationCount > 0 }
+            .sorted { $0.createdAt > $1.createdAt }
+            .flatMap { plan in
+                plan.items.filter { $0.status == .needsReconciliation }.map { item in
+                    PendingOperationEntry(
+                        id: .init(planID: plan.id, itemID: item.id),
+                        action: plan.action,
+                        origin: plan.origin,
+                        directoryPath: directoryPaths[plan.grantID],
+                        sourcePath: item.sourceRelativePath,
+                        targetPath: item.actualRelativePath ?? item.actualTrashPath ?? item.targetRelativePath,
+                        issue: item.issue
+                    )
+                }
+            }
 
         guard let currentGrant, !visibleRecords.isEmpty else { return }
         let candidates = await restoreService.restoreCandidates(for: visibleRecords, grants: [currentGrant])
