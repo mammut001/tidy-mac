@@ -123,24 +123,14 @@ struct AgentSession: Identifiable, Sendable, Equatable, Codable {
     let size: Int64
     /// 用来核对「扫描后有没有变过」的文件（规则 4）：文件型会话就是主文件，文件夹型是里面的摘要文件。
     let versionPath: String
-    /// 核对文件在扫描时的大小（修改时间是 `lastActiveAt`）。
-    let mainFileSize: Int64
+    /// 主文件、核对文件和附件在扫描时的身份及版本。
+    let scannedVersions: [String: FileVersion]
     let lastActiveAt: Date
     let stats: AgentSessionStats
     /// 不能选的原因（正在进行）。
     var isActive: Bool
 
     var allPaths: [String] { [mainPath] + extraPaths }
-
-    /// 判断「还在用」看哪些文件：一般只看主文件（附件文件夹的修改时间会因为新建而变）；
-    /// Antigravity 的 -wal 才是最新写入；Grok 看摘要和会话文件夹。
-    var activityPaths: [String] {
-        switch agent {
-        case .antigravity: allPaths
-        case .grok: [versionPath, mainPath]
-        default: [mainPath]
-        }
-    }
 
     /// 压缩存档的会话（规则 6）：读不出提问和用量。
     var isCompressed: Bool { mainPath.hasSuffix(".zst") }

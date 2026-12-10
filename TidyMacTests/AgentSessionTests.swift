@@ -211,6 +211,33 @@ struct AgentSessionTests {
         #expect(try log.load().first?.unmovedPaths == session.extraPaths)
     }
 
+    @Test("附件被同名替换时，大小与修改时间相同也不移动这一会话")
+    func rejectsReplacedAttachmentWithSameMetadata() throws {
+        let home = try makeHome(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let report = AgentSessionScanner().scan(home: home.root, now: Date(), running: [])
+        let session = try #require(report.sessions.first { $0.sessionID == Self.idA })
+        let attachment = try #require(session.extraPaths.first)
+        let originalURL = home.url(attachment)
+        let original = try FileInspection.version(at: originalURL)
+        let saved = home.url("original-attachment")
+        try FileManager.default.moveItem(at: originalURL, to: saved)
+        try FileManager.default.copyItem(at: saved, to: originalURL)
+        try FileManager.default.setAttributes([.modificationDate: original.modifiedAt], ofItemAtPath: originalURL.path)
+        let replacement = try FileInspection.version(at: originalURL)
+        #expect(replacement.identity != original.identity)
+        #expect(abs(replacement.modifiedAt.timeIntervalSince(original.modifiedAt)) < 0.001)
+
+        let mutator = FakeTrashMutator(trash: trash.root)
+        let result = AgentSessionCleanupService.trash([session], home: home.root, running: [], mutator: mutator)
+
+        #expect(result.moved.isEmpty)
+        #expect(result.skipped.first?.reason == .changed)
+        #expect(mutator.trashed.isEmpty)
+        #expect(home.exists(session.mainPath))
+        #expect(home.exists(attachment))
+    }
+
     @Test("移到废纸篓：会话和附件一起走、记下标题和用量；记忆不动；正在进行的、扫描后变过的不动")
     func trashFlow() throws {
         let home = try makeHome(); defer { home.cleanup() }

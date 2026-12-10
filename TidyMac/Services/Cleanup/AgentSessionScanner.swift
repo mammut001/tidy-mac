@@ -394,16 +394,14 @@ struct AgentSessionScanner: Sendable {
         return ids
     }
 
-    /// 最后活动时间：文件型看主文件；文件夹型和数据库看核对文件与附件里最新的。
-    static func lastActive(_ item: Found, home: URL) -> Date? {
-        let paths: [String] = switch item.agent {
-        case .antigravity: [item.main] + item.extras
-        case .grok: [item.version, item.main]
-        default: [item.main]
-        }
-        return paths.compactMap {
-            (try? FileManager.default.attributesOfItem(atPath: home.appendingPathComponent($0).path))?[.modificationDate] as? Date
-        }.max()
+    /// 只核对实际目录下的普通文件或文件夹，避免跟随中途出现的符号链接。
+    static func version(of path: String, under home: URL) -> FileVersion? {
+        guard let url = try? PathSafety.resolve(relative: path, under: home),
+              DevCacheScanner.isRealDirectoryPath(url.deletingLastPathComponent(), under: home),
+              let type = try? FileInspection.fileType(at: url),
+              type == .regular || type == .directory
+        else { return nil }
+        return try? FileInspection.version(at: url)
     }
 
     // MARK: 扫描
@@ -418,12 +416,21 @@ struct AgentSessionScanner: Sendable {
             guard !isCancelled() else { return }
             let item = found[index]
             let versionURL = home.appendingPathComponent(item.version)
-            guard let attributes = try? FileManager.default.attributesOfItem(atPath: versionURL.path),
-                  let modified = attributes[.modificationDate] as? Date,
-                  let lastActive = Self.lastActive(item, home: home) else { return }
-            let fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+            var versions: [String: FileVersion] = [:]
+            for path in Set([item.main, item.version] + item.extras) {
+                guard let version = Self.version(of: path, under: home) else { return }
+                versions[path] = version
+            }
+            guard let mainVersion = versions[item.version],
+                  (try? FileInspection.fileType(at: versionURL)) == .regular else { return }
+            let activityPaths: [String] = switch item.agent {
+            case .antigravity: [item.main] + item.extras
+            case .grok: [item.version, item.main]
+            default: [item.main]
+            }
+            let lastActive = activityPaths.compactMap { versions[$0]?.modifiedAt }.max() ?? mainVersion.modifiedAt
             let stats: AgentSessionStats
-            if let hit = cached[item.main], hit.fileSize == fileSize, hit.modifiedAt == modified {
+            if let hit = cached[item.main], hit.version == mainVersion {
                 stats = hit.stats
             } else {
                 switch item.agent {
@@ -441,7 +448,7 @@ struct AgentSessionScanner: Sendable {
                 || now.timeIntervalSince(lastActive) < Self.activeWindow
             box.set(index, AgentSession(agent: item.agent, sessionID: item.sessionID, mainPath: item.main,
                                         extraPaths: item.extras, size: size, versionPath: item.version,
-                                        mainFileSize: fileSize, lastActiveAt: modified, stats: stats, isActive: active))
+                                        scannedVersions: versions, lastActiveAt: lastActive, stats: stats, isActive: active))
         }
         let sessions = box.values.compactMap { $0 }.sorted { $0.size > $1.size }
         cache?.save(sessions)
@@ -458,8 +465,8 @@ struct AgentSessionScanner: Sendable {
 /// 解析结果缓存：文件没变就不用重新读几百 MB。
 struct AgentSessionCache: Sendable {
     struct Entry: Codable, Sendable {
-        let fileSize: Int64
-        let modifiedAt: Date
+        // 旧缓存没有身份，下一次扫描重新读取会话内容。
+        let version: FileVersion?
         let stats: AgentSessionStats
     }
 
@@ -479,7 +486,7 @@ struct AgentSessionCache: Sendable {
     func save(_ sessions: [AgentSession]) {
         var entries: [String: Entry] = [:]
         for session in sessions {
-            entries[session.mainPath] = Entry(fileSize: session.mainFileSize, modifiedAt: session.lastActiveAt, stats: session.stats)
+            entries[session.mainPath] = Entry(version: session.scannedVersions[session.versionPath], stats: session.stats)
         }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(entries) { try? data.write(to: url, options: .atomic) }
@@ -545,33 +552,23 @@ enum AgentSessionCleanupService {
                       now: Date = Date()) -> Result {
         var result = Result()
         for session in sessions {
-            let versionURL = home.appendingPathComponent(session.versionPath)
-            guard let attributes = try? FileManager.default.attributesOfItem(atPath: versionURL.path),
-                  let modified = attributes[.modificationDate] as? Date,
-                  (attributes[.size] as? NSNumber)?.int64Value == session.mainFileSize,
-                  modified == session.lastActiveAt,
-                  (try? FileInspection.fileType(at: versionURL)) == .regular,
-                  session.allPaths.allSatisfy({ isAllowedPath($0, for: session) })
+            guard session.allPaths.allSatisfy({ isAllowedPath($0, for: session) }),
+                  session.scannedVersions.keys.allSatisfy({ stillMatches($0, session: session, home: home) })
             else { result.skipped.append((session, .changed)); continue }
-            // 附件（例如 Antigravity 的 -wal）可能比主文件新：取最新的。
-            let latest = session.activityPaths.compactMap {
-                (try? FileManager.default.attributesOfItem(atPath: home.appendingPathComponent($0).path))?[.modificationDate] as? Date
-            }.max() ?? modified
             if (session.agent == .claudeCode && running.contains(session.sessionID))
-                || now.timeIntervalSince(max(latest, modified)) < AgentSessionScanner.activeWindow {
+                || now.timeIntervalSince(session.lastActiveAt) < AgentSessionScanner.activeWindow {
                 result.skipped.append((session, .active)); continue
-            }
-            let urls = session.allPaths.map { home.appendingPathComponent($0) }
-            guard urls.allSatisfy({ isMovableLocation($0, under: home) }) else {
-                result.skipped.append((session, .changed))
-                continue
             }
 
             var trashed: [String] = []
             var movedSize: Int64 = 0
-            for url in urls {
-                guard isMovableLocation(url, under: home) else { break }
+            for path in session.allPaths {
+                let url = home.appendingPathComponent(path)
+                guard stillMatches(path, session: session, home: home) else { break }
                 let size = AgentSessionScanner.allocatedSize(url)
+                guard stillMatches(path, session: session, home: home),
+                      path != session.mainPath || stillMatches(session.versionPath, session: session, home: home)
+                else { break }
                 do {
                     let destination = try mutator.moveToTrash(url)
                     trashed.append(destination.path)
@@ -596,10 +593,10 @@ enum AgentSessionCleanupService {
         return result
     }
 
-    private static func isMovableLocation(_ url: URL, under home: URL) -> Bool {
-        guard DevCacheScanner.isRealDirectoryPath(url.deletingLastPathComponent(), under: home),
-              let type = try? FileInspection.fileType(at: url) else { return false }
-        return type == .regular || type == .directory
+    private static func stillMatches(_ path: String, session: AgentSession, home: URL) -> Bool {
+        guard let expected = session.scannedVersions[path],
+              let current = AgentSessionScanner.version(of: path, under: home) else { return false }
+        return expected == current
     }
 }
 
