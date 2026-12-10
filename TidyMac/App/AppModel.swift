@@ -972,17 +972,9 @@ final class AppModel {
         }
 
         do {
-            // 进度按「已结束的条目」计数。以前每次回调都写成 (1, N)，进度条永远停在第一项。
-            let total = plan.items.count
-            let finishedIDs = ProgressCounter()
-            let outcome = try await executor.execute(plan: plan, grant: grant) { [weak self] updated in
-                guard updated.status.isTerminal else { return }
-                let done = finishedIDs.insert(updated.id)
-                Task { @MainActor in
-                    guard let self, self.isExecuting else { return }
-                    self.executionProgress = (min(done, total), total)
-                }
-            }
+            let outcome = try await executor.execute(
+                plan: plan, grant: grant, onItemUpdate: executionProgressHandler()
+            )
             for item in outcome.plan.items where item.status == .succeeded {
                 markRecentlyMoved(item.sourceRelativePath)
                 if let target = item.targetRelativePath { markRecentlyMoved(target) }
@@ -1037,6 +1029,21 @@ final class AppModel {
         case .trash: String(localized: "已移到废纸篓 \(succeeded) 项，\(skipped) 项被跳过或失败。")
         case .restore: String(localized: "已恢复 \(succeeded) 项，\(skipped) 项被跳过或失败。")
         case .restoreFromTrash: String(localized: "已从废纸篓恢复 \(succeeded) 项，\(skipped) 项被跳过或失败。")
+        }
+    }
+
+    /// 回调可能晚到或乱序，只有当前批次可以递增进度。
+    private func executionProgressHandler(offset: Int = 0) -> @Sendable (OperationItem) -> Void {
+        let epoch = mutationEpoch
+        let total = executionProgress.total
+        let finishedIDs = ProgressCounter()
+        return { [weak self] item in
+            guard item.status.isTerminal else { return }
+            let done = min(offset + finishedIDs.insert(item.id), total)
+            Task { @MainActor in
+                guard let self, self.mutationEpoch == epoch, done > self.executionProgress.done else { return }
+                self.executionProgress = (done, total)
+            }
         }
     }
 
@@ -1150,6 +1157,7 @@ final class AppModel {
         // 界面上也完全看不出正在整理。
         isExecuting = true
         currentExecutionOrigin = .autoSort
+        executionProgress = (0, 0)
         mutationEpoch += 1
         autoSortStop.reset()
         defer {
@@ -1201,9 +1209,12 @@ final class AppModel {
         for (kind, group) in groups.sorted(by: { $0.key.directoryName < $1.key.directoryName }) {
             // 每一批开始前看一眼：用户暂停了、关掉了自动整理、换了目录、按了停止，就不再开始新的一批。
             guard shouldContinueAutoSort(grantID: grant.id) else { break }
+            defer {
+                finished += group.count
+                executionProgress = (finished, total)
+            }
             if let root, FiledFileIndex.categoryFolderIsUnusable(root.appendingPathComponent(kind.directoryName)) {
                 unusable.insert(kind.directoryName)
-                finished += group.count
                 continue
             }
             let items = group.compactMap { decision -> OperationItem? in
@@ -1233,7 +1244,9 @@ final class AppModel {
             )
 
             do {
-                let outcome = try await executor.execute(plan: plan, grant: grant)
+                let outcome = try await executor.execute(
+                    plan: plan, grant: grant, onItemUpdate: executionProgressHandler(offset: finished)
+                )
                 for item in outcome.plan.items where item.status == .succeeded {
                     markRecentlyMoved(item.sourceRelativePath)
                 }
@@ -1242,8 +1255,6 @@ final class AppModel {
                 if outcome.plan.succeededCount > 0 {
                     byKind[kind.displayName] = outcome.plan.succeededCount
                 }
-                finished += items.count
-                executionProgress = (min(finished, total), total)
                 // 执行器在这一批里收到了停止：剩下的批次也不做。
                 if autoSortStop.isSet { break }
             } catch {
@@ -1343,6 +1354,7 @@ final class AppModel {
               shouldContinueAutoSort(grantID: grant.id) else { return }
         isExecuting = true
         currentExecutionOrigin = .autoSort
+        executionProgress = (0, 0)
         mutationEpoch += 1
         defer {
             isExecuting = false
@@ -1382,9 +1394,16 @@ final class AppModel {
         }
         guard !groups.isEmpty else { return }
 
+        let total = groups.values.reduce(0) { $0 + $1.count }
+        executionProgress = (0, total)
+        var finished = 0
         var moved = 0
         for (kind, group) in groups.sorted(by: { $0.key.directoryName < $1.key.directoryName }) {
             guard shouldContinueAutoSort(grantID: grant.id) else { break }
+            defer {
+                finished += group.count
+                executionProgress = (finished, total)
+            }
             let items = group.compactMap { decision -> OperationItem? in
                 // 从相对路径找回版本，供执行器复核。
                 guard let source = filed.first(where: { $0.relativePath == decision.relativePath })
@@ -1409,7 +1428,9 @@ final class AppModel {
                 origin: .autoSort,
                 collisionPolicy: .appendSuffix
             )
-            if let outcome = try? await executor.execute(plan: plan, grant: grant) {
+            if let outcome = try? await executor.execute(
+                plan: plan, grant: grant, onItemUpdate: executionProgressHandler(offset: finished)
+            ) {
                 moved += outcome.plan.succeededCount
             }
             if autoSortStop.isSet { break }

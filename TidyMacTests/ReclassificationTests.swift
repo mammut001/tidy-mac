@@ -200,13 +200,16 @@ struct ReclassificationIntegrationTests {
         settings.autoSortConsentPath = directory.root.path
 
         let model = makeModel(in: directory, settings: settings)
+        await model.waitUntilIdle()
         await model.authorize(url: directory.root)
         model.startScan()
-        try await waitForScan(model)
+        await model.waitUntilIdle()
 
         // 关键断言：文件被搬到安全箱，原位置已空。
         #expect(directory.exists("安全箱/firefox-passwords-temporary.csv"))
         #expect(!directory.exists("文档/firefox-passwords-temporary.csv"))
+        #expect(model.executionProgress.done == 1)
+        #expect(model.executionProgress.total == 1)
     }
 
     @Test("已在正确目录的文件不会被反复搬动")

@@ -879,8 +879,10 @@ struct ReviewWindow: View {
                 HStack {
                     ProgressView()
                         .controlSize(.small)
-                    Text("正在处理 \(model.executionProgress.done)/\(model.executionProgress.total)")
-                        .font(.caption)
+                    if model.executionProgress.total > 0 {
+                        Text("正在处理 \(model.executionProgress.done)/\(model.executionProgress.total)")
+                            .font(.caption)
+                    }
                     Button("停止后续项") { model.stopExecution() }
                         .controlSize(.small)
                 }
