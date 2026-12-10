@@ -135,6 +135,7 @@ enum FileInspection {
 
     /// 体积单位格式化，界面与日志共用。
     static func formatBytes(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        if bytes == 0 { return String(localized: "0 字节", comment: "file size of an empty file") }
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 }

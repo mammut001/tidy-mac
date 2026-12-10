@@ -302,6 +302,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 菜单栏应用不显示 Dock 图标（Info.plist 已设 LSUIElement）。
         NSApp.setActivationPolicy(.accessory)
 
+        // 界面固定深色：窗口标题栏、面板和系统控件都要跟着深色，才不会和画布脱节。
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+
         // 应用内更新：启动时就创建，定时检查才会按计划进行（面板没打开过也一样）。
         // 测试宿主、开发探针和没有发布公钥的本地试用包里它什么都不做。
         _ = UpdateController.shared
@@ -338,6 +341,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// 只有系统目录选择器返回用户选择后才创建授权；所有窗口共用同一入口。
 @MainActor
 enum DirectoryPicker {
+    // 系统选择面板由独立进程显示，不能依赖应用容器内的临时目录。
+    private static let emptyStartDirectory = URL(fileURLWithPath: "/private/var/empty", isDirectory: true)
+
     private static var activePanel: NSOpenPanel?
 
     static func present(for model: AppModel) {
@@ -354,9 +360,15 @@ enum DirectoryPicker {
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = false
         panel.message = String(localized: "选择要整理的目录。只检查顶层文件。手动整理会先请你确认；「自动整理」需要你另外开启，开启前会先给你看预览。")
+        if model.grant == nil {
+            panel.message = (panel.message ?? "") + "\n\n"
+                + String(localized: "为防误触，面板默认打开的是空目录，请在左侧选择你要整理的目录。")
+        }
         panel.prompt = String(localized: "选择并扫描")
+        // 已有授权就回到那个目录；还没有授权时打开系统空目录，而不是真实「下载」。
+        // 面板默认落在下载目录时，一次误触「选择并扫描」就会把真实下载目录授权出去。
         panel.directoryURL = model.grant.map { URL(fileURLWithPath: $0.displayPath) }
-            ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? emptyStartDirectory
         activePanel = panel
         NSApp.activate(ignoringOtherApps: true)
         panel.begin { response in
@@ -365,6 +377,9 @@ enum DirectoryPicker {
                     activePanel = nil
                 }
                 guard response == .OK, let url = panel.url else { return }
+                guard url.resolvingSymlinksInPath().path != emptyStartDirectory.resolvingSymlinksInPath().path
+                else { return }
+                guard confirmDirectory(url) else { return }
                 await model.authorize(url: url)
                 model.startScan()
             }
@@ -378,6 +393,20 @@ enum DirectoryPicker {
             panel.makeKeyAndOrderFront(nil)
             panel.orderFrontRegardless()
         }
+    }
+
+    /// 选中目录后再确认一次：面板的默认位置和误触都可能把不想要的目录交出去，
+    /// 而授权一旦建立，app 就能读写那个目录。
+    private static func confirmDirectory(_ url: URL) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "将整理这个目录？")
+        alert.informativeText = url.path
+            + "\n\n"
+            + String(localized: "Tidy Mac 只读取顶层文件；移动任何文件前都会先问你。")
+        alert.addButton(withTitle: String(localized: "开始扫描"))
+        alert.addButton(withTitle: String(localized: "取消"))
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertFirstButtonReturn
     }
 }
 
@@ -550,6 +579,7 @@ struct GettingStartedView: View {
             .textSelection(.enabled)
         }
         .frame(minWidth: 480, minHeight: 420)
+        .tidyAppearance()
     }
 
     private func section(_ title: LocalizedStringKey, _ body: LocalizedStringKey) -> some View {

@@ -97,7 +97,7 @@ struct CleanupOverviewView: View {
             }
             Spacer(minLength: 0)
         }
-        .tidyCard()
+        .tidyCard(tint: TidyPalette.coral)
     }
 
     // MARK: 磁盘
@@ -132,7 +132,7 @@ struct CleanupOverviewView: View {
                 trashRow(overview.pendingTrash)
             }
         }
-        .tidyCard()
+        .tidyCard(tint: TidyPalette.sky)
     }
 
     /// 规则 5：移到废纸篓的还占着空间，清空才腾出。
@@ -179,7 +179,7 @@ struct CleanupOverviewView: View {
                 ForEach(largestItems) { largestRow($0) }
             }
         }
-        .tidyCard()
+        .tidyCard(tint: TidyPalette.amber)
         .tidyAnimation(value: largestItems.map(\.id))
     }
 
@@ -342,7 +342,7 @@ struct CleanupOverviewView: View {
             }
             .tidyAnimation(value: dev.report.candidates.map(\.id))
         }
-        .tidyCard()
+        .tidyCard(tint: TidyPalette.accent)
     }
 
     private var extraText: String {
@@ -456,7 +456,7 @@ struct CleanupOverviewView: View {
                 }
             }
         }
-        .tidyCard()
+        .tidyCard(tint: TidyPalette.lavender)
         .tidyAnimation(value: items.map(\.id))
     }
 

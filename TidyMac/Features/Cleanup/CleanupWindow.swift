@@ -14,8 +14,6 @@ struct CleanupWindow: View {
     /// 点「去处理」时正在检查：检查完再勾一次（检查完会清空勾选）。
     @State private var reapplyFocus: String?
     @State private var confirming = false
-    @State private var lastOutcome: ExecutionOutcome?
-    @State private var showingResult = false
     @State private var notice: String?
     @State private var localSection: CleanupScope
     /// 嵌在主窗口里时由侧边栏决定显示哪一页，不再显示顶部的分段选择。
@@ -65,6 +63,20 @@ struct CleanupWindow: View {
         }
     }
 
+    /// 每一页一个强调色：侧栏、页头和卡片都靠它把「这是哪一类」一眼分出来。
+    static func tint(for scope: CleanupScope) -> Color {
+        switch scope {
+        case .overview: TidyPalette.accent
+        case .downloads: TidyPalette.sky
+        case .developer: TidyPalette.coral
+        case .aiSessions: TidyPalette.lavender
+        case .worktrees: TidyPalette.lime
+        case .simulators: TidyPalette.amber
+        case .buildArtifacts: TidyPalette.rose
+        case .tempFiles: TidyPalette.mint
+        }
+    }
+
     enum CleanupScope: Hashable, CaseIterable { case overview, downloads, developer, simulators, buildArtifacts, aiSessions, worktrees, tempFiles }
 
     private var subtitle: String {
@@ -98,6 +110,7 @@ struct CleanupWindow: View {
                 title: externalSection == nil ? String(localized: "清理") : Self.title(for: section),
                 subtitle: subtitle,
                 systemImage: externalSection == nil ? "wand.and.sparkles" : Self.symbol(for: section),
+                tint: externalSection == nil ? TidyPalette.accent : Self.tint(for: section),
                 badge: section == .downloads && !report.candidates.isEmpty
                     ? String(localized: "可腾出 \(FileInspection.formatBytes(report.totalSize(of: Set(report.candidates.map(\.id)))))")
                     : nil
@@ -156,15 +169,11 @@ struct CleanupWindow: View {
         } message: {
             Text(confirmMessage)
         }
-        .sheet(isPresented: $showingResult) {
-            if let lastOutcome {
-                ResultSheet(outcome: lastOutcome, rootName: model.rootDisplayName) { showingResult = false }
-            }
-        }
     }
 
     private var downloadsBody: some View {
         VStack(spacing: 0) {
+            OperationBanner()
             if let notice {
                 Label(notice, systemImage: "info.circle")
                     .font(.caption)
@@ -366,10 +375,7 @@ struct CleanupWindow: View {
                 notice = dropped.isEmpty
                     ? nil
                     : String(localized: "有 \(dropped.count) 个文件在确认后发生了变化，没有移动。")
-                if let outcome = await model.execute(plan) {
-                    lastOutcome = outcome
-                    showingResult = true
-                }
+                _ = await model.execute(plan)
             } catch AppModel.CleanupPlanError.nothingLeftAfterVerification {
                 notice = String(localized: "选中的文件都在确认后发生了变化，没有移动任何文件。")
             } catch {

@@ -237,12 +237,13 @@ struct MenuBarPanel: View {
             if overview.reviewable > 0 {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(overview.reviewable)")
-                        .font(.system(size: 32, weight: .semibold, design: .rounded))
+                        .font(.system(size: 32, weight: .bold, design: .rounded))
+                        .foregroundStyle(TidyPalette.textPrimary)
                         .monospacedDigit()
                         .tidyNumeric(overview.reviewable)
                     Text("个下载项可以检查")
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(TidyPalette.textTertiary)
                 }
             } else {
                 Label("暂时没有需要处理的项目", systemImage: "checkmark.circle")
@@ -390,7 +391,7 @@ struct MenuBarPanel: View {
         }
         .tidyAnimation(value: model.autoSortPreview.upcoming.first?.id)
         .tidyAnimation(value: model.isAutoSortActive)
-        .tidyCard(padding: 12)
+        .tidyCard(padding: 12, tint: TidyPalette.sky)
         .padding(.horizontal, 12)
         .padding(.bottom, 12)
     }

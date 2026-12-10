@@ -581,10 +581,9 @@ enum AgentSessionCleanupService {
     }
 }
 
-/// 移到废纸篓的会话记录，最多留 1000 条。
+/// 移到废纸篓的会话记录。
 struct AgentSessionLog: Sendable {
     let url: URL
-    static let limit = 1_000
 
     static var standard: AgentSessionLog {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -599,7 +598,7 @@ struct AgentSessionLog: Sendable {
 
     func append(_ new: [AgentSessionLogEntry]) {
         guard !new.isEmpty else { return }
-        let entries = Array((new + load()).prefix(Self.limit))
+        let entries = new + load()
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(entries) { try? data.write(to: url, options: .atomic) }
     }

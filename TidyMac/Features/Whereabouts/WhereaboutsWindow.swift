@@ -20,6 +20,7 @@ struct WhereaboutsWindow: View {
                     title: String(localized: "文件去哪了"),
                     subtitle: String(localized: "刚刚的移动、现在的位置、接下来的去向。"),
                     systemImage: "map",
+                    tint: TidyPalette.sky,
                     badge: model.grant == nil ? nil : model.rootDisplayName,
                     horizontalPadding: 0,
                     verticalPadding: 4
@@ -66,7 +67,8 @@ struct WhereaboutsWindow: View {
             SectionCard(
                 title: String(localized: "刚刚", comment: "section title: the most recent move batch"),
                 subtitle: "\(batch.title) · \(batch.at.formatted(date: .omitted, time: .shortened))",
-                systemImage: "clock.arrow.circlepath"
+                systemImage: "clock.arrow.circlepath",
+                tint: TidyPalette.amber
             ) {
                 MoveFlightView(batch: batch)
                     .id(replayToken)
@@ -216,7 +218,7 @@ struct WhereaboutsWindow: View {
         } else {
             subtitle = String(localized: "这些文件等够 \(AppSettings.delayText(minutes: model.settings.autoSortDelayMinutes))后会被移走。")
         }
-        return SectionCard(title: String(localized: "接下来", comment: "section title: upcoming auto-sort"), subtitle: subtitle, systemImage: "hourglass") {
+        return SectionCard(title: String(localized: "接下来", comment: "section title: upcoming auto-sort"), subtitle: subtitle, systemImage: "hourglass", tint: TidyPalette.coral) {
             // 一项被整理走时，它从列表里淡出，后面的往上补位。
             ForEach(upcoming.prefix(12)) { item in
                 HStack(spacing: 8) {
@@ -254,7 +256,8 @@ struct WhereaboutsWindow: View {
         SectionCard(
             title: String(localized: "以后会去哪"),
             subtitle: String(localized: "新下载到「\(model.rootDisplayName)」顶层的文件，自动整理时按这张表从上往下找第一条符合的。只移动，不删除；重名时加「 (2)」，不覆盖。"),
-            systemImage: "signpost.right.and.left"
+            systemImage: "signpost.right.and.left",
+            tint: TidyPalette.lavender
         ) {
             ForEach(Whereabouts.routes(preferenceRules: model.preferenceRules)) { route in
                 HStack(spacing: 8) {
@@ -319,18 +322,20 @@ private struct SectionCard<Content: View>: View {
     let title: String
     let subtitle: String
     let systemImage: String
+    var tint: Color = TidyPalette.sky
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 10) {
-                TidyIconTile(systemImage: systemImage, size: 32)
+                TidyIconTile(systemImage: systemImage, color: tint, size: 32)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
                         .font(.headline)
+                        .foregroundStyle(TidyPalette.textPrimary)
                     Text(subtitle)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(TidyPalette.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -338,7 +343,7 @@ private struct SectionCard<Content: View>: View {
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .tidyCard(padding: 18)
+        .tidyCard(padding: 18, tint: tint)
     }
 }
 

@@ -65,15 +65,11 @@ struct HistoryWindow: View {
                 title: String(localized: "每一次整理，都有迹可循"),
                 subtitle: String(localized: "按原文件名查找去向；满足恢复条件时，可移回原位。"),
                 systemImage: "clock.arrow.circlepath",
+                tint: TidyPalette.lavender,
                 badge: String(localized: "\(model.records.count) 条记录")
             )
             Divider()
-            VStack(spacing: 0) {
-                if let banner = model.banner {
-                    BannerView(banner: banner) { model.banner = nil }
-                }
-            }
-            .tidyAnimation(value: model.banner)
+            OperationBanner()
 
             if model.records.isEmpty {
                 ContentUnavailableView(
@@ -127,7 +123,9 @@ struct HistoryWindow: View {
                     }
                 } label: {
                     Label("更多", systemImage: "ellipsis.circle")
+                        .foregroundStyle(TidyPalette.accent)
                 }
+                .tint(TidyPalette.accent)
             }
         }
         .confirmationDialog(

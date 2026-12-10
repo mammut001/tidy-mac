@@ -45,7 +45,23 @@ final class AppModel {
     private(set) var executionProgress: (done: Int, total: Int) = (0, 0)
 
     /// 用户可见的错误与提示。
-    var banner: Banner?
+    var banner: Banner? {
+        didSet {
+            bannerDismissTask?.cancel()
+            bannerDismissTask = nil
+            guard let banner, banner.level == .info else { return }
+            bannerDismissTask = Task { [weak self] in
+                do {
+                    try await Task.sleep(for: .seconds(8))
+                } catch {
+                    return
+                }
+                guard let self, self.banner?.id == banner.id else { return }
+                self.banner = nil
+            }
+        }
+    }
+    @ObservationIgnored private var bannerDismissTask: Task<Void, Never>?
 
     /// 分类器状态。
     private(set) var classifierStatus: ClassifierStatus = .disabled
@@ -963,16 +979,20 @@ final class AppModel {
                     level: .error,
                     text: String(localized: "记录写入失败，已停止后续操作。部分文件需要核对，请查看记录。")
                 )
-            } else if skipped > 0 {
-                banner = Banner(
-                    level: .warning,
-                    text: Self.partialResultText(action: plan.action, succeeded: succeeded, skipped: skipped)
-                )
             } else {
-                banner = Banner(
-                    level: .info,
-                    text: Self.successResultText(action: plan.action, succeeded: succeeded)
-                )
+                let pending = outcome.plan.pendingReconciliationCount
+                let summary: String
+                if skipped > 0 {
+                    summary = Self.partialResultText(action: plan.action, succeeded: succeeded, skipped: skipped)
+                } else {
+                    summary = succeeded > 0
+                        ? Self.successResultText(action: plan.action, succeeded: succeeded)
+                        : String(localized: "没有执行任何操作")
+                }
+                let text = pending > 0
+                    ? LocalizedText.sentences([summary, String(localized: "\(pending) 项待核对")])
+                    : summary
+                banner = Banner(level: skipped > 0 || pending > 0 ? .warning : .info, text: text)
             }
             return outcome
         } catch {
@@ -1732,10 +1752,10 @@ final class AppModel {
             )
 
             guard !Task.isCancelled, self.analysisGeneration == generation else { return }
-            self.analysisState = finalState
-            // 注意：不清空 analysisIssues。分析结束后用户仍需看到单项失败原因，
-            // 否则失败会变成静默回退。
+            // 建议刷新后再结束进度。单项失败原因也继续留在界面上。
             await self.refreshFromRepository()
+            guard !Task.isCancelled, self.analysisGeneration == generation else { return }
+            self.analysisState = finalState
         }
     }
 

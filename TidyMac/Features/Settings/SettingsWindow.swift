@@ -30,6 +30,14 @@ struct SettingsWindow: View {
             case .privacy: String(localized: "文件与分类留在本机，你始终拥有控制权。")
             }
         }
+
+        var tint: Color {
+            switch self {
+            case .general: TidyPalette.accent
+            case .preferences: TidyPalette.sky
+            case .privacy: TidyPalette.lavender
+            }
+        }
     }
 
     @Environment(AppModel.self) private var model
@@ -60,22 +68,23 @@ struct SettingsWindow: View {
                 .padding(18)
                 List {
                     ForEach(Tab.allCases) { tab in
-                        TidySidebarRow(title: tab.title, systemImage: tab.systemImage, isSelected: selectedTab == tab) {
+                        TidySidebarRow(title: tab.title, systemImage: tab.systemImage, tint: tab.tint, isSelected: selectedTab == tab) {
                             selectedTab = tab
                         }
                     }
                 }
                 .listStyle(.sidebar)
+                .scrollContentBackground(.hidden)
                 Label("本机文件整理", systemImage: "lock.shield")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(TidyPalette.textTertiary)
                     .padding(18)
             }
             .frame(width: 180)
-            .background(.regularMaterial)
+            .tidySidebar()
             Divider()
             VStack(spacing: 0) {
-                TidyPageHeader(title: selectedTab.title, subtitle: selectedTab.subtitle, systemImage: selectedTab.systemImage)
+                TidyPageHeader(title: selectedTab.title, subtitle: selectedTab.subtitle, systemImage: selectedTab.systemImage, tint: selectedTab.tint)
                 Divider()
                 Group {
                     switch selectedTab {
@@ -172,6 +181,10 @@ struct SettingsWindow: View {
                             .truncationMode(.middle)
                             .textSelection(.enabled)
                     }
+                    Text("分类文件夹沿用此目录原有的命名。更改界面语言时，现有文件夹和归档位置保持不变。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     if grant.status != .active {
                         Label("授权已失效，需要重新选择目录", systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange)

@@ -1349,47 +1349,6 @@
         }
       }
     },
-    "%@。": {
-      "comment": "result summary sentence; %@ is the joined clauses",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@。"
-          }
-        }
-      }
-    },
     "%@被同名的文件或替身占着，不是文件夹，这几类文件暂不自动整理。把那个文件改个名即可恢复。": {
       "comment": "%@ is a list of folder names",
       "localizations": {
@@ -3453,88 +3412,6 @@
         }
       }
     },
-    "%lld 项被跳过或失败": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld skipped or failed"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld skipped or failed"
-                }
-              }
-            }
-          }
-        },
-        "fr": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld élément sauté ou en échec"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld éléments sautés ou en échec"
-                }
-              }
-            }
-          }
-        },
-        "hi": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld आइटम छोड़ा गया या विफल रहा"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld आइटम छोड़े गए या विफल रहे"
-                }
-              }
-            }
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 項目がスキップまたは失敗しました"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld개 항목을 건너뛰었거나 실패했습니다"
-          }
-        },
-        "zh-Hans": {
-          "variations": {
-            "plural": {
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld 项被跳过或失败"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     ".%@ 文件": {
       "comment": "file type: %@ is the extension, e.g. .PDF file",
       "localizations": {
@@ -3698,6 +3575,7 @@
       }
     },
     "0 字节": {
+      "comment": "file size of an empty file",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -5937,6 +5815,46 @@
         }
       }
     },
+    "Tidy Mac 只读取顶层文件；移动任何文件前都会先问你。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac only reads top-level files; it asks you before moving anything."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac lit uniquement les fichiers de premier niveau ; il vous demande confirmation avant de déplacer quoi que ce soit."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac केवल शीर्ष-स्तर की फ़ाइलें पढ़ता है; कोई भी फ़ाइल ले जाने से पहले वह आपसे पूछता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac は最上位のファイルのみ読み取ります。ファイルを移動する前に必ず確認します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac은 최상위 파일만 읽습니다. 파일을 옮기기 전에 반드시 먼저 확인합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac 只读取顶层文件；移动任何文件前都会先问你。"
+          }
+        }
+      }
+    },
     "Tidy Mac 在沙盒里运行，只能读你选过的文件夹。选一次你的个人文件夹，就能看到空间都在哪、找出所有可以清理的缓存，以后不用再选。只读取和计算大小，移动任何东西前都会让你确认。": {
       "localizations": {
         "en": {
@@ -7787,7 +7705,7 @@
       }
     },
     "下载": {
-      "comment": "Fallback display name of the Downloads folder\nfallback display name of the Downloads folder",
+      "comment": "Fallback display name of the Downloads folder",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -8826,6 +8744,46 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "为防误触，面板默认打开的是空目录，请在左侧选择你要整理的目录。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To avoid accidental picks, the panel opens in an empty folder. Choose the folder you want to sort from the sidebar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour éviter une sélection accidentelle, le panneau s'ouvre dans un dossier vide. Choisissez le dossier à trier dans la barre latérale."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "गलती से चयन होने से बचाने के लिए पैनल एक खाली फ़ोल्डर में खुलता है। साइडबार से वह फ़ोल्डर चुनें जिसे आप व्यवस्थित करना चाहते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "誤選択を防ぐため、パネルは空のフォルダで開きます。サイドバーで整理するフォルダを選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실수로 선택하지 않도록 패널은 빈 폴더에서 열립니다. 사이드바에서 정리할 폴더를 선택하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为防误触，面板默认打开的是空目录，请在左侧选择你要整理的目录。"
           }
         }
       }
@@ -11516,6 +11474,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "分析结果无效，已回退到人工判断"
+          }
+        }
+      }
+    },
+    "分类文件夹沿用此目录原有的命名。更改界面语言时，现有文件夹和归档位置保持不变。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archive folders keep their names for this directory. Changing the interface language keeps existing folders and archive destinations in place."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les dossiers de classement conservent leurs noms dans ce répertoire. Changer la langue de l’interface ne modifie ni les dossiers existants ni les destinations de classement."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस डायरेक्टरी में वर्गीकरण फ़ोल्डरों के नाम तय रहते हैं। इंटरफ़ेस की भाषा बदलने पर मौजूदा फ़ोल्डर और संग्रह के स्थान वैसे ही रहते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このディレクトリでは分類フォルダの名前が固定されます。表示言語を変更しても、既存のフォルダと整理先は変わりません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 디렉터리의 분류 폴더 이름은 고정됩니다. 인터페이스 언어를 바꿔도 기존 폴더와 정리 위치는 그대로 유지됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分类文件夹沿用此目录原有的命名。更改界面语言时，现有文件夹和归档位置保持不变。"
           }
         }
       }
@@ -16555,6 +16553,46 @@
         }
       }
     },
+    "将整理这个目录？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sort this folder?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trier ce dossier ?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस फ़ोल्डर को व्यवस्थित करें?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダを整理しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 폴더를 정리할까요?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将整理这个目录？"
+          }
+        }
+      }
+    },
     "将运行 xcrun simctl --set testing delete all：删除 Xcode 跑测试时复制的设备副本，下次跑测试会自动重新创建。请确认现在没有正在跑的测试。删除后不能从废纸篓恢复。": {
       "localizations": {
         "en": {
@@ -16792,88 +16830,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "已下载的 App 更新：%@"
-          }
-        }
-      }
-    },
-    "已从废纸篓恢复 %lld 项": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Restored %lld item from the Trash"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Restored %lld items from the Trash"
-                }
-              }
-            }
-          }
-        },
-        "fr": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld élément restauré depuis la Corbeille"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld éléments restaurés depuis la Corbeille"
-                }
-              }
-            }
-          }
-        },
-        "hi": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "ट्रैश से %lld आइटम पुनर्स्थापित किया गया"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "ट्रैश से %lld आइटम पुनर्स्थापित किए गए"
-                }
-              }
-            }
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ゴミ箱から %lld 項目を復元しました"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "휴지통에서 %lld개 항목 복원됨"
-          }
-        },
-        "zh-Hans": {
-          "variations": {
-            "plural": {
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "已从废纸篓恢复 %lld 项"
-                }
-              }
-            }
           }
         }
       }
@@ -17606,88 +17562,6 @@
         }
       }
     },
-    "已归档 %lld 项": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Archived %lld item"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Archived %lld items"
-                }
-              }
-            }
-          }
-        },
-        "fr": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld élément classé"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld éléments classés"
-                }
-              }
-            }
-          }
-        },
-        "hi": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld आइटम संग्रहित किया गया"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld आइटम संग्रहित किए गए"
-                }
-              }
-            }
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 項目を振り分けました"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld개 항목 보관됨"
-          }
-        },
-        "zh-Hans": {
-          "variations": {
-            "plural": {
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "已归档 %lld 项"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "已归档 %lld 项。": {
       "localizations": {
         "en": {
@@ -17888,88 +17762,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "已忽略或稍后"
-          }
-        }
-      }
-    },
-    "已恢复 %lld 项": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Restored %lld item"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Restored %lld items"
-                }
-              }
-            }
-          }
-        },
-        "fr": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld élément restauré"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld éléments restaurés"
-                }
-              }
-            }
-          }
-        },
-        "hi": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld आइटम पुनर्स्थापित किया गया"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld आइटम पुनर्स्थापित किए गए"
-                }
-              }
-            }
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 項目を復元しました"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld개 항목 복원됨"
-          }
-        },
-        "zh-Hans": {
-          "variations": {
-            "plural": {
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "已恢复 %lld 项"
-                }
-              }
-            }
           }
         }
       }
@@ -18899,88 +18691,6 @@
           "stringUnit": {
             "state": "new",
             "value": "已用 %1$@，共 %2$@"
-          }
-        }
-      }
-    },
-    "已移到废纸篓 %lld 项": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Moved %lld item to the Trash"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Moved %lld items to the Trash"
-                }
-              }
-            }
-          }
-        },
-        "fr": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld élément mis à la Corbeille"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld éléments mis à la Corbeille"
-                }
-              }
-            }
-          }
-        },
-        "hi": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld आइटम ट्रैश में ले जाया गया"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld आइटम ट्रैश में ले जाए गए"
-                }
-              }
-            }
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 項目をゴミ箱に入れました"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld개 항목을 휴지통으로 이동함"
-          }
-        },
-        "zh-Hans": {
-          "variations": {
-            "plural": {
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "已移到废纸篓 %lld 项"
-                }
-              }
-            }
           }
         }
       }
@@ -20595,6 +20305,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "开始使用 Tidy Mac"
+          }
+        }
+      }
+    },
+    "开始扫描": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start scan"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lancer l'analyse"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्कैन शुरू करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキャンを開始"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스캔 시작"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开始扫描"
           }
         }
       }
@@ -38324,46 +38074,6 @@
         }
       }
     },
-    "记录写入失败，已停止后续操作。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn't write the record; remaining operations were stopped."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Échec d’écriture du journal ; les opérations suivantes ont été arrêtées."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "रिकॉर्ड लिखा नहीं जा सका, आगे की कार्रवाइयाँ रोक दी गईं।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "履歴の書き込みに失敗したため、残りの操作を停止しました。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "기록을 쓰지 못해 남은 작업을 중지했습니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "记录写入失败，已停止后续操作。"
-          }
-        }
-      }
-    },
     "记录写入失败，已停止后续操作。部分文件需要核对，请查看记录。": {
       "localizations": {
         "en": {
@@ -43473,7 +43183,7 @@
       }
     },
     "，": {
-      "comment": "list separator in move summary\nseparator between result summary clauses",
+      "comment": "list separator in move summary",
       "localizations": {
         "en": {
           "stringUnit": {

@@ -8,14 +8,13 @@ import UniformTypeIdentifiers
 /// 这里用一小段动画把「从哪来 → 到哪去」演一遍：文件图标从授权目录飞进各自的文件夹，
 /// 下面列出每个文件的完整去处，点一下就在 Finder 里选中它。
 ///
-/// 不抢焦点（non-activating panel），鼠标停在上面时不会自动消失。
+/// 不抢焦点（non-activating panel），九秒后自动收起。
 @MainActor
 final class MoveToastPresenter {
     static let shared = MoveToastPresenter()
 
     private var panel: NSPanel?
     private var dismissWork: DispatchWorkItem?
-    private var isHovering = false
     private static let visibleSeconds: TimeInterval = 9
 
     func show(_ batch: MoveBatch, model: AppModel) {
@@ -26,7 +25,6 @@ final class MoveToastPresenter {
         let view = MoveToastView(
             batch: batch,
             rootURL: rootURL,
-            onHover: { [weak self] hovering in self?.setHovering(hovering) },
             onClose: { [weak self] in self?.dismiss() },
             onOpenMap: { [weak self] in
                 self?.dismiss()
@@ -68,23 +66,12 @@ final class MoveToastPresenter {
 
     func dismiss() {
         dismissWork?.cancel()
-        guard let panel else { return }
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.25
-            panel.animator().alphaValue = 0
-        }, completionHandler: {
-            MainActor.assumeIsolated { panel.orderOut(nil) }
-        })
-    }
-
-    private func setHovering(_ hovering: Bool) {
-        isHovering = hovering
-        if hovering { dismissWork?.cancel() } else { scheduleDismiss() }
+        dismissWork = nil
+        panel?.orderOut(nil)
     }
 
     private func scheduleDismiss() {
         dismissWork?.cancel()
-        guard !isHovering else { return }
         let work = DispatchWorkItem { [weak self] in self?.dismiss() }
         dismissWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.visibleSeconds, execute: work)
@@ -102,6 +89,8 @@ final class MoveToastPresenter {
         panel.level = .popUpMenu
         panel.backgroundColor = .clear
         panel.isOpaque = false
+        // 提示条固定深色：毛玻璃和文字都跟着面板外观走，不会出现白字配浅底。
+        panel.appearance = NSAppearance(named: .darkAqua)
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
@@ -119,7 +108,6 @@ extension Notification.Name {
 struct MoveToastView: View {
     let batch: MoveBatch
     let rootURL: URL?
-    var onHover: (Bool) -> Void = { _ in }
     var onClose: () -> Void = {}
     var onOpenMap: () -> Void = {}
     /// 截图／预览用：直接画动画结束后的样子。
@@ -168,12 +156,13 @@ struct MoveToastView: View {
         }
         .padding(14)
         .frame(width: 360)
+        // 提示条浮在桌面上：和窗口一样用青绿强调色，深浅跟着面板外观。
+        .tint(TidyPalette.accent)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(.separator.opacity(0.6), lineWidth: 0.5)
         )
-        .onHover(perform: onHover)
     }
 
     private func reveal(_ moves: [MoveEvent]) {

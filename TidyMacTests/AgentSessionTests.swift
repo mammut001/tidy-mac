@@ -8,6 +8,25 @@ struct AgentSessionTests {
     private static let idA = "11111111-2222-3333-4444-555555555555"
     private static let idB = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 
+    @Test func trashLogKeepsMoreThanOneThousandEntries() throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let log = AgentSessionLog(url: directory.root.appendingPathComponent("sessions.json"))
+        let stamp = Date(timeIntervalSince1970: 100)
+        let entries = (0...1_000).map { index in
+            AgentSessionLogEntry(
+                id: UUID(), at: stamp, agent: .codex, sessionID: String(index),
+                title: nil, project: nil, prompts: 1, replies: 1, tokens: 0,
+                size: 1, trashPaths: []
+            )
+        }
+
+        log.append(Array(entries.dropFirst()))
+        log.append([entries[0]])
+
+        #expect(log.load() == entries)
+    }
+
     private func write(_ home: URL, _ path: String, _ lines: [String], daysAgo: Double = 40) throws {
         let url = home.appendingPathComponent(path)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

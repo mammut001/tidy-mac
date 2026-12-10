@@ -100,8 +100,6 @@ struct ReviewWindow: View {
     @State private var showingArchiveConfirmation = false
     @State private var showingTrashConfirmation = false
     @State private var pendingPlan: OperationPlan?
-    @State private var showingResult = false
-    @State private var lastOutcome: ExecutionOutcome?
     @State private var previewURL: URL?
     /// 不为 nil 时右侧显示「清理」的某一页，而不是整理建议。
     @State private var cleanupScope: CleanupWindow.CleanupScope?
@@ -130,7 +128,7 @@ struct ReviewWindow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar.frame(width: 210)
+            sidebar.frame(width: 236)
             Divider()
             if let scope = cleanupScope {
                 CleanupWindow(section: Binding(get: { scope }, set: { cleanupScope = $0 }))
@@ -210,16 +208,6 @@ struct ReviewWindow: View {
         } message: {
             Text("文件会进入系统废纸篓。之后能否在应用内恢复取决于系统返回的访问权限。")
         }
-        .sheet(isPresented: $showingResult) {
-            if let outcome = lastOutcome {
-                ResultSheet(outcome: outcome, rootName: model.rootDisplayName) {
-                    showingResult = false
-                    selection.removeAll()
-                    selectedFolderIDs.removeAll()
-                    refreshPreview()
-                }
-            }
-        }
         .onChange(of: model.reviewItems.map { ReviewRevision(id: $0.id, version: $0.file.version, suppression: $0.suppression) }) { old, current in
             let oldVersions = Dictionary(uniqueKeysWithValues: old.map { ($0.id, $0.version) })
             let validIDs = Set(current.filter { oldVersions[$0.id] == $0.version && $0.suppression == nil }.map(\.id))
@@ -269,6 +257,7 @@ struct ReviewWindow: View {
                         TidySidebarRow(
                             title: value.title,
                             systemImage: icon(for: value),
+                            tint: tint(for: value),
                             count: count(for: value),
                             isSelected: cleanupScope == nil && filter == value
                         ) {
@@ -282,6 +271,7 @@ struct ReviewWindow: View {
                         TidySidebarRow(
                             title: CleanupWindow.title(for: scope),
                             systemImage: CleanupWindow.symbol(for: scope),
+                            tint: CleanupWindow.tint(for: scope),
                             isSelected: cleanupScope == scope
                         ) {
                             cleanupScope = scope
@@ -290,19 +280,21 @@ struct ReviewWindow: View {
                 }
             }
             .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
 
             VStack(alignment: .leading, spacing: 7) {
                 Label(model.grant == nil ? String(localized: "尚未选择目录") : model.rootDisplayName, systemImage: "folder")
                     .font(.caption.weight(.medium))
+                    .foregroundStyle(TidyPalette.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Label("文件与分类在本机处理", systemImage: "lock.shield")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(TidyPalette.textTertiary)
             }
             .padding(16)
         }
-        .background(.regularMaterial)
+        .tidySidebar()
     }
 
     private func icon(for filter: Filter) -> String {
@@ -316,6 +308,18 @@ struct ReviewWindow: View {
         }
     }
 
+    /// 每个分类一个强调色：和「清理」各页一样，靠颜色把分类一眼分开。
+    private func tint(for filter: Filter) -> Color {
+        switch filter {
+        case .all: TidyPalette.accent
+        case .temporary: TidyPalette.amber
+        case .archivable: TidyPalette.sky
+        case .needsDecision: TidyPalette.coral
+        case .suppressed: TidyPalette.lavender
+        case .folders: TidyPalette.mint
+        }
+    }
+
     // MARK: 详情
 
     private var detailPane: some View {
@@ -324,6 +328,7 @@ struct ReviewWindow: View {
                 title: filter.title,
                 subtitle: model.grant == nil ? String(localized: "先选择一个目录，整理之前由你确认。") : String(localized: "\(model.rootDisplayName) · 勾选后选择去向，确认后再移动。"),
                 systemImage: icon(for: filter),
+                tint: tint(for: filter),
                 badge: filter == .folders ? String(localized: "\(visibleFolders.count) 个文件夹") : String(localized: "\(visibleItems.count) 项 · \(FileInspection.formatBytes(totalVisibleBytes))", comment: "item count · total size")
             )
             Divider()
@@ -331,14 +336,7 @@ struct ReviewWindow: View {
                 Label(issue, systemImage: "externaldrive.badge.exclamationmark")
                     .font(.callout).foregroundStyle(.red).padding(12)
             }
-            VStack(spacing: 0) {
-                if let banner = model.banner {
-                    BannerView(banner: banner) {
-                        model.banner = nil
-                    }
-                }
-            }
-            .tidyAnimation(value: model.banner)
+            OperationBanner()
 
             analysisStatusBar
             dueItemsBar
@@ -653,7 +651,6 @@ struct ReviewWindow: View {
                     }
                     .padding(16)
                 }
-                .background(TidyPalette.canvas)
             } else {
                 ContentUnavailableView(
                     "选择一个文件",
@@ -968,7 +965,9 @@ struct ReviewWindow: View {
                 model.startScan()
             } label: {
                 Label("扫描", systemImage: "arrow.clockwise")
+                    .foregroundStyle(TidyPalette.accent)
             }
+            .tint(TidyPalette.accent)
             .disabled(model.isScanning || model.isExecuting || model.settings.isPaused || model.grant == nil)
         }
 
@@ -981,7 +980,9 @@ struct ReviewWindow: View {
                 }
             } label: {
                 Label("排序", systemImage: "arrow.up.arrow.down")
+                    .foregroundStyle(TidyPalette.accent)
             }
+            .tint(TidyPalette.accent)
             .help("调整列表排序方式")
         }
 
@@ -1003,14 +1004,22 @@ struct ReviewWindow: View {
                 }
             } label: {
                 Label("选择", systemImage: "checklist")
+                    .foregroundStyle(TidyPalette.accent)
             }
+            .tint(TidyPalette.accent)
             .disabled(filter == .folders ? visibleFolders.isEmpty : visibleItems.isEmpty)
         }
 
         ToolbarItem(placement: .primaryAction) {
-            Button("选择目录", systemImage: "folder.badge.plus") { chooseDirectory() }
-                .disabled(model.isScanning || model.isExecuting)
-                .help("选择或更换整理目录（⌘O）")
+            Button {
+                chooseDirectory()
+            } label: {
+                Label("选择目录", systemImage: "folder.badge.plus")
+                    .foregroundStyle(TidyPalette.accent)
+            }
+            .tint(TidyPalette.accent)
+            .disabled(model.isScanning || model.isExecuting)
+            .help("选择或更换整理目录（⌘O）")
         }
     }
 
@@ -1337,10 +1346,10 @@ struct ReviewWindow: View {
     private func runPlan(_ plan: OperationPlan) {
         pendingPlan = nil
         Task {
-            if let outcome = await model.execute(plan) {
-                lastOutcome = outcome
-                showingResult = true
-            }
+            guard await model.execute(plan) != nil else { return }
+            selection.removeAll()
+            selectedFolderIDs.removeAll()
+            refreshPreview()
         }
     }
 
@@ -1542,139 +1551,18 @@ private struct FolderRow: View {
 
 // MARK: - 结果
 
-struct ResultSheet: View {
-    let outcome: ExecutionOutcome
-    var rootName: String = String(localized: "下载", comment: "fallback display name of the Downloads folder")
-    let onClose: () -> Void
-
-    /// 这次成功搬动的文件：结果页先演一遍「飞去了哪」，再列明细。
-    private var batch: MoveBatch? {
-        MoveBatch.from(plans: [outcome.plan], origin: .manual, rootName: rootName)
-    }
+struct OperationBanner: View {
+    @Environment(AppModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                Image(systemName: headerSymbol)
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(headerColor)
-                    .symbolEffect(.bounce, options: .nonRepeating, value: outcome.plan.id)
-                    .symbolRenderingMode(.hierarchical)
-                Text(summary)
-                    .font(.headline)
-            }
-
-            if let batch, outcome.plan.action == .archive {
-                MoveFlightView(batch: batch)
-                    .frame(height: 96)
-                    .tidyCard(padding: 8)
-            }
-
-            if outcome.abortedByLoggingFailure {
-                Label("记录写入失败，已停止后续操作。", systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .foregroundStyle(.orange)
-            }
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(outcome.plan.items.enumerated()), id: \.element.id) { index, item in
-                        HStack(spacing: 8) {
-                            Image(systemName: icon(for: item.status))
-                                .foregroundStyle(color(for: item.status))
-                                .font(.caption)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text((item.sourceRelativePath as NSString).lastPathComponent)
-                                    .font(.callout)
-                                if let issue = item.issue {
-                                    Text(issue.localizedDescription)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                } else if let actual = item.actualRelativePath {
-                                    Text(actual)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer()
-                        }
-                        .padding(.vertical, 2)
-                        .tidyEntrance(index: index)
-                    }
-                }
-            }
-            .frame(maxHeight: 320)
-
-            HStack {
-                Spacer()
-                Button("好") { onClose() }
-                    .keyboardShortcut(.defaultAction)
+        VStack(spacing: 0) {
+            if let banner = model.banner {
+                BannerView(banner: banner) { model.banner = nil }
             }
         }
-        .padding(20)
-        .frame(width: 520)
-        .tint(TidyPalette.accent)
-    }
-
-    private var summary: String {
-        var parts: [String] = []
-        let succeeded = outcome.plan.succeededCount
-        if succeeded > 0 {
-            switch outcome.plan.action {
-            case .archive: parts.append(String(localized: "已归档 \(succeeded) 项"))
-            case .trash: parts.append(String(localized: "已移到废纸篓 \(succeeded) 项"))
-            case .restore: parts.append(String(localized: "已恢复 \(succeeded) 项"))
-            case .restoreFromTrash: parts.append(String(localized: "已从废纸篓恢复 \(succeeded) 项"))
-            }
-        }
-        let issueCount = outcome.plan.skippedCount + outcome.plan.failedCount
-        if issueCount > 0 {
-            parts.append(String(localized: "\(issueCount) 项被跳过或失败"))
-        }
-        if outcome.plan.pendingReconciliationCount > 0 {
-            parts.append(String(localized: "\(outcome.plan.pendingReconciliationCount) 项待核对"))
-        }
-        guard !parts.isEmpty else { return String(localized: "没有执行任何操作") }
-        let joined = parts.joined(separator: String(localized: "，", comment: "separator between result summary clauses"))
-        return String(localized: "\(joined)。", comment: "result summary sentence; %@ is the joined clauses")
-    }
-
-    private var headerSymbol: String {
-        let plan = outcome.plan
-        if plan.failedCount > 0 || plan.pendingReconciliationCount > 0 || outcome.abortedByLoggingFailure {
-            return "exclamationmark.triangle.fill"
-        }
-        if plan.succeededCount == 0 { return "minus.circle.fill" }
-        return plan.action == .trash ? "trash.circle.fill" : "checkmark.circle.fill"
-    }
-
-    private var headerColor: Color {
-        headerSymbol == "exclamationmark.triangle.fill" ? .orange
-            : headerSymbol == "minus.circle.fill" ? .secondary : TidyPalette.accent
-    }
-
-    private func icon(for status: ItemStatus) -> String {
-        switch status {
-        case .succeeded: "checkmark.circle.fill"
-        case .skipped: "minus.circle"
-        case .failed: "xmark.circle"
-        case .needsReconciliation: "questionmark.circle"
-        case .prepared, .executing: "circle.dotted"
-        }
-    }
-
-    private func color(for status: ItemStatus) -> Color {
-        switch status {
-        case .succeeded: .green
-        case .skipped: .secondary
-        case .failed: .red
-        case .needsReconciliation: .orange
-        case .prepared, .executing: .secondary
-        }
+        .tidyAnimation(value: model.banner)
     }
 }
-
-// MARK: - Banner
 
 struct BannerView: View {
     let banner: AppModel.Banner

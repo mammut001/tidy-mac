@@ -192,6 +192,27 @@ struct AppModelFlowTests {
         await model.waitUntilIdle(timeout: timeout)
     }
 
+    @Test("成功提示自动消失，警告保留")
+    func operationBannerDismissal() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let model = makeModel(in: directory)
+        await model.waitUntilIdle()
+
+        model.banner = AppModel.Banner(level: .info, text: "Archived")
+        let deadline = ContinuousClock.now + .seconds(12)
+        while model.banner != nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(model.banner == nil)
+
+        model.banner = AppModel.Banner(level: .info, text: "Archived")
+        let warning = AppModel.Banner(level: .warning, text: "Needs review")
+        model.banner = warning
+        try await Task.sleep(for: .seconds(8.5))
+        #expect(model.banner == warning)
+    }
+
     @Test("授权 → 扫描 → 生成建议，初始零选中")
     func fullScanFlow() async throws {
         let directory = try TestDirectory(name: "flow-\(UUID().uuidString)")

@@ -1,33 +1,87 @@
 import SwiftUI
-import AppKit
 
-/// 原生系统底色与自适应强调色；不强制浅色或深色外观。
+/// 界面配色：固定的深色画布 + 每类内容一个高饱和强调色。
+///
+/// 不用系统灰底：系统灰在浅色和深色下都只有很淡的一层层次，卡片和背景分不开，
+/// 文字也偏灰。这里统一成「近黑画布 + 渐变描边卡片 + 白字」，层次靠明确的文字
+/// 层级（97% / 82% / 58% 白）和强调色，而不是靠系统材质。
 enum TidyPalette {
-    static let accent = Color(nsColor: NSColor(name: nil) { appearance in
-        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-            return NSColor(srgbRed: 0.36, green: 0.82, blue: 0.76, alpha: 1)
-        }
-        return NSColor(srgbRed: 0.06, green: 0.43, blue: 0.40, alpha: 1)
-    })
-    static let canvas = Color(nsColor: .windowBackgroundColor)
-    static let surface = Color(nsColor: .controlBackgroundColor)
-    static let separator = Color(nsColor: .separatorColor).opacity(0.5)
+    // MARK: 画布与卡片
+
+    static let canvasTop = Color(red: 0.20, green: 0.21, blue: 0.25)
+    static let canvasBottom = Color(red: 0.12, green: 0.13, blue: 0.16)
+    static var canvas: LinearGradient {
+        LinearGradient(colors: [canvasTop, canvasBottom], startPoint: .top, endPoint: .bottom)
+    }
+    /// 侧栏底：比画布再压暗一点，和内容区拉开。
+    static let sidebar = Color.black.opacity(0.22)
+    /// 卡片底：黑底上再叠一层强调色。
+    static let cardFill = Color.black.opacity(0.26)
+    static let separator = Color.white.opacity(0.10)
+
+    // MARK: 文字层级
+
+    static let textPrimary = Color.white.opacity(0.97)
+    static let textSecondary = Color.white.opacity(0.82)
+    static let textTertiary = Color.white.opacity(0.58)
+
+    // MARK: 强调色
+
+    /// 品牌色：青绿。
+    static let accent = Color(red: 0.25, green: 0.78, blue: 0.72)
+    static let coral = Color(red: 0.92, green: 0.52, blue: 0.40)
+    static let sky = Color(red: 0.42, green: 0.68, blue: 0.98)
+    static let lavender = Color(red: 0.62, green: 0.52, blue: 0.92)
+    static let amber = Color(red: 0.96, green: 0.74, blue: 0.32)
+    static let rose = Color(red: 0.95, green: 0.40, blue: 0.64)
+    static let lime = Color(red: 0.52, green: 0.80, blue: 0.34)
+    static let mint = Color(red: 0.40, green: 0.82, blue: 0.60)
+    static let warning = Color(red: 0.98, green: 0.62, blue: 0.30)
+    static let danger = Color(red: 0.95, green: 0.38, blue: 0.34)
 }
 
 extension View {
+    /// 全应用统一外观：固定深色、青绿强调色、渐变画布。
+    ///
+    /// `colorScheme` 环境值和 `preferredColorScheme` 都要设：前者决定 `.primary`、材质这些
+    /// 语义颜色怎么解析（离屏渲染、嵌在别的窗口里时窗口外观不归我们管），后者让窗口跟着变深色。
     func tidyAppearance() -> some View {
         tint(TidyPalette.accent)
             .accentColor(TidyPalette.accent)
-            .background(TidyPalette.canvas)
+            .environment(\.colorScheme, .dark)
+            .preferredColorScheme(.dark)
+            .background { TidyPalette.canvas.ignoresSafeArea() }
     }
 
-    func tidyCard(padding: CGFloat = 14) -> some View {
-        self.padding(padding)
-            .background(TidyPalette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(TidyPalette.separator, lineWidth: 0.5)
+    /// 浮在画布上的卡片：黑底 + 强调色淡染 + 渐变描边 + 柔和投影。
+    func tidyCard(padding: CGFloat = 14, tint: Color = TidyPalette.accent) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return self
+            .padding(padding)
+            .background {
+                shape
+                    .fill(TidyPalette.cardFill)
+                    .overlay(shape.fill(tint.opacity(0.08)))
+                    .overlay(alignment: .top) {
+                        shape.fill(
+                            LinearGradient(colors: [Color.white.opacity(0.05), .clear],
+                                           startPoint: .top, endPoint: .center)
+                        )
+                    }
             }
+            .overlay {
+                shape.strokeBorder(
+                    LinearGradient(colors: [tint.opacity(0.38), tint.opacity(0.05)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 0.75
+                )
+            }
+            .shadow(color: Color.black.opacity(0.30), radius: 12, x: 0, y: 6)
+    }
+
+    /// 侧栏底：压暗的半透明黑，列表要自己把系统底色藏起来（`scrollContentBackground(.hidden)`）。
+    func tidySidebar() -> some View {
+        background(TidyPalette.sidebar)
     }
 }
 
@@ -38,10 +92,11 @@ struct TidyIconTile: View {
 
     var body: some View {
         Image(systemName: systemImage)
-            .font(.system(size: size * 0.44, weight: .semibold))
+            .font(.system(size: size * 0.42, weight: .bold))
             .foregroundStyle(color)
             .frame(width: size, height: size)
-            .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+            .background(Circle().fill(color.opacity(0.14)))
+            .overlay(Circle().strokeBorder(color.opacity(0.32), lineWidth: 0.75))
             .accessibilityHidden(true)
     }
 }
@@ -53,7 +108,7 @@ struct TidyBadge: View {
 
     var body: some View {
         Text(text)
-            .font(.caption2.weight(.medium))
+            .font(.caption2.weight(.semibold))
             .foregroundStyle(color)
             .lineLimit(1)
             .truncationMode(.middle)
@@ -61,7 +116,8 @@ struct TidyBadge: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .frame(maxWidth: maxWidth)
-            .background(color.opacity(0.10), in: Capsule())
+            .background(color.opacity(0.16), in: Capsule())
+            .overlay(Capsule().strokeBorder(color.opacity(0.28), lineWidth: 0.5))
             .help(text)
     }
 }
@@ -70,23 +126,25 @@ struct TidyPageHeader: View {
     let title: String
     let subtitle: String
     let systemImage: String
+    var tint: Color = TidyPalette.accent
     var badge: String? = nil
     var horizontalPadding: CGFloat = 22
     var verticalPadding: CGFloat = 18
 
     var body: some View {
         HStack(spacing: 12) {
-            TidyIconTile(systemImage: systemImage, size: 40)
+            TidyIconTile(systemImage: systemImage, color: tint, size: 40)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(size: 21, weight: .semibold, design: .rounded))
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .foregroundStyle(TidyPalette.textPrimary)
                 Text(subtitle)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(TidyPalette.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            if let badge { TidyBadge(text: badge, maxWidth: 160) }
+            if let badge { TidyBadge(text: badge, color: tint, maxWidth: 160) }
         }
         .padding(.horizontal, horizontalPadding)
         .padding(.vertical, verticalPadding)
@@ -97,6 +155,7 @@ struct TidyPageHeader: View {
 struct TidySidebarRow: View {
     let title: String
     let systemImage: String
+    var tint: Color = TidyPalette.accent
     var count: Int? = nil
     let isSelected: Bool
     let action: () -> Void
@@ -109,28 +168,37 @@ struct TidySidebarRow: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: systemImage)
-                    .font(.system(size: 15))
-                    .foregroundStyle(TidyPalette.accent)
+                    .font(.system(size: 15, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(tint)
                     .frame(width: 18)
                 Text(title)
                     .font(.callout.weight(isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? TidyPalette.accent : .primary)
-                    .lineLimit(1)
+                    .foregroundStyle(isSelected ? TidyPalette.textPrimary : TidyPalette.textSecondary)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
                 Spacer(minLength: 4)
                 if let count {
                     Text("\(count)")
                         .font(.caption.monospacedDigit())
+                        .fixedSize()
                         .tidyNumeric(count)
-                        .foregroundStyle(isSelected ? TidyPalette.accent : .secondary)
+                        .foregroundStyle(isSelected ? tint : TidyPalette.textTertiary)
                 }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                isSelected ? TidyPalette.accent.opacity(0.12) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-            )
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(tint.opacity(0.16))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(tint.opacity(0.35), lineWidth: 0.75)
+                        )
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
