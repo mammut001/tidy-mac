@@ -211,6 +211,34 @@ struct AgentSessionTests {
         #expect(try log.load().first?.unmovedPaths == session.extraPaths)
     }
 
+    @Test("同一会话 ID 的两个副本可分别清理，共用文件历史不随其中一个移动")
+    func duplicateSessionCopiesHaveSeparateSelections() throws {
+        let home = try makeHome(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let copiedPath = ".claude/projects/-Users-me-Other/\(Self.idA).jsonl"
+        try write(home.root, copiedPath, Self.claudeLines)
+        let report = AgentSessionScanner().scan(home: home.root, now: Date(), running: [])
+        let copies = report.sessions.filter { $0.sessionID == Self.idA }
+        #expect(copies.count == 2)
+        #expect(Set(copies.map(\.id)).count == 2)
+        let selected = try #require(copies.first { $0.mainPath == copiedPath })
+        let other = try #require(copies.first { $0.mainPath != copiedPath })
+        let shared = ".claude/file-history/\(Self.idA)"
+        #expect(selected.sharedPaths == [shared])
+        #expect(other.sharedPaths == [shared])
+
+        let batch = AgentSessionTrashSelection(report: report, selectedIDs: [selected.id], agent: .claudeCode)
+        let result = AgentSessionCleanupService.trash(
+            copies.filter { batch.ids.contains($0.id) }, home: home.root, running: [],
+            mutator: FakeTrashMutator(trash: trash.root)
+        )
+
+        #expect(result.moved.count == 1)
+        #expect(!home.exists(copiedPath))
+        #expect(home.exists(other.mainPath))
+        #expect(home.exists(shared))
+    }
+
     @Test("附件被同名替换时，大小与修改时间相同也不移动这一会话")
     func rejectsReplacedAttachmentWithSameMetadata() throws {
         let home = try makeHome(); defer { home.cleanup() }

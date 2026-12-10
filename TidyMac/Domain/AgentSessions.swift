@@ -114,12 +114,13 @@ struct AgentSessionStats: Codable, Sendable, Equatable {
 
 /// 扫描出的一个会话。
 struct AgentSession: Identifiable, Sendable, Equatable, Codable {
-    var id: String { agent.rawValue + ":" + sessionID }
+    var id: String { agent.rawValue + ":" + mainPath }
     let agent: AgentKind
     let sessionID: String
     /// 会话的主文件或文件夹（相对个人文件夹），以及要一起移走的附件。
     let mainPath: String
     let extraPaths: [String]
+    let sharedPaths: [String]
     let size: Int64
     /// 用来核对「扫描后有没有变过」的文件（规则 4）：文件型会话就是主文件，文件夹型是里面的摘要文件。
     let versionPath: String

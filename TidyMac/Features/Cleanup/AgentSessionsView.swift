@@ -230,6 +230,7 @@ struct AgentSessionsView: View {
                 .labelsHidden()
                 .disabled(session.isActive)
                 .accessibilityLabel(String(localized: "选择 \(session.displayTitle ?? session.sessionID)"))
+                .accessibilityHint(Text(verbatim: "~/" + session.mainPath))
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: session.displayTitle ?? String(localized: "（没有提问）"))
@@ -270,6 +271,21 @@ struct AgentSessionsView: View {
 
     private func detail(_ session: AgentSession) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: "~/" + session.mainPath)
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+            if !session.sharedPaths.isEmpty {
+                Text("多个会话共用的附件会留在原处。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                ForEach(session.sharedPaths, id: \.self) { path in
+                    Text(verbatim: "~/" + path)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            }
             if session.isCompressed {
                 Text("Codex 把这个会话压缩存档了（.jsonl.zst），Tidy Mac 读不出里面聊了什么。")
                     .font(.caption)

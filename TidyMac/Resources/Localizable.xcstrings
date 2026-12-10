@@ -15703,6 +15703,46 @@
         }
       }
     },
+    "多个会话共用的附件会留在原处。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attachments shared by multiple sessions will stay in place."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les pièces jointes partagées par plusieurs sessions resteront en place."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कई सेशन में साझा की गई अटैचमेंट अपनी जगह पर रहेंगी।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複数のセッションで共有されている添付ファイルは元の場所に残ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여러 세션에서 공유하는 첨부 파일은 원래 위치에 남습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多个会话共用的附件会留在原处。"
+          }
+        }
+      }
+    },
     "大小": {
       "comment": "detail label: file size",
       "localizations": {

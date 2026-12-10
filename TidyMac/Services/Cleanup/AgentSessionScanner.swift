@@ -409,22 +409,29 @@ struct AgentSessionScanner: Sendable {
     func scan(home: URL, now: Date, running: Set<String>, cache: AgentSessionCache? = nil,
               isCancelled: @escaping @Sendable () -> Bool = { false }) -> AgentSessionReport {
         let found = agents.flatMap { find($0, home: home) }
+        let attachmentReferences = found.flatMap(\.extras).reduce(into: [String: Int]()) { counts, path in
+            counts[path, default: 0] += 1
+        }
+        let sharedPaths = Set(attachmentReferences.lazy.filter { $0.value > 1 }.map(\.key))
         let box = AgentSessionBox(count: found.count)
         let sizer = sizer
         let cached = cache?.load() ?? [:]
         DispatchQueue.concurrentPerform(iterations: found.count) { index in
             guard !isCancelled() else { return }
             let item = found[index]
+            // 会话 ID 相同的副本可能共用文件历史。只有一个会话引用时才把它加入可移动项。
+            let extras = item.extras.filter { !sharedPaths.contains($0) }
+            let shared = item.extras.filter { sharedPaths.contains($0) }
             let versionURL = home.appendingPathComponent(item.version)
             var versions: [String: FileVersion] = [:]
-            for path in Set([item.main, item.version] + item.extras) {
+            for path in Set([item.main, item.version] + extras) {
                 guard let version = Self.version(of: path, under: home) else { return }
                 versions[path] = version
             }
             guard let mainVersion = versions[item.version],
                   (try? FileInspection.fileType(at: versionURL)) == .regular else { return }
             let activityPaths: [String] = switch item.agent {
-            case .antigravity: [item.main] + item.extras
+            case .antigravity: [item.main] + extras
             case .grok: [item.version, item.main]
             default: [item.main]
             }
@@ -443,11 +450,11 @@ struct AgentSessionScanner: Sendable {
                 default: stats = AgentSessionParser.claudeCode(versionURL)
                 }
             }
-            let size = ([item.main] + item.extras).reduce(Int64(0)) { $0 + sizer(home.appendingPathComponent($1)) }
+            let size = ([item.main] + extras).reduce(Int64(0)) { $0 + sizer(home.appendingPathComponent($1)) }
             let active = (item.agent == .claudeCode && running.contains(item.sessionID))
                 || now.timeIntervalSince(lastActive) < Self.activeWindow
             box.set(index, AgentSession(agent: item.agent, sessionID: item.sessionID, mainPath: item.main,
-                                        extraPaths: item.extras, size: size, versionPath: item.version,
+                                        extraPaths: extras, sharedPaths: shared, size: size, versionPath: item.version,
                                         scannedVersions: versions, lastActiveAt: lastActive, stats: stats, isActive: active))
         }
         let sessions = box.values.compactMap { $0 }.sorted { $0.size > $1.size }
