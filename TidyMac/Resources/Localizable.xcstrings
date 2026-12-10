@@ -7379,6 +7379,46 @@
         }
       }
     },
+    "上次整理的核对结果未能保存。重新打开 Tidy Mac 后会再次核对。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The check results from the previous cleanup couldn’t be saved. Tidy Mac will check again when you reopen it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’enregistrer le résultat de la vérification du dernier rangement. Tidy Mac réessaiera à sa prochaine ouverture."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पिछली सफ़ाई की जाँच का नतीजा सहेजा नहीं जा सका। Tidy Mac फिर खोलने पर दोबारा जाँच होगी।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前回の整理の確認結果を保存できませんでした。Tidy Mac を開き直すと、もう一度確認します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지난 정리의 확인 결과를 저장하지 못했습니다. Tidy Mac을 다시 열면 다시 확인합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次整理的核对结果未能保存。重新打开 Tidy Mac 后会再次核对。"
+          }
+        }
+      }
+    },
     "上次整理：%lld 个文件%@": {
       "localizations": {
         "en": {

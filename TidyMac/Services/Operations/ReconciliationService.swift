@@ -27,6 +27,7 @@ actor ReconciliationService {
         var markedUnperformed: Int
         var needsAttention: Int
         var grantsUnavailable: [UUID]
+        var writeFailed = false
     }
 
     /// 核对所有处于 running／confirmed 的计划，以及仍有未定条目的已结束计划。
@@ -99,7 +100,11 @@ actor ReconciliationService {
                 updatedPlan.finishedAt = clock.now
             }
             if updatedPlan != plan {
-                try? await repository.updatePlan(updatedPlan)
+                do {
+                    try await repository.updatePlan(updatedPlan)
+                } catch {
+                    report.writeFailed = true
+                }
             }
         }
 
@@ -119,6 +124,7 @@ actor ReconciliationService {
                     applyRecordedMove(record, to: &plan.items[index])
                     report.completedRecords += 1
                 } catch {
+                    report.writeFailed = true
                     plan.items[index].status = .needsReconciliation
                     report.needsAttention += 1
                 }

@@ -185,6 +185,43 @@ struct ReconciliationTests {
         #expect(directory.exists(name))
     }
 
+    @MainActor
+    @Test("重启核对写入失败时显示错误，之后仍可重新核对")
+    func startupReportsFailedReconciliationWrite() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("waiting.pdf")
+        let item = OperationItem(
+            fileID: UUID(), sourceRelativePath: name, targetRelativePath: "文档/" + name,
+            expectedVersion: try FileInspection.version(at: directory.url(name))
+        )
+        let plan = OperationPlan(
+            grantID: directory.grantID, action: .archive, targetCategoryID: FileKind.documents.categoryID,
+            items: [item], status: .running, createdAt: Date(), confirmedAt: Date()
+        )
+        let repository = InMemoryRepository()
+        try await repository.savePlan(plan)
+        repository.failWrites = true
+        let model = AppModel(
+            repository: repository, access: TemporaryDirectoryAccess(), thresholds: .default,
+            classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await model.bootstrap()
+
+        #expect(model.banner?.level == .error)
+        #expect(model.banner?.text == "上次整理的核对结果未能保存。重新打开 Tidy Mac 后会再次核对。")
+        #expect(await repository.snapshot().plans == [plan])
+
+        repository.failWrites = false
+        let retry = await model.reconciliation.reconcilePendingWork()
+        #expect(!retry.writeFailed)
+        #expect(await repository.snapshot().plans.first?.items.first?.status == .skipped)
+        #expect(directory.exists(name))
+    }
+
     // MARK: A10
 
     @Test("A10 归档后可恢复，恢复记录关联原始操作")

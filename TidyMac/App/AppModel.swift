@@ -298,24 +298,27 @@ final class AppModel {
         await retryAccessIfNeeded()
 
         // 先核对上次中断的计划，不能让用户看到"成功"的假象。
-        _ = await reconciliation.reconcilePendingWork()
+        let reconciliationReport = await reconciliation.reconcilePendingWork()
         await refreshFromRepository()
 
         // 补做到期检查：应用未运行期间到期的提醒在这里处理。
         await refreshDueItems()
         await refreshAutoSortPreview()
 
-        if pendingReconciliationCount > 0 {
+        if let storageIssue {
+            banner = Banner(level: .error, text: storageIssue)
+        } else if reconciliationReport.writeFailed {
+            banner = Banner(
+                level: .error,
+                text: String(localized: "上次整理的核对结果未能保存。重新打开 Tidy Mac 后会再次核对。")
+            )
+        } else if let startupNotice {
+            banner = Banner(level: .warning, text: startupNotice)
+        } else if pendingReconciliationCount > 0 {
             banner = Banner(
                 level: .warning,
                 text: String(localized: "有 \(pendingReconciliationCount) 项上次未完成的操作需要核对，请查看记录。")
             )
-        }
-        if let startupNotice {
-            banner = Banner(level: .warning, text: startupNotice)
-        }
-        if let storageIssue {
-            banner = Banner(level: .error, text: storageIssue)
         }
         isBootstrapped = true
         // 启动依赖完成后再恢复监视，避免 delegate 通知早于订阅或授权加载。
