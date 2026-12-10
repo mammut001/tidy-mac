@@ -49,90 +49,99 @@ actor ReconciliationService {
                 || plan.items.contains { !$0.isResolved }
         }
 
+        let successesByPlan = Dictionary(
+            grouping: snapshot.records.lazy.filter { $0.status == .succeeded },
+            by: \.planID
+        )
         for plan in pendingPlans {
             var updatedPlan = plan
-            guard let grant = snapshot.grants.first(where: { $0.id == plan.grantID }) else {
-                updatedPlan.status = .completedWithIssues
-                updatedPlan.finishedAt = clock.now
-                for index in updatedPlan.items.indices where !updatedPlan.items[index].isResolved {
-                    updatedPlan.items[index].status = .needsReconciliation
-                    updatedPlan.items[index].issue = .grantUnavailable
-                }
-                try? await repository.updatePlan(updatedPlan)
-                report.needsAttention += updatedPlan.items.filter {
-                    $0.status == .needsReconciliation
-                }.count
-                continue
-            }
-
-            let grantAccess: GrantAccess
-            do {
-                grantAccess = try access.beginAccess(grant: grant)
-            } catch {
-                report.grantsUnavailable.append(grant.id)
-                // 授权不可用时不做任何猜测，只保留状态待用户重新授权。
-                continue
-            }
-            defer { grantAccess.end() }
-
-            for index in updatedPlan.items.indices {
+            let successesByItem = Dictionary(
+                (successesByPlan[plan.id] ?? []).lazy.filter { $0.grantID == plan.grantID }
+                    .map { ($0.itemID, $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            // 已持久化的结果和未开始的条目都可以直接收尾，不需要重开目录。
+            for index in updatedPlan.items.indices where !updatedPlan.items[index].isResolved {
                 let item = updatedPlan.items[index]
-                guard !item.isResolved else { continue }
-                report.inspectedItems += 1
-
-                let outcome = inspect(
-                    item: item,
-                    plan: plan,
-                    root: grantAccess.rootURL,
-                    existingRecords: snapshot.records
-                )
-                switch outcome {
-                case let .recorded(record):
-                    updatedPlan.items[index].status = .succeeded
-                    // 上一次核对可能留下 .unknown；确认成功后不再带着旧原因。
+                if let record = successesByItem[item.id] {
+                    applyRecordedMove(record, to: &updatedPlan.items[index])
+                    report.inspectedItems += 1
+                    report.completedRecords += 1
+                } else if item.status == .prepared {
+                    // 执行器必须先把 executing 落盘才会搬文件。prepared 从未开始。
+                    updatedPlan.items[index].status = .skipped
                     updatedPlan.items[index].issue = nil
                     updatedPlan.items[index].finishedAt = clock.now
-                    updatedPlan.items[index].actualRelativePath = record.resultingRelativePath
-                    updatedPlan.items[index].actualTrashPath = record.resultingTrashPath
-                    if let trashBookmark = record.trashBookmark {
-                        updatedPlan.items[index].trashBookmark = trashBookmark
-                    }
-                    // 补记：已执行但未记账的操作必须写入历史，否则用户失去找回入口。
-                    // 已有同一条目记录时更新，否则新增。
-                    do {
-                        if snapshot.records.contains(where: { $0.id == record.id }) {
-                            try await repository.updateRecord(record)
-                        } else {
-                            try await repository.appendRecord(record)
-                        }
-                    } catch {
-                        // 补记失败：保持待核对，不谎报成功。
-                        updatedPlan.items[index].status = .needsReconciliation
-                        report.needsAttention += 1
-                        continue
-                    }
-                    report.completedRecords += 1
-                case .unperformed:
-                    updatedPlan.items[index].status = .skipped
-                    updatedPlan.items[index].issue = .sourceMissing
-                    updatedPlan.items[index].finishedAt = clock.now
+                    report.inspectedItems += 1
                     report.markedUnperformed += 1
-                case .ambiguous:
-                    updatedPlan.items[index].status = .needsReconciliation
-                    updatedPlan.items[index].issue = .unknown
-                    report.needsAttention += 1
                 }
             }
 
-            // 只有全部条目都已确定时才收尾，否则保持 running 让用户看到待核对。
+            if updatedPlan.items.contains(where: { !$0.isResolved }) {
+                let grant = snapshot.grants.first { $0.id == plan.grantID && $0.status == .active }
+                if let grant, let grantAccess = try? access.beginAccess(grant: grant) {
+                    await inspectUnresolvedItems(
+                        in: &updatedPlan, root: grantAccess.rootURL, report: &report
+                    )
+                    grantAccess.end()
+                } else {
+                    report.grantsUnavailable.append(plan.grantID)
+                    for index in updatedPlan.items.indices where !updatedPlan.items[index].isResolved {
+                        updatedPlan.items[index].status = .needsReconciliation
+                        updatedPlan.items[index].issue = .grantUnavailable
+                        report.needsAttention += 1
+                    }
+                }
+            }
+
             if updatedPlan.items.allSatisfy(\.isResolved) {
                 updatedPlan.status = updatedPlan.finalStatus()
                 updatedPlan.finishedAt = clock.now
             }
-            try? await repository.updatePlan(updatedPlan)
+            if updatedPlan != plan {
+                try? await repository.updatePlan(updatedPlan)
+            }
         }
 
         return report
+    }
+
+    private func inspectUnresolvedItems(
+        in plan: inout OperationPlan, root: URL, report: inout Report
+    ) async {
+        for index in plan.items.indices where !plan.items[index].isResolved {
+            let item = plan.items[index]
+            report.inspectedItems += 1
+            switch inspect(item: item, plan: plan, root: root) {
+            case let .recorded(record):
+                do {
+                    try await repository.appendRecord(record)
+                    applyRecordedMove(record, to: &plan.items[index])
+                    report.completedRecords += 1
+                } catch {
+                    plan.items[index].status = .needsReconciliation
+                    report.needsAttention += 1
+                }
+            case .unperformed:
+                plan.items[index].status = .skipped
+                plan.items[index].issue = nil
+                plan.items[index].finishedAt = clock.now
+                report.markedUnperformed += 1
+            case .ambiguous:
+                plan.items[index].status = .needsReconciliation
+                plan.items[index].issue = .unknown
+                report.needsAttention += 1
+            }
+        }
+    }
+
+    private func applyRecordedMove(_ record: OperationRecord, to item: inout OperationItem) {
+        item.status = .succeeded
+        item.issue = nil
+        item.finishedAt = record.recordedAt
+        item.actualRelativePath = record.resultingRelativePath
+        item.actualTrashPath = record.resultingTrashPath
+        if let trashBookmark = record.trashBookmark { item.trashBookmark = trashBookmark }
     }
 
     private enum InspectionOutcome {
@@ -144,8 +153,7 @@ actor ReconciliationService {
     private func inspect(
         item: OperationItem,
         plan: OperationPlan,
-        root: URL,
-        existingRecords: [OperationRecord]
+        root: URL
     ) -> InspectionOutcome {
         let action = plan.action
         let sourceURL = try? PathSafety.resolve(relative: item.sourceRelativePath, under: root)
@@ -156,11 +164,6 @@ actor ReconciliationService {
 
         switch action {
         case .archive:
-            // 记录里已有该项结果说明只是日志更新失败，不需要重新判断文件。
-            if let existing = existingRecords.first(where: { $0.itemID == item.id }),
-               existing.status == .succeeded {
-                return .recorded(existing)
-            }
 
             guard let targetRelative = item.targetRelativePath else { return .ambiguous }
             guard let targetURL = try? PathSafety.resolve(relative: targetRelative, under: root) else {
@@ -198,10 +201,6 @@ actor ReconciliationService {
             return .ambiguous
 
         case .trash:
-            if let existing = existingRecords.first(where: { $0.itemID == item.id }),
-               existing.status == .succeeded {
-                return .recorded(existing)
-            }
             // 若条目里已有废纸篓书签或实际路径（移入废纸篓成功但记账失败），
             // 在安全作用域内解析并确认文件仍在废纸篓且身份一致，即可补记结果并保留恢复书签。
             if let record = inspectTrashDestination(item: item, plan: plan) {
@@ -213,10 +212,6 @@ actor ReconciliationService {
             return .ambiguous
 
         case .restore:
-            if let existing = existingRecords.first(where: { $0.itemID == item.id }),
-               existing.status == .succeeded {
-                return .recorded(existing)
-            }
             let targetURL = item.targetRelativePath.flatMap {
                 try? PathSafety.resolve(relative: $0, under: root)
             }
@@ -242,10 +237,6 @@ actor ReconciliationService {
 
         case .restoreFromTrash:
             // 废纸篓恢复：源在授权根之外，只能判断目标位置。
-            if let existing = existingRecords.first(where: { $0.itemID == item.id }),
-               existing.status == .succeeded {
-                return .recorded(existing)
-            }
             guard let targetRelative = item.targetRelativePath,
                   let targetURL = try? PathSafety.resolve(relative: targetRelative, under: root)
             else { return .ambiguous }

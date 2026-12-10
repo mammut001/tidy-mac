@@ -143,6 +143,48 @@ struct ReconciliationTests {
         #expect(directory.contents(of: "已归档/票据/\(name)") == "other")
     }
 
+    @Test("重启时，已有记录和未开始的条目可在无目录授权时收尾")
+    func finalizesKnownItemsWithoutDirectoryAccess() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("untouched.pdf")
+        let version = try FileInspection.version(at: directory.url(name))
+        let grant = makeGrant(for: directory)
+        let date = Date()
+        let moved = OperationItem(
+            fileID: UUID(), sourceRelativePath: "already.pdf", targetRelativePath: "文档/already.pdf",
+            expectedVersion: version, status: .executing
+        )
+        let waiting = OperationItem(
+            fileID: UUID(), sourceRelativePath: name, targetRelativePath: "文档/" + name,
+            expectedVersion: version
+        )
+        let plan = OperationPlan(
+            grantID: grant.id, action: .archive, targetCategoryID: FileKind.documents.categoryID,
+            items: [moved, waiting], status: .running, createdAt: date, confirmedAt: date
+        )
+        let record = OperationRecord(
+            planID: plan.id, itemID: moved.id, fileID: moved.fileID, grantID: grant.id,
+            action: .archive, originalRelativePath: moved.sourceRelativePath, originalDisplayName: "already.pdf",
+            resultingRelativePath: moved.targetRelativePath, resultingTrashPath: nil,
+            versionBefore: version, versionAfter: version, categoryID: plan.targetCategoryID,
+            status: .succeeded, issue: nil, recordedAt: date
+        )
+        let repository = InMemoryRepository()
+        try await repository.savePlan(plan)
+        try await repository.appendRecord(record)
+        let service = ReconciliationService(repository: repository, access: TemporaryDirectoryAccess())
+
+        let report = await service.reconcilePendingWork()
+        let snapshot = await repository.snapshot()
+        #expect(report.completedRecords == 1)
+        #expect(report.markedUnperformed == 1)
+        #expect(report.needsAttention == 0)
+        #expect(snapshot.plans.first?.items.map(\.status) == [.succeeded, .skipped])
+        #expect(snapshot.records == [record])
+        #expect(directory.exists(name))
+    }
+
     // MARK: A10
 
     @Test("A10 归档后可恢复，恢复记录关联原始操作")
