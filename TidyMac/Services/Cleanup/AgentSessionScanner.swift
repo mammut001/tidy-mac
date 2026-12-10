@@ -412,18 +412,30 @@ struct AgentSessionScanner: Sendable {
     // MARK: 扫描
 
     func scan(home: URL, now: Date, running: Set<String>, cache: AgentSessionCache? = nil,
-              isCancelled: @escaping @Sendable () -> Bool = { false }) -> AgentSessionReport {
+              isCancelled: @escaping @Sendable () -> Bool = { false },
+              onProgress: (@Sendable (AgentSessionScanProgress) -> Void)? = nil) -> AgentSessionReport {
         let found = agents.flatMap { isCancelled() ? [] : find($0, home: home) }
         guard !isCancelled() else { return .empty }
         let attachmentReferences = found.flatMap(\.extras).reduce(into: [String: Int]()) { counts, path in
             counts[path, default: 0] += 1
         }
         let sharedPaths = Set(attachmentReferences.lazy.filter { $0.value > 1 }.map(\.key))
-        let box = AgentSessionBox(count: found.count)
+        let total = found.count
+        let box = AgentSessionBox(count: total)
+        let progressStep = max(1, total / 100)
+        if total > 0 { onProgress?(AgentSessionScanProgress(checked: 0, total: total)) }
         let sizer = sizer
         let cached = cache?.load() ?? [:]
-        DispatchQueue.concurrentPerform(iterations: found.count) { index in
+        DispatchQueue.concurrentPerform(iterations: total) { index in
             guard !isCancelled() else { return }
+            defer {
+                if let onProgress, !isCancelled() {
+                    let checked = box.finishOne()
+                    if checked == total || checked.isMultiple(of: progressStep) {
+                        onProgress(AgentSessionScanProgress(checked: checked, total: total))
+                    }
+                }
+            }
             let item = found[index]
             // 会话 ID 相同的副本可能共用文件历史。只有一个会话引用时才把它加入可移动项。
             let extras = item.extras.filter { !sharedPaths.contains($0) }
@@ -516,8 +528,17 @@ struct AgentSessionCache: Sendable {
 private final class AgentSessionBox: @unchecked Sendable {
     private let lock = NSLock()
     private var storage: [AgentSession?]
+    private var finished = 0
+
     init(count: Int) { storage = Array(repeating: nil, count: count) }
     func set(_ index: Int, _ value: AgentSession) { lock.withLock { storage[index] = value } }
+    func finishOne() -> Int {
+        lock.withLock {
+            finished += 1
+            return finished
+        }
+    }
+
     var values: [AgentSession?] { lock.withLock { storage } }
 }
 

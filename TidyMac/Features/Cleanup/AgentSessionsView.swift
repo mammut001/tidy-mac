@@ -75,11 +75,14 @@ struct AgentSessionsView: View {
                 }
                 if sessions.isScanning && report.sessions.isEmpty {
                     VStack(spacing: 10) {
-                        ProgressView()
-                        Text("正在读取会话记录…第一次要读几 GB，可能要一两分钟。")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
+                        scanProgress
+                        if sessions.scanProgress == nil {
+                            Text("正在读取会话记录…第一次要读几 GB，可能要一两分钟。")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
                     }
+                    .padding(16)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if report.sessions.isEmpty && report.databases.isEmpty {
                     ContentUnavailableView(String(localized: "没有找到 AI 会话记录"), systemImage: "bubble.left.and.bubble.right",
@@ -150,7 +153,6 @@ struct AgentSessionsView: View {
                         }
                     }
                 }
-                if sessions.isScanning { ProgressView().controlSize(.small) }
             }
             HStack(spacing: 10) {
                 Picker(String(localized: "来源"), selection: $agentFilter) {
@@ -177,9 +179,26 @@ struct AgentSessionsView: View {
             TextField("搜索会话标题、项目或路径", text: $searchText)
                 .textFieldStyle(.roundedBorder)
                 .disabled(report.sessions.isEmpty)
+            if sessions.isScanning && !report.sessions.isEmpty {
+                scanProgress
+            }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
+    }
+
+    @ViewBuilder
+    private var scanProgress: some View {
+        if let progress = sessions.scanProgress {
+            ProgressView(value: Double(progress.checked), total: Double(progress.total)) {
+                Text("已检查 \(progress.checked) / \(progress.total) 个会话")
+                    .font(.caption)
+                    .monospacedDigit()
+            }
+            .frame(maxWidth: 280)
+        } else {
+            ProgressView().controlSize(.small)
+        }
     }
 
     private func summaryChip(_ title: String, detail: String) -> some View {

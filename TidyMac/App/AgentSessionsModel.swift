@@ -7,6 +7,7 @@ import Observation
 final class AgentSessionsModel {
     private(set) var report: AgentSessionReport = .empty
     private(set) var isScanning = false
+    private(set) var scanProgress: AgentSessionScanProgress?
     private(set) var isCancellingScan = false
     @ObservationIgnored private var scanStop: StopFlag?
     private(set) var isCleaning = false
@@ -69,18 +70,30 @@ final class AgentSessionsModel {
         isScanning = true
         let stop = StopFlag()
         scanStop = stop
+        scanProgress = nil
         defer {
             home.end()
             scanStop = nil
+            scanProgress = nil
             isScanning = false
             isCancellingScan = false
         }
         let scanner = scanner
         let cache = cache
         let stamp = now()
+        let updateProgress: @Sendable (AgentSessionScanProgress) -> Void = { [weak self] progress in
+            Task { @MainActor in
+                guard let self, self.scanStop === stop, !stop.isSet,
+                      progress.checked >= (self.scanProgress?.checked ?? 0) else { return }
+                self.scanProgress = progress
+            }
+        }
         let scanned = await Task.detached(priority: priority) {
             let running = AgentSessionScanner.runningClaudeSessions(home: home.url)
-            return scanner.scan(home: home.url, now: stamp, running: running, cache: cache, isCancelled: { stop.isSet })
+            return scanner.scan(
+                home: home.url, now: stamp, running: running, cache: cache,
+                isCancelled: { stop.isSet }, onProgress: updateProgress
+            )
         }.value
         guard !stop.isSet else { return }
         report = scanned

@@ -153,6 +153,11 @@ struct AgentSession: Identifiable, Sendable, Equatable, Codable {
     }
 }
 
+struct AgentSessionScanProgress: Equatable, Sendable {
+    let checked: Int
+    let total: Int
+}
+
 struct AgentSessionReport: Sendable, Equatable {
     var sessions: [AgentSession]
     /// 只列出、不清理的会话数据库。
