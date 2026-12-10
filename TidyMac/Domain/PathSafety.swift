@@ -45,7 +45,10 @@ enum PathSafety {
     /// 检查从根到该路径的每一级父组件都不是符号链接。
     ///
     /// 只检查父链：目标本身是否为符号链接由调用方按场景判断（扫描时跳过）。
-    static func ensureNoSymbolicLinkInParents(of url: URL, under root: URL) throws {
+    /// 只读核对可允许尚未创建的父目录。已有的父组件仍须是实际目录。
+    static func ensureNoSymbolicLinkInParents(
+        of url: URL, under root: URL, allowMissingParents: Bool = false
+    ) throws {
         let standardizedRoot = root.standardizedFileURL
         let parent = url.deletingLastPathComponent().standardizedFileURL
         guard parent.path != standardizedRoot.path else { return }
@@ -64,10 +67,13 @@ enum PathSafety {
             var fileType: FileType
             do {
                 fileType = try FileInspection.fileType(at: current)
+            } catch let error as POSIXError where allowMissingParents && error.code == .ENOENT {
+                return
             } catch {
                 throw PathSafetyError.invalidComponent
             }
             if fileType == .symlink { throw PathSafetyError.containsSymbolicLink }
+            guard fileType == .directory else { throw PathSafetyError.invalidComponent }
         }
     }
 

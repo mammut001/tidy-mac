@@ -161,21 +161,21 @@ actor ReconciliationService {
         plan: OperationPlan,
         root: URL
     ) -> InspectionOutcome {
-        let action = plan.action
-        let sourceURL = try? PathSafety.resolve(relative: item.sourceRelativePath, under: root)
-        let sourceExists = sourceURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
-        let sourceMatchesExpected = sourceURL.map {
-            FileIdentityCheck.issue(at: $0, expected: item.expectedVersion, allowDirectory: item.isDirectory) == nil
+        let source: (url: URL, exists: Bool)?
+        if plan.action == .restoreFromTrash {
+            source = nil
+        } else {
+            guard let location = inspectPath(item.sourceRelativePath, under: root) else { return .ambiguous }
+            source = location
+        }
+        let sourceMatchesExpected = source.map {
+            FileIdentityCheck.issue(at: $0.url, expected: item.expectedVersion, allowDirectory: item.isDirectory) == nil
         } ?? false
 
-        switch action {
+        switch plan.action {
         case .archive:
-
-            guard let targetRelative = item.targetRelativePath else { return .ambiguous }
-            guard let targetURL = try? PathSafety.resolve(relative: targetRelative, under: root) else {
-                return .ambiguous
-            }
-            let targetExists = FileManager.default.fileExists(atPath: targetURL.path)
+            guard let targetRelative = item.targetRelativePath,
+                  let target = inspectPath(targetRelative, under: root) else { return .ambiguous }
 
             // 无论源位置现在有什么（例如浏览器重新下载了同名文件），先在已知目的地核对身份：
             // 优先检查执行器已拿到的 actualRelativePath，再检查目标与冲突后缀候选。
@@ -186,8 +186,12 @@ actor ReconciliationService {
                 candidates.insert(actual, at: 0)
             }
             for relative in candidates {
-                guard let url = try? PathSafety.resolve(relative: relative, under: root),
-                      FileIdentityCheck.issue(at: url, expected: item.expectedVersion, allowDirectory: item.isDirectory) == nil,
+                guard let url = try? PathSafety.resolve(relative: relative, under: root) else { return .ambiguous }
+                if url.deletingLastPathComponent() != target.url.deletingLastPathComponent(),
+                   inspectPath(relative, under: root) == nil {
+                    return .ambiguous
+                }
+                guard FileIdentityCheck.issue(at: url, expected: item.expectedVersion, allowDirectory: item.isDirectory) == nil,
                       let version = try? FileInspection.version(at: url)
                 else { continue }
                 return .recorded(makeRecord(
@@ -201,7 +205,7 @@ actor ReconciliationService {
 
             // 只有源位置上的文件本身就是计划里那一份（身份一致）且目标不存在时，才标记为未执行；
             // 同名重下载的新文件身份不同，不能当成未执行。
-            if sourceMatchesExpected, !targetExists {
+            if sourceMatchesExpected, !target.exists {
                 return .unperformed
             }
             return .ambiguous
@@ -218,17 +222,14 @@ actor ReconciliationService {
             return .ambiguous
 
         case .restore:
-            let targetURL = item.targetRelativePath.flatMap {
-                try? PathSafety.resolve(relative: $0, under: root)
-            }
-            let targetExists = targetURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+            guard let source, let relative = item.targetRelativePath,
+                  let target = inspectPath(relative, under: root) else { return .ambiguous }
 
-            if !sourceExists, targetExists {
+            if !source.exists, target.exists {
                 // 原位置上必须就是被恢复的那个文件（移回原处保留 inode）。别的同名文件不能补记成功，
                 // 否则会把它的版本写进原文件的索引。
-                guard let targetURL,
-                      FileIdentityCheck.issue(at: targetURL, expected: item.expectedVersion, allowDirectory: item.isDirectory) == nil,
-                      let targetVersion = try? FileInspection.version(at: targetURL)
+                guard FileIdentityCheck.issue(at: target.url, expected: item.expectedVersion, allowDirectory: item.isDirectory) == nil,
+                      let targetVersion = try? FileInspection.version(at: target.url)
                 else { return .ambiguous }
                 return .recorded(makeRecord(
                     item: item,
@@ -238,19 +239,19 @@ actor ReconciliationService {
                     versionAfter: targetVersion
                 ))
             }
-            if sourceExists, !targetExists { return .unperformed }
+            if sourceMatchesExpected, !target.exists { return .unperformed }
             return .ambiguous
 
         case .restoreFromTrash:
             // 废纸篓恢复：源在授权根之外，只能判断目标位置。
             guard let targetRelative = item.targetRelativePath,
-                  let targetURL = try? PathSafety.resolve(relative: targetRelative, under: root)
+                  let target = inspectPath(targetRelative, under: root)
             else { return .ambiguous }
 
-            if FileManager.default.fileExists(atPath: targetURL.path) {
+            if target.exists {
                 // 同样只认身份一致的文件；原位置上是别的同名文件时无法断定，交给用户。
-                guard FileIdentityCheck.issue(at: targetURL, expected: item.expectedVersion, allowDirectory: item.isDirectory) == nil,
-                      let targetVersion = try? FileInspection.version(at: targetURL)
+                guard FileIdentityCheck.issue(at: target.url, expected: item.expectedVersion, allowDirectory: item.isDirectory) == nil,
+                      let targetVersion = try? FileInspection.version(at: target.url)
                 else { return .ambiguous }
                 return .recorded(makeRecord(
                     item: item,
@@ -262,6 +263,21 @@ actor ReconciliationService {
             }
             // 目标不存在：可能还没恢复，也可能废纸篓已被清空。无法断定，交给用户。
             return .ambiguous
+        }
+    }
+
+    private func inspectPath(_ relative: String, under root: URL) -> (url: URL, exists: Bool)? {
+        do {
+            let url = try PathSafety.resolve(relative: relative, under: root)
+            try PathSafety.ensureNoSymbolicLinkInParents(of: url, under: root, allowMissingParents: true)
+            do {
+                _ = try FileInspection.fileType(at: url)
+                return (url, true)
+            } catch let error as POSIXError where error.code == .ENOENT {
+                return (url, false)
+            }
+        } catch {
+            return nil
         }
     }
 

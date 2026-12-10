@@ -222,6 +222,35 @@ struct ReconciliationTests {
         #expect(directory.exists(name))
     }
 
+    @Test("归档目标的父目录被替换为符号链接时不补记成功")
+    func pendingArchiveDoesNotFollowReplacedParent() async throws {
+        let directory = try TestDirectory(); defer { directory.cleanup() }
+        let external = try TestDirectory(); defer { external.cleanup() }
+        let name = try external.writeFile("original.pdf", contents: "original")
+        let version = try FileInspection.version(at: external.url(name))
+        try FileManager.default.createSymbolicLink(at: directory.url("文档"), withDestinationURL: external.root)
+        let grant = makeGrant(for: directory)
+        let item = OperationItem(
+            fileID: UUID(), sourceRelativePath: name, targetRelativePath: "文档/" + name,
+            expectedVersion: version, status: .executing
+        )
+        let plan = OperationPlan(
+            grantID: grant.id, action: .archive, targetCategoryID: FileKind.documents.categoryID,
+            items: [item], status: .running, createdAt: Date(), confirmedAt: Date()
+        )
+        let repository = InMemoryRepository()
+        try await repository.upsertGrant(grant)
+        try await repository.savePlan(plan)
+        let service = ReconciliationService(repository: repository, access: TemporaryDirectoryAccess())
+
+        let report = await service.reconcilePendingWork()
+        let snapshot = await repository.snapshot()
+        #expect(report.needsAttention == 1)
+        #expect(snapshot.records.isEmpty)
+        #expect(snapshot.plans.first?.items.first?.status == .needsReconciliation)
+        #expect(external.contents(of: name) == "original")
+    }
+
     // MARK: A10
 
     @Test("A10 归档后可恢复，恢复记录关联原始操作")
