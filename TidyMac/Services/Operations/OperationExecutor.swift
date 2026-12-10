@@ -141,8 +141,8 @@ actor OperationExecutor {
             }
             failed.status = .completedWithIssues
             failed.finishedAt = clock.now
-            try? await repository.updatePlan(failed)
-            return ExecutionOutcome(plan: failed, abortedByLoggingFailure: false, stoppedByUser: false)
+            let saved = await saveFinalPlan(failed)
+            return ExecutionOutcome(plan: failed, abortedByLoggingFailure: !saved, stoppedByUser: false)
         }
         defer { grantAccess.end() }
 
@@ -255,13 +255,22 @@ actor OperationExecutor {
 
         running.status = running.finalStatus()
         running.finishedAt = clock.now
-        try? await repository.updatePlan(running)
+        let saved = await saveFinalPlan(running)
 
         return ExecutionOutcome(
             plan: running,
-            abortedByLoggingFailure: abortedByLoggingFailure,
+            abortedByLoggingFailure: abortedByLoggingFailure || !saved,
             stoppedByUser: stoppedByUser
         )
+    }
+
+    private func saveFinalPlan(_ plan: OperationPlan) async -> Bool {
+        do {
+            try await repository.updatePlan(plan)
+            return true
+        } catch {
+            return false
+        }
     }
 
     // MARK: 记账

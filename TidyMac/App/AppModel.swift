@@ -985,10 +985,7 @@ final class AppModel {
             let succeeded = outcome.plan.succeededCount
             let skipped = outcome.plan.skippedCount + outcome.plan.failedCount
             if outcome.abortedByLoggingFailure {
-                banner = Banner(
-                    level: .error,
-                    text: String(localized: "记录写入失败，已停止后续操作。部分文件需要核对，请查看记录。")
-                )
+                showOperationLoggingFailure()
             } else {
                 let pending = outcome.plan.pendingReconciliationCount
                 let summary: String
@@ -1030,6 +1027,13 @@ final class AppModel {
         case .restore: String(localized: "已恢复 \(succeeded) 项，\(skipped) 项被跳过或失败。")
         case .restoreFromTrash: String(localized: "已从废纸篓恢复 \(succeeded) 项，\(skipped) 项被跳过或失败。")
         }
+    }
+
+    private func showOperationLoggingFailure() {
+        banner = Banner(
+            level: .error,
+            text: String(localized: "记录写入失败，已停止后续操作。部分文件需要核对，请查看记录。")
+        )
     }
 
     /// 回调可能晚到或乱序，只有当前批次可以递增进度。
@@ -1194,6 +1198,7 @@ final class AppModel {
         guard !groups.isEmpty else { return }
 
         var moved = 0
+        var loggingFailed = false
         var byKind: [String: Int] = [:]
         var finishedPlans: [OperationPlan] = []
         let total = groups.values.reduce(0) { $0 + $1.count }
@@ -1256,6 +1261,11 @@ final class AppModel {
                 if outcome.plan.succeededCount > 0 {
                     byKind[kind.displayName] = outcome.plan.succeededCount
                 }
+                if outcome.abortedByLoggingFailure {
+                    loggingFailed = true
+                    requestAutoSortStop()
+                    break
+                }
                 // 执行器在这一批里收到了停止：剩下的批次也不做。
                 if autoSortStop.isSet { break }
             } catch {
@@ -1275,6 +1285,11 @@ final class AppModel {
                     text: String(localized: "\(names)被同名的文件或替身占着，不是文件夹，这几类文件暂不自动整理。把那个文件改个名即可恢复。", comment: "%@ is a list of folder names")
                 )
             }
+        }
+
+        if loggingFailed {
+            await refreshFromRepository()
+            showOperationLoggingFailure()
         }
 
         guard moved > 0 else { return }
@@ -1434,6 +1449,12 @@ final class AppModel {
                 onItemUpdate: executionProgressHandler(offset: finished)
             ) {
                 moved += outcome.plan.succeededCount
+                if outcome.abortedByLoggingFailure {
+                    requestAutoSortStop()
+                    await refreshFromRepository()
+                    showOperationLoggingFailure()
+                    return
+                }
             }
             if autoSortStop.isSet { break }
         }

@@ -412,6 +412,35 @@ struct OperationExecutorTests {
         #expect(snapshot.plans.contains { $0.id == plan.id })
     }
 
+    @Test("停止后最终状态写入失败，已完成项保有记录并报告写入失败")
+    func finalPlanWriteFailureAfterStop() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let first = try directory.writeFile("first.pdf")
+        let second = try directory.writeFile("second.pdf")
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let items = [
+            try makeItem(for: first, in: directory, target: "已归档/票据/\(first)"),
+            try makeItem(for: second, in: directory, target: "已归档/票据/\(second)")
+        ]
+        let firstID = items[0].id
+        let outcome = try await executor.execute(
+            plan: makePlan(directory: directory, items: items), grant: makeGrant(for: directory)
+        ) { item in
+            if item.id == firstID, item.status == .executing { executor.stopFlag.set() }
+            if item.issue == .userStopped { repository.failWrites = true }
+        }
+
+        let snapshot = await repository.snapshot()
+        #expect(outcome.stoppedByUser)
+        #expect(outcome.abortedByLoggingFailure)
+        #expect(snapshot.records.map(\.originalRelativePath) == [first])
+        #expect(snapshot.plans.first?.status == .running)
+        #expect(directory.exists("已归档/票据/\(first)"))
+        #expect(directory.exists(second))
+    }
+
     // MARK: 重复点击
 
     @Test("M3 同一计划重复提交不会重复处理")
