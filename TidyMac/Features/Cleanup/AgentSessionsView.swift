@@ -62,9 +62,10 @@ struct AgentSessionsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let result = sessions.lastResult {
-                    Label(resultText(result), systemImage: "checkmark.circle")
+                    let hasIssues = result.partial > 0 || result.skipped > 0
+                    Label(resultText(result), systemImage: hasIssues ? "exclamationmark.triangle" : "checkmark.circle")
                         .font(.callout)
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(hasIssues ? TidyPalette.warning : TidyPalette.accent)
                         .padding(.horizontal, 20)
                         .padding(.vertical, 8)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -365,10 +366,16 @@ struct AgentSessionsView: View {
         return String(localized: "提问 \(stats.prompts) · 回复 \(stats.replies) · \(tokens) tokens")
     }
 
-    private func resultText(_ result: (moved: Int, freed: Int64, skipped: Int)) -> String {
-        var sentences = [String(localized: "已把 \(result.moved) 个会话（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。")]
+    private func resultText(_ result: (moved: Int, freed: Int64, partial: Int, skipped: Int)) -> String {
+        var sentences: [String] = []
+        if result.moved > 0 {
+            sentences.append(String(localized: "已把 \(result.moved) 个会话（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。"))
+        }
+        if result.partial > 0 {
+            sentences.append(String(localized: "有 \(result.partial) 个会话只移走了部分文件，请查看清理记录。"))
+        }
         if result.skipped > 0 {
-            sentences.append(String(localized: "\(result.skipped) 个没有移动：正在进行，或者在确认后发生了变化。"))
+            sentences.append(String(localized: "有 \(result.skipped) 个会话没有移动。"))
         }
         return LocalizedText.sentences(sentences)
     }
@@ -446,6 +453,14 @@ struct AgentSessionHistoryView: View {
                     .textSelection(.enabled)
                 Text(verbatim: [entry.agent.displayName, entry.project].compactMap { $0 }.joined(separator: " · "))
                     .foregroundStyle(.secondary)
+                if entry.wasPartial == true {
+                    HStack(spacing: 6) {
+                        Text("部分移到废纸篓")
+                        Text(FileInspection.formatBytes(entry.size))
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(TidyPalette.warning)
+                }
                 if entry.hasUsage {
                     let tokens = entry.tokens.formatted(.number.notation(.compactName))
                     Text("提问 \(entry.prompts) · 回复 \(entry.replies) · \(tokens) tokens")

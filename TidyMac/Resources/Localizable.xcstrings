@@ -2098,88 +2098,6 @@
         }
       }
     },
-    "%lld 个没有移动：正在进行，或者在确认后发生了变化。": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld wasn't moved: it's in progress, or it changed after you confirmed."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld weren't moved: they're in progress, or they changed after you confirmed."
-                }
-              }
-            }
-          }
-        },
-        "fr": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld n'a pas été déplacée : elle est en cours, ou a changé après votre confirmation."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld n'ont pas été déplacées : elles sont en cours, ou ont changé après votre confirmation."
-                }
-              }
-            }
-          }
-        },
-        "hi": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld नहीं हटाया गया: यह चल रहा है, या पुष्टि के बाद बदल गया।"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld नहीं हटाए गए: ये चल रहे हैं, या पुष्टि के बाद बदल गए।"
-                }
-              }
-            }
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 件は移動しませんでした：進行中か、確認後に変更されました。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld개는 옮기지 않았습니다: 진행 중이거나 확인 후 변경되었습니다."
-          }
-        },
-        "zh-Hans": {
-          "variations": {
-            "plural": {
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld 个没有移动：正在进行，或者在确认后发生了变化。"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld 个认不出类型或已保留，不会自动整理。": {
       "localizations": {
         "en": {
@@ -27546,6 +27464,170 @@
         }
       }
     },
+    "有 %lld 个会话只移走了部分文件，请查看清理记录。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Only some files were moved from %lld session. Check the cleanup history."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Only some files were moved from %lld sessions. Check the cleanup history."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Seule une partie des fichiers de %lld session a été déplacée. Consultez l’historique du nettoyage."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Seule une partie des fichiers de %lld sessions a été déplacée. Consultez l’historique du nettoyage."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सेशन की कुछ फ़ाइलें ही हटाई गईं। सफ़ाई का इतिहास देखें।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सेशन की कुछ फ़ाइलें ही हटाई गईं। सफ़ाई का इतिहास देखें।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件のセッションで一部のファイルのみ移動しました。クリーンアップ履歴を確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "세션 %lld개의 일부 파일만 이동했습니다. 정리 기록을 확인하세요."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "有 %lld 个会话只移走了部分文件，请查看清理记录。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "有 %lld 个会话没有移动。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld session was left in place."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld sessions were left in place."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld session est restée en place."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld sessions sont restées en place."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सेशन अपनी जगह पर है।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सेशन अपनी जगह पर हैं।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件のセッションは移動しませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "세션 %lld개는 이동하지 않았습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "有 %lld 个会话没有移动。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "有 %lld 个文件在确认后发生了变化，没有移动。": {
       "localizations": {
         "en": {
@@ -41922,6 +42004,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "部分清理记录尚未保存。请在退出应用前重试。"
+          }
+        }
+      }
+    },
+    "部分移到废纸篓": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partially moved to Trash"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplacement partiel vers la corbeille"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कुछ फ़ाइलें ट्रैश में भेजी गईं"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一部をゴミ箱に移動"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부를 휴지통으로 이동"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分移到废纸篓"
           }
         }
       }

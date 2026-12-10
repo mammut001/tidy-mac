@@ -23,7 +23,7 @@ final class AgentSessionsModel {
         }
         return nil
     }
-    private(set) var lastResult: (moved: Int, freed: Int64, skipped: Int)?
+    private(set) var lastResult: (moved: Int, freed: Int64, partial: Int, skipped: Int)?
 
     @ObservationIgnored private let access: any DevRootAccessing
     @ObservationIgnored private let mutator: any FileSystemMutating
@@ -93,7 +93,9 @@ final class AgentSessionsModel {
             unsavedHistory.insert(contentsOf: result.moved, at: 0)
             refreshHistory()
         }
-        lastResult = (result.moved.count, result.freedSize, result.skipped.count)
+        let complete = result.moved.filter { $0.wasPartial != true }
+        lastResult = (complete.count, complete.reduce(0) { $0 + $1.size },
+                      result.moved.count - complete.count, result.skipped.count)
         isCleaning = false
         await scan()
     }

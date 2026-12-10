@@ -242,7 +242,9 @@ struct AgentSessionScanner: Sendable {
 
     var agents: [AgentKind] = AgentKind.allCases
 
-    var sizer: @Sendable (URL) -> Int64 = { url in
+    var sizer: @Sendable (URL) -> Int64 = Self.allocatedSize
+
+    static func allocatedSize(_ url: URL) -> Int64 {
         (try? FileInspection.fileType(at: url)) == .directory
             ? DevCacheScanner.allocatedSize(url)
             : Int64((try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0)
@@ -505,7 +507,6 @@ enum AgentSessionCleanupService {
     struct Result: Sendable {
         var moved: [AgentSessionLogEntry] = []
         var skipped: [(session: AgentSession, reason: SkipReason)] = []
-        var freedSize: Int64 { moved.reduce(0) { $0 + $1.size } }
     }
 
     /// 允许移走的路径：只能是会话文件本身和它的附件（规则 1）。
@@ -560,24 +561,43 @@ enum AgentSessionCleanupService {
                 || now.timeIntervalSince(max(latest, modified)) < AgentSessionScanner.activeWindow {
                 result.skipped.append((session, .active)); continue
             }
-            var trashed: [String] = []
-            var failed = false
-            for path in session.allPaths {
-                let url = home.appendingPathComponent(path)
-                guard DevCacheScanner.isRealDirectoryPath(url.deletingLastPathComponent(), under: home) else { failed = true; break }
-                guard FileManager.default.fileExists(atPath: url.path) else { continue }
-                do { trashed.append(try mutator.moveToTrash(url).path) } catch { failed = true; break }
+            let urls = session.allPaths.map { home.appendingPathComponent($0) }
+            guard urls.allSatisfy({ isMovableLocation($0, under: home) }) else {
+                result.skipped.append((session, .changed))
+                continue
             }
-            if failed && trashed.isEmpty {
-                result.skipped.append((session, .trashFailed)); continue
+
+            var trashed: [String] = []
+            var movedSize: Int64 = 0
+            for url in urls {
+                guard isMovableLocation(url, under: home) else { break }
+                let size = AgentSessionScanner.allocatedSize(url)
+                do {
+                    let destination = try mutator.moveToTrash(url)
+                    trashed.append(destination.path)
+                    movedSize += size
+                } catch {
+                    break
+                }
+            }
+            guard !trashed.isEmpty else {
+                result.skipped.append((session, .trashFailed))
+                continue
             }
             result.moved.append(AgentSessionLogEntry(
                 id: UUID(), at: now, agent: session.agent, sessionID: session.sessionID,
                 title: session.displayTitle, project: session.projectName,
                 prompts: session.stats.prompts, replies: session.stats.replies, tokens: session.stats.tokens,
-                size: session.size, trashPaths: trashed, countsKnown: session.stats.countsKnown))
+                size: movedSize, trashPaths: trashed, countsKnown: session.stats.countsKnown,
+                wasPartial: trashed.count < urls.count))
         }
         return result
+    }
+
+    private static func isMovableLocation(_ url: URL, under home: URL) -> Bool {
+        guard DevCacheScanner.isRealDirectoryPath(url.deletingLastPathComponent(), under: home),
+              let type = try? FileInspection.fileType(at: url) else { return false }
+        return type == .regular || type == .directory
     }
 }
 

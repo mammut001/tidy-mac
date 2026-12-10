@@ -168,6 +168,42 @@ struct AgentSessionTests {
         #expect(!AgentSessionCleanupService.isAllowedPath(".claude/projects/../\(Self.idA).jsonl", for: a))
     }
 
+    private struct AttachmentFailureMutator: FileSystemMutating {
+        let trash: FakeTrashMutator
+        let rejected: URL
+
+        func moveToTrash(_ url: URL) throws -> URL {
+            guard url.path != rejected.path else { throw POSIXError(.EIO) }
+            return try trash.moveToTrash(url)
+        }
+
+        func moveWithoutOverwrite(from: URL, to: URL) throws {
+            try trash.moveWithoutOverwrite(from: from, to: to)
+        }
+
+        func createDirectory(at url: URL) throws { try trash.createDirectory(at: url) }
+    }
+
+    @Test("附件移动失败时记录部分清理，大小只计实际移动的文件")
+    func partialCleanupRecordsOnlyMovedFiles() throws {
+        let home = try makeHome(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let report = AgentSessionScanner().scan(home: home.root, now: Date(), running: [])
+        let session = try #require(report.sessions.first { $0.sessionID == Self.idA })
+        let firstAttachment = try #require(session.extraPaths.first)
+        let mainSize = AgentSessionScanner.allocatedSize(home.url(session.mainPath))
+        let mutator = AttachmentFailureMutator(trash: FakeTrashMutator(trash: trash.root), rejected: home.url(firstAttachment))
+
+        let result = AgentSessionCleanupService.trash([session], home: home.root, running: [], mutator: mutator)
+
+        let entry = try #require(result.moved.first)
+        #expect(entry.wasPartial == true)
+        #expect(entry.trashPaths.count == 1)
+        #expect(entry.size == mainSize)
+        #expect(!home.exists(session.mainPath))
+        #expect(session.extraPaths.allSatisfy { home.exists($0) })
+    }
+
     @Test("移到废纸篓：会话和附件一起走、记下标题和用量；记忆不动；正在进行的、扫描后变过的不动")
     func trashFlow() throws {
         let home = try makeHome(); defer { home.cleanup() }
