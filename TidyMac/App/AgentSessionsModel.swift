@@ -8,7 +8,21 @@ final class AgentSessionsModel {
     private(set) var report: AgentSessionReport = .empty
     private(set) var isScanning = false
     private(set) var isCleaning = false
-    private(set) var log: [AgentSessionLogEntry] = []
+    private var savedHistory: [AgentSessionLogEntry] = []
+    private var unsavedHistory: [AgentSessionLogEntry] = []
+    private var historyReadFailed = false
+
+    var log: [AgentSessionLogEntry] { unsavedHistory + savedHistory }
+
+    var historyIssue: String? {
+        if !unsavedHistory.isEmpty {
+            return String(localized: "部分清理记录尚未保存。请在退出应用前重试。")
+        }
+        if historyReadFailed {
+            return String(localized: "无法读取会话清理记录。")
+        }
+        return nil
+    }
     private(set) var lastResult: (moved: Int, freed: Int64, skipped: Int)?
 
     @ObservationIgnored private let access: any DevRootAccessing
@@ -32,10 +46,20 @@ final class AgentSessionsModel {
         self.cache = cache
         self.scanner = scanner
         self.now = now
-        log = logStore.load()
+        refreshHistory()
     }
 
     var hasAccess: Bool { access.hasHomeAccess }
+
+    func refreshHistory() {
+        do {
+            savedHistory = try logStore.append(unsavedHistory)
+            unsavedHistory.removeAll()
+            historyReadFailed = false
+        } catch {
+            historyReadFailed = true
+        }
+    }
 
     /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
     func scan(priority: TaskPriority = .utility) async {
@@ -65,8 +89,10 @@ final class AgentSessionsModel {
             return AgentSessionCleanupService.trash(selected, home: home.url, running: running, mutator: mutator, now: stamp)
         }.value
         home.end()
-        logStore.append(result.moved)
-        log = logStore.load()
+        if !result.moved.isEmpty {
+            unsavedHistory.insert(contentsOf: result.moved, at: 0)
+            refreshHistory()
+        }
         lastResult = (result.moved.count, result.freedSize, result.skipped.count)
         isCleaning = false
         await scan()

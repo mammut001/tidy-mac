@@ -591,15 +591,21 @@ struct AgentSessionLog: Sendable {
         return AgentSessionLog(url: base.appendingPathComponent("agent-session-log.json"))
     }
 
-    func load() -> [AgentSessionLogEntry] {
-        guard let data = try? Data(contentsOf: url) else { return [] }
-        return (try? JSONDecoder().decode([AgentSessionLogEntry].self, from: data)) ?? []
+    func load() throws -> [AgentSessionLogEntry] {
+        do {
+            return try JSONDecoder().decode([AgentSessionLogEntry].self, from: Data(contentsOf: url))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return []
+        }
     }
 
-    func append(_ new: [AgentSessionLogEntry]) {
-        guard !new.isEmpty else { return }
-        let entries = new + load()
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(entries) { try? data.write(to: url, options: .atomic) }
+    func append(_ new: [AgentSessionLogEntry]) throws -> [AgentSessionLogEntry] {
+        let previous = try load()
+        guard !new.isEmpty else { return previous }
+        let newIDs = Set(new.map(\.id))
+        let entries = new + previous.filter { !newIDs.contains($0.id) }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(entries).write(to: url, options: .atomic)
+        return entries
     }
 }

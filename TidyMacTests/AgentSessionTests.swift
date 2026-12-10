@@ -21,10 +21,11 @@ struct AgentSessionTests {
             )
         }
 
-        log.append(Array(entries.dropFirst()))
-        log.append([entries[0]])
+        _ = try log.append(Array(entries.dropFirst()))
+        _ = try log.append([entries[0]])
+        _ = try log.append([entries[0]])
 
-        #expect(log.load() == entries)
+        #expect(try log.load() == entries)
     }
 
     private func write(_ home: URL, _ path: String, _ lines: [String], daysAgo: Double = 40) throws {
@@ -268,8 +269,9 @@ struct AgentSessionsModelTests {
             .appending("\n").write(to: url, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-86_400 * 40)], ofItemAtPath: url.path)
 
+        let logStore = AgentSessionLog(url: trash.root.appendingPathComponent("log.json"))
         let model = AgentSessionsModel(access: FakeHomeAccess(home: home.root), mutator: FakeTrashMutator(trash: trash.root),
-                                       logStore: AgentSessionLog(url: trash.root.appendingPathComponent("log.json")), cache: nil)
+                                       logStore: logStore, cache: nil)
         await model.scan()
         #expect(model.report.sessions.count == 1)
         let session = try #require(model.report.sessions.first)
@@ -290,8 +292,12 @@ struct AgentSessionsModelTests {
         let confirmed = AgentSessionTrashSelection(report: model.report, selectedIDs: selectedIDs, agent: .codex)
         #expect(confirmed.ids == [session.id])
         #expect(confirmed.size == session.size)
+        let invalidHistory = Data("invalid history".utf8)
+        try invalidHistory.write(to: logStore.url)
         await model.trash(confirmed)
         #expect(model.lastResult?.moved == 1)
+        #expect(model.historyIssue != nil)
+        #expect(try Data(contentsOf: logStore.url) == invalidHistory)
         #expect(model.log.first?.prompts == 1)
         let entry = try #require(model.log.first)
         #expect(entry.countsKnown == true)
@@ -300,6 +306,11 @@ struct AgentSessionsModelTests {
         #expect(!entry.matches("Claude"))
 
         #expect(model.report.sessions.isEmpty)
+
+        try FileManager.default.removeItem(at: logStore.url)
+        model.refreshHistory()
+        #expect(model.historyIssue == nil)
+        #expect(try logStore.load() == [entry])
 
         let locked = AgentSessionsModel(access: FakeDevRootAccess(home: home.root, granted: []),
                                         logStore: AgentSessionLog(url: trash.root.appendingPathComponent("log2.json")), cache: nil)

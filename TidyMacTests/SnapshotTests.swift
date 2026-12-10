@@ -317,6 +317,8 @@ struct SnapshotTests {
             )
         ]
         render(AgentSessionHistoryView(entries: entries), name: "cleanup-ai-session-history", width: 600, height: 430)
+        render(AgentSessionHistoryView(entries: entries, issue: "部分清理记录尚未保存。请在退出应用前重试。"),
+               name: "cleanup-ai-session-history-unsaved", width: 600, height: 430)
     }
 
     @Test("清理：模拟器、项目构建产物")

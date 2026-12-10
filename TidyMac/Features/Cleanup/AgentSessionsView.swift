@@ -53,6 +53,14 @@ struct AgentSessionsView: View {
             } else {
                 toolbar
                 Divider()
+                if let issue = sessions.historyIssue, sessions.lastResult != nil {
+                    Label(issue, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(TidyPalette.warning)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if let result = sessions.lastResult {
                     Label(resultText(result), systemImage: "checkmark.circle")
                         .font(.callout)
@@ -94,7 +102,9 @@ struct AgentSessionsView: View {
             selection.formIntersection(selectable)
         }
         .sheet(isPresented: $showingHistory) {
-            AgentSessionHistoryView(entries: sessions.log)
+            AgentSessionHistoryView(
+                entries: sessions.log, issue: sessions.historyIssue, onRetry: { sessions.refreshHistory() }
+            )
         }
         .confirmationDialog(
             String(localized: "把 \(pendingTrash?.ids.count ?? 0) 个会话（\(FileInspection.formatBytes(pendingTrash?.size ?? 0))）移到废纸篓？"),
@@ -317,7 +327,10 @@ struct AgentSessionsView: View {
                 Button(String(localized: "全不选")) { selection.removeAll() }
                     .buttonStyle(.borderless)
             }
-            Button("清理记录") { showingHistory = true }
+            Button("清理记录") {
+                sessions.refreshHistory()
+                showingHistory = true
+            }
             Button(String(localized: "重新检查")) { Task { await sessions.scan() } }
                 .disabled(sessions.isScanning || sessions.isCleaning || !overview.dev.hasHomeAccess)
             Button(String(localized: "移到废纸篓…")) {
@@ -364,6 +377,8 @@ struct AgentSessionsView: View {
 /// 保存的清理记录可直接查看，无需再次访问个人文件夹。
 struct AgentSessionHistoryView: View {
     let entries: [AgentSessionLogEntry]
+    var issue: String? = nil
+    var onRetry: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
 
@@ -379,9 +394,24 @@ struct AgentSessionHistoryView: View {
             .padding(16)
             Divider()
 
+            if let issue {
+                HStack {
+                    Label(issue, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(TidyPalette.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("重试", action: onRetry)
+                }
+                .padding(12)
+            }
+
             if entries.isEmpty {
-                ContentUnavailableView("还没有清理记录", systemImage: "clock")
-                    .frame(maxHeight: .infinity)
+                if issue == nil {
+                    ContentUnavailableView("还没有清理记录", systemImage: "clock")
+                        .frame(maxHeight: .infinity)
+                } else {
+                    Spacer()
+                }
             } else {
                 TextField("搜索标题、项目或助手", text: $searchText)
                     .textFieldStyle(.roundedBorder)

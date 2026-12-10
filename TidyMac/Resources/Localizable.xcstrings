@@ -26261,6 +26261,46 @@
         }
       }
     },
+    "无法读取会话清理记录。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t read the session cleanup history."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de lire l’historique du nettoyage des sessions."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सेशन की सफ़ाई का इतिहास पढ़ा नहीं जा सका।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セッションのクリーンアップ履歴を読み込めませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "세션 정리 기록을 읽지 못했습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取会话清理记录。"
+          }
+        }
+      }
+    },
     "无法读取文件": {
       "localizations": {
         "en": {
@@ -41846,6 +41886,46 @@
         }
       }
     },
+    "部分清理记录尚未保存。请在退出应用前重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some cleanup records haven’t been saved. Retry before quitting the app."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certaines entrées n’ont pas été enregistrées. Réessayez avant de quitter l’application."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सफ़ाई के कुछ रिकॉर्ड अभी सहेजे नहीं गए हैं। ऐप बंद करने से पहले फिर कोशिश करें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一部のクリーンアップ履歴が保存されていません。アプリを終了する前に再試行してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 정리 기록이 저장되지 않았습니다. 앱을 종료하기 전에 다시 시도하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分清理记录尚未保存。请在退出应用前重试。"
+          }
+        }
+      }
+    },
     "都是依赖和编译输出，下次构建或安装依赖时会重新生成。动之前会再核对一遍：还是真的文件夹、还认得出是构建产物；Rust 的 target 不能正在编译，其他的三天内没有构建过。直接删除会马上腾出空间，不能恢复；移到废纸篓的话，清空废纸篓之前可以「放回原处」，但清空之前腾不出空间。": {
       "localizations": {
         "en": {
@@ -42322,6 +42402,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新检查"
+          }
+        }
+      }
+    },
+    "重试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réessayer"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फिर कोशिश करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再試行"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다시 시도"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试"
           }
         }
       }
