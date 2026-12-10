@@ -288,8 +288,8 @@ struct ReconciliationTests {
         try FileManager.default.createDirectory(at: directory.url("已归档/票据"), withIntermediateDirectories: true)
         try "archived".data(using: .utf8)?
             .write(to: directory.url("已归档/票据/\(name)"))
-        // 原位置又被用户放了同名文件。
-        try "new-one".data(using: .utf8)?.write(to: directory.url(name))
+        try FileManager.default.removeItem(at: directory.url(name))
+        let archivedVersion = try FileInspection.version(at: directory.url("已归档/票据/\(name)"))
 
         let record = OperationRecord(
             planID: UUID(),
@@ -302,7 +302,7 @@ struct ReconciliationTests {
             resultingRelativePath: "已归档/票据/\(name)",
             resultingTrashPath: nil,
             versionBefore: version,
-            versionAfter: version,
+            versionAfter: archivedVersion,
             categoryID: ArchiveCategories.receipts.id,
             status: .succeeded,
             issue: nil,
@@ -317,9 +317,16 @@ struct ReconciliationTests {
             executor: executor
         )
 
-        let candidates = await service.restoreCandidates()
-        let candidate = candidates.first { $0.record.id == record.id }
-        #expect(candidate?.availability.isAvailable == false)
+        let candidate = try #require(await service.restoreCandidates().first { $0.record.id == record.id })
+        #expect(candidate.availability.isAvailable)
+
+        // 历史页仍持有可恢复的旧候选，点击时必须重新核对。
+        try directory.writeFile(name, contents: "new-one")
+        await #expect(throws: RestorePlanUnavailable.self) {
+            try await service.makeRestorePlan(candidate: candidate, grant: grant)
+        }
+        let refreshed = await service.restoreCandidates().first { $0.record.id == record.id }
+        #expect(refreshed?.availability == .unavailable(reason: "原位置已有同名文件，不会覆盖"))
         // 用户的新文件没有被覆盖。
         #expect(directory.contents(of: name) == "new-one")
     }

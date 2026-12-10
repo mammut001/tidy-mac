@@ -11,6 +11,11 @@ enum RestoreAvailability: Equatable, Sendable {
     var isAvailable: Bool { self == .available }
 }
 
+struct RestorePlanUnavailable: LocalizedError {
+    let reason: String
+    var errorDescription: String? { reason }
+}
+
 struct RestoreCandidate: Identifiable, Sendable {
     var record: OperationRecord
     var displayName: String
@@ -159,6 +164,7 @@ actor RestoreService {
 
         let root = grantAccess.rootURL
         guard let sourceURL = try? PathSafety.resolve(relative: currentPath, under: root),
+              (try? PathSafety.ensureNoSymbolicLinkInParents(of: sourceURL, under: root)) != nil,
               FileManager.default.fileExists(atPath: sourceURL.path)
         else {
             return RestoreCandidate(
@@ -170,7 +176,8 @@ actor RestoreService {
             )
         }
 
-        guard let targetURL = try? PathSafety.resolve(relative: record.originalRelativePath, under: root) else {
+        guard let targetURL = try? PathSafety.resolve(relative: record.originalRelativePath, under: root),
+              (try? PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root)) != nil else {
             return RestoreCandidate(
                 record: record,
                 displayName: record.originalDisplayName,
@@ -180,7 +187,7 @@ actor RestoreService {
             )
         }
 
-        if FileManager.default.fileExists(atPath: targetURL.path) {
+        if (try? FileInspection.fileType(at: targetURL)) != nil {
             return RestoreCandidate(
                 record: record,
                 displayName: record.originalDisplayName,
@@ -306,7 +313,7 @@ actor RestoreService {
         guard let targetURL = try? PathSafety.resolve(
             relative: record.originalRelativePath,
             under: grantAccess.rootURL
-        ) else {
+        ), (try? PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: grantAccess.rootURL)) != nil else {
             return RestoreCandidate(
                 record: record,
                 displayName: record.originalDisplayName,
@@ -316,7 +323,7 @@ actor RestoreService {
             )
         }
 
-        if FileManager.default.fileExists(atPath: targetURL.path) {
+        if (try? FileInspection.fileType(at: targetURL)) != nil {
             return RestoreCandidate(
                 record: record,
                 displayName: record.originalDisplayName,
@@ -350,8 +357,20 @@ actor RestoreService {
         grant: DirectoryGrant
     ) async throws -> OperationPlan? {
         guard candidate.availability.isAvailable else { return nil }
+        let snapshot = await repository.snapshot()
+        guard let currentGrant = snapshot.grants.first(where: { $0.id == grant.id }),
+              currentGrant.status == .active, currentGrant.rootIdentity == grant.rootIdentity,
+              let record = snapshot.records.first(where: { $0.id == candidate.id && $0.grantID == grant.id }),
+              record.status == .succeeded else { return nil }
 
-        let record = candidate.record
+        let restoredIDs = Set(snapshot.records.compactMap { $0.status == .succeeded ? $0.restoresRecordID : nil })
+        let sessions = GrantSessionCache(access: access)
+        defer { sessions.endAll() }
+        let current = evaluate(record: record, grant: currentGrant, restoredIDs: restoredIDs, sessions: sessions)
+        if case let .unavailable(reason) = current.availability {
+            throw RestorePlanUnavailable(reason: reason)
+        }
+
         let isTrash = record.action == .trash
 
         let item = OperationItem(
@@ -359,7 +378,7 @@ actor RestoreService {
             // 从废纸篓恢复时源在授权根之外，这里仅作记录展示。
             sourceRelativePath: isTrash
                 ? (record.resultingTrashPath ?? record.originalRelativePath)
-                : candidate.currentRelativePath,
+                : current.currentRelativePath,
             targetRelativePath: record.originalRelativePath,
             expectedVersion: record.versionAfter ?? record.versionBefore,
             trashBookmark: isTrash ? record.trashBookmark : nil,

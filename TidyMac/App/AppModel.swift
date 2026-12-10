@@ -1992,9 +1992,18 @@ final class AppModel {
     // MARK: 恢复
 
     func restore(_ candidate: RestoreCandidate) async {
-        guard let grant else { return }
-        guard let plan = try? await restoreService.makeRestorePlan(candidate: candidate, grant: grant) else {
-            banner = Banner(level: .warning, text: String(localized: "这项记录当前无法恢复。"))
+        guard let grant, !grantTransitionInProgress else { return }
+        let plan: OperationPlan
+        do {
+            guard let prepared = try await restoreService.makeRestorePlan(candidate: candidate, grant: grant) else {
+                throw RestorePlanUnavailable(reason: String(localized: "这项记录当前无法恢复。"))
+            }
+            guard self.grant?.id == grant.id, self.grant?.rootIdentity == grant.rootIdentity,
+                  !grantTransitionInProgress else { return }
+            plan = prepared
+        } catch {
+            await refreshFromRepository()
+            banner = Banner(level: .warning, text: error.localizedDescription)
             return
         }
         let record = candidate.record

@@ -648,10 +648,11 @@ actor OperationExecutor {
             return .skipped(.sourceMissing)
         }
 
-        guard let targetURL = try? PathSafety.resolve(relative: targetRelative, under: root) else {
+        guard let targetURL = try? PathSafety.resolve(relative: targetRelative, under: root),
+              (try? PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root)) != nil else {
             return .skipped(.pathEscapesGrant)
         }
-        if FileManager.default.fileExists(atPath: targetURL.path) {
+        if (try? FileInspection.fileType(at: targetURL)) != nil {
             return .skipped(.targetExists)
         }
 
