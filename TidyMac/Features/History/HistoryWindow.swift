@@ -40,15 +40,26 @@ enum HistoryFilter: String, CaseIterable, Identifiable, Sendable {
 enum HistoryReveal {
     static func resolveArchiveURL(for record: OperationRecord, under root: URL) -> (url: URL, exactMatch: Bool) {
         let relative = record.currentRelativePath ?? record.originalRelativePath
-        let target = root.appendingPathComponent(relative)
-        if FileManager.default.fileExists(atPath: target.path) {
+        guard let target = try? PathSafety.resolve(relative: relative, under: root),
+              (try? PathSafety.ensureNoSymbolicLinkInParents(of: target, under: root)) != nil
+        else { return (root, false) }
+
+        if matchesRecordedItem(at: target, record: record) {
             return (target, true)
         }
         let parent = target.deletingLastPathComponent()
-        if FileManager.default.fileExists(atPath: parent.path) {
+        if (try? FileInspection.fileType(at: parent)) == .directory {
             return (parent, false)
         }
         return (root, false)
+    }
+
+    static func matchesRecordedItem(at url: URL, record: OperationRecord) -> Bool {
+        FileIdentityCheck.issue(
+            at: url,
+            expected: record.versionAfter ?? record.versionBefore,
+            allowDirectory: record.isDirectory
+        ) == nil
     }
 }
 
@@ -210,8 +221,10 @@ struct HistoryWindow: View {
         }
         guard let root = model.accessibleRootURL else { return }
         let resolved = HistoryReveal.resolveArchiveURL(for: record, under: root)
-        NSWorkspace.shared.activateFileViewerSelecting([resolved.url])
-        if !resolved.exactMatch {
+        if resolved.exactMatch {
+            NSWorkspace.shared.activateFileViewerSelecting([resolved.url])
+        } else {
+            NSWorkspace.shared.open(resolved.url)
             model.banner = AppModel.Banner(
                 level: .info,
                 text: String(localized: "「\(record.originalDisplayName)」已不在原记录位置，已为你打开所在目录。")
@@ -241,6 +254,10 @@ struct HistoryWindow: View {
               FileIdentityCheck.isInsideTrash(trashURL)
         else {
             model.banner = AppModel.Banner(level: .info, text: String(localized: "废纸篓中已找不到这个文件（可能已清空或被移走）。"))
+            return
+        }
+        guard HistoryReveal.matchesRecordedItem(at: trashURL, record: record) else {
+            model.banner = AppModel.Banner(level: .info, text: String(localized: "废纸篓里这个位置已是另一个同名文件，原文件可能已被清空"))
             return
         }
         NSWorkspace.shared.activateFileViewerSelecting([trashURL])

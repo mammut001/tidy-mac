@@ -284,12 +284,16 @@ struct MenuBarActivityTests {
 
     @Test("历史记录筛选与定位：覆盖自动整理、手动、废纸篓与可恢复")
     func historyFilterAndRevealResolveArchiveURL() throws {
-        var autoRecord = makeRecord(name: "auto.pdf", kind: .documents)
-        autoRecord = OperationRecord(
-            planID: autoRecord.planID, itemID: autoRecord.itemID, fileID: autoRecord.fileID,
-            grantID: autoRecord.grantID, action: .archive, originalRelativePath: "auto.pdf",
+        let directory = try TestDirectory(name: "history-reveal-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
+        try directory.writeFile("文档/auto.pdf", contents: "ok")
+        let version = try FileInspection.version(at: directory.url("文档/auto.pdf"))
+        let autoRecord = OperationRecord(
+            planID: UUID(), itemID: UUID(), fileID: UUID(),
+            grantID: UUID(), action: .archive, originalRelativePath: "auto.pdf",
             originalDisplayName: "auto.pdf", resultingRelativePath: "文档/auto.pdf",
-            resultingTrashPath: nil, versionBefore: autoRecord.versionBefore,
+            resultingTrashPath: nil, versionBefore: version,
             versionAfter: nil, categoryID: "documents", status: .succeeded, issue: nil,
             recordedAt: now, origin: .autoSort
         )
@@ -304,18 +308,38 @@ struct MenuBarActivityTests {
         #expect(HistoryFilter.matches(record: manualRecord, filter: .restorable, restorableIDs: restorableIDs))
         #expect(!HistoryFilter.matches(record: autoRecord, filter: .restorable, restorableIDs: restorableIDs))
 
-        let directory = try TestDirectory(name: "history-reveal-\(UUID().uuidString)")
-        defer { directory.cleanup() }
-        try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
-        try directory.writeFile("文档/auto.pdf", contents: "ok")
-
         let exact = HistoryReveal.resolveArchiveURL(for: autoRecord, under: directory.root)
         #expect(exact.exactMatch)
         #expect(exact.url.lastPathComponent == "auto.pdf")
 
-        try FileManager.default.removeItem(at: directory.url("文档/auto.pdf"))
+        let item = directory.url("文档/auto.pdf")
+        let sibling = try TestDirectory()
+        defer { sibling.cleanup() }
+
+        // 同一文件原地编辑后仍可定位。
+        let writer = try FileHandle(forWritingTo: item)
+        try writer.seekToEnd()
+        try writer.write(contentsOf: Data(" updated".utf8))
+        try writer.close()
+        #expect(HistoryReveal.resolveArchiveURL(for: autoRecord, under: directory.root).exactMatch)
+
+        // 同名文件不能冒充原件，废纸篓书签也共用同一项身份检查。
+        let movedItem = sibling.url("original.pdf")
+        try FileManager.default.moveItem(at: item, to: movedItem)
+        try directory.writeFile("文档/auto.pdf", contents: "ok")
+        #expect(!HistoryReveal.matchesRecordedItem(at: item, record: autoRecord))
         let fallbackParent = HistoryReveal.resolveArchiveURL(for: autoRecord, under: directory.root)
         #expect(!fallbackParent.exactMatch)
         #expect(fallbackParent.url.lastPathComponent == "文档")
+
+        // 即使符号链接指向原件所在目录，也只打开已授权的根目录。
+        let archive = directory.url("文档")
+        try FileManager.default.removeItem(at: item)
+        try FileManager.default.removeItem(at: archive)
+        try FileManager.default.moveItem(at: movedItem, to: sibling.url("auto.pdf"))
+        try FileManager.default.createSymbolicLink(at: archive, withDestinationURL: sibling.root)
+        let fallbackRoot = HistoryReveal.resolveArchiveURL(for: autoRecord, under: directory.root)
+        #expect(!fallbackRoot.exactMatch)
+        #expect(fallbackRoot.url == directory.root)
     }
 }
