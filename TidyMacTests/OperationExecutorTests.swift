@@ -418,6 +418,31 @@ struct OperationExecutorTests {
         #expect(directory.exists("已归档/票据/\(name)"))
     }
 
+    @Test("不同授权的计划不能执行，即使路径和文件身份相同")
+    func rejectsPlanUnderAnotherGrant() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("invoice.pdf", contents: "same file")
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let plan = makePlan(
+            directory: directory,
+            items: [try makeItem(for: name, in: directory, target: "已归档/票据/\(name)")]
+        )
+        let otherGrant = DirectoryGrant(bookmark: Data(), displayPath: directory.root.path, createdAt: Date())
+
+        await #expect(throws: ExecutorError.planGrantMismatch) {
+            try await executor.execute(plan: plan, grant: otherGrant)
+        }
+        let rejected = await repository.snapshot()
+        #expect(rejected.plans.isEmpty)
+        #expect(rejected.records.isEmpty)
+        #expect(directory.contents(of: name) == "same file")
+
+        let valid = try await executor.execute(plan: plan, grant: makeGrant(for: directory))
+        #expect(valid.plan.succeededCount == 1)
+    }
+
     // MARK: 废纸篓
 
     @Test("M3 移到废纸篓记录返回位置，且源文件离开原位")

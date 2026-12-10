@@ -105,6 +105,9 @@ actor OperationExecutor {
         guard plan.status == .confirmed, !plan.items.isEmpty else {
             return ExecutionOutcome(plan: plan, abortedByLoggingFailure: false, stoppedByUser: false)
         }
+        guard plan.grantID == grant.id else {
+            throw ExecutorError.planGrantMismatch
+        }
         // 同一计划只执行一次。
         guard !executedPlanIDs.contains(plan.id) else {
             return ExecutionOutcome(plan: plan, abortedByLoggingFailure: false, stoppedByUser: false)
@@ -672,5 +675,6 @@ actor OperationExecutor {
 }
 
 enum ExecutorError: Error, Equatable {
+    case planGrantMismatch
     case planPersistenceFailed
 }

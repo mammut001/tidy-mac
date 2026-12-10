@@ -942,7 +942,11 @@ final class AppModel {
             banner = Banner(level: .error, text: storageIssue ?? String(localized: "无法保存记录，暂不能执行文件操作。"))
             return nil
         }
-        guard let grant else { return nil }
+        guard let grant, grant.id == plan.grantID, grant.status == .active,
+              !grantTransitionInProgress else {
+            banner = Banner(level: .warning, text: String(localized: "文件状态已变化，请重新选择。"))
+            return nil
+        }
         guard !isExecuting else {
             // 以前这里静默返回，用户点了按钮却没有任何反应。
             banner = Banner(level: .info, text: String(localized: "正在整理文件，请等这一批完成后再操作。"))
