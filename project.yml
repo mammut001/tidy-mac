@@ -57,7 +57,7 @@ targets:
         # config/sparkle-public-ed-key.txt，由 scripts/build-local.sh 传入。
         # Sparkle 比较 CFBundleVersion：每次发布都必须变大。
         MARKETING_VERSION: "0.3.0"
-        CURRENT_PROJECT_VERSION: "4"
+        CURRENT_PROJECT_VERSION: "5"
         TIDYMAC_SPARKLE_FEED_URL: "https://github.com/mammut001/tidy-mac/releases/latest/download/appcast.xml"
         TIDYMAC_SPARKLE_PUBLIC_KEY: REPLACE_WITH_TIDYMAC_SPARKLE_PUBLIC_KEY
       configs:
