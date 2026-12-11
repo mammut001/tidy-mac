@@ -803,6 +803,7 @@ struct ContentAnalysisTests {
         #expect(FoundationModelClassifier.normalize(GenerationError.rateLimited(context)) == rateLimited)
         #expect(FoundationModelClassifier.normalize(GenerationError.concurrentRequests(context)) == rateLimited)
 
+        #if compiler(>=6.4)
         if #available(macOS 27.0, *) {
             #expect(FoundationModelClassifier.normalize(
                 LanguageModelError.refusal(.init(explanation: "no", debugDescription: "x"))
@@ -820,6 +821,7 @@ struct ContentAnalysisTests {
                 LanguageModelError.timeout(.init(debugDescription: "x"))
             ) == .timedOut)
         }
+        #endif
 
         struct SomethingElse: Error {}
         #expect(FoundationModelClassifier.normalize(SomethingElse()) == .unknown)

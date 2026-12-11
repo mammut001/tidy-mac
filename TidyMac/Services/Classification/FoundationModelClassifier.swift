@@ -161,9 +161,11 @@ struct FoundationModelClassifier: DocumentClassifying {
     /// 只靠字符串匹配会把拒答、限流都当成未知错误。字符串匹配只作最后兜底。
     /// 不把完整错误描述写入日志：其中可能包含正文片段。
     static func normalize(_ error: Error) -> ClassificationFailure {
+        #if compiler(>=6.4)
         if #available(macOS 27.0, *), let mapped = normalizeModern(error) {
             return mapped
         }
+        #endif
         if let generation = error as? LanguageModelSession.GenerationError {
             switch generation {
             case .guardrailViolation, .refusal:
@@ -200,6 +202,9 @@ struct FoundationModelClassifier: DocumentClassifying {
         return .unknown
     }
 
+    // `LanguageModelError` 等类型只在 macOS 27 SDK（随 Swift 6.4 的 Xcode）里有；
+    // 用旧 SDK 编译（例如 CI 上的 Xcode 26）时整段跳过，只用上面的兜底映射。
+    #if compiler(>=6.4)
     /// macOS 27 起的错误类型（`LanguageModelError` 等）。不是这些类型时返回 nil。
     @available(macOS 27.0, *)
     private static func normalizeModern(_ error: Error) -> ClassificationFailure? {
@@ -229,6 +234,7 @@ struct FoundationModelClassifier: DocumentClassifying {
         }
         return nil
     }
+    #endif
 }
 
 // MARK: - 恒不可用实现（用于最低系统或缺失模型时）
