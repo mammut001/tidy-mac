@@ -18,6 +18,12 @@ struct MenuBarPanel: View {
     /// 面板最多展示的最近整理条数。超出部分去「整理记录」看。
     private static let recentLimit = MenuBarActivity.limit
 
+    /// 滚动区最高多少：加上头部和页脚后整个面板不超过 520 pt（见 MenuBarPanelLayoutTests）。
+    private static let scrollMaxHeight: CGFloat = 410
+    /// 滚动区按内容高度伸缩，内容少时不留一大片空白，内容多时到上限为止、其余滚动。
+    /// 固定 350 pt 时「最近整理」标题正好被页脚切掉半行。初始值沿用旧高度，第一次布局后更新。
+    @State private var scrollContentHeight: CGFloat = 350
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
@@ -41,8 +47,9 @@ struct MenuBarPanel: View {
                 }
                 .tidyAnimation(value: phase)
                 .tidyAnimation(value: updates.pendingUpdateVersion)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { scrollContentHeight = $0 }
             }
-            .frame(height: 350)
+            .frame(height: min(scrollContentHeight, Self.scrollMaxHeight))
             .scrollIndicators(.automatic)
             Divider()
             footer
@@ -297,6 +304,8 @@ struct MenuBarPanel: View {
             if model.needsAutoSortChoice {
                 autoSortChoiceCard
             } else {
+                let pendingSortCount = model.autoSortPreview.movableNowCount + model.autoSortPreview.waitingCount
+
                 HStack(spacing: 8) {
                     Toggle(isOn: Binding(
                         get: { model.isAutoSortActive },
@@ -316,6 +325,8 @@ struct MenuBarPanel: View {
                             Text("自动整理")
                                 .font(.callout)
                                 .fontWeight(.medium)
+                                // 标题不参与压缩：被挤窄时法语「Tri automatique」会被硬拆成三行。
+                                .fixedSize()
                             Text(model.isAutoSortActive ? String(localized: "已开启", comment: "auto-sort status: on") : String(localized: "已关闭", comment: "auto-sort status: off"))
                                 .font(.caption)
                                 .foregroundStyle(model.isAutoSortActive ? .secondary : .tertiary)
@@ -326,30 +337,32 @@ struct MenuBarPanel: View {
                     .disabled(model.grant == nil)
 
                     Spacer(minLength: 4)
-
-                    let pendingSortCount = model.autoSortPreview.movableNowCount + model.autoSortPreview.waitingCount
-                    if model.isAutoSortActive, !model.settings.isPaused, pendingSortCount > 0 {
-                        Button("立即整理 \(pendingSortCount) 项") {
-                            Task { await model.sortNowSkippingDelay() }
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                        .disabled(model.isScanning || model.isExecuting || model.storageIssue != nil)
-                        .help("跳过等待时间，立即检查并归位符合条件的新文件")
-                    }
                 }
 
                 Text(autoSortStatusText)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+
+                // 「立即整理」单独一行：放在开关右边会把开关标题挤到换行。
+                if model.isAutoSortActive, !model.settings.isPaused, pendingSortCount > 0 {
+                    Button("立即整理 \(pendingSortCount) 项") {
+                        Task { await model.sortNowSkippingDelay() }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .disabled(model.isScanning || model.isExecuting || model.storageIssue != nil)
+                    .help("跳过等待时间，立即检查并归位符合条件的新文件")
+                }
             }
 
             if let summary = model.lastAutoSortSummary {
                 Text("上次整理：\(summary.movedCount) 个文件\(summaryDetail(summary))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    // 分类多时一行放不下（法语、日语、印地语的译文更长）：给两行，别截断。
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if model.isAutoSortActive, !model.settings.isPaused, let next = model.autoSortPreview.upcoming.first {

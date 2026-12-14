@@ -128,7 +128,8 @@ struct ReviewWindow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar.frame(width: 236)
+            // 236 pt 时英文「Installers & archives」「Ignored or snoozed」会被截断，留出计数列后仍要放得下完整标题。
+            sidebar.frame(width: 264)
             Divider()
             if let scope = cleanupScope {
                 CleanupWindow(section: Binding(get: { scope }, set: { cleanupScope = $0 }))
@@ -251,7 +252,9 @@ struct ReviewWindow: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .padding(18)
+            // 上下留白压到 12 pt：头部和页脚各占 70 多 pt 时，底下那页清理入口要滚动才看得到。
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
 
             List {
                 Section("整理建议") {
@@ -294,7 +297,8 @@ struct ReviewWindow: View {
                     .font(.caption2)
                     .foregroundStyle(TidyPalette.textTertiary)
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
         }
         .tidySidebar()
     }

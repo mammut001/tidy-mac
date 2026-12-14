@@ -187,7 +187,8 @@ struct TidySidebarRow: View {
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 10)
+            // 上下各 10 pt 时「整理建议」6 项加「清理」8 页在默认窗口高度放不下，底下几页要滚动才看得到。
+            .padding(.vertical, 3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 if isSelected {
@@ -202,6 +203,8 @@ struct TidySidebarRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // 侧栏列表默认给每行上下留白，行距比行本身还高；去掉后 14 行才放得进默认窗口高度。
+        .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .help(title)
     }
