@@ -124,8 +124,9 @@ struct MoveBatch: Identifiable, Equatable, Sendable {
     ) -> MoveBatch? {
         var moves: [MoveEvent] = []
         for plan in plans {
-            let kind = plan.targetCategoryID.flatMap(FileKind.from(categoryID:))
             for item in plan.items where item.status == .succeeded {
+                // 混合类别批次里每项的类别不同：先取条目自己的，旧计划回落到计划上的那个。
+                let kind = (item.categoryID ?? plan.targetCategoryID).flatMap(FileKind.from(categoryID:))
                 let destination: String?
                 switch plan.action {
                 case .trash: destination = nil

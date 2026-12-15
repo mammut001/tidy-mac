@@ -1321,11 +1321,6 @@ struct ReviewWindow: View {
             )
             pendingPlan = plan
             showingArchiveConfirmation = true
-        } catch AppModel.PlanError.mixedActions {
-            model.banner = AppModel.Banner(
-                level: .warning,
-                text: String(localized: "这一批有多个归档类别。请用底部「归档类别」统一选择，或分批归档。")
-            )
         } catch AppModel.PlanError.missingCategory {
             model.banner = AppModel.Banner(level: .warning, text: String(localized: "请先用底部「归档类别」为所选文件选择去向。"))
         } catch AppModel.PlanError.unavailableSelection {

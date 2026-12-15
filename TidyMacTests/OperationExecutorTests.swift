@@ -144,6 +144,39 @@ struct OperationExecutorTests {
         #expect(outcome.plan.items[0].status == .skipped)
     }
 
+    @Test("A03b 执行期间文件被改动（整理的同时在 Finder 里保存）：该项跳过并记账，其余照常完成")
+    func changedDuringExecutionIsSkippedAndRecorded() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let first = try directory.writeFile("first.pdf", contents: "first")
+        let second = try directory.writeFile("second.pdf", contents: "second")
+        let items = [try makeItem(for: first, in: directory), try makeItem(for: second, in: directory)]
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let secondURL = directory.url(second)
+
+        // 第一项完成的那一刻改第二项：模拟整理进行中，Finder 里保存了这个文件。
+        let outcome = try await executor.execute(
+            plan: makePlan(directory: directory, items: items),
+            grant: makeGrant(for: directory),
+            onItemUpdate: { item in
+                guard item.sourceRelativePath == first, item.status == .succeeded else { return }
+                try? "edited-in-finder-and-longer".data(using: .utf8)?.write(to: secondURL)
+            }
+        )
+
+        #expect(outcome.plan.items[0].status == .succeeded)
+        #expect(outcome.plan.items[1].status == .skipped)
+        #expect(outcome.plan.items[1].issue == .sourceChanged)
+        // 没被搬走，内容也没丢。
+        #expect(directory.exists(second))
+        #expect(directory.contents(of: second) == "edited-in-finder-and-longer")
+        // 跳过也要记账：记录里能看到这一条。
+        let records = await repository.snapshot().records
+        #expect(records.contains { $0.originalRelativePath == second && $0.status == .skipped })
+    }
+
     // MARK: A04
 
     @Test("A04 路径穿越输入被拒绝，授权根外无变更")

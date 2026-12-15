@@ -115,6 +115,8 @@ struct OperationItem: Identifiable, Hashable, Sendable, Codable {
     let sourceRelativePath: String
     /// 预期目标相对路径；trash 动作为 nil（位置由系统决定）。
     let targetRelativePath: String?
+    /// 归档目标类别。一批里每项可以不同（混合类别批次）；旧状态文件没有这个字段，按计划上的类别算。
+    let categoryID: String?
     let expectedVersion: FileVersion
     var status: ItemStatus
     var issue: OperationIssue?
@@ -133,6 +135,7 @@ struct OperationItem: Identifiable, Hashable, Sendable, Codable {
         fileID: UUID,
         sourceRelativePath: String,
         targetRelativePath: String?,
+        categoryID: String? = nil,
         expectedVersion: FileVersion,
         status: ItemStatus = .prepared,
         issue: OperationIssue? = nil,
@@ -147,6 +150,7 @@ struct OperationItem: Identifiable, Hashable, Sendable, Codable {
         self.fileID = fileID
         self.sourceRelativePath = sourceRelativePath
         self.targetRelativePath = targetRelativePath
+        self.categoryID = categoryID
         self.expectedVersion = expectedVersion
         self.status = status
         self.issue = issue
@@ -164,6 +168,7 @@ struct OperationItem: Identifiable, Hashable, Sendable, Codable {
         fileID = try c.decode(UUID.self, forKey: .fileID)
         sourceRelativePath = try c.decode(String.self, forKey: .sourceRelativePath)
         targetRelativePath = try c.decodeIfPresent(String.self, forKey: .targetRelativePath)
+        categoryID = try c.decodeIfPresent(String.self, forKey: .categoryID)
         expectedVersion = try c.decode(FileVersion.self, forKey: .expectedVersion)
         status = try c.decode(ItemStatus.self, forKey: .status)
         issue = try c.decodeIfPresent(OperationIssue.self, forKey: .issue)

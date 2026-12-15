@@ -36,7 +36,7 @@ enum PlanBuilder {
         }
     }
 
-    /// 由选中项构造归档或废纸篓计划。一批只能有一个动作、一个归档类别。
+    /// 由选中项构造归档或废纸篓计划。一批只能有一个动作；归档类别可以每项不同。
     static func reviewPlan(
         action: OperationAction,
         items: [ReviewItem],
@@ -48,7 +48,6 @@ enum PlanBuilder {
         guard !actionable.isEmpty else { throw Failure.nothingSelected }
 
         var operationItems: [OperationItem] = []
-        // 归档批次必须落在一个类别上，否则执行前无法确定目标目录。
         var resolvedCategories: Set<String> = []
 
         for item in actionable {
@@ -67,6 +66,7 @@ enum PlanBuilder {
                     fileID: item.file.id,
                     sourceRelativePath: item.file.relativePath,
                     targetRelativePath: "\(directoryName)/\(item.file.displayName)",
+                    categoryID: category,
                     expectedVersion: item.file.version
                 ))
             case .trash:
@@ -81,13 +81,14 @@ enum PlanBuilder {
             }
         }
 
-        // 一批只能有一个归档类别，避免一次确认里出现多个去向难以复核。
-        guard resolvedCategories.count <= 1 else { throw Failure.mixedActions }
+        // 一批可以有多个归档类别：确认弹窗逐条列出每个文件的目标路径，足够复核。
+        // 计划上的类别只在整批同一个类别时保留（兼容旧记录与依赖它的界面）。
+        let singleCategory = resolvedCategories.count == 1 ? resolvedCategories.first : nil
 
         return OperationPlan(
             grantID: grantID,
             action: action,
-            targetCategoryID: action == .archive ? resolvedCategories.first : nil,
+            targetCategoryID: action == .archive ? singleCategory : nil,
             items: operationItems,
             status: .confirmed,
             createdAt: now,

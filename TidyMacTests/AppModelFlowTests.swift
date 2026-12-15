@@ -138,6 +138,47 @@ struct AppModelFlowTests {
         #expect(!directory.exists("已归档"))
     }
 
+    @Test("一批归档可以混合类别：每项各进各的目录")
+    func mixedCategoryBatchArchivesEachFileIntoItsOwnFolder() async throws {
+        let directory = try TestDirectory(name: "mixed-category-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("photo.png")
+        try directory.writeFile("invoice.pdf")
+        let model = makeModel(in: directory)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        let items = model.reviewItems
+        #expect(items.count == 2)
+        var overrides: [UUID: String] = [:]
+        for item in items {
+            overrides[item.id] = item.file.displayName == "photo.png"
+                ? FileKind.images.categoryID
+                : FileKind.documents.categoryID
+        }
+
+        let plan = try model.makePlan(
+            action: .archive,
+            selectedIDs: Set(items.map(\.id)),
+            categoryOverrides: overrides
+        )
+        // 混合批次不挂单一类别，每项自己带类别。
+        #expect(plan.targetCategoryID == nil)
+        #expect(Set(plan.items.compactMap(\.categoryID)) == [FileKind.images.categoryID, FileKind.documents.categoryID])
+        #expect(Set(plan.items.compactMap(\.targetRelativePath)) == [
+            "\(FileKind.images.directoryName)/photo.png",
+            "\(FileKind.documents.directoryName)/invoice.pdf"
+        ])
+
+        let outcome = await model.execute(plan)
+        #expect(outcome?.plan.succeededCount == 2)
+        #expect(directory.contents(of: "\(FileKind.images.directoryName)/photo.png") == "sample")
+        #expect(directory.contents(of: "\(FileKind.documents.directoryName)/invoice.pdf") == "sample")
+        #expect(!directory.exists("photo.png"))
+        #expect(!directory.exists("invoice.pdf"))
+    }
+
     @Test("窗口空选、过期 ID、被保留文件均不能生成执行计划")
     func windowSelectionRejectsUnavailableItems() async throws {
         let directory = try TestDirectory(name: "window-invalid-\(UUID().uuidString)")

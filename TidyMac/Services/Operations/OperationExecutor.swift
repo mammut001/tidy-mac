@@ -163,12 +163,12 @@ actor OperationExecutor {
 
             var item = running.items[index]
 
-            // 步骤 2：执行前复核。
+            // 步骤 2：执行前复核。类别先取条目自己的（混合类别批次），旧计划回落到计划上的那个。
             let validation = validate(
                 item: item,
                 action: running.action,
                 root: root,
-                categoryID: running.targetCategoryID,
+                categoryID: item.categoryID ?? running.targetCategoryID,
                 origin: running.origin
             )
             if case let .invalid(issue) = validation {
@@ -204,7 +204,7 @@ actor OperationExecutor {
                 item: item,
                 action: running.action,
                 root: root,
-                categoryID: running.targetCategoryID,
+                categoryID: item.categoryID ?? running.targetCategoryID,
                 policy: running.collisionPolicy
             )
 
@@ -298,7 +298,7 @@ actor OperationExecutor {
             trashBookmark: item.trashBookmark,
             versionBefore: item.expectedVersion,
             versionAfter: versionAfter,
-            categoryID: plan.targetCategoryID,
+            categoryID: item.categoryID ?? plan.targetCategoryID,
             status: item.status,
             issue: item.issue,
             recordedAt: clock.now,

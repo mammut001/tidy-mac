@@ -174,6 +174,50 @@ struct DirectoryScannerTests {
         #expect(!(recorded && skipped))
     }
 
+    @Test("首次扫描时仍在被拷贝的积压文件（修改时间很旧）本次不建档")
+    func growingBacklogFileIsSkippedOnFirstScan() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        // 积压文件：修改时间很旧，索引里还没有记录。
+        let name = try directory.writeFile("big.zip", daysAgo: 30)
+        let url = directory.url(name)
+        let oldDate = Date().addingTimeInterval(-30 * 86_400)
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+
+        final class Writer: @unchecked Sendable {
+            var keepGoing = true
+        }
+        let writer = Writer()
+
+        // 持续追加内容，并把修改时间按回很旧的那一刻：模拟「拷贝中、却保留了很旧修改时间」。
+        let task = Task.detached {
+            while writer.keepGoing {
+                try? handle.seekToEnd()
+                try? handle.write(contentsOf: Data(repeating: 0x41, count: 2048))
+                try? FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: url.path)
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        try await Task.sleep(for: .milliseconds(100))
+
+        let output = try makeScanner().scan(
+            root: directory.root,
+            grantID: directory.grantID,
+            existing: [],
+            options: ScanOptions(stabilityInterval: .milliseconds(120), detectTemporaryDownloads: true),
+            isCancelled: { false }
+        )
+
+        writer.keepGoing = false
+        task.cancel()
+        _ = try? await task.value
+
+        // 以前这种文件没有上次记录、修改时间又很旧，不会被观察，会被直接建档。
+        #expect(!output.records.contains { $0.relativePath == name })
+        #expect(output.skipped.contains { $0.relativePath == name && $0.reason == .unstable })
+    }
+
     @Test("仓储刷新不重复建档，并记录消失的文件")
     func repositoryRefreshDoesNotDuplicate() async throws {
         let directory = try TestDirectory()

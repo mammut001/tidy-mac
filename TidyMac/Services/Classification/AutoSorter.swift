@@ -381,6 +381,7 @@ struct AutoSorter: Sendable {
     ///
     /// 例外是「积压」：应用首次授权时目录里就已存在的文件，只看修改时间。
     /// 否则新用户授权后要白等一个延迟才能看到整理效果。
+    /// 正在被拷进来、却保留了很旧修改时间的积压文件由扫描器的稳定性观察负责（见 DirectoryScanner）。
     private func settleTime(for file: FileRecord, delayMinutes: Int, backlogCutoff: Date?) -> Date {
         let delay = TimeInterval(max(1, delayMinutes)) * 60
         var ready = file.version.modifiedAt.addingTimeInterval(delay)

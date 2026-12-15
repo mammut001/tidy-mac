@@ -381,7 +381,7 @@ actor ReconciliationService {
             trashBookmark: trashBookmark,
             versionBefore: item.expectedVersion,
             versionAfter: versionAfter,
-            categoryID: plan.targetCategoryID,
+            categoryID: item.categoryID ?? plan.targetCategoryID,
             status: .succeeded,
             issue: nil,
             recordedAt: clock.now,

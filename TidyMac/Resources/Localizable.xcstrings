@@ -40405,46 +40405,6 @@
         }
       }
     },
-    "这一批有多个归档类别。请用底部「归档类别」统一选择，或分批归档。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This batch has multiple archive categories. Choose one with “Archive category” at the bottom, or archive in separate batches."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ce lot comporte plusieurs catégories de classement. Choisissez-en une seule via « Catégorie de classement » en bas, ou classez en plusieurs fois."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "इस बैच में कई संग्रह श्रेणियाँ हैं। नीचे “संग्रह श्रेणी” से एक श्रेणी चुनें, या अलग-अलग बैच में संग्रहित करें।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このまとまりには複数の振り分け先があります。下部の「振り分け先」でまとめて選ぶか、分けて振り分けてください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이번 작업에 보관 카테고리가 여러 개 있습니다. 하단의 ‘보관 카테고리’에서 하나로 지정하거나 나눠서 보관하세요."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这一批有多个归档类别。请用底部「归档类别」统一选择，或分批归档。"
-          }
-        }
-      }
-    },
     "这个会话里没有你的提问。": {
       "localizations": {
         "en": {

@@ -1218,7 +1218,7 @@ final class AppModel {
             ignoreDelay: ignoreDelay
         )
 
-        // 按类别分组：一批只能有一个目标类别（执行器的既有约束）。
+        // 按类别分组：每个类别一批。执行器已经支持一批多类别，这里仍按类别分批，批次更小、记录更清楚。
         var groups: [FileKind: [AutoSortDecision]] = [:]
         for decision in decisions where decision.shouldMove {
             groups[decision.kind, default: []].append(decision)
