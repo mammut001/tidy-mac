@@ -132,5 +132,6 @@ bash scripts/build-local.sh
 - 应用本体仍然没有网络权限：下载和安装走 Sparkle 自带的 Downloader / Installer XPC 服务（Info.plist 的 `SUEnableDownloaderService`、`SUEnableInstallerLauncherService`，entitlements 里只多了 `-spks`/`-spki` 两个 mach-lookup 名字）。
 - `config/sparkle-public-ed-key.txt` 还是占位符时，更新整套不启动，设置里只显示「本机试用版，应用内更新未启用」。
 - 第一次发布：`generate_keys --account tidymac` 生成密钥 → 公钥写进 `config/sparkle-public-ed-key.txt` → 建 GitHub 仓库 `mammut001/tidy-mac`（或改 `project.yml` 的 `TIDYMAC_SPARKLE_FEED_URL` 与脚本里的 `REPO_SLUG`）→ `bash scripts/make-release.sh 0.2.0 2` → 把 zip 和 appcast.xml 上传到 v0.2.0 release。
+- 发布脚本 `make-release.sh` 的保护：工作区必须干净、HEAD 必须已在 `origin/main` 上、`v<版本>` tag 还不存在、`project.yml` 的版本与 build 号与参数一致、build 号严格大于所有已发布的 build 号；开始时清掉旧 appcast / 旧 zip；构建后核对 Info.plist（版本、build、公钥、更新源）；最终 zip 解开重新验签、`stapler validate`、`spctl`，并用 `sign_update --verify` 校验 appcast 里的签名。`TIDYMAC_ALLOW_DIRTY=1` 可跳过 git 检查，但会改成只签名不公证并留下 `build/release/UNPUBLISHABLE`，产物不能发布。纯逻辑部分在 `scripts/release_checks.py`，单测 `scripts/test_release_checks.py` 由 `verify.sh` 运行。
 - 默认每 6 小时检查一次并自动下载；空闲时（没有扫描、移动文件、清理检查，也没有打开的窗口）自动安装并重新打开，菜单栏面板顶部显示「已自动更新到 X」。设置 › 通用 › 更新里可以关掉自动安装，回到「只提醒」。从 0.2.x 升级到这一版仍需在提示里点一次「更新」。
 - 尚未做：Developer ID 签名 + 公证（ad-hoc 签名的更新包下载后可能被 Gatekeeper 拦）。

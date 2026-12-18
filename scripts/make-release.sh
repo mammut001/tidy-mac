@@ -19,6 +19,13 @@
 #   TIDYMAC_CODESIGN_IDENTITY（默认钥匙串里第一个 "Developer ID Application"）
 #   TIDYMAC_NOTARY_PROFILE（默认 kanjo-notary：同一个开发者账号）
 #   TIDYMAC_SKIP_NOTARIZE=1 只签名不公证（本地试验用，不能发布）
+#   TIDYMAC_ALLOW_DIRTY=1 跳过「工作区干净、HEAD 已在 origin/main 上」检查（只用于本地试验）：
+#       自动改成只签名不公证，并在 build/release 里留下 UNPUBLISHABLE 标记，不能发布。
+#
+# 发布前核对：工作区干净、HEAD 在 origin/main 上、v<版本> 还没有 tag、project.yml 的版本与参数一致、
+# build 号严格大于已发布的最大 build 号；构建后核对 Info.plist 的版本/build/公钥/更新源；
+# 最终 zip 会解开重新验签、验公证（stapler / spctl）并用 sign_update --verify 校验写进 appcast 的签名。
+# 这些纯逻辑核对在 scripts/release_checks.py（单测 scripts/test_release_checks.py，verify.sh 会跑）。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,6 +35,8 @@ KEYCHAIN_ACCOUNT="tidymac"
 PLACEHOLDER="REPLACE_WITH_TIDYMAC_SPARKLE_PUBLIC_KEY"
 DERIVED="build/ReleaseDerivedData"
 OUT="build/release"
+CHECKS=(python3 scripts/release_checks.py)
+FEED_URL="https://github.com/$REPO_SLUG/releases/latest/download/appcast.xml"
 
 VERSION="${1:-}"; BUILD_NUMBER="${2:-}"
 VERSION="${VERSION#v}"
@@ -42,6 +51,32 @@ if [[ -z "$PUBLIC_KEY" || "$PUBLIC_KEY" == "$PLACEHOLDER" ]]; then
     exit 1
 fi
 
+# ---- 发布前核对：只发布已经在 origin/main 上的、干净的、版本号一致的提交 ----
+UNPUBLISHABLE=0
+if [[ "${TIDYMAC_ALLOW_DIRTY:-0}" == 1 ]]; then
+    UNPUBLISHABLE=1
+    export TIDYMAC_SKIP_NOTARIZE=1
+    echo "!! TIDYMAC_ALLOW_DIRTY=1：跳过 git 状态检查，只签名不公证，产物不能发布" >&2
+else
+    if [[ -n "$(git status --porcelain)" ]]; then
+        echo "工作区有未提交的改动，拒绝发布（本地试验可设 TIDYMAC_ALLOW_DIRTY=1，产物不能发布）：" >&2
+        git status --short >&2
+        exit 1
+    fi
+    git fetch --quiet origin main || { echo "git fetch origin main 失败，无法确认 HEAD 已在 origin/main 上" >&2; exit 1; }
+    if ! git merge-base --is-ancestor HEAD origin/main; then
+        echo "HEAD 还不在 origin/main 上：先合并/推送，再发布（v$VERSION 要对应远端上的那个提交）。" >&2
+        exit 1
+    fi
+    if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+        echo "tag v$VERSION 已经存在：这个版本已发布过，请换新的版本号和 build 号。" >&2
+        exit 1
+    fi
+fi
+"${CHECKS[@]}" project --version "$VERSION" --build "$BUILD_NUMBER"
+# 在删除旧产物之前读旧 appcast（同版本号的旧条目会被忽略）。
+"${CHECKS[@]}" build-floor --version "$VERSION" --build "$BUILD_NUMBER" --tags-from-git --appcast "$OUT/appcast.xml"
+
 IDENTITY="${TIDYMAC_CODESIGN_IDENTITY:-}"
 if [[ -z "$IDENTITY" ]]; then
     IDENTITY="$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
@@ -50,6 +85,11 @@ fi
 NOTARY_PROFILE="${TIDYMAC_NOTARY_PROFILE:-kanjo-notary}"
 
 mkdir -p "$OUT"
+# 清掉上一次（可能失败的）运行留下的产物，免得旧 appcast / 别的版本的 zip 被误传。screenshots 等不动。
+rm -f "$OUT"/appcast.xml "$OUT"/notary.json "$OUT"/UNPUBLISHABLE "$OUT"/TidyMac-*-macos.zip
+if [[ "$UNPUBLISHABLE" == 1 || "${TIDYMAC_SKIP_NOTARIZE:-0}" == 1 ]]; then
+    echo "未公证 / 未核对 git 状态的试验产物，不能发布。" > "$OUT/UNPUBLISHABLE"
+fi
 echo "==> building Release $VERSION ($BUILD_NUMBER)"
 xcodebuild -project TidyMac.xcodeproj -scheme TidyMac -configuration Release \
     -destination 'platform=macOS' -derivedDataPath "$DERIVED" \
@@ -62,6 +102,10 @@ STAGE="$OUT/stage"
 rm -rf "$STAGE"; mkdir -p "$STAGE"
 APP="$STAGE/Tidy Mac.app"
 ditto "$BUILT" "$APP"
+
+# 构建产物必须正是要发布的那份：版本、build 号、公钥、更新源都对，没有残留占位符。
+"${CHECKS[@]}" plist --plist "$APP/Contents/Info.plist" --version "$VERSION" --build "$BUILD_NUMBER" \
+    --public-key "$PUBLIC_KEY" --feed-url "$FEED_URL"
 
 # 主程序的 entitlements 取 Xcode 展开后的那份（$(PRODUCT_BUNDLE_IDENTIFIER) 已替换）。
 ENTITLEMENTS="$OUT/TidyMac.entitlements.plist"
@@ -115,6 +159,23 @@ SIGN_UPDATE="$DERIVED/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update"
 SIGNATURE="$("$SIGN_UPDATE" --account "$KEYCHAIN_ACCOUNT" -p "$ZIP" | tail -n 1 | tr -d '[:space:]')"
 [[ ${#SIGNATURE} -ge 40 ]] || { echo "unexpected sign_update output" >&2; exit 1; }
 
+# 对最终 zip 做一次独立复核：解开后重新验签、验公证，并核对 Info.plist 与 appcast 里的签名。
+VERIFY_DIR="$(mktemp -d)"
+trap 'rm -rf "$VERIFY_DIR"' EXIT
+ditto -x -k "$ZIP" "$VERIFY_DIR"
+FINAL_APP="$VERIFY_DIR/Tidy Mac.app"
+[[ -d "$FINAL_APP" ]] || { echo "final zip does not contain 'Tidy Mac.app'" >&2; exit 1; }
+codesign --verify --deep --strict "$FINAL_APP"
+"${CHECKS[@]}" plist --plist "$FINAL_APP/Contents/Info.plist" --version "$VERSION" --build "$BUILD_NUMBER" \
+    --public-key "$PUBLIC_KEY" --feed-url "$FEED_URL"
+if [[ "${TIDYMAC_SKIP_NOTARIZE:-0}" != 1 ]]; then
+    xcrun stapler validate "$FINAL_APP"
+    spctl --assess --type execute -vv "$FINAL_APP"
+fi
+"$SIGN_UPDATE" --account "$KEYCHAIN_ACCOUNT" --verify "$ZIP" "$SIGNATURE" \
+    || { echo "sign_update --verify rejected the signature for $ZIP" >&2; exit 1; }
+rm -rf "$VERIFY_DIR"; trap - EXIT
+
 LENGTH="$(stat -f %z "$ZIP")"
 DOWNLOAD_URL="https://github.com/$REPO_SLUG/releases/download/v$VERSION/TidyMac-$VERSION-macos.zip"
 NOTES_URL="https://github.com/$REPO_SLUG/releases/tag/v$VERSION"
@@ -142,6 +203,10 @@ XML
 xmllint --noout "$OUT/appcast.xml"
 
 echo
+if [[ -e "$OUT/UNPUBLISHABLE" ]]; then
+    echo "DO NOT UPLOAD: 这是未公证或未核对 git 状态的试验产物（见 $OUT/UNPUBLISHABLE）。"
+    exit 0
+fi
 echo "Upload to the v$VERSION release of $REPO_SLUG:"
 echo "  $ZIP"
 echo "  $OUT/appcast.xml"

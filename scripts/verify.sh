@@ -6,6 +6,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 python3 scripts/check-project.py
+python3 scripts/test_release_checks.py
 
 xcodebuild -project TidyMac.xcodeproj -scheme TidyMac -configuration Debug \
     -destination 'platform=macOS' -derivedDataPath build/TestDerivedData \
