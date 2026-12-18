@@ -176,15 +176,20 @@ enum WorktreeCleanupScript {
     }
 
     /// 不算「改动」的未跟踪文件夹：工具会自己重新安装、重新生成的依赖和构建产物。
+    /// 这些名字只有工具会用，在任何一层都算。
     // l10n:data-begin
-    static let regenerableNames = [".venv", "venv", "node_modules", "dist", "build", "__pycache__", ".next",
+    static let regenerableNames = [".venv", "node_modules", "__pycache__", ".next",
                                    ".pytest_cache", ".mypy_cache", ".ruff_cache", ".turbo", ".parcel-cache", ".gradle"]
+    /// build、dist、venv 这类名字常被人拿来放真正的源码（internal/build/x.go、docs/dist/a.md），
+    /// 只有在工作树最外层才算可重新生成；更深的一律当作改动，宁可多跳过。
+    static let regenerableTopLevelNames = ["venv", "dist", "build"]
     // l10n:data-end
 
-    /// 匹配「?? 路径」里任何一层是上面这些名字的行。
+    /// 匹配「?? 路径」里任何一层是 regenerableNames 之一，或最外层是 regenerableTopLevelNames 之一的行。
     static var regenerablePattern: String {
-        let names = regenerableNames.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
-        return "^\\?\\? (.*/)?(\(names))(/|$)"
+        let anywhere = regenerableNames.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
+        let topLevel = regenerableTopLevelNames.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
+        return "^\\?\\? ((.*/)?(\(anywhere))|(\(topLevel)))(/|$)"
     }
 
     static func quote(_ text: String) -> String {

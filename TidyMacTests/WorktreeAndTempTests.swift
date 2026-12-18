@@ -120,6 +120,38 @@ struct WorktreeTests {
         #expect(!branches.contains("merged"))
         #expect(branches.contains("dirty") && branches.contains("ahead"))
     }
+    @Test("清理脚本：深一层的 build/dist 里没提交过的源码算改动，不删；最外层的 build 和任意层的 node_modules 才算可重新生成")
+    func scriptKeepsNestedBuildAndDistSources() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let repo = dir.root.appendingPathComponent("repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        let setup = try shell("""
+        git init -q -b main && mkdir -p internal docs packages/a && echo a > a.txt && echo i > internal/i.txt &&
+        echo d > docs/d.txt && echo p > packages/a/p.txt && git add . && git commit -qm one &&
+        git worktree add -q -b nestedbuild ../wt-nestedbuild && mkdir -p ../wt-nestedbuild/internal/build && echo 'package x' > ../wt-nestedbuild/internal/build/x.go &&
+        git worktree add -q -b nesteddist ../wt-nesteddist && mkdir -p ../wt-nesteddist/docs/dist && echo guide > ../wt-nesteddist/docs/dist/a.md &&
+        git worktree add -q -b topbuild ../wt-topbuild && mkdir -p ../wt-topbuild/build ../wt-topbuild/packages/a/node_modules/x &&
+        echo out > ../wt-topbuild/build/out.bin && echo m > ../wt-topbuild/packages/a/node_modules/x/m.js
+        """, in: repo)
+        let real = { (name: String) in dir.root.appendingPathComponent(name).resolvingSymlinksInPath().path }
+        let trees = ["nestedbuild", "nesteddist", "topbuild"].map { (name: String) -> Worktree in
+            Worktree(repository: repo.resolvingSymlinksInPath().path, path: real("wt-" + name), branch: name,
+                     isLocked: false, isMissing: false, size: 1, lastModified: .now)
+        }
+        let scriptURL = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make(trees, messages: .init(removed: "REMOVED", dirty: "DIRTY", unmerged: "UNMERGED",
+                                                             failed: "FAILED", pruned: "P", done: "DONE"))
+            .write(to: scriptURL, atomically: true, encoding: .utf8)
+        let result = try shell("bash '\(scriptURL.path)'", in: dir.root)
+        let log = "\(setup.output)\n---\n\(result.output)"
+        #expect(result.output.contains("wt-nestedbuild: DIRTY"), "\(log)")
+        #expect(FileManager.default.fileExists(atPath: real("wt-nestedbuild") + "/internal/build/x.go"))
+        #expect(result.output.contains("wt-nesteddist: DIRTY"), "\(log)")
+        #expect(FileManager.default.fileExists(atPath: real("wt-nesteddist") + "/docs/dist/a.md"))
+        #expect(result.output.contains("wt-topbuild: REMOVED"), "\(log)")
+        #expect(!FileManager.default.fileExists(atPath: real("wt-topbuild")))
+    }
+
     private static let testMessages = WorktreeCleanupScript.Messages(
         removed: "REMOVED", dirty: "DIRTY", unmerged: "UNMERGED", failed: "FAILED", pruned: "P", done: "DONE",
         removedPushed: "REMOVED_PUSHED", unpushed: "UNPUSHED", fetching: "FETCHING", offline: "OFFLINE")
