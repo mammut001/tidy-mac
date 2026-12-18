@@ -193,14 +193,25 @@ struct CleanupWindow: View {
     // MARK: 内容
 
     @ViewBuilder private var content: some View {
-        if model.grant == nil {
+        switch model.cleanupPageState {
+        case .noGrant:
             ContentUnavailableView(
                 String(localized: "还没有选择目录"),
                 systemImage: "folder.badge.questionmark",
                 description: Text("选择一个目录后，这里会列出可以清理的文件。")
             )
             .frame(maxHeight: .infinity)
-        } else if model.isScanningCleanup && report.candidates.isEmpty {
+        case .grantUnavailable:
+            ContentUnavailableView {
+                Label(String(localized: "目录授权已失效"), systemImage: "exclamationmark.triangle")
+            } description: {
+                Text("无法访问该目录，请重新授权后再整理。")
+            } actions: {
+                Button(String(localized: "重新授权")) { DirectoryPicker.present(for: model) }
+                    .buttonStyle(.borderedProminent)
+            }
+            .frame(maxHeight: .infinity)
+        case .scanning:
             VStack(spacing: 10) {
                 ProgressView()
                 Text("正在检查…")
@@ -208,14 +219,24 @@ struct CleanupWindow: View {
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if report.candidates.isEmpty {
+        case .scanFailed:
+            ContentUnavailableView {
+                Label(String(localized: "没能检查目录"), systemImage: "exclamationmark.triangle")
+            } description: {
+                Text("读取不到这个目录，所以不知道有没有可以清理的文件。请确认目录仍然可以访问，再重新检查。")
+            } actions: {
+                Button(String(localized: "重新检查")) { Task { await rescan() } }
+                    .disabled(model.isScanningCleanup || model.isExecuting)
+            }
+            .frame(maxHeight: .infinity)
+        case .clean:
             ContentUnavailableView(
                 String(localized: "没有需要清理的文件"),
                 systemImage: "checkmark.seal",
                 description: Text("没有发现重复的副本、已装好的安装包、已解压的压缩包或下载残余。")
             )
             .frame(maxHeight: .infinity)
-        } else {
+        case .hasCandidates:
             ScrollViewReader { proxy in
             List {
                 ForEach(report.groups, id: \.group) { entry in
@@ -325,6 +346,12 @@ struct CleanupWindow: View {
 
     private var actionBar: some View {
         HStack(spacing: 10) {
+            if let issue = model.storageIssue {
+                Label(issue, systemImage: "externaldrive.badge.exclamationmark")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .lineLimit(2)
+            }
             Text(selection.isEmpty
                  ? String(localized: "未选择文件")
                  : String(localized: "已选择 \(selection.count) 个 · \(FileInspection.formatBytes(selectedSize))"))
@@ -337,7 +364,7 @@ struct CleanupWindow: View {
             Button(String(localized: "重新检查")) { Task { await rescan() } }
                 .disabled(model.isScanningCleanup || model.isExecuting)
             Button(String(localized: "移到废纸篓…")) {
-                pendingCleanup = try? model.prepareCleanup(ids: selection)
+                prepareCleanup()
             }
                 .buttonStyle(.borderedProminent)
                 .disabled(selection.isEmpty || model.isScanningCleanup || model.isExecuting || model.storageIssue != nil)
@@ -367,6 +394,19 @@ struct CleanupWindow: View {
         await model.scanForCleanup()
         // 检查结果变了的话 onChange 已经处理过（可能刚把「去处理」那一项勾回去），不要再清掉。
         if focusedID == nil { chosen = nil }
+    }
+
+    /// 点「移到废纸篓…」：准备失败时说明原因，不能点了没反应。
+    private func prepareCleanup() {
+        do {
+            notice = nil
+            pendingCleanup = try model.prepareCleanup(ids: selection)
+        } catch {
+            notice = model.storageIssue
+                ?? (model.grant?.status == .active
+                    ? String(localized: "清理列表已经变化，请重新检查后再选择。")
+                    : String(localized: "无法访问该目录，请重新授权后再整理。"))
+        }
     }
 
     private func runCleanup(_ confirmation: AppModel.CleanupConfirmation) {
