@@ -211,7 +211,7 @@ struct SimulatorScanner: Sendable {
         let folders = DevCacheScanner.childDirectories(of: base).filter { Self.isUDID($0.lastPathComponent) }
         let box = SimulatorBox(count: folders.count)
         let scanner = self
-        DispatchQueue.concurrentPerform(iterations: folders.count) { index in
+        BoundedParallel.forEach(count: folders.count, maxConcurrent: DiskWalk.maxParallel) { index in
             guard !isCancelled() else { return }
             let folder = folders[index]
             let total = scanner.sizer(folder)
@@ -230,7 +230,7 @@ struct SimulatorScanner: Sendable {
         let folders = DevCacheScanner.childDirectories(of: base).filter { Self.isUDID($0.lastPathComponent) }
         let box = SimulatorBox(count: folders.count)
         let sizer = sizer
-        DispatchQueue.concurrentPerform(iterations: folders.count) { index in
+        BoundedParallel.forEach(count: folders.count, maxConcurrent: DiskWalk.maxParallel) { index in
             guard !isCancelled() else { return }
             if let device = Self.device(at: folders[index], size: sizer(folders[index])) { box.set(index, device) }
         }

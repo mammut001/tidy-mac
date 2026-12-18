@@ -77,7 +77,7 @@ struct ProjectArtifactScanner: Sendable {
     static let preselectAge: TimeInterval = 14 * 86_400
     static let maxDepth = 3
     /// 量大小时最多同时走几个文件夹（规则 8）。
-    static let sizingWorkers = 3
+    static let sizingWorkers = DiskWalk.maxParallel
     /// Xcode 构建数据在 build、dist 这些文件夹里往下找几层（规则 7）。
     static let derivedDataDepth = 2
 

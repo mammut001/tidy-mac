@@ -109,6 +109,7 @@
 		C531AC8F69BBBF9C754C599E /* AutoSortTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27ED0D6BF7061BA49B998E72 /* AutoSortTests.swift */; };
 		C6F001CF292085AB08E5E277 /* UserIntentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05E37B773E3534DA675EE238 /* UserIntentTests.swift */; };
 		C91EA930C800918963E6DDB0 /* TempCleanup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CCFA35E51B911EDF196E8B1 /* TempCleanup.swift */; };
+		CAEDA4A927E7A1E6849C585C /* DiskWalkBoundTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F1579729C8F55E44AD5B9E0 /* DiskWalkBoundTests.swift */; };
 		CB6ABCDC104A497F71128FED /* LocalizedText.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB1CC677128B4EB9BCCD7A2A /* LocalizedText.swift */; };
 		CC878CC5BFF48A9BA9B93ECD /* HardeningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92D6A610A5C5CF960270D5E2 /* HardeningTests.swift */; };
 		CCC1B62861CC117A02C6233F /* CleanupOverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 700F4DF38CC1CBCD8E1C2DB2 /* CleanupOverviewView.swift */; };
@@ -185,6 +186,7 @@
 		3B9D432299FC97895B0594CA /* CargoTargetSweep.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CargoTargetSweep.swift; sourceTree = "<group>"; };
 		3C05A621C6A084655FEA3931 /* Operations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Operations.swift; sourceTree = "<group>"; };
 		3EE416ECE29C6E8D2FBEF7A8 /* TidyMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TidyMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		3F1579729C8F55E44AD5B9E0 /* DiskWalkBoundTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiskWalkBoundTests.swift; sourceTree = "<group>"; };
 		40C9E6C68C1E767A79BB7B9E /* RuleBasedSuggester.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuleBasedSuggester.swift; sourceTree = "<group>"; };
 		40DEECADEC4FA373C13E4A25 /* ReclassificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReclassificationTests.swift; sourceTree = "<group>"; };
 		442139501ED7430004BF381C /* DirectoryScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectoryScanner.swift; sourceTree = "<group>"; };
@@ -410,6 +412,7 @@
 				9A4156C77A3C6ED45505FDB4 /* DevCacheScannerTests.swift */,
 				142DE9DB1B6756C38EA21843 /* DevCleanupFlowTests.swift */,
 				8D559011AC5492195EA6809D /* DirectoryScannerTests.swift */,
+				3F1579729C8F55E44AD5B9E0 /* DiskWalkBoundTests.swift */,
 				92D6A610A5C5CF960270D5E2 /* HardeningTests.swift */,
 				E0EAD300DB36BC5A4407D461 /* LayeredServicesTests.swift */,
 				7E6A1CAEBFC23FFEFC824DBA /* MaintenanceTests.swift */,
@@ -860,6 +863,7 @@
 				3F2508070639AF4CC0339F77 /* DevCacheScannerTests.swift in Sources */,
 				FC8D6FCAE83472F71E7D60C8 /* DevCleanupFlowTests.swift in Sources */,
 				59DBD7BD8FBE8CC9B2FD13E9 /* DirectoryScannerTests.swift in Sources */,
+				CAEDA4A927E7A1E6849C585C /* DiskWalkBoundTests.swift in Sources */,
 				27E0E869EB3249720B3F7465 /* FolderNamingTests.swift in Sources */,
 				CC878CC5BFF48A9BA9B93ECD /* HardeningTests.swift in Sources */,
 				5CBF7DAEEA9549207B3BEE7C /* InterfaceLanguageTests.swift in Sources */,

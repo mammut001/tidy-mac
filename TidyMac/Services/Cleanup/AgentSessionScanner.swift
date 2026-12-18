@@ -438,7 +438,7 @@ struct AgentSessionScanner: Sendable {
         if total > 0 { onProgress?(AgentSessionScanProgress(checked: 0, total: total)) }
         let sizer = sizer
         let cached = cache?.load() ?? [:]
-        DispatchQueue.concurrentPerform(iterations: total) { index in
+        BoundedParallel.forEach(count: total, maxConcurrent: DiskWalk.maxParallel) { index in
             guard !isCancelled() else { return }
             defer {
                 if let onProgress, !isCancelled() {

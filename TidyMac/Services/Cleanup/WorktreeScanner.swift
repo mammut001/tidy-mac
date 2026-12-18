@@ -113,16 +113,17 @@ struct WorktreeScanner: Sendable {
 
     func scan(home: URL, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [Worktree] {
         let repos = repositories(home: home)
-        var items: [(repo: String, path: String, branch: String?, locked: Bool)] = []
+        var collected: [(repo: String, path: String, branch: String?, locked: Bool)] = []
         var seen: Set<String> = []
         for repo in repos {
             for entry in worktrees(of: repo) where seen.insert(entry.path).inserted {
-                items.append((repo.path, entry.path, entry.branch, entry.locked))
+                collected.append((repo.path, entry.path, entry.branch, entry.locked))
             }
         }
+        let items = collected
         let box = WorktreeBox(count: items.count)
         let sizer = sizer
-        DispatchQueue.concurrentPerform(iterations: items.count) { index in
+        BoundedParallel.forEach(count: items.count, maxConcurrent: DiskWalk.maxParallel) { index in
             guard !isCancelled() else { return }
             let item = items[index]
             let url = URL(fileURLWithPath: item.path, isDirectory: true)

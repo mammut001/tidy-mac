@@ -14,7 +14,7 @@ struct SpaceAnalyzer: Sendable {
 
     var sizer: @Sendable (URL) -> Int64 = DevCacheScanner.allocatedSize
     /// 最多同时量几个文件夹（规则 7）：电脑卡往往就是磁盘读写太多，不能再一下子全开。
-    var maxParallel = 3
+    var maxParallel = DiskWalk.maxParallel
 
     /// 要量的位置：个人文件夹的每个子文件夹（含隐藏的）；`expandedPaths` 里的换成它们的子文件夹。
     /// 符号链接、普通文件不算。返回（要量的、没进去量的），都是相对个人文件夹的路径。
@@ -98,6 +98,12 @@ private final class SpaceItemsBox: @unchecked Sendable {
     private var storage: [SpaceItem] = []
     func append(_ item: SpaceItem) { lock.withLock { storage.append(item) } }
     var items: [SpaceItem] { lock.withLock { storage } }
+}
+
+/// 磁盘遍历的并行上限（全项目唯一一处）。机器可能已经被磁盘 I/O 拖慢，
+/// 不要一次把所有位置都打开；新的扫描器一律走 `BoundedParallel`，不要直接用 `concurrentPerform`。
+enum DiskWalk {
+    static let maxParallel = 3
 }
 
 /// 最多同时跑 `maxConcurrent` 个的并行循环（各自从同一个计数器里取下一项）。
