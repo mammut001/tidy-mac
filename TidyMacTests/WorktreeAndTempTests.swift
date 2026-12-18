@@ -120,6 +120,40 @@ struct WorktreeTests {
         #expect(!branches.contains("merged"))
         #expect(branches.contains("dirty") && branches.contains("ahead"))
     }
+    @Test("真的跑一遍：已跟踪的 build/ 里新增的未跟踪文件是真改动，不能被当成可重新生成的产物强删")
+    func untrackedFileInsideTrackedBuildFolderIsRealChange() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let repo = dir.root.appendingPathComponent("repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        let setup = try shell("""
+        git init -q -b main && mkdir build && echo 'echo hi' > build/keep.sh && echo a > a.txt && git add . && git commit -qm one &&
+        git worktree add -q -b notes ../wt-notes && echo precious > ../wt-notes/build/notes.txt &&
+        git worktree add -q -b nested ../wt-nested && mkdir -p ../wt-nested/build/sub && echo precious > ../wt-nested/build/sub/x.txt &&
+        git worktree add -q -b plainfile ../wt-plainfile && echo precious > ../wt-plainfile/venv &&
+        git worktree add -q -b pure ../wt-pure && mkdir -p ../wt-pure/node_modules/dep ../wt-pure/dist &&
+        echo js > ../wt-pure/node_modules/dep/index.js && echo out > ../wt-pure/dist/app.js
+        """, in: repo)
+        #expect(setup.status == 0, "\(setup.output)")
+        let real = { (name: String) in dir.root.appendingPathComponent(name).resolvingSymlinksInPath().path }
+        let trees = ["notes", "nested", "plainfile", "pure"].map { (name: String) -> Worktree in
+            Worktree(repository: repo.resolvingSymlinksInPath().path, path: real("wt-" + name), branch: name,
+                     isLocked: false, isMissing: false, size: 1, lastModified: .now)
+        }
+        let scriptURL = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make(trees, messages: Self.testMessages).write(to: scriptURL, atomically: true, encoding: .utf8)
+        let result = try shell("bash '\(scriptURL.path)'", in: dir.root)
+        #expect(result.output.contains("wt-notes: DIRTY"), "\(result.output)")
+        #expect(FileManager.default.fileExists(atPath: real("wt-notes") + "/build/notes.txt"))
+        #expect(result.output.contains("wt-nested: DIRTY"), "\(result.output)")
+        #expect(FileManager.default.fileExists(atPath: real("wt-nested") + "/build/sub/x.txt"))
+        // 同名的普通文件不是依赖文件夹，也不是符号链接：算改动。
+        #expect(result.output.contains("wt-plainfile: DIRTY"), "\(result.output)")
+        #expect(FileManager.default.fileExists(atPath: real("wt-plainfile") + "/venv"))
+        // 整个未跟踪的 node_modules/、dist/ 文件夹仍然照旧移除。
+        #expect(result.output.contains("wt-pure: REMOVED"), "\(result.output)")
+        #expect(!FileManager.default.fileExists(atPath: real("wt-pure")))
+    }
+
     private static let testMessages = WorktreeCleanupScript.Messages(
         removed: "REMOVED", dirty: "DIRTY", unmerged: "UNMERGED", failed: "FAILED", pruned: "P", done: "DONE",
         removedPushed: "REMOVED_PUSHED", unpushed: "UNPUSHED", fetching: "FETCHING", offline: "OFFLINE")

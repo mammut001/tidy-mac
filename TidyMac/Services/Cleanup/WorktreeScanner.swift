@@ -181,10 +181,19 @@ enum WorktreeCleanupScript {
                                    ".pytest_cache", ".mypy_cache", ".ruff_cache", ".turbo", ".parcel-cache", ".gradle"]
     // l10n:data-end
 
-    /// 匹配「?? 路径」里任何一层是上面这些名字的行。
+    private static var regenerableAlternatives: String {
+        regenerableNames.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
+    }
+
+    /// 只匹配「整个未跟踪文件夹」：行以 / 结尾，最后一层的名字是上面这些。
+    /// 文件夹里已有被 git 跟踪的文件时，新文件会单独列出（如「?? build/notes.txt」），那是真改动，不匹配。
     static var regenerablePattern: String {
-        let names = regenerableNames.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
-        return "^\\?\\? (.*/)?(\(names))(/|$)"
+        "^\\?\\? (.*/)?(\(regenerableAlternatives))/$"
+    }
+
+    /// 没有 / 结尾的同名条目（如指向共享依赖的 .venv 链接）：脚本里还要确认它真的是符号链接才放过。
+    static var regenerableLinkPattern: String {
+        "^\\?\\? (.*/)?(\(regenerableAlternatives))$"
     }
 
     static func quote(_ text: String) -> String {
@@ -212,11 +221,23 @@ enum WorktreeCleanupScript {
             "  git -C \"$1\" fetch --quiet --prune origin >/dev/null 2>&1 || echo \"– $(basename \"$1\"): $M_OFFLINE\"",
             "}",
             "REGENERABLE=\(quote(regenerablePattern))",
+            "REGENERABLE_LINK=\(quote(regenerableLinkPattern))",
+            // 有没有「真改动」：整个未跟踪的依赖/构建文件夹，或同名符号链接之外的任何一行。
+            "tidy_has_real_change() {",
+            "  local wt=\"$1\" line",
+            "  while IFS= read -r line; do",
+            "    [ -z \"$line\" ] && continue",
+            "    if printf '%s\\n' \"$line\" | grep -qE \"$REGENERABLE\"; then continue; fi",
+            "    if printf '%s\\n' \"$line\" | grep -qE \"$REGENERABLE_LINK\" && [ -L \"$wt/${line#?? }\" ]; then continue; fi",
+            "    return 0",
+            "  done <<< \"$2\"",
+            "  return 1",
+            "}",
             "tidy_clean() {",
             "  local repo=\"$1\" wt=\"$2\" branch=\"$3\"",
             "  local status; status=$(git -C \"$wt\" status --porcelain 2>/dev/null) || { echo \"– $wt: $M_FAILED\"; return; }",
             // 去掉依赖、构建产物之后还有东西：是真的改动，跳过。
-            "  if [ -n \"$(printf '%s\\n' \"$status\" | grep -vE \"$REGENERABLE\" | grep -v '^$')\" ]; then echo \"– $wt: $M_DIRTY\"; return; fi",
+            "  if tidy_has_real_change \"$wt\" \"$status\"; then echo \"– $wt: $M_DIRTY\"; return; fi",
             "  local force=\"\"; if [ -n \"$status\" ]; then force=\"--force\"; fi",
             "  local head; head=$(git -C \"$wt\" rev-parse HEAD 2>/dev/null) || { echo \"– $wt: $M_FAILED\"; return; }",
             "  local merged=no base tree",
