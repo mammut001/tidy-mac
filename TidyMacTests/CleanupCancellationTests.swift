@@ -1,0 +1,271 @@
+import Foundation
+import Testing
+@testable import TidyMac
+
+/// 一个能「卡住」的量大小函数：armed 之后，第一次被调用时置 entered，然后一直转到被取消（最多 10 秒，防测试挂死）。
+/// 取消检查靠的是 sizer 收到的 isCancelled：外层任务的取消没传进来，它就转满 10 秒、`sawCancel` 不会置位。
+final class SpinningSizer: @unchecked Sendable {
+    let armed = StopFlag()
+    let entered = StopFlag()
+    let sawCancel = StopFlag()
+    private let lock = NSLock()
+    private var spinsLeft = 1
+
+    func spinIfArmed(_ isCancelled: @Sendable () -> Bool) -> Bool {
+        guard armed.isSet, lock.withLock({ defer { spinsLeft -= 1 }; return spinsLeft > 0 }) else { return false }
+        entered.set()
+        let deadline = Date().addingTimeInterval(10)
+        while !isCancelled(), Date() < deadline { Thread.sleep(forTimeInterval: 0.001) }
+        if isCancelled() { sawCancel.set() }
+        return true
+    }
+
+    /// 等 sizer 进来（最多 5 秒）。
+    func waitUntilEntered() async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while !entered.isSet, Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(entered.isSet)
+    }
+}
+
+@MainActor
+@Suite("清理扫描：取消真的传到磁盘遍历")
+struct CleanupCancellationTests {
+    private func makeDirs(_ home: URL, _ paths: [String]) throws {
+        for path in paths {
+            let url = home.appendingPathComponent(path, isDirectory: true)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            try Data(count: 3_000).write(to: url.appendingPathComponent("blob.bin"))
+        }
+    }
+
+    @Test("runCancellable：外层任务取消后，里面的 isCancelled 变 true（裸 Task.detached 做不到）")
+    func helperForwardsCancellation() async throws {
+        let entered = StopFlag()
+        let sawCancel = StopFlag()
+        let task = Task {
+            await runCancellable(priority: .utility) { isCancelled in
+                entered.set()
+                let deadline = Date().addingTimeInterval(10)
+                while !isCancelled(), Date() < deadline { Thread.sleep(forTimeInterval: 0.001) }
+                if isCancelled() { sawCancel.set() }
+                return 1
+            }
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while !entered.isSet, Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        task.cancel()
+        _ = await task.value
+        #expect(sawCancel.isSet)
+    }
+
+    @Test("SpaceAnalyzer：取消时正在量的文件夹被打断，截断的大小不当成结果")
+    func analyzerDiscardsInterruptedSize() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        try makeDirs(home.root, ["Alpha", "Beta"])
+        let spin = SpinningSizer()
+        spin.armed.set()
+        var analyzer = SpaceAnalyzer()
+        analyzer.sizer = { url, isCancelled in
+            // Beta 卡住直到被取消，取消后返回一个截断的大小；Alpha 马上量完。
+            if url.lastPathComponent == "Beta", spin.spinIfArmed(isCancelled) { return 999 }
+            return 10
+        }
+        let task = Task { [analyzer] in
+            await runCancellable(priority: .utility) { isCancelled in
+                analyzer.measure(home: home.root, now: .now, isCancelled: isCancelled)
+            }
+        }
+        try await spin.waitUntilEntered()
+        task.cancel()
+        let result = await task.value
+        #expect(spin.sawCancel.isSet)
+        #expect(!result.items.contains { $0.homeRelativePath == "Beta" }, "量到一半的 Beta 不能带着截断的大小出现")
+        #expect(!result.items.contains { $0.size == 999 })
+    }
+
+    @Test("概览：取消空间分布测量后，磁盘遍历停下，界面保留上一次的结果，也不写盘")
+    func overviewKeepsPreviousBreakdownOnCancel() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        try makeDirs(home.root, ["Documents"])
+        let previous = SpaceBreakdown(items: [SpaceItem(homeRelativePath: "Old", size: 77)], unmeasured: [],
+                                      measuredAt: Date(timeIntervalSince1970: 1))
+        let storeFile = SpaceBreakdownStore(url: store.url("space.json"))
+        storeFile.save(previous)
+        let spin = SpinningSizer()
+        var analyzer = SpaceAnalyzer()
+        analyzer.sizer = { _, isCancelled in spin.spinIfArmed(isCancelled) ? 999 : 5 }
+        let access = FakeHomeAccess(home: home.root)
+        let dev = DevCleanupModel(access: access, mutator: FakeTrashMutator(trash: store.root),
+                                  logStore: DevCleanupLog(url: store.url("log.json")),
+                                  runningApps: { [] }, requestAccess: { _ in false }, requestHome: { false })
+        let name = "TidyMacTests.cancel.\(UUID().uuidString)"
+        let overview = CleanupOverviewModel(
+            dev: dev, scanDownloads: {}, analyzer: analyzer, store: storeFile,
+            defaults: UserDefaults(suiteName: name)!, now: { Date(timeIntervalSince1970: 1_800_000_000) },
+            readCapacity: { nil }, isSystemBusy: { false })
+        #expect(overview.breakdown == previous)
+
+        spin.armed.set()
+        overview.measureBreakdown()
+        try await spin.waitUntilEntered()
+        overview.cancelBreakdown()
+        await overview.waitForBreakdown()
+
+        #expect(spin.sawCancel.isSet, "取消要传到正在量的文件夹，而不是等它量完")
+        #expect(!overview.isMeasuring)
+        #expect(overview.breakdown == previous)
+        #expect(storeFile.load() == previous)
+    }
+
+    @Test("开发者空间：再扫一次会停掉上一次还在补算大小的遍历")
+    func secondScanStopsPreviousNoticeSizing() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        try makeDirs(home.root, ["Library/Developer/XCTestDevices/UDID-2"])
+        let spin = SpinningSizer()
+        spin.armed.set()
+        var scanner = DevCacheScanner()
+        scanner.sizer = { url, isCancelled in
+            if url.lastPathComponent == "XCTestDevices", spin.spinIfArmed(isCancelled) { return 999 }
+            return 7
+        }
+        let model = DevCleanupModel(
+            access: FakeDevRootAccess(home: home.root, granted: Set(DevRoot.allCases)),
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("log.json")),
+            runningApps: { [] }, requestAccess: { _ in false }, scanner: scanner)
+
+        await model.scan()                  // 出结果，随后在后台补算「测试设备」的大小，卡在 sizer 里
+        try await spin.waitUntilEntered()
+        #expect(model.isMeasuringNotices)
+        await model.scan()                  // 重新检查：要停掉上一次的遍历
+        #expect(spin.sawCancel.isSet)
+        await model.waitForNoticeSizes()
+        #expect(!model.isMeasuringNotices)
+        #expect(model.report.notices.first { $0.targetID == "simulator.testDevices" }?.size == 7,
+                "上一次被打断的大小(999)不能写进结果")
+    }
+
+    @Test("开发者空间：扫描中途取消，保留上一次的结果")
+    func cancelledScanKeepsPreviousReport() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        try makeDirs(home.root, ["Library/Developer/Xcode/DerivedData/Old-abc"])
+        let spin = SpinningSizer()
+        var scanner = DevCacheScanner()
+        scanner.sizer = { url, isCancelled in
+            if url.lastPathComponent == "Old-abc", spin.spinIfArmed(isCancelled) { return 999 }
+            return 7
+        }
+        let model = DevCleanupModel(
+            access: FakeDevRootAccess(home: home.root, granted: Set(DevRoot.allCases)),
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("log.json")),
+            runningApps: { [] }, requestAccess: { _ in false }, scanner: scanner)
+        await model.scan()
+        let previous = model.report
+        #expect(previous.candidates.count == 1)
+
+        spin.armed.set()
+        let task = Task { await model.scan() }
+        try await spin.waitUntilEntered()
+        task.cancel()
+        await task.value
+
+        #expect(spin.sawCancel.isSet)
+        #expect(!model.isScanning)
+        #expect(model.report == previous)
+    }
+
+    @Test("工作树：扫描中途取消，磁盘遍历停下，保留上一次的结果")
+    func worktreesCancel() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let tree = home.root.appendingPathComponent("Documents/GitHub/app-wt/feature")
+        try makeDirs(home.root, ["Documents/GitHub/app-wt/feature"])
+        let admin = home.url("Documents/GitHub/app/.git/worktrees/feature")
+        try FileManager.default.createDirectory(at: admin, withIntermediateDirectories: true)
+        try (tree.path + "/.git\n").write(to: admin.appendingPathComponent("gitdir"), atomically: true, encoding: .utf8)
+        try "ref: refs/heads/feat/x\n".write(to: admin.appendingPathComponent("HEAD"), atomically: true, encoding: .utf8)
+        let spin = SpinningSizer()
+        var scanner = WorktreeScanner()
+        scanner.sizer = { _, isCancelled in spin.spinIfArmed(isCancelled) ? 999 : 5 }
+        let model = WorktreesModel(access: FakeHomeAccess(home: home.root), scanner: scanner)
+        await model.scan()
+        let previous = model.worktrees
+        #expect(previous.count == 1)
+        let firstScan = model.scannedAt
+
+        spin.armed.set()
+        let task = Task { await model.scan() }
+        try await spin.waitUntilEntered()
+        task.cancel()
+        await task.value
+
+        #expect(spin.sawCancel.isSet)
+        #expect(!model.isScanning)
+        #expect(model.worktrees == previous)
+        #expect(model.scannedAt == firstScan)
+    }
+
+    @Test("模拟器：扫描中途取消，磁盘遍历停下，保留上一次的结果")
+    func simulatorsCancel() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let udid = "00000000-AAAA-BBBB-CCCC-DDDDDDDDDDDD"
+        try makeDirs(home.root, ["Library/Developer/CoreSimulator/Devices/\(udid)/data"])
+        let spin = SpinningSizer()
+        var scanner = SimulatorScanner()
+        scanner.sizer = { _, isCancelled in spin.spinIfArmed(isCancelled) ? 999 : 5 }
+        let name = "TidyMacTests.cancelsim.\(UUID().uuidString)"
+        let model = SimulatorsModel(access: FakeHomeAccess(home: home.root), scanner: scanner,
+                                    defaults: UserDefaults(suiteName: name)!,
+                                    logStore: DevCleanupLog(url: home.url("log.json")),
+                                    isSimulatorAppRunning: { false })
+        await model.scan()
+        let previous = model.devices
+        #expect(previous.count == 1)
+        let firstScan = model.scannedAt
+
+        spin.armed.set()
+        let task = Task { await model.scan() }
+        try await spin.waitUntilEntered()
+        task.cancel()
+        await task.value
+
+        #expect(spin.sawCancel.isSet)
+        #expect(!model.isScanning)
+        #expect(model.devices == previous)
+        #expect(model.scannedAt == firstScan)
+    }
+
+    @Test("构建产物：扫描中途取消，磁盘遍历停下，保留上一次的结果")
+    func artifactsCancel() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = home.root.appendingPathComponent("Documents/GitHub/app")
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/worktrees"), withIntermediateDirectories: true)
+        try "{}".write(to: repo.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
+        try makeDirs(home.root, ["Documents/GitHub/app/node_modules"])
+        let spin = SpinningSizer()
+        var scanner = ProjectArtifactScanner()
+        scanner.sizer = { _, isCancelled in spin.spinIfArmed(isCancelled) ? 999 : 5 }
+        let model = ProjectArtifactsModel(access: FakeHomeAccess(home: home.root), scanner: scanner,
+                                          mutator: FakeTrashMutator(trash: home.root),
+                                          logStore: DevCleanupLog(url: home.url("log.json")))
+        await model.scan()
+        let previous = model.items
+        #expect(previous.count == 1)
+        let firstScan = model.scannedAt
+
+        spin.armed.set()
+        let task = Task { await model.scan() }
+        try await spin.waitUntilEntered()
+        task.cancel()
+        await task.value
+
+        #expect(spin.sawCancel.isSet)
+        #expect(!model.isScanning)
+        #expect(model.items == previous)
+        #expect(model.scannedAt == firstScan)
+    }
+}

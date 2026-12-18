@@ -46,8 +46,13 @@ final class ProjectArtifactsModel {
         isScanning = true
         defer { isScanning = false }
         let scanner = scanner
-        items = await Task.detached(priority: .utility) { scanner.scan(home: home.url, now: Date()) }.value
+        let found = await runCancellable(priority: .utility) { isCancelled in
+            scanner.scan(home: home.url, now: Date(), isCancelled: isCancelled)
+        }
         home.end()
+        // 被取消：结果不完整，保留上一次的。
+        guard !Task.isCancelled else { return }
+        items = found
         scannedAt = Date()
     }
 

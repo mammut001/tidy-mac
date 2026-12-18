@@ -28,8 +28,13 @@ final class WorktreesModel {
         isScanning = true
         defer { isScanning = false }
         let scanner = scanner
-        worktrees = await Task.detached(priority: priority) { scanner.scan(home: home.url) }.value
+        let found = await runCancellable(priority: priority) { isCancelled in
+            scanner.scan(home: home.url, isCancelled: isCancelled)
+        }
         home.end()
+        // 被取消：结果不完整，保留上一次的。
+        guard !Task.isCancelled else { return }
+        worktrees = found
         scannedAt = Date()
     }
 }

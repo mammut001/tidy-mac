@@ -100,11 +100,15 @@ final class DevCleanupModel {
         generation += 1
         let current = generation
         measureTask?.cancel()
+        isMeasuringNotices = false
         // 先出可以清理的项；只给建议、受保护的大目录随后在后台补算大小。
         // 扫描要读几十万个文件的元数据，不能和你手上的工作（编译等）抢磁盘：默认 .utility，定时检查用 .background。
-        report = await Task.detached(priority: priority) {
-            scanner.scan(.init(roots: roots, runningBundleIDs: running, now: Date()), sizeNotices: false)
-        }.value
+        let scanned = await runCancellable(priority: priority) { isCancelled in
+            scanner.scan(.init(roots: roots, runningBundleIDs: running, now: Date()), sizeNotices: false, isCancelled: isCancelled)
+        }
+        // 被取消：扫描器返回的是空的、不完整的结果，保留上一次的。
+        guard !Task.isCancelled else { return }
+        report = scanned
         measureNotices(generation: current, priority: priority)
     }
 
@@ -116,9 +120,9 @@ final class DevCleanupModel {
         let roots = session.roots
         let scanner = scanner
         measureTask = Task { [weak self] in
-            let sizes = await Task.detached(priority: priority) {
-                scanner.measureNotices(notices, home: roots, isCancelled: { Task.isCancelled })
-            }.value
+            let sizes = await runCancellable(priority: priority) { isCancelled in
+                scanner.measureNotices(notices, home: roots, isCancelled: isCancelled)
+            }
             session.end()
             guard let self, self.generation == current, !Task.isCancelled else { return }
             self.report.notices = self.report.notices.map { notice in

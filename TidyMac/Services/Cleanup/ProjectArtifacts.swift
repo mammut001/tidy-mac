@@ -81,7 +81,7 @@ struct ProjectArtifactScanner: Sendable {
     /// Xcode 构建数据在 build、dist 这些文件夹里往下找几层（规则 7）。
     static let derivedDataDepth = 2
 
-    var sizer: @Sendable (URL) -> Int64 = DevCacheScanner.allocatedSize
+    var sizer: FolderSizer = { url, isCancelled in DevCacheScanner.allocatedSize(url, isCancelled: isCancelled) }
     var repositories: @Sendable (URL) -> [URL] = { WorktreeScanner().repositories(home: $0) }
     /// 拿住一个 Rust target 里 cargo 的全部锁；正在编译时返回 nil（规则 6）。测试里可以换掉。
     var cargoLocks: @Sendable (URL) -> CargoLockHold? = CargoBuildLock.acquire
@@ -212,7 +212,7 @@ struct ProjectArtifactScanner: Sendable {
     /// 量一项：Rust 的 target 走一遍同时算出精简能腾出多少，别的用 `sizer`。
     func measure(_ url: URL, kind: ProjectArtifact.Kind, now: Date,
                  isCancelled: @escaping @Sendable () -> Bool = { false }) -> CargoTargetMeasure {
-        guard kind == .rustTarget else { return CargoTargetMeasure(size: sizer(url), trimmable: 0) }
+        guard kind == .rustTarget else { return CargoTargetMeasure(size: sizer(url, isCancelled), trimmable: 0) }
         return CargoTargetSweep.measure(url, now: now, isCancelled: isCancelled)
     }
 
@@ -230,6 +230,7 @@ struct ProjectArtifactScanner: Sendable {
                 let item = items[index]
                 let building = item.kind == .rustTarget && isBuilding(item.url)
                 let measured = measure(item.url, kind: item.kind, now: now, isCancelled: isCancelled)
+                guard !isCancelled() else { break }   // 量到一半被取消：大小是截断的，不记
                 guard measured.size > 0 else { continue }
                 let built = Self.lastBuilt(item.url)
                 let age = now.timeIntervalSince(built)

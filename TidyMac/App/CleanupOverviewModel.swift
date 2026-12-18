@@ -128,6 +128,8 @@ final class CleanupOverviewModel {
         await tempFiles?.scan(priority: priority)
         await simulators?.scan()
         await artifacts?.scan()
+        // 检查中途被取消：各页保留上一次的结果，这次不算「检查过」。
+        guard !Task.isCancelled else { return }
         lastCheckedAt = now()
         hasCheckedThisLaunch = true
         defaults.set(lastCheckedAt, forKey: Self.lastCheckKey)
@@ -195,9 +197,9 @@ final class CleanupOverviewModel {
             Task { @MainActor in self?.receive(item, generation: current) }
         }
         measureTask = Task { [weak self] in
-            let result = await Task.detached(priority: priority) {
-                analyzer.measure(home: home.url, now: stamp, isCancelled: { Task.isCancelled }, progress: sink)
-            }.value
+            let result = await runCancellable(priority: priority) { isCancelled in
+                analyzer.measure(home: home.url, now: stamp, isCancelled: isCancelled, progress: sink)
+            }
             home.end()
             guard let self, self.generation == current else { return }
             if Task.isCancelled {
@@ -208,6 +210,11 @@ final class CleanupOverviewModel {
             }
             self.isMeasuring = false
         }
+    }
+
+    /// 取消正在进行的空间分布测量：磁盘遍历真的会停，界面恢复成上一次的结果。
+    func cancelBreakdown() {
+        measureTask?.cancel()
     }
 
     private func receive(_ item: SpaceItem, generation current: Int) {

@@ -12,7 +12,7 @@ struct DevCacheScanner: Sendable {
     }
 
     /// 计算文件夹占用（可注入，测试用确定的值）。
-    var sizer: @Sendable (URL) -> Int64 = DevCacheScanner.allocatedSize
+    var sizer: FolderSizer = { url, isCancelled in DevCacheScanner.allocatedSize(url, isCancelled: isCancelled) }
 
     /// 扫描。`sizeNotices` 为 false 时，只给建议／受保护的位置先不算大小（交给 `measureNotices`）。
     /// 可清理项的大小并行计算。
@@ -32,9 +32,9 @@ struct DevCacheScanner: Sendable {
             if isCancelled() { return }
             let item = work[index]
             if case .cleanable = item.target.handling {
-                sizes.set(index, sizer(item.url))
+                sizes.set(index, sizer(item.url, isCancelled))
             } else if sizeNotices, item.target.measuresSize {
-                sizes.set(index, sizer(item.url))
+                sizes.set(index, sizer(item.url, isCancelled))
             }
         }
         // 设备支持文件：每个设备型号最新的那个不算建议项（规则 9）。
@@ -103,9 +103,12 @@ struct DevCacheScanner: Sendable {
         let sizer = sizer
         DispatchQueue.concurrentPerform(iterations: urls.count) { index in
             guard !isCancelled(), let url = urls[index].1 else { return }
-            sizes.set(index, sizer(url))
+            let size = sizer(url, isCancelled)
+            // 量到一半被取消的大小是截断的，不记。
+            if !isCancelled() { sizes.set(index, size) }
         }
         var result: [String: Int64] = [:]
+        if isCancelled() { return result }
         for (index, entry) in urls.enumerated() {
             if let size = sizes.get(index) { result[entry.0] = size }
         }

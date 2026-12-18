@@ -77,10 +77,12 @@ final class SimulatorsModel {
         isScanning = true
         defer { isScanning = false }
         let scanner = scanner
-        let result = await Task.detached(priority: .utility) {
-            (scanner.scan(home: home.url), scanner.testClones(home: home.url))
-        }.value
+        let result = await runCancellable(priority: .utility) { isCancelled in
+            (scanner.scan(home: home.url, isCancelled: isCancelled), scanner.testClones(home: home.url, isCancelled: isCancelled))
+        }
         home.end()
+        // 被取消：结果不完整，保留上一次的。
+        guard !Task.isCancelled else { return }
         devices = result.0
         testClones = result.1
         scannedAt = Date()
