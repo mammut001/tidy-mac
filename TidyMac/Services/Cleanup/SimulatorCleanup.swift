@@ -17,11 +17,17 @@ import Foundation
 // 4. 测试副本（~/Library/Developer/XCTestDevices）是 Xcode 跑测试时自动复制的，下次跑测试会重新创建：
 //    用 `xcrun simctl --set testing delete all` 一次删掉；有副本不是关着的（测试正在跑）就不删。
 // 5. UDID 只接受标准格式，脚本里不会出现任何别的字符串。
-// 6. 每台设备的大小分三块：缓存和日志（data/Library/Caches、data/var/db/diagnostics）、
-//    App 数据（data/Containers）、系统资源（其余，例如墙纸缓存、MobileAsset）。
+// 6. 每台设备的大小分五块：缓存和日志（data/Library/Caches、data/var/db/diagnostics）、
+//    App 数据（data/Containers）、壁纸数据（data/Library/Application Support/PRBPosterExtensionDataStore）、
+//    照片和媒体（data/Media）、系统资源（其余，例如 MobileAsset）。
 // 7. 「清掉缓存和日志」由 Tidy Mac 自己（个人文件夹授权）直接删除那两个文件夹里的东西，App 和数据保留；
 //    只清关着的设备（device.plist 的 state 是 1），并且「模拟器」App（com.apple.iphonesimulator）没在运行；
 //    删之前逐台再核对这两条；不跟随符号链接；每个文件夹记一条清理记录（直接删除，不能恢复）。
+// 7b. 「重置壁纸数据」是另一个单独的、按设备的操作，永远不是建议项、不进「清掉缓存和日志」：
+//    只清空 PRBPosterExtensionDataStore 里的东西（文件夹本身留着），守卫和规则 7 完全一样（关着、
+//    「模拟器」App 没在运行、逐台再核对、不跟随符号链接、每个文件夹记一条直接删除的记录）。
+//    墙纸会恢复成默认，下次开机重新生成；App 数据和照片不动。data/Media（用户放进去的测试照片）Tidy Mac 从不自动清，
+//    只显示大小；要清空用「抹掉内容」。
 // 8. 「抹掉内容」交给「终端」里的 `xcrun simctl erase <UDID>`：设备和 UDID 保留，装的 App 和数据清空；
 //    脚本运行前再核对设备是关着的（simctl 显示 Shutdown）。永远不是建议项。
 // 9. 模拟器系统版本装在 /Library/Developer/CoreSimulator，沙盒读不到也跑不了 simctl：
@@ -30,14 +36,18 @@ import Foundation
 //    Tidy Mac 不下载任何东西；删掉的版本要测得在 Xcode 里重新下载。
 // 10. 扫描在 .utility 优先级跑，不跟编译抢磁盘。
 
-/// 一台设备占的地方分成三块（规则 6）。
+/// 一台设备占的地方分成五块（规则 6）。
 struct SimulatorSizeBreakdown: Sendable, Equatable {
     /// data/Library/Caches + data/var/db/diagnostics：可以清掉，模拟器下次启动会重建。
     var cachesAndLogs: Int64
     /// data/Containers：装的 App 和它们的数据。
     var appData: Int64
-    /// 其余：墙纸缓存（PRBPosterExtensionDataStore）、MobileAsset 等系统资源。
+    /// 其余：MobileAsset 等系统资源。
     var system: Int64
+    /// data/Library/Application Support/PRBPosterExtensionDataStore：渲染过的墙纸纹理，可以用「重置壁纸数据」清掉（规则 7b）。
+    var posterData: Int64 = 0
+    /// data/Media：测试时放进模拟器的照片和媒体，Tidy Mac 不自动清（规则 7b）。
+    var media: Int64 = 0
 
     static let empty = SimulatorSizeBreakdown(cachesAndLogs: 0, appData: 0, system: 0)
 }
@@ -146,6 +156,10 @@ struct SimulatorScanner: Sendable {
     static let cachePaths = ["data/Library/Caches", "data/var/db/diagnostics"]
     /// 设备里装的 App 和数据。
     static let appDataPath = "data/Containers"
+    /// 墙纸渲染缓存（规则 7b）。
+    static let posterDataPath = "data/Library/Application Support/PRBPosterExtensionDataStore"
+    /// 测试照片和媒体（规则 7b）：只量大小，从不自动清。
+    static let mediaPath = "data/Media"
     // l10n:data-end
 
     static func isUDID(_ text: String) -> Bool {
@@ -198,11 +212,15 @@ struct SimulatorScanner: Sendable {
         return sizer(url)
     }
 
-    /// 三块大小（规则 6）。
+    /// 五块大小（规则 6）。
     func breakdown(of folder: URL, total: Int64) -> SimulatorSizeBreakdown {
         let caches = Self.cachePaths.reduce(Int64(0)) { $0 + size(of: $1, in: folder) }
         let apps = size(of: Self.appDataPath, in: folder)
-        return SimulatorSizeBreakdown(cachesAndLogs: caches, appData: apps, system: max(0, total - caches - apps))
+        let poster = size(of: Self.posterDataPath, in: folder)
+        let media = size(of: Self.mediaPath, in: folder)
+        return SimulatorSizeBreakdown(cachesAndLogs: caches, appData: apps,
+                                      system: max(0, total - caches - apps - poster - media),
+                                      posterData: poster, media: media)
     }
 
     func scan(home: URL, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [SimulatorDevice] {
@@ -301,6 +319,32 @@ enum SimulatorCacheCleaner {
         now: Date = Date(),
         sizer: @Sendable (URL) -> Int64 = DevCacheScanner.allocatedSize
     ) -> Result {
+        clear(udids, paths: SimulatorScanner.cachePaths, home: home, isSimulatorAppRunning: isSimulatorAppRunning,
+              mutator: mutator, now: now, sizer: sizer)
+    }
+
+    /// 重置壁纸数据（规则 7b）：守卫和 `clear` 完全一样，只清空 PRBPosterExtensionDataStore 里的东西。
+    static func resetPosterData(
+        _ udids: [String],
+        home: URL,
+        isSimulatorAppRunning: @Sendable () -> Bool,
+        mutator: any FileSystemMutating,
+        now: Date = Date(),
+        sizer: @Sendable (URL) -> Int64 = DevCacheScanner.allocatedSize
+    ) -> Result {
+        clear(udids, paths: [SimulatorScanner.posterDataPath], home: home, isSimulatorAppRunning: isSimulatorAppRunning,
+              mutator: mutator, now: now, sizer: sizer)
+    }
+
+    private static func clear(
+        _ udids: [String],
+        paths: [String],
+        home: URL,
+        isSimulatorAppRunning: @Sendable () -> Bool,
+        mutator: any FileSystemMutating,
+        now: Date = Date(),
+        sizer: @Sendable (URL) -> Int64 = DevCacheScanner.allocatedSize
+    ) -> Result {
         var result = Result()
         let base = home.appendingPathComponent(SimulatorScanner.devicesPath, isDirectory: true)
         for udid in udids {
@@ -314,7 +358,7 @@ enum SimulatorCacheCleaner {
             guard !device.isBooted else { result.skipped.append((udid, .booted)); continue }
             guard !isSimulatorAppRunning() else { result.skipped.append((udid, .simulatorAppRunning)); continue }
             var cleaned = false
-            for relative in SimulatorScanner.cachePaths {
+            for relative in paths {
                 let directory = folder.appendingPathComponent(relative, isDirectory: true)
                 // 每一级都必须是真的文件夹：路径上有符号链接就不碰。
                 guard DevCacheScanner.isRealDirectoryPath(directory, under: home) else { continue }

@@ -9308,6 +9308,46 @@
         }
       }
     },
+    "会清空这台设备里渲染过的壁纸数据（PRBPosterExtensionDataStore）：模拟器的锁屏和主屏壁纸恢复成默认，下次开机时重新生成。直接删除，不经过废纸篓，不能撤销；App、App 数据和照片都不动。删之前再核对：设备开着、或者「模拟器」App 正在运行，就先不删。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empties the rendered wallpaper data on this device (PRBPosterExtensionDataStore): the simulator's Lock Screen and Home Screen wallpapers return to the default and are regenerated the next time it boots. Deleted permanently, not via the Trash, and can't be undone; apps, app data and photos are left untouched. The device is checked again before deleting: if it is running, or the Simulator app is running, nothing is deleted for now."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vide les données de fond d'écran générées sur cet appareil (PRBPosterExtensionDataStore) : les fonds d'écran de l'écran verrouillé et de l'écran d'accueil du simulateur reviennent à celui par défaut et sont régénérés au prochain démarrage. Suppression définitive, sans passer par la Corbeille, irréversible ; les apps, leurs données et les photos ne sont pas touchées. L'appareil est revérifié avant la suppression : s'il est allumé ou si l'app Simulator est ouverte, rien n'est supprimé pour l'instant."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस डिवाइस में बना वॉलपेपर डेटा (PRBPosterExtensionDataStore) खाली कर दिया जाएगा: सिम्युलेटर का लॉक स्क्रीन और होम स्क्रीन वॉलपेपर डिफ़ॉल्ट पर लौट आएगा और अगली बार बूट होने पर फिर बन जाएगा। यह सीधे हटाया जाता है, ट्रैश से होकर नहीं, और पूर्ववत नहीं किया जा सकता; ऐप, ऐप डेटा और फ़ोटो को छुआ नहीं जाता। हटाने से पहले डिवाइस फिर जाँचा जाता है: अगर वह चालू है या Simulator ऐप चल रहा है, तो अभी कुछ नहीं हटाया जाएगा।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このデバイスで生成済みの壁紙データ（PRBPosterExtensionDataStore）を空にします。シミュレータのロック画面とホーム画面の壁紙は初期状態に戻り、次回の起動時に再生成されます。ゴミ箱を経由せずに直接削除するため、取り消すことはできません。App、App のデータ、写真には手を付けません。削除前にもう一度確認し、デバイスが起動中の場合や「Simulator」App が動作中の場合は削除しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기기에서 생성된 배경화면 데이터(PRBPosterExtensionDataStore)를 비웁니다. 시뮬레이터의 잠금 화면과 홈 화면 배경화면은 기본값으로 돌아가며 다음에 부팅할 때 다시 생성됩니다. 휴지통을 거치지 않고 바로 삭제하므로 실행 취소할 수 없습니다. 앱, 앱 데이터, 사진은 그대로 유지됩니다. 삭제 전에 한 번 더 확인하며, 기기가 켜져 있거나 ‘Simulator’ 앱이 실행 중이면 삭제하지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会清空这台设备里渲染过的壁纸数据（PRBPosterExtensionDataStore）：模拟器的锁屏和主屏壁纸恢复成默认，下次开机时重新生成。直接删除，不经过废纸篓，不能撤销；App、App 数据和照片都不动。删之前再核对：设备开着、或者「模拟器」App 正在运行，就先不删。"
+          }
+        }
+      }
+    },
     "会话记录里有用量数据。请在 Kanjo 里清理：它会先记下用量，再移到废纸篓。": {
       "localizations": {
         "en": {
@@ -15663,6 +15703,46 @@
         }
       }
     },
+    "壁纸数据 %@ · 照片和媒体 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wallpaper data %@ · Photos and media %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Données de fond d'écran %@ · Photos et médias %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "वॉलपेपर डेटा %@ · फ़ोटो और मीडिया %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "壁紙データ %@ · 写真とメディア %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "배경화면 데이터 %@ · 사진 및 미디어 %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "壁纸数据 %@ · 照片和媒体 %@"
+          }
+        }
+      }
+    },
     "复制": {
       "localizations": {
         "en": {
@@ -19657,6 +19737,88 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "已选择 %lld 项（共 %@）"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "已重置 %lld 台模拟器的壁纸数据，腾出了 %@。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Reset wallpaper data on %lld simulator, freeing %@."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Reset wallpaper data on %lld simulators, freeing %@."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Données de fond d'écran de %lld simulateur réinitialisées ; %@ libérés."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Données de fond d'écran de %lld simulateurs réinitialisées ; %@ libérés."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सिम्युलेटर का वॉलपेपर डेटा रीसेट किया, %@ खाली हुआ।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सिम्युलेटर का वॉलपेपर डेटा रीसेट किया, %@ खाली हुआ।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 台のシミュレータの壁紙データをリセットし、%@ を空けました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시뮬레이터 %lld대의 배경화면 데이터를 초기화해 %@를 확보했습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已重置 %lld 台模拟器的壁纸数据，腾出了 %@。"
                 }
               }
             }
@@ -27381,42 +27543,42 @@
         }
       }
     },
-    "最近清掉的模拟器缓存和日志（直接删除，不能恢复；模拟器下次启动时会重建）": {
+    "最近清掉的模拟器缓存、日志和壁纸数据（直接删除，不能恢复；模拟器下次启动时会重建）": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recently cleared simulator caches and logs (deleted permanently, can't be recovered; simulators rebuild them the next time they start)"
+            "value": "Recently cleared simulator caches, logs and wallpaper data (deleted permanently, can't be recovered; simulators rebuild them the next time they start)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Caches et journaux de simulateurs récemment vidés (supprimés définitivement, irrécupérables ; recréés au prochain démarrage du simulateur)"
+            "value": "Caches, journaux et données de fond d'écran de simulateurs récemment vidés (supprimés définitivement, irrécupérables ; recréés au prochain démarrage du simulateur)"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "हाल में साफ़ किए गए सिम्युलेटर कैश और लॉग (सीधे हटाए गए, वापस नहीं आ सकते; सिम्युलेटर अगली बार शुरू होने पर इन्हें फिर बना लेता है)"
+            "value": "हाल में साफ़ किए गए सिम्युलेटर कैश, लॉग और वॉलपेपर डेटा (सीधे हटाए गए, वापस नहीं आ सकते; सिम्युलेटर अगली बार शुरू होने पर इन्हें फिर बना लेता है)"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近消去したシミュレータのキャッシュとログ（直接削除したため復元できません。シミュレータの次回起動時に再作成されます）"
+            "value": "最近消去したシミュレータのキャッシュ、ログ、壁紙データ（直接削除したため復元できません。シミュレータの次回起動時に再作成されます）"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "최근 정리한 시뮬레이터 캐시와 로그(바로 삭제했으므로 복구할 수 없습니다. 시뮬레이터를 다음에 시작할 때 다시 만들어집니다)"
+            "value": "최근 정리한 시뮬레이터 캐시, 로그, 배경화면 데이터(바로 삭제했으므로 복구할 수 없습니다. 시뮬레이터를 다음에 시작할 때 다시 만들어집니다)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近清掉的模拟器缓存和日志（直接删除，不能恢复；模拟器下次启动时会重建）"
+            "value": "最近清掉的模拟器缓存、日志和壁纸数据（直接删除，不能恢复；模拟器下次启动时会重建）"
           }
         }
       }
@@ -27952,6 +28114,88 @@
         }
       }
     },
+    "有 %lld 台没重置：设备开着，或者已经不在了。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld device wasn't reset: it's running or no longer exists."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld devices weren't reset: they're running or no longer exist."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld appareil non réinitialisé : il est allumé ou n'existe plus."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld appareils non réinitialisés : ils sont allumés ou n'existent plus."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld डिवाइस रीसेट नहीं हुआ: वह चालू है या अब मौजूद नहीं है।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld डिवाइस रीसेट नहीं हुए: वे चालू हैं या अब मौजूद नहीं हैं।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 台はリセットしませんでした：デバイスが起動中か、すでに存在しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld대는 초기화하지 않았습니다: 기기가 켜져 있거나 더 이상 존재하지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "有 %lld 台没重置：设备开着，或者已经不在了。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "有 %lld 项上次未完成的操作需要核对，请查看记录。": {
       "localizations": {
         "en": {
@@ -28070,6 +28314,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "有设备没清：「模拟器」App 正在运行。退出它之后再试。"
+          }
+        }
+      }
+    },
+    "有设备没重置：「模拟器」App 正在运行。退出它之后再试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some devices weren't reset: the Simulator app is running. Quit it and try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Des appareils n'ont pas été réinitialisés : l'app Simulator est ouverte. Quittez-la, puis réessayez."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कुछ डिवाइस रीसेट नहीं हुए: Simulator ऐप चल रहा है। उसे बंद करके फिर कोशिश करें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リセットしていないデバイスがあります：「Simulator」App が動作中です。終了してからもう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "초기화하지 않은 기기가 있습니다: ‘Simulator’ 앱이 실행 중입니다. 앱을 종료한 뒤 다시 시도하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有设备没重置：「模拟器」App 正在运行。退出它之后再试。"
           }
         }
       }
@@ -34088,6 +34372,46 @@
         }
       }
     },
+    "照片和媒体是测试时放进模拟器的数据，Tidy Mac 不会自动清；要清空请用「抹掉内容」（会同时清掉 App 和数据）。壁纸数据可以在这台设备的菜单里单独重置。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos and media are data you put into the simulator for testing; Tidy Mac never clears them automatically. To empty them, use \"Erase Contents\" (which also removes apps and their data). Wallpaper data can be reset on its own from this device's menu."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les photos et médias sont des données que vous avez ajoutées au simulateur pour vos tests ; Tidy Mac ne les supprime jamais automatiquement. Pour les vider, utilisez « Effacer le contenu » (cela supprime aussi les apps et leurs données). Les données de fond d'écran peuvent être réinitialisées seules depuis le menu de cet appareil."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ोटो और मीडिया वह डेटा है जो आपने टेस्ट के लिए सिम्युलेटर में डाला है; Tidy Mac इसे अपने आप कभी साफ़ नहीं करता। इसे खाली करने के लिए \"सामग्री मिटाएँ\" का उपयोग करें (इससे ऐप और उनका डेटा भी हट जाता है)। वॉलपेपर डेटा को इस डिवाइस के मेन्यू से अलग से रीसेट किया जा सकता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写真とメディアはテストのためにシミュレータへ入れたデータで、Tidy Mac が自動で消去することはありません。空にするには「内容を消去」を使ってください（App とそのデータも消えます）。壁紙データは、このデバイスのメニューから単独でリセットできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사진 및 미디어는 테스트를 위해 시뮬레이터에 넣어 둔 데이터이며, Tidy Mac은 자동으로 정리하지 않습니다. 비우려면 ‘콘텐츠 지우기’를 사용하세요(앱과 데이터도 함께 지워집니다). 배경화면 데이터는 이 기기의 메뉴에서 따로 초기화할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "照片和媒体是测试时放进模拟器的数据，Tidy Mac 不会自动清；要清空请用「抹掉内容」（会同时清掉 App 和数据）。壁纸数据可以在这台设备的菜单里单独重置。"
+          }
+        }
+      }
+    },
     "版本": {
       "localizations": {
         "en": {
@@ -35048,6 +35372,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "直接删除"
+          }
+        }
+      }
+    },
+    "直接删除壁纸数据": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Wallpaper Data Permanently"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer définitivement les données de fond d'écran"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "वॉलपेपर डेटा सीधे हटाएँ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "壁紙データを直接削除"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "배경화면 데이터 바로 삭제"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接删除壁纸数据"
           }
         }
       }
@@ -42684,6 +43048,128 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新检查"
+          }
+        }
+      }
+    },
+    "重置 %lld 台模拟器的壁纸数据，腾出约 %@？": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Reset wallpaper data on %lld simulator, freeing about %@?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Reset wallpaper data on %lld simulators, freeing about %@?"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Réinitialiser les données de fond d'écran de %lld simulateur et libérer environ %@ ?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Réinitialiser les données de fond d'écran de %lld simulateurs et libérer environ %@ ?"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सिम्युलेटर का वॉलपेपर डेटा रीसेट करके लगभग %@ खाली करें?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सिम्युलेटर का वॉलपेपर डेटा रीसेट करके लगभग %@ खाली करें?"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 台のシミュレータの壁紙データをリセットして、約 %@ を空けますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시뮬레이터 %lld대의 배경화면 데이터를 초기화해 약 %@를 확보할까요?"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "重置 %lld 台模拟器的壁纸数据，腾出约 %@？"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "重置壁纸数据…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset Wallpaper Data…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réinitialiser les données de fond d'écran…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "वॉलपेपर डेटा रीसेट करें…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "壁紙データをリセット…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "배경화면 데이터 초기화…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置壁纸数据…"
           }
         }
       }

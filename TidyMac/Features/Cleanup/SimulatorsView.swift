@@ -17,6 +17,7 @@ struct SimulatorsView: View {
     enum PendingAction: Equatable {
         case delete(ids: [String], clones: Bool, size: Int64)
         case clearCaches(ids: [String], size: Int64)
+        case resetPoster(ids: [String], size: Int64)
         case erase(ids: [String])
         case runtimes
     }
@@ -64,6 +65,7 @@ struct SimulatorsView: View {
                         Label(note, systemImage: "terminal").font(.callout).foregroundStyle(.tint)
                     }
                     if let result = model?.lastCacheResult { cacheResultLabel(result) }
+                    if let result = model?.lastPosterResult { posterResultLabel(result) }
                     if clones.count > 0 { clonesSection }
                     Section {
                         Text("建议项只有残留和重复的设备（同型号同系统里最近用过的那台不算），多久没用只作参考。标了「保留」的不会被建议、也不能勾选。")
@@ -73,7 +75,7 @@ struct SimulatorsView: View {
                     runtimesSection
                     if let log = model?.log, !log.isEmpty {
                         Section {
-                            Text("最近清掉的模拟器缓存和日志（直接删除，不能恢复；模拟器下次启动时会重建）")
+                            Text("最近清掉的模拟器缓存、日志和壁纸数据（直接删除，不能恢复；模拟器下次启动时会重建）")
                                 .listNoteTitle()
                             ForEach(log.prefix(5)) { entry in
                                 CleanupLogRow(entry: entry)
@@ -197,6 +199,22 @@ struct SimulatorsView: View {
         .font(.callout)
     }
 
+    private func posterResultLabel(_ result: (devices: Int, freed: Int64, skipped: Int, simulatorAppRunning: Bool)) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label(String(localized: "已重置 \(result.devices) 台模拟器的壁纸数据，腾出了 \(FileInspection.formatBytes(result.freed))。"),
+                  systemImage: "checkmark.circle")
+                .foregroundStyle(.tint)
+            if result.simulatorAppRunning {
+                Text("有设备没重置：「模拟器」App 正在运行。退出它之后再试。")
+                    .foregroundStyle(.orange)
+            } else if result.skipped > 0 {
+                Text("有 \(result.skipped) 台没重置：设备开着，或者已经不在了。")
+                    .foregroundStyle(.orange)
+            }
+        }
+        .font(.callout)
+    }
+
     private var clonesSection: some View {
         Section {
             HStack(alignment: .top, spacing: 10) {
@@ -289,6 +307,13 @@ struct SimulatorsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                    if device.breakdown.posterData > 0 || device.breakdown.media > 0 {
+                        Text(Self.extraBreakdownText(device.breakdown))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .help(String(localized: "照片和媒体是测试时放进模拟器的数据，Tidy Mac 不会自动清；要清空请用「抹掉内容」（会同时清掉 App 和数据）。壁纸数据可以在这台设备的菜单里单独重置。"))
+                    }
                 }
             }
             Spacer(minLength: 8)
@@ -313,6 +338,10 @@ struct SimulatorsView: View {
             .disabled(device.isBooted || busy || device.breakdown.cachesAndLogs == 0)
             Button(String(localized: "抹掉内容…")) { pending = .erase(ids: [device.id]) }
                 .disabled(device.isBooted || busy)
+            Button(String(localized: "重置壁纸数据…")) {
+                pending = .resetPoster(ids: [device.id], size: device.breakdown.posterData)
+            }
+            .disabled(device.isBooted || busy || device.breakdown.posterData == 0)
             Divider()
             Button(isKept ? String(localized: "取消保留") : String(localized: "保留这台设备")) {
                 model?.setKept(device.id, !isKept)
@@ -351,6 +380,11 @@ struct SimulatorsView: View {
         String(localized: "缓存和日志 \(FileInspection.formatBytes(breakdown.cachesAndLogs)) · App 数据 \(FileInspection.formatBytes(breakdown.appData)) · 系统资源 \(FileInspection.formatBytes(breakdown.system))")
     }
 
+    /// 壁纸数据和照片和媒体单独一行（规则 6、7b）。
+    static func extraBreakdownText(_ breakdown: SimulatorSizeBreakdown) -> String {
+        String(localized: "壁纸数据 \(FileInspection.formatBytes(breakdown.posterData)) · 照片和媒体 \(FileInspection.formatBytes(breakdown.media))")
+    }
+
     static func title(_ action: PendingAction) -> String {
         switch action {
         case let .delete(ids, clones, size):
@@ -358,6 +392,8 @@ struct SimulatorsView: View {
             return String(localized: "在「终端」里删除 \(count) 项，腾出 \(FileInspection.formatBytes(size))？")
         case let .clearCaches(ids, size):
             return String(localized: "清掉 \(ids.count) 台模拟器的缓存和日志，腾出约 \(FileInspection.formatBytes(size))？")
+        case let .resetPoster(ids, size):
+            return String(localized: "重置 \(ids.count) 台模拟器的壁纸数据，腾出约 \(FileInspection.formatBytes(size))？")
         case let .erase(ids):
             return String(localized: "在「终端」里抹掉 \(ids.count) 台模拟器的内容？")
         case .runtimes:
@@ -371,6 +407,8 @@ struct SimulatorsView: View {
             return String(localized: "模拟器连同里面装的 App 和数据会被直接删除，不经过废纸篓，不能撤销。删除前会再核对一遍：开着的模拟器、正在跑的测试都会跳过。需要时可以在 Xcode 里重新添加同款设备。")
         case .clearCaches:
             return String(localized: "只删每台设备里 Library/Caches 和 var/db/diagnostics 里的东西，设备、装的 App 和数据都保留。直接删除，不经过废纸篓，不能撤销；模拟器下次启动时会自动重建。删之前逐台再核对：设备开着、或者「模拟器」App 正在运行，就先不删。")
+        case .resetPoster:
+            return String(localized: "会清空这台设备里渲染过的壁纸数据（PRBPosterExtensionDataStore）：模拟器的锁屏和主屏壁纸恢复成默认，下次开机时重新生成。直接删除，不经过废纸篓，不能撤销；App、App 数据和照片都不动。删之前再核对：设备开着、或者「模拟器」App 正在运行，就先不删。")
         case .erase:
             return String(localized: "会在「终端」里运行 xcrun simctl erase：设备里装的 App、数据、钥匙串和设置全部清空，恢复成刚创建时的样子，不能撤销。设备本身和它的 UDID 保留，Xcode 里还能看到。运行前会再核对，开着的设备会跳过。")
         case .runtimes:
@@ -390,6 +428,11 @@ struct SimulatorsView: View {
             Button(String(localized: "直接删除缓存和日志"), role: .destructive) {
                 let udids = Set(ids)
                 Task { await model?.clearCaches(udids: udids) }
+            }
+        case let .resetPoster(ids, _):
+            Button(String(localized: "直接删除壁纸数据"), role: .destructive) {
+                let udids = Set(ids)
+                Task { await model?.resetPosterData(udids: udids) }
             }
         case let .erase(ids):
             Button(String(localized: "在终端中抹掉"), role: .destructive) {
