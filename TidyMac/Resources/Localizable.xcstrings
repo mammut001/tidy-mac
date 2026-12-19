@@ -11,6 +11,46 @@
         }
       }
     },
+    "  分支 {branch} 删除前停在 {sha}；要找回：git branch {branch} {sha}": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "  Branch {branch} was at {sha} before deletion; to restore: git branch {branch} {sha}"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "  La branche {branch} était sur {sha} avant la suppression ; pour la restaurer : git branch {branch} {sha}"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "  ब्रांच {branch} हटाने से पहले {sha} पर थी; वापस लाने के लिए: git branch {branch} {sha}"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "  ブランチ {branch} は削除前 {sha} を指していました。復元するには: git branch {branch} {sha}"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "  브랜치 {branch}는 삭제 전 {sha}를 가리키고 있었습니다. 복원하려면: git branch {branch} {sha}"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "  分支 {branch} 删除前停在 {sha}；要找回：git branch {branch} {sha}"
+          }
+        }
+      }
+    },
     "%@ %lld": {
       "comment": "category name and file count, e.g. Documents 12",
       "localizations": {
@@ -12315,6 +12355,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "刚发现，仍在缓冲期内"
+          }
+        }
+      }
+    },
+    "删掉的分支停在哪个提交，会显示在终端里，并记在你的用户文件夹下的 .tidy-mac-worktree-removals.log；之后可以用 git branch 按这个提交重建分支（只找回已提交的内容，没提交的改动和文件夹找不回）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The commit each deleted branch pointed to is shown in Terminal and recorded in .tidy-mac-worktree-removals.log in your home folder. You can later recreate the branch from that commit with git branch (this only recovers committed work; uncommitted changes and the folder itself cannot be recovered)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le commit sur lequel pointait chaque branche supprimée s’affiche dans le Terminal et est consigné dans .tidy-mac-worktree-removals.log, dans votre dossier personnel. Vous pourrez recréer la branche depuis ce commit avec git branch (seul le travail déjà commité est récupérable ; les modifications non commitées et le dossier ne le sont pas)."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हटाई गई हर ब्रांच जिस कमिट पर थी, वह टर्मिनल में दिखता है और आपके होम फ़ोल्डर की .tidy-mac-worktree-removals.log में भी दर्ज होता है। बाद में git branch से उसी कमिट से ब्रांच दोबारा बनाई जा सकती है (केवल कमिट किया हुआ काम वापस मिलता है; बिना कमिट के बदलाव और फ़ोल्डर वापस नहीं मिल सकते)।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除したブランチが指していたコミットは、ターミナルに表示され、ホームフォルダの .tidy-mac-worktree-removals.log にも記録されます。後で git branch でそのコミットからブランチを作り直せます（復元できるのはコミット済みの内容だけで、未コミットの変更やフォルダは復元できません）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제한 브랜치가 가리키던 커밋은 터미널에 표시되고 홈 폴더의 .tidy-mac-worktree-removals.log에도 기록됩니다. 나중에 git branch로 그 커밋에서 브랜치를 다시 만들 수 있습니다(커밋된 내용만 복구되며, 커밋하지 않은 변경 사항과 폴더는 복구할 수 없습니다)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删掉的分支停在哪个提交，会显示在终端里，并记在你的用户文件夹下的 .tidy-mac-worktree-removals.log；之后可以用 git branch 按这个提交重建分支（只找回已提交的内容，没提交的改动和文件夹找不回）。"
           }
         }
       }
@@ -37711,6 +37791,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "移回原位置；有同名文件时不会覆盖"
+          }
+        }
+      }
+    },
+    "移除记录（时间、仓库、分支、提交）已追加到 {path}": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removal record (time, repository, branch, commit) appended to {path}"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Journal des suppressions (heure, dépôt, branche, commit) ajouté à {path}"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हटाने का रिकॉर्ड (समय, रिपॉज़िटरी, ब्रांच, कमिट) {path} में जोड़ दिया गया है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除の記録（日時、リポジトリ、ブランチ、コミット）を {path} に追記しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제 기록(시간, 저장소, 브랜치, 커밋)을 {path}에 추가했습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除记录（时间、仓库、分支、提交）已追加到 {path}"
           }
         }
       }
