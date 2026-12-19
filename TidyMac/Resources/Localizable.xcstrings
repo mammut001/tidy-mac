@@ -8344,6 +8344,46 @@
         }
       }
     },
+    "与「%@」内容相同；原件也在列表里，两个同时选中只会移动原件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Same content as “%@”; the original is also listed, and selecting both moves only the original"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Même contenu que « %@ » ; l’original figure aussi dans la liste, et si vous sélectionnez les deux, seul l’original est déplacé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” जैसी ही सामग्री; मूल फ़ाइल भी सूची में है, दोनों चुनने पर केवल मूल फ़ाइल ले जाई जाएगी"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」と同じ内容。元のファイルも一覧にあり、両方を選んでも移動されるのは元のファイルだけです"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‘%@’와(과) 내용이 같음. 원본도 목록에 있으며, 둘 다 선택해도 원본만 옮겨집니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与「%@」内容相同；原件也在列表里，两个同时选中只会移动原件"
+          }
+        }
+      }
+    },
     "与另一个文件内容逐字节相同；保留原名的那份。": {
       "localizations": {
         "en": {
@@ -27781,6 +27821,88 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "有 %lld 个会话没有移动。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "有 %lld 个副本和它的原件同时被选中，只移动了原件，副本留在原处。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copy was selected together with its original. Only the original was moved; the copy was left in place."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copies were selected together with their originals. Only the originals were moved; the copies were left in place."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copie a été sélectionnée avec son original. Seul l’original a été déplacé ; la copie reste en place."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copies ont été sélectionnées avec leurs originaux. Seuls les originaux ont été déplacés ; les copies restent en place."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld प्रति अपनी मूल फ़ाइल के साथ चुनी गई थी। केवल मूल फ़ाइल ले जाई गई; प्रति अपनी जगह पर रहने दी गई।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld प्रतियाँ अपनी मूल फ़ाइलों के साथ चुनी गई थीं। केवल मूल फ़ाइलें ले जाई गईं; प्रतियाँ अपनी जगह पर रहने दी गईं।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個のコピーが元のファイルと一緒に選択されたため、元のファイルだけを移動し、コピーはそのまま残しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "복사본 %lld개가 원본과 함께 선택되어 원본만 옮기고 복사본은 그대로 두었습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "有 %lld 个副本和它的原件同时被选中，只移动了原件，副本留在原处。"
                 }
               }
             }

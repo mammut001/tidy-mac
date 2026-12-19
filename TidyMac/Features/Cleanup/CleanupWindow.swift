@@ -329,7 +329,7 @@ struct CleanupWindow: View {
                 Text(candidate.displayName)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(Self.detail(for: candidate))
+                Text(Self.detail(for: candidate, keeperIsAlsoListed: report.keeperIsAlsoListed(candidate)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -426,9 +426,18 @@ struct CleanupWindow: View {
         Task {
             do {
                 let (plan, dropped) = try await model.makeCleanupPlan(confirmation)
-                notice = dropped.isEmpty
-                    ? nil
-                    : String(localized: "有 \(dropped.count) 个文件在确认后发生了变化，没有移动。")
+                // 副本和它的原件同时选中：只移动原件，副本留下，不算「发生了变化」。
+                let pairedCopies = confirmation.pairedCopyIDs
+                let changed = dropped.filter { !pairedCopies.contains($0.id) }
+                let paired = dropped.count - changed.count
+                var sentences: [String] = []
+                if !changed.isEmpty {
+                    sentences.append(String(localized: "有 \(changed.count) 个文件在确认后发生了变化，没有移动。"))
+                }
+                if paired > 0 {
+                    sentences.append(String(localized: "有 \(paired) 个副本和它的原件同时被选中，只移动了原件，副本留在原处。"))
+                }
+                notice = sentences.isEmpty ? nil : LocalizedText.sentences(sentences)
                 _ = await model.execute(plan)
             } catch AppModel.CleanupPlanError.nothingLeftAfterVerification {
                 notice = String(localized: "选中的文件都在确认后发生了变化，没有移动任何文件。")
@@ -483,10 +492,13 @@ struct CleanupWindow: View {
         }
     }
 
-    static func detail(for candidate: CleanupCandidate) -> String {
+    static func detail(for candidate: CleanupCandidate, keeperIsAlsoListed: Bool = false) -> String {
         let modified = candidate.version.modifiedAt.formatted(date: .abbreviated, time: .omitted)
         switch candidate.reason {
         case .duplicate(let keeper):
+            if keeperIsAlsoListed {
+                return String(localized: "与「\(keeper)」内容相同；原件也在列表里，两个同时选中只会移动原件")
+            }
             return String(localized: "与「\(keeper)」内容相同")
         case .installer(let app?):
             return String(localized: "\(app) 已安装")

@@ -246,6 +246,54 @@ struct CleanupScannerTests {
         #expect(candidate(report, "新录像.mov") == nil)
     }
 
+    // MARK: 副本和它「保留的那份」不能一起被移走
+
+    @Test("原件已装好、副本也在：建议项只含其中一个，两份不会都被勾上")
+    func keeperAndCopyAreNeverBothPreselected() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        try write(dir, "Foo.dmg", "installer bytes", daysAgo: 3)
+        try write(dir, "Foo (1).dmg", "installer bytes", daysAgo: 3)
+
+        let report = scan(dir, installed: ["Foo"])
+        #expect(candidate(report, "Foo.dmg")?.reason == .installer(installedApp: "Foo"))
+        #expect(candidate(report, "Foo (1).dmg")?.reason == .duplicate(keeper: "Foo.dmg"))
+        #expect(candidate(report, "Foo.dmg")?.isPreselected == true)
+        #expect(candidate(report, "Foo (1).dmg")?.isPreselected == false)
+        #expect(report.preselectedIDs == ["Foo.dmg"])
+        #expect(report.keeperIsAlsoListed(try #require(candidate(report, "Foo (1).dmg"))))
+        #expect(!report.keeperIsAlsoListed(try #require(candidate(report, "Foo.dmg"))))
+    }
+
+    @Test("原件只是「又大又久」（不是建议项）：副本仍然是建议项")
+    func copyStaysPreselectedWhenKeeperIsNot() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        try write(dir, "资料.bin", "same bytes")
+        try write(dir, "资料 (1).bin", "same bytes")
+        let report = scan(dir, options: .init(largeFileBytes: 1, largeFileAge: 86_400))
+        #expect(candidate(report, "资料.bin")?.reason == .largeAndOld)
+        #expect(report.preselectedIDs == ["资料 (1).bin"])
+    }
+
+    @Test("核对时：副本和它的原件在同一批里，只动原件，副本留下")
+    func verifyKeepsExactlyOneOfPair() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        try write(dir, "Foo.dmg", "installer bytes", daysAgo: 3)
+        try write(dir, "Foo (1).dmg", "installer bytes", daysAgo: 3)
+        let report = scan(dir, installed: ["Foo"])
+
+        // 手动把两份都勾上。
+        let both = report.candidates
+        #expect(both.count == 2)
+        let result = CleanupService.verify(both, root: dir.root)
+        #expect(result.kept.map(\.relativePath) == ["Foo.dmg"])
+        #expect(result.dropped.map(\.relativePath) == ["Foo (1).dmg"])
+
+        // 只选副本：原件不在这一批里，照常核对通过。
+        let copyOnly = CleanupService.verify(both.filter { $0.relativePath == "Foo (1).dmg" }, root: dir.root)
+        #expect(copyOnly.kept.map(\.relativePath) == ["Foo (1).dmg"])
+        #expect(copyOnly.dropped.isEmpty)
+    }
+
     // MARK: 规则 1：只看顶层普通文件
 
     @Test("文件夹、符号链接、包、隐藏文件、子目录里的文件都不列出")

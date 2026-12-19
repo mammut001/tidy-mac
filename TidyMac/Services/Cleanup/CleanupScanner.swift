@@ -134,7 +134,16 @@ struct CleanupScanner: Sendable {
                 isPreselected: !sensitive && isPreselected(reason, entry: entry, now: input.now)
             )
         }
-        return CleanupReport(candidates: candidates, scannedAt: input.now)
+        // 副本的原件也是建议项时，副本不算建议项：否则「选中建议项」会把两份都移走，一个不剩。
+        let preselected = candidates.filter(\.isPreselected)
+        let unpaired = CleanupCandidate.copiesWithKeeperAlsoIn(preselected)
+        let adjusted = candidates.map { candidate in
+            guard unpaired.contains(candidate.id) else { return candidate }
+            return CleanupCandidate(
+                fileID: candidate.fileID, relativePath: candidate.relativePath, version: candidate.version,
+                reason: candidate.reason, isSensitive: candidate.isSensitive, isPreselected: false)
+        }
+        return CleanupReport(candidates: adjusted, scannedAt: input.now)
     }
 
     // MARK: 规则 7：建议项
