@@ -826,6 +826,46 @@
         }
       }
     },
+    "%@ · 最后改动 %@ · 一天内改动过，可能正在使用，不能选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · last changed %@ · changed within a day, may be in use, can’t be selected"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · dernière modification %@ · modifié il y a moins d’un jour, peut être utilisé, non sélectionnable"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · आख़िरी बदलाव %@ · एक दिन के भीतर बदला गया, उपयोग में हो सकता है, चुना नहीं जा सकता"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 最終変更 %@ · 1日以内に変更あり、使用中の可能性があるため選択できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 마지막 변경 %@ · 하루 이내에 변경됨, 사용 중일 수 있어 선택할 수 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ · 最后改动 %2$@ · 一天内改动过，可能正在使用，不能选"
+          }
+        }
+      }
+    },
     "%@ · 正在编译，编完才能删或精简": {
       "localizations": {
         "en": {
@@ -7293,6 +7333,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "「安全箱」只是把它们单独放进一个文件夹，方便找到、避免混在普通文档里；并没有加密，也没有额外的访问限制。"
+          }
+        }
+      }
+    },
+    "一天内有文件改过、或者有终端和程序正在里面运行的，也会跳过。移除后不能撤销。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktrees with files changed within a day, or with a terminal or program running inside, are skipped as well. Removal can’t be undone."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les worktrees dont un fichier a changé depuis moins d’un jour, ou dans lesquels un terminal ou un programme est en cours d’exécution, sont aussi ignorés. La suppression est irréversible."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जिन वर्कट्री में एक दिन के भीतर फ़ाइल बदली गई है, या जिनके अंदर टर्मिनल या प्रोग्राम चल रहा है, उन्हें भी छोड़ दिया जाता है। हटाने के बाद वापस नहीं लाया जा सकता।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1日以内に変更されたファイルがある、またはターミナルやプログラムが中で動作している作業ツリーもスキップします。削除は元に戻せません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "하루 이내에 파일이 변경되었거나 터미널·프로그램이 안에서 실행 중인 워크트리도 건너뜁니다. 제거하면 되돌릴 수 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一天内有文件改过、或者有终端和程序正在里面运行的，也会跳过。移除后不能撤销。"
           }
         }
       }
@@ -39833,6 +39913,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "跳过等待时间，立即检查并归位符合条件的新文件"
+          }
+        }
+      }
+    },
+    "跳过：一天内有文件改过，可能正在使用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped: a file was changed within the last day, may be in use"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignoré : un fichier a été modifié depuis moins d’un jour, peut être utilisé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा गया: एक दिन के भीतर फ़ाइल बदली गई, उपयोग में हो सकता है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：1日以内にファイルが変更されています（使用中の可能性があります）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: 하루 이내에 파일이 변경되어 사용 중일 수 있음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：一天内有文件改过，可能正在使用"
+          }
+        }
+      }
+    },
+    "跳过：可能正在使用（有程序在里面运行，或无法确认）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped: may be in use (a program is running inside, or it can’t be confirmed)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignoré : peut être utilisé (un programme s’exécute à l’intérieur, ou impossible à confirmer)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा गया: उपयोग में हो सकता है (अंदर कोई प्रोग्राम चल रहा है, या पुष्टि नहीं हो सकी)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：使用中の可能性があります（中でプログラムが動作中、または確認できません）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: 사용 중일 수 있음(안에서 프로그램이 실행 중이거나 확인할 수 없음)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：可能正在使用（有程序在里面运行，或无法确认）"
           }
         }
       }

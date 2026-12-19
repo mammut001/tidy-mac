@@ -100,7 +100,8 @@ struct WorktreeTests {
         }
         let scriptURL = dir.root.appendingPathComponent("clean.sh")
         try WorktreeCleanupScript.make(trees, messages: .init(removed: "REMOVED", dirty: "DIRTY", unmerged: "UNMERGED",
-                                                             failed: "FAILED", pruned: "P", done: "DONE"))
+                                                             failed: "FAILED", pruned: "P", done: "DONE"),
+                                     recentWindow: 0)
             .write(to: scriptURL, atomically: true, encoding: .utf8)
         let result = try shell("bash '\(scriptURL.path)'", in: dir.root)
         #expect(result.output.contains("wt-merged: REMOVED"), "\(setup.output)\n---\n\(result.output)")
@@ -122,7 +123,8 @@ struct WorktreeTests {
     }
     private static let testMessages = WorktreeCleanupScript.Messages(
         removed: "REMOVED", dirty: "DIRTY", unmerged: "UNMERGED", failed: "FAILED", pruned: "P", done: "DONE",
-        removedPushed: "REMOVED_PUSHED", unpushed: "UNPUSHED", fetching: "FETCHING", offline: "OFFLINE")
+        removedPushed: "REMOVED_PUSHED", unpushed: "UNPUSHED", fetching: "FETCHING", offline: "OFFLINE",
+        inUse: "INUSE", recent: "RECENT")
 
     /// 带远程的仓库：squash 合并的、没合并但推送了的、没合并也没推送的。
     private func remoteSetup(_ dir: TestDirectory) throws -> (repo: URL, trees: [Worktree], real: (String) -> String) {
@@ -153,7 +155,8 @@ struct WorktreeTests {
         let dir = try TestDirectory(); defer { dir.cleanup() }
         let (repo, trees, real) = try remoteSetup(dir)
         let script = dir.root.appendingPathComponent("clean.sh")
-        try WorktreeCleanupScript.make(trees, messages: Self.testMessages).write(to: script, atomically: true, encoding: .utf8)
+        try WorktreeCleanupScript.make(trees, messages: Self.testMessages, recentWindow: 0)
+            .write(to: script, atomically: true, encoding: .utf8)
         let result = try shell("bash '\(script.path)'", in: dir.root)
         #expect(result.output.contains("FETCHING"))
         #expect(!result.output.contains("OFFLINE"), "\(result.output)")
@@ -172,7 +175,7 @@ struct WorktreeTests {
         let dir = try TestDirectory(); defer { dir.cleanup() }
         let (repo, trees, real) = try remoteSetup(dir)
         let script = dir.root.appendingPathComponent("clean.sh")
-        try WorktreeCleanupScript.make(trees, includePushed: true, messages: Self.testMessages)
+        try WorktreeCleanupScript.make(trees, includePushed: true, messages: Self.testMessages, recentWindow: 0)
             .write(to: script, atomically: true, encoding: .utf8)
         let result = try shell("bash '\(script.path)'", in: dir.root)
         #expect(result.output.contains("wt-squashed: REMOVED"), "\(result.output)")
@@ -189,13 +192,151 @@ struct WorktreeTests {
         #expect(remote.contains("refs/heads/pushed"))
     }
 
+    // MARK: 正在使用、刚改过的工作树不删
+
+    /// 一个已合并、干净的工作树（和主分支同一个提交，就是刚建好的那种）。
+    private func freshRepo(_ dir: TestDirectory, worktrees names: [String]) throws -> URL {
+        let repo = dir.root.appendingPathComponent("repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        let adds = names.map { "git worktree add -q -b \($0) ../wt-\($0)" }.joined(separator: " && ")
+        let setup = try shell("git init -q -b main && echo a > a.txt && git add . && git commit -qm one && " + adds, in: repo)
+        #expect(setup.status == 0, "\(setup.output)")
+        return repo
+    }
+
+    private func tree(_ repo: URL, _ path: String, branch: String) -> Worktree {
+        Worktree(repository: repo.resolvingSymlinksInPath().path, path: path, branch: branch,
+                 isLocked: false, isMissing: false, size: 1, lastModified: .now)
+    }
+
+    /// 把工作树里所有文件和文件夹本身的修改时间调到很久以前（像一个放了很久的工作树）。
+    private func age(_ path: String) throws {
+        try shell("find . -not -path './.git' -exec touch -h -t 202001010000 {} +", in: URL(fileURLWithPath: path))
+    }
+
+    @Test("脚本里：移除前先核对有没有程序在用、最近有没有改动；任何一项过不了或查不出来都跳过")
+    func scriptTextGuardsBeforeRemove() throws {
+        let script = WorktreeCleanupScript.make(
+            [tree(URL(fileURLWithPath: "/r"), "/r/wt", branch: "b")], messages: Self.testMessages)
+        let guardRange = try #require(script.range(of: "tidy_in_use \"$wt\""))
+        let recentRange = try #require(script.range(of: "$M_RECENT"))
+        let removeRange = try #require(script.range(of: "worktree remove $force"))
+        #expect(guardRange.lowerBound < removeRange.lowerBound)
+        #expect(recentRange.lowerBound < removeRange.lowerBound)
+        #expect(script.contains("lsof"))
+        #expect(script.contains("M_INUSE='INUSE'") && script.contains("M_RECENT='RECENT'"))
+        #expect(script.contains("RECENT_SECONDS=86400"))
+        #expect(WorktreeCleanupScript.make([tree(URL(fileURLWithPath: "/r"), "/r/wt", branch: "b")],
+                                           messages: Self.testMessages, recentWindow: 0)
+            .contains("RECENT_SECONDS=0"))
+    }
+
+    @Test("刚建好的工作树（和主分支同一个提交）：一天内有文件改动，跳过；放了一天以上的才移除")
+    func recentWorktreeIsKept() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let repo = try freshRepo(dir, worktrees: ["fresh", "old"])
+        let real = { (name: String) in dir.root.appendingPathComponent(name).resolvingSymlinksInPath().path }
+        try age(real("wt-old"))
+        let script = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make([tree(repo, real("wt-fresh"), branch: "fresh"), tree(repo, real("wt-old"), branch: "old")],
+                                       messages: Self.testMessages)
+            .write(to: script, atomically: true, encoding: .utf8)
+        let result = try shell("bash '\(script.path)'", in: dir.root)
+        #expect(result.output.contains("wt-fresh: RECENT"), "\(result.output)")
+        #expect(result.output.contains("wt-old: REMOVED"), "\(result.output)")
+        #expect(FileManager.default.fileExists(atPath: real("wt-fresh") + "/a.txt"))
+        #expect(!FileManager.default.fileExists(atPath: real("wt-old")))
+        let branches = try shell("git branch --format='%(refname:short)'", in: repo).output
+        #expect(branches.contains("fresh") && !branches.contains("old"))
+    }
+
+    @Test("放了很久的工作树里只要有一个文件刚改过（已跟踪的或没被忽略的未跟踪文件），就跳过")
+    func recentFileInsideKeepsOldWorktree() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let repo = try freshRepo(dir, worktrees: ["tracked", "idle"])
+        let real = { (name: String) in dir.root.appendingPathComponent(name).resolvingSymlinksInPath().path }
+        try age(real("wt-tracked")); try age(real("wt-idle"))
+        // 已跟踪的文件被碰了一下，内容没变（git status 仍然干净）。
+        try shell("touch a.txt", in: URL(fileURLWithPath: real("wt-tracked")))
+        #expect(try shell("git status --porcelain", in: URL(fileURLWithPath: real("wt-tracked"))).output.isEmpty)
+        let script = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make([tree(repo, real("wt-tracked"), branch: "tracked"), tree(repo, real("wt-idle"), branch: "idle")],
+                                       messages: Self.testMessages)
+            .write(to: script, atomically: true, encoding: .utf8)
+        let result = try shell("bash '\(script.path)'", in: dir.root)
+        #expect(result.output.contains("wt-tracked: RECENT"), "\(result.output)")
+        #expect(result.output.contains("wt-idle: REMOVED"), "\(result.output)")
+    }
+
+    @Test("有进程的当前目录在工作树里（包括子文件夹）：跳过；没有的照样移除")
+    func worktreeWithRunningProcessIsKept() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let repo = try freshRepo(dir, worktrees: ["held", "heldsub", "free"])
+        try shell("mkdir -p ../wt-heldsub/deep", in: repo)
+        // 不解析符号链接的路径（/var 与 /private/var）也要认得出来。
+        let held = dir.root.appendingPathComponent("wt-held").path
+        let heldSub = dir.root.appendingPathComponent("wt-heldsub").path
+        let free = dir.root.appendingPathComponent("wt-free").resolvingSymlinksInPath().path
+
+        func hold(_ path: String) throws -> Process {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sleep")
+            process.arguments = ["120"]
+            process.currentDirectoryURL = URL(fileURLWithPath: path)
+            try process.run()
+            return process
+        }
+        let sleeper = try hold(held)
+        let sleeperSub = try hold(heldSub + "/deep")
+        defer { sleeper.terminate(); sleeperSub.terminate() }
+
+        let script = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make([tree(repo, held, branch: "held"), tree(repo, heldSub, branch: "heldsub"),
+                                        tree(repo, free, branch: "free")],
+                                       messages: Self.testMessages, recentWindow: 0)
+            .write(to: script, atomically: true, encoding: .utf8)
+        let result = try shell("bash '\(script.path)'", in: dir.root)
+        #expect(result.output.contains("wt-held: INUSE"), "\(result.output)")
+        #expect(result.output.contains("wt-heldsub: INUSE"), "\(result.output)")
+        #expect(result.output.contains("wt-free: REMOVED"), "\(result.output)")
+        #expect(FileManager.default.fileExists(atPath: held + "/a.txt"))
+        #expect(FileManager.default.fileExists(atPath: heldSub + "/a.txt"))
+        #expect(!FileManager.default.fileExists(atPath: free))
+        let branches = try shell("git branch --format='%(refname:short)'", in: repo).output
+        #expect(branches.contains("held") && !branches.contains("free"))
+
+        // 进程退出后，同一个工作树就可以移除了。
+        sleeper.terminate(); sleeper.waitUntilExit()
+        sleeperSub.terminate(); sleeperSub.waitUntilExit()
+        let again = try shell("bash '\(script.path)'", in: dir.root)
+        #expect(again.output.contains("wt-held: REMOVED"), "\(again.output)")
+        #expect(!FileManager.default.fileExists(atPath: held))
+    }
+
+    @Test("界面：一天内改动过的工作树不能选，并写明原因；放久了的、不在了的登记可以选；锁住的不能选")
+    func recentWorktreesAreNotSelectable() {
+        let now = Date()
+        func make(_ ago: TimeInterval, locked: Bool = false, missing: Bool = false) -> Worktree {
+            Worktree(repository: "/r/app", path: "/r/wt", branch: "b", isLocked: locked, isMissing: missing,
+                     size: 1, lastModified: now.addingTimeInterval(-ago))
+        }
+        #expect(!WorktreesView.isSelectable(make(60), now: now))
+        #expect(!WorktreesView.isSelectable(make(86_400 - 5), now: now))
+        #expect(WorktreesView.isSelectable(make(86_400 + 5), now: now))
+        #expect(!WorktreesView.isSelectable(make(86_400 * 30, locked: true), now: now))
+        #expect(WorktreesView.isSelectable(make(60, missing: true), now: now))
+        #expect(WorktreesView.detail(make(60), now: now).contains("不能选"))
+        #expect(!WorktreesView.detail(make(86_400 * 3), now: now).contains("不能选"))
+        #expect(WorktreesView.recentWindow == WorktreeCleanupScript.recentWindow)
+    }
+
     @Test("连不上远程：说一声，照样用本地记录核对")
     func offlineFallsBack() throws {
         let dir = try TestDirectory(); defer { dir.cleanup() }
         let (repo, trees, _) = try remoteSetup(dir)
         try shell("git remote set-url origin ../nowhere.git", in: repo)
         let script = dir.root.appendingPathComponent("clean.sh")
-        try WorktreeCleanupScript.make(trees, includePushed: true, messages: Self.testMessages)
+        try WorktreeCleanupScript.make(trees, includePushed: true, messages: Self.testMessages, recentWindow: 0)
             .write(to: script, atomically: true, encoding: .utf8)
         let result = try shell("bash '\(script.path)'", in: dir.root)
         #expect(result.output.contains("repo: OFFLINE"), "\(result.output)")
