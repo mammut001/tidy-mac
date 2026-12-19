@@ -703,4 +703,33 @@ struct SimulatorCleanupTests {
         #expect(output.contains("NO_JQ"), "\(output)")
         #expect(!calls.contains("runtime delete"))
     }
+
+    @Test("一次遍历量出整体和各块：和单独量每块一致，不是真文件夹的块算 0，同名但层级不对的不算")
+    func allocatedSizesMatchesSeparateWalks() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let folder = try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1,
+                                bytes: 40_000, caches: 30_000, diagnostics: 20_000, containers: 10_000)
+        // 别处同名的路径不能算进「data/Containers」「data/Media」。
+        let decoy = folder.appendingPathComponent("other/data/Containers")
+        try FileManager.default.createDirectory(at: decoy, withIntermediateDirectories: true)
+        try Data(count: 50_000).write(to: decoy.appendingPathComponent("blob"))
+        // data/Media 是普通文件、不是文件夹：算 0。
+        try Data(count: 60_000).write(to: folder.appendingPathComponent("data/Media"))
+        // data/var/db/diagnostics 里的硬链接只算一次。
+        let diagnostics = folder.appendingPathComponent("data/var/db/diagnostics/Persist")
+        try FileManager.default.linkItem(at: diagnostics.appendingPathComponent("blob"),
+                                         to: diagnostics.appendingPathComponent("blob-link"))
+
+        let prefixes = SimulatorScanner.breakdownPaths
+        let combined = DevCacheScanner.allocatedSizes(folder, prefixes: prefixes, isCancelled: { false })
+        #expect(combined.total == DevCacheScanner.allocatedSize(folder))
+        for (prefix, size) in zip(prefixes, combined.perPrefix) {
+            let url = folder.appendingPathComponent(prefix, isDirectory: true)
+            let separate = DevCacheScanner.isRealDirectoryPath(url, under: folder) ? DevCacheScanner.allocatedSize(url) : 0
+            #expect(size == separate, "\(prefix)：\(size) 对 \(separate)")
+        }
+        #expect(combined.perPrefix[3] == 0, "data/Media 是普通文件，不算照片库")
+        #expect(combined.perPrefix[2] >= 10_000 && combined.perPrefix[2] < 50_000, "other/data/Containers 不能算进来")
+        #expect(DevCacheScanner.allocatedSizes(folder, prefixes: [], isCancelled: { false }).perPrefix.isEmpty)
+    }
 }

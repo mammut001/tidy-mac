@@ -123,12 +123,12 @@ struct CleanupCancellationTests {
     func secondScanStopsPreviousNoticeSizing() async throws {
         let home = try TestDirectory(); defer { home.cleanup() }
         let store = try TestDirectory(); defer { store.cleanup() }
-        try makeDirs(home.root, ["Library/Developer/XCTestDevices/UDID-2"])
+        try makeDirs(home.root, [".cache/huggingface"])
         let spin = SpinningSizer()
         spin.armed.set()
         var scanner = DevCacheScanner()
         scanner.sizer = { url, isCancelled in
-            if url.lastPathComponent == "XCTestDevices", spin.spinIfArmed(isCancelled) { return 999 }
+            if url.lastPathComponent == "huggingface", spin.spinIfArmed(isCancelled) { return 999 }
             return 7
         }
         let model = DevCleanupModel(
@@ -137,14 +137,14 @@ struct CleanupCancellationTests {
             logStore: DevCleanupLog(url: store.url("log.json")),
             runningApps: { [] }, requestAccess: { _ in false }, scanner: scanner)
 
-        await model.scan()                  // 出结果，随后在后台补算「测试设备」的大小，卡在 sizer 里
+        await model.scan()                  // 出结果，随后在后台补算「模型文件」的大小，卡在 sizer 里
         try await spin.waitUntilEntered()
         #expect(model.isMeasuringNotices)
         await model.scan()                  // 重新检查：要停掉上一次的遍历
         #expect(spin.sawCancel.isSet)
         await model.waitForNoticeSizes()
         #expect(!model.isMeasuringNotices)
-        #expect(model.report.notices.first { $0.targetID == "simulator.testDevices" }?.size == 7,
+        #expect(model.report.notices.first { $0.targetID == "huggingface.models" }?.size == 7,
                 "上一次被打断的大小(999)不能写进结果")
     }
 
@@ -216,7 +216,9 @@ struct CleanupCancellationTests {
         try makeDirs(home.root, ["Library/Developer/CoreSimulator/Devices/\(udid)/data"])
         let spin = SpinningSizer()
         var scanner = SimulatorScanner()
-        scanner.sizer = { _, isCancelled in spin.spinIfArmed(isCancelled) ? 999 : 5 }
+        scanner.deviceSizer = { _, prefixes, isCancelled in
+            (spin.spinIfArmed(isCancelled) ? 999 : 5, Array(repeating: 0, count: prefixes.count))
+        }
         let name = "TidyMacTests.cancelsim.\(UUID().uuidString)"
         let model = SimulatorsModel(access: FakeHomeAccess(home: home.root), scanner: scanner,
                                     defaults: UserDefaults(suiteName: name)!,

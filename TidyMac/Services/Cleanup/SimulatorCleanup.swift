@@ -146,7 +146,12 @@ struct SimulatorScanner: Sendable {
     /// device.plist 里「关着」的状态值（0 创建中、1 关着、2 启动中、3 开着、4 关机中）。只有它能清（规则 1、7）。
     static let shutdownState = 1
 
+    /// 量一整个文件夹（测试副本用）。
     var sizer: FolderSizer = { url, isCancelled in DevCacheScanner.allocatedSize(url, isCancelled: isCancelled) }
+    /// 量一台设备：整台的大小，加上里面几块（`prefixes`，相对设备文件夹）各自的大小，只走一遍磁盘。
+    var deviceSizer: DeviceSizer = { url, prefixes, isCancelled in
+        DevCacheScanner.allocatedSizes(url, prefixes: prefixes, isCancelled: isCancelled)
+    }
 
     // l10n:data-begin
     static let devicesPath = "Library/Developer/CoreSimulator/Devices"
@@ -202,20 +207,19 @@ struct SimulatorScanner: Sendable {
         )
     }
 
-    /// 一个设备文件夹里的子文件夹大小；不是真文件夹（不存在、是符号链接）就算 0。
-    private func size(of relative: String, in folder: URL, isCancelled: @Sendable () -> Bool) -> Int64 {
-        let url = folder.appendingPathComponent(relative, isDirectory: true)
-        guard DevCacheScanner.isRealDirectoryPath(url, under: folder) else { return 0 }
-        return sizer(url, isCancelled)
-    }
+    /// 四块大小要量的子文件夹，顺序固定：缓存、日志、App 数据、照片库（规则 6）。
+    static let breakdownPaths = cachePaths + [appDataPath, mediaLibraryPath]
 
-    /// 四块大小（规则 6）。
-    func breakdown(of folder: URL, total: Int64, isCancelled: @Sendable () -> Bool = { false }) -> SimulatorSizeBreakdown {
-        let caches = Self.cachePaths.reduce(Int64(0)) { $0 + size(of: $1, in: folder, isCancelled: isCancelled) }
-        let apps = size(of: Self.appDataPath, in: folder, isCancelled: isCancelled)
-        let media = size(of: Self.mediaLibraryPath, in: folder, isCancelled: isCancelled)
-        return SimulatorSizeBreakdown(cachesAndLogs: caches, appData: apps, mediaLibrary: media,
-                                      system: max(0, total - caches - apps - media))
+    /// 量一台设备：整台和四块在同一次遍历里算出来（以前整台一遍、四块各一遍，
+    /// 照片库那样的大头要读两次）。四块不是真文件夹（不存在、是符号链接）就算 0。
+    func measure(_ folder: URL, isCancelled: @Sendable () -> Bool = { false }) -> (total: Int64, breakdown: SimulatorSizeBreakdown) {
+        let (total, parts) = deviceSizer(folder, Self.breakdownPaths, isCancelled)
+        guard parts.count == Self.breakdownPaths.count else { return (total, .empty) }
+        let cacheCount = Self.cachePaths.count
+        let caches = parts.prefix(cacheCount).reduce(0, +)
+        let apps = parts[cacheCount], media = parts[cacheCount + 1]
+        return (total, SimulatorSizeBreakdown(cachesAndLogs: caches, appData: apps, mediaLibrary: media,
+                                              system: max(0, total - caches - apps - media)))
     }
 
     func scan(home: URL, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [SimulatorDevice] {
@@ -227,8 +231,7 @@ struct SimulatorScanner: Sendable {
         BoundedParallel.forEach(count: folders.count, maxConcurrent: DiskWalk.maxParallel) { index in
             guard !isCancelled() else { return }
             let folder = folders[index]
-            let total = scanner.sizer(folder, isCancelled)
-            let breakdown = scanner.breakdown(of: folder, total: total, isCancelled: isCancelled)
+            let (total, breakdown) = scanner.measure(folder, isCancelled: isCancelled)
             guard !isCancelled() else { return }   // 量到一半被取消：大小是截断的，不记
             if let device = Self.device(at: folder, size: total, breakdown: breakdown) {
                 box.set(index, device)

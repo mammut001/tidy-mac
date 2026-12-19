@@ -33,6 +33,8 @@ func runCancellable<T: Sendable>(
 
 /// 量一个文件夹大小的函数：第二个参数是取消检查，遍历中途要查，取消后尽快返回（返回值此时不能当最终大小）。
 typealias FolderSizer = @Sendable (URL, @Sendable () -> Bool) -> Int64
+/// 一次遍历同时量出整个文件夹和里面几个子文件夹（相对路径）的大小。
+typealias DeviceSizer = @Sendable (URL, [String], @Sendable () -> Bool) -> (total: Int64, perPrefix: [Int64])
 
 
 /// 一个扫描同一时间只跑一次，而且「被取消的那次」不会让后来的请求白白返回。
