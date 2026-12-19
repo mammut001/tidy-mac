@@ -462,6 +462,11 @@ struct MenuBarPanel: View {
         return LocalizedText.sentences(sentences)
     }
 
+    /// 「可以放心腾出」一行的悬停说明：开发缓存可以直接删除，不能只说「移到废纸篓」。
+    static var devSafeHelp: String {
+        String(localized: "下载目录里重复的副本、已装好的安装包，以及开发工具和 App 会自己重建的缓存。动手前都会先确认；下载目录的文件只移到废纸篓，开发缓存也可以选择直接删除（直接删除不能恢复）。")
+    }
+
     /// 到点时间：今天只写时刻；不是今天要带上日期，否则 6 小时、24 小时的等待
     /// 看起来像「已经过点了」（例如现在 23:00，显示「最早 08:00 到点」）。
     static func dueText(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
@@ -508,7 +513,7 @@ struct MenuBarPanel: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(TidyActivityButtonStyle())
-            .help("下载目录里重复的副本、已装好的安装包，以及开发工具和 App 会自己重建的缓存。确认后才移到废纸篓。")
+            .help(Self.devSafeHelp)
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
             .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))

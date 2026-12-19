@@ -216,4 +216,17 @@ struct CleanupFlowTests {
         #expect(size.width <= 361)
         #expect(size.height <= 520)
     }
+
+    @Test("开发者空间的文案不再声称只移到废纸篓：确认框有直接删除，文案要说明不能恢复")
+    func developerCopyDisclosesPermanentDelete() {
+        let page = CleanupWindow.subtitle(for: .developer)
+        #expect(page.contains("直接删除"))
+        #expect(page.contains("不能恢复"))
+        #expect(!page.hasSuffix("只移到废纸篓。"))
+        let help = MenuBarPanel.devSafeHelp
+        #expect(help.contains("直接删除"))
+        #expect(help.contains("不能恢复"))
+        // 下载目录页确实只移到废纸篓，文案保持原样。
+        #expect(CleanupWindow.subtitle(for: .downloads).contains("只移到废纸篓"))
+    }
 }
