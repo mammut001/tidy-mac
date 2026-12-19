@@ -506,6 +506,46 @@
         }
       }
     },
+    "%@ · 只剩空文件夹，登记已失效（只清掉登记和空文件夹）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · only empty folders remain, the record is stale (only the record and empty folders will be cleared)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · il ne reste que des dossiers vides, l'entrée est périmée (seules l'entrée et les dossiers vides seront supprimés)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · सिर्फ़ खाली फ़ोल्डर बचे हैं, रिकॉर्ड अमान्य है (सिर्फ़ रिकॉर्ड और खाली फ़ोल्डर साफ़ होंगे)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 空のフォルダだけが残り、登録は無効です（登録と空のフォルダだけを消します）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 빈 폴더만 남았고 등록은 무효입니다 (등록과 빈 폴더만 정리합니다)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 只剩空文件夹，登记已失效（只清掉登记和空文件夹）"
+          }
+        }
+      }
+    },
     "%@ · 已标为保留：不会被建议，取消保留才能勾选": {
       "localizations": {
         "en": {
@@ -18609,6 +18649,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "已清掉不存在的工作树登记"
+          }
+        }
+      }
+    },
+    "已清掉失效的登记和空文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleared the stale record and the empty folders"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrée périmée et dossiers vides supprimés"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अमान्य रिकॉर्ड और खाली फ़ोल्डर साफ़ किए गए"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無効な登録と空のフォルダを消しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "무효가 된 등록과 빈 폴더를 정리했습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已清掉失效的登记和空文件夹"
+          }
+        }
+      }
+    },
+    "已清掉失效的登记；文件夹里还有文件，没有删": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleared the stale record; the folder still contains files, so it was kept"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrée périmée supprimée ; le dossier contient encore des fichiers, il a été conservé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अमान्य रिकॉर्ड साफ़ किया गया; फ़ोल्डर में अब भी फ़ाइलें हैं, इसलिए उसे रखा गया"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無効な登録は消しました。フォルダにはまだファイルがあるため残しています"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "무효가 된 등록은 정리했지만, 폴더에 파일이 남아 있어 그대로 두었습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已清掉失效的登记；文件夹里还有文件，没有删"
           }
         }
       }
@@ -39673,6 +39793,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "跳过等待时间，立即检查并归位符合条件的新文件"
+          }
+        }
+      }
+    },
+    "跳过：git 没有把这个登记列为已失效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped: git does not list this record as stale"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignoré : git ne considère pas cette entrée comme périmée"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा गया: git इस रिकॉर्ड को अमान्य नहीं मानता"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：git がこの登録を無効と見なしていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: git이 이 등록을 무효로 보지 않습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：git 没有把这个登记列为已失效"
           }
         }
       }

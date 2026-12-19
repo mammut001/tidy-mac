@@ -331,7 +331,7 @@ enum LargestItems {
     }
 
     static func worktrees(_ worktrees: [Worktree]) -> [LargestItem] {
-        worktrees.filter { !$0.isMissing }.map { worktree in
+        worktrees.filter { !$0.isMissing && !$0.isHollow }.map { worktree in
             LargestItem(scope: .worktrees, itemID: worktree.id, name: worktree.repositoryName + " › " + worktree.name,
                         path: ProjectArtifact.tildePath(worktree.path), size: worktree.size,
                         status: worktree.isLocked ? .inUse : .terminal)

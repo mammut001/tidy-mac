@@ -130,7 +130,7 @@ struct WorktreesView: View {
                 }
                 Text(Self.detail(worktree))
                     .font(.caption)
-                    .foregroundStyle(worktree.isLocked || worktree.isMissing ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(worktree.isLocked || worktree.isMissing || worktree.isHollow ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -154,6 +154,7 @@ struct WorktreesView: View {
     static func detail(_ worktree: Worktree) -> String {
         if worktree.isLocked { return String(localized: "\(worktree.repositoryName) · 已锁定，不能选") }
         if worktree.isMissing { return String(localized: "\(worktree.repositoryName) · 文件夹已经不在，只剩登记") }
+        if worktree.isHollow { return String(localized: "\(worktree.repositoryName) · 只剩空文件夹，登记已失效（只清掉登记和空文件夹）") }
         let when = worktree.lastModified.formatted(.relative(presentation: .named))
         return String(localized: "\(worktree.repositoryName) · 最后改动 \(when) · \(worktree.path)")
     }
