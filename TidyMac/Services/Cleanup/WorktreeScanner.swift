@@ -17,6 +17,15 @@ import Foundation
 //    脚本自己在移除前再核对一次：有终端或程序的当前目录在工作树里（lsof），或者最新的文件改动不到一天
 //    （已跟踪的和没被忽略的未跟踪文件），就跳过；查不出来（没有 lsof、读不到修改时间）同样跳过——拿不准就不删。
 // 4. 工作树文件夹已经不在的登记，用 `git worktree prune` 清掉。
+// 5. 「空壳」：文件夹还在，但里面没有 `.git`（文件被清理工具删光，只剩空的目录树）。git 认为这种登记已失效
+//    （prunable），`git worktree remove` 也拒绝处理。只在 git 自己列为 prunable 时才 prune；
+//    prune 成功后，只有文件夹里没有任何文件（也没有链接）才删掉空目录树，有一个文件就不动。
+//    对空壳从不运行 status / rev-parse（在仓库里时 `git -C` 会往上读到别的仓库）。
+//    空壳必须同时满足：没有 `.git`，并且整棵目录树里没有任何文件或链接（只剩空目录）。有文件的不是空壳：
+//    它的登记里还有 index、HEAD，prune 会永久丢掉。脚本里再核对一遍。
+//    prune 会清掉仓库里所有失效登记，而不只是选中的：仓库里还有别的、没选中的失效登记时（例如在没挂载的
+//    外接盘上）整仓跳过。工作树的 HEAD 停在某个分支、远程分支或标签上才清（游离 HEAD 的提交可能只在
+//    登记目录里，prune 之后就找不回来了）。
 
 struct Worktree: Identifiable, Sendable, Equatable {
     var id: String { path }
@@ -33,6 +42,8 @@ struct Worktree: Identifiable, Sendable, Equatable {
     let lastModified: Date
     /// 本地分支和 origin 上的同名分支停在同一个提交（只是提示；真正的核对在终端里做）。
     var isPushed: Bool = false
+    /// 空壳：文件夹还在，里面没有 `.git`，也没有任何文件（只剩空目录），登记已经失效。和 isMissing 互斥。
+    var isHollow: Bool = false
 
     var name: String { (path as NSString).lastPathComponent }
     var repositoryName: String { (repository as NSString).lastPathComponent }
@@ -113,6 +124,35 @@ struct WorktreeScanner: Sendable {
         return result
     }
 
+    /// 文件夹里确定没有 `.git`（连链接也没有）才算空壳；读不到（权限等）当作不是，宁可少做。
+    static func lacksDotGit(_ folder: URL) -> Bool {
+        do {
+            _ = try FileInspection.fileType(at: folder.appendingPathComponent(".git"))
+            return false
+        } catch let error as POSIXError {
+            return error.code == .ENOENT
+        } catch {
+            return false
+        }
+    }
+
+    /// 整棵目录树里没有任何文件、链接或别的非目录（只剩空目录）才算；读不到（权限等）当作有，宁可少做。
+    static func holdsNoFiles(_ folder: URL, budget: Int = 20_000) -> Bool {
+        var pending = [folder]
+        var visited = 0
+        while let current = pending.popLast() {
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: current.path) else { return false }
+            for name in names {
+                visited += 1
+                if visited > budget { return false }
+                let child = current.appendingPathComponent(name, isDirectory: true)
+                guard let type = try? FileInspection.fileType(at: child), type == .directory else { return false }
+                pending.append(child)
+            }
+        }
+        return true
+    }
+
     func scan(home: URL, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [Worktree] {
         let repos = repositories(home: home)
         var collected: [(repo: String, path: String, branch: String?, locked: Bool)] = []
@@ -136,7 +176,8 @@ struct WorktreeScanner: Sendable {
                 repository: item.repo, path: item.path, branch: item.branch, isLocked: item.locked,
                 isMissing: !exists, size: size,
                 lastModified: exists ? DevCacheScanner.latestModification(of: url) : .distantPast,
-                isPushed: Self.isPushed(branch: item.branch, repository: URL(fileURLWithPath: item.repo, isDirectory: true))))
+                isPushed: Self.isPushed(branch: item.branch, repository: URL(fileURLWithPath: item.repo, isDirectory: true)),
+                isHollow: exists && Self.lacksDotGit(url) && Self.holdsNoFiles(url)))
         }
         return box.values.compactMap { $0 }.sorted { $0.size > $1.size }
     }
@@ -165,6 +206,13 @@ enum WorktreeCleanupScript {
         var offline = ""
         var inUse = ""
         var recent = ""
+        var hollowDone = ""
+        var hollowKept = ""
+        var hollowSkipped = ""
+        var hollowHasFiles = ""
+        var hollowUnreachable = ""
+        var hollowOthers = ""
+        var pruneHeld = ""
 
         static var localized: Messages {
             Messages(
@@ -180,6 +228,13 @@ enum WorktreeCleanupScript {
                 offline: String(localized: "连不上远程，用本地已有的记录核对"),
                 inUse: String(localized: "跳过：可能正在使用（有程序在里面运行，或无法确认）"),
                 recent: String(localized: "跳过：一天内有文件改过，可能正在使用")
+                hollowDone: String(localized: "已清掉失效的登记和空文件夹"),
+                hollowKept: String(localized: "已清掉失效的登记；文件夹里还有文件，没有删"),
+                hollowSkipped: String(localized: "跳过：git 没有把这个登记列为已失效"),
+                hollowHasFiles: String(localized: "跳过：文件夹里还有文件，不是空壳"),
+                hollowUnreachable: String(localized: "跳过：它的提交不在任何分支、远程或标签上，清掉登记会让这些提交找不回来"),
+                hollowOthers: String(localized: "跳过：这个仓库里还有别的、没选中的失效登记，prune 会一起清掉"),
+                pruneHeld: String(localized: "跳过：同一个仓库里有没通过核对的空壳，prune 会连它一起清掉")
             )
         }
     }
@@ -224,6 +279,13 @@ enum WorktreeCleanupScript {
             "M_INUSE=\(quote(messages.inUse))",
             "M_RECENT=\(quote(messages.recent))",
             "RECENT_SECONDS=\(Int(max(0, recentWindow)))",
+            "M_HOLLOW_DONE=\(quote(messages.hollowDone))",
+            "M_HOLLOW_KEPT=\(quote(messages.hollowKept))",
+            "M_HOLLOW_SKIPPED=\(quote(messages.hollowSkipped))",
+            "M_HOLLOW_HASFILES=\(quote(messages.hollowHasFiles))",
+            "M_HOLLOW_UNREACHABLE=\(quote(messages.hollowUnreachable))",
+            "M_HOLLOW_OTHERS=\(quote(messages.hollowOthers))",
+            "M_PRUNE_HELD=\(quote(messages.pruneHeld))",
             "tidy_fetch() {",
             "  git -C \"$1\" remote get-url origin >/dev/null 2>&1 || return 0",
             "  git -C \"$1\" fetch --quiet --prune origin >/dev/null 2>&1 || echo \"– $(basename \"$1\"): $M_OFFLINE\"",
@@ -282,23 +344,104 @@ enum WorktreeCleanupScript {
             "    fi",
             "  else echo \"– $wt: $M_FAILED\"; fi",
             "}",
+            // 空壳（文件夹在、没有 .git）：不运行 status / rev-parse。只在 git 自己列为 prunable 时 prune，
+            // 成功后只删没有任何文件的空目录树。
+            "tidy_listed() { git -C \"$1\" worktree list --porcelain 2>/dev/null | WT=\"$2\" awk 'BEGIN{RS=\"\";FS=\"\\n\"} ($1==(\"worktree \" ENVIRON[\"WT\"])){f=1} END{exit f?0:1}'; }",
+            "tidy_prunable() { git -C \"$1\" worktree list --porcelain 2>/dev/null | WT=\"$2\" awk 'BEGIN{RS=\"\";FS=\"\\n\"} ($1==(\"worktree \" ENVIRON[\"WT\"])){for(i=2;i<=NF;i++) if($i ~ /^prunable/) f=1} END{exit f?0:1}'; }",
+            // git 列出的所有 prunable 登记的路径（prune 会把它们全清掉）。
+            "tidy_prunable_paths() { git -C \"$1\" worktree list --porcelain 2>/dev/null | awk 'BEGIN{RS=\"\";FS=\"\\n\"} {for(i=2;i<=NF;i++) if($i ~ /^prunable/){print substr($1,10); break}}'; }",
+            // 登记目录里记的 HEAD（空壳没有 .git，只能这样读）。
+            "tidy_wt_head() { git -C \"$1\" worktree list --porcelain 2>/dev/null | WT=\"$2\" awk 'BEGIN{RS=\"\";FS=\"\\n\"} ($1==(\"worktree \" ENVIRON[\"WT\"])){for(i=2;i<=NF;i++) if($i ~ /^HEAD /){print substr($i,6); exit}}'; }",
+            // 先逐个核对（此时 git 还把它们列为 prunable），再每个仓库 prune 一次，最后逐个收尾。
+            "HOLLOW_OK=''",
+            "tidy_hollow_mark() {",
+            "  local repo=\"$1\" wt=\"$2\"",
+            "  if [ -e \"$wt/.git\" ] || [ -L \"$wt/.git\" ]; then echo \"– $wt: $M_FAILED\"; return; fi",
+            "  if ! tidy_prunable \"$repo\" \"$wt\"; then echo \"– $wt: $M_HOLLOW_SKIPPED\"; return; fi",
+            // 有程序的当前目录还在这个空文件夹里：不动。
+            "  if tidy_in_use \"$wt\"; then echo \"– $wt: $M_INUSE\"; return; fi",
+            // 有任何一个文件、链接或别的非目录：不是空壳，登记里还有 index、HEAD，不能 prune。
+            "  local leftover; leftover=$(find \"$wt\" ! -type d -print -quit 2>/dev/null) || { echo \"– $wt: $M_HOLLOW_HASFILES\"; return; }",
+            "  if [ -n \"$leftover\" ]; then echo \"– $wt: $M_HOLLOW_HASFILES\"; return; fi",
+            // HEAD 要停在某个分支、远程分支或标签上（游离 HEAD 的提交可能只在登记目录里）。全 0 是还没有提交。
+            "  local head; head=$(tidy_wt_head \"$repo\" \"$wt\")",
+            "  if [ -z \"$head\" ]; then echo \"– $wt: $M_FAILED\"; return; fi",
+            "  if [ -n \"${head//0/}\" ]; then",
+            "    local refs; refs=$(git -C \"$repo\" for-each-ref --count=1 --contains \"$head\" --format='%(refname)' refs/heads refs/remotes refs/tags 2>/dev/null) || { echo \"– $wt: $M_FAILED\"; return; }",
+            "    if [ -z \"$refs\" ]; then echo \"– $wt: $M_HOLLOW_UNREACHABLE\"; return; fi",
+            "  fi",
+            "  HOLLOW_OK=\"$HOLLOW_OK\"$'\\n'\"$wt\"",
+            "}",
+            // git worktree prune 没有「只清这一个」的选项，会清掉仓库里所有失效登记。
+            // $2=0：只为空壳 prune，仓库里还有别的、没通过核对的失效登记就整仓不动。
+            // $2=1：用户还勾了「文件夹已经不在」的登记，那个 prune 本来就是整仓的；只是不能连没通过核对的空壳一起清。
+            // $3 是 $2=1 时 prune 成功后显示的提示。
+            "tidy_repo_prune() {",
+            "  local repo=\"$1\" explicit=\"$2\" okmsg=\"$3\"; shift 3",
+            "  local wt p ok='' bad=0",
+            "  for wt in \"$@\"; do if printf '%s\\n' \"$HOLLOW_OK\" | grep -qxF -- \"$wt\"; then ok=\"$ok\"$'\\n'\"$wt\"; fi; done",
+            "  if [ \"$explicit\" != 1 ] && [ -z \"$ok\" ]; then return 0; fi",
+            "  while IFS= read -r p; do",
+            "    [ -n \"$p\" ] || continue",
+            "    if [ \"$explicit\" = 1 ]; then",
+            "      for wt in \"$@\"; do [ \"$wt\" = \"$p\" ] && { printf '%s\\n' \"$ok\" | grep -qxF -- \"$p\" || bad=1; }; done",
+            "    else",
+            "      printf '%s\\n' \"$ok\" | grep -qxF -- \"$p\" || bad=1",
+            "    fi",
+            "  done < <(tidy_prunable_paths \"$repo\")",
+            "  if [ \"$bad\" = 1 ]; then",
+            "    if [ \"$explicit\" = 1 ]; then echo \"– $(basename \"$repo\"): $M_PRUNE_HELD\"; else",
+            "      for wt in \"$@\"; do printf '%s\\n' \"$ok\" | grep -qxF -- \"$wt\" && echo \"– $wt: $M_HOLLOW_OTHERS\"; done",
+            "    fi",
+            "    for wt in \"$@\"; do HOLLOW_OK=$(printf '%s\\n' \"$HOLLOW_OK\" | grep -vxF -- \"$wt\"); done",
+            "    return 0",
+            "  fi",
+            "  if [ \"$explicit\" = 1 ]; then git -C \"$repo\" worktree prune && echo \"$okmsg\"; else git -C \"$repo\" worktree prune >/dev/null 2>&1; fi",
+            "}",
+            "tidy_hollow_finish() {",
+            "  local repo=\"$1\" wt=\"$2\"",
+            "  printf '%s\\n' \"$HOLLOW_OK\" | grep -qxF -- \"$wt\" || return 0",
+            "  if tidy_listed \"$repo\" \"$wt\"; then echo \"– $wt: $M_FAILED\"; return; fi",
+            "  if [ -L \"$wt\" ] || [ ! -d \"$wt\" ]; then echo \"✓ $wt: $M_HOLLOW_DONE\"; return; fi",
+            // 有任何一个文件、链接或别的非目录：不动文件夹。
+            "  local leftover; leftover=$(find \"$wt\" ! -type d -print -quit 2>/dev/null) || { echo \"✓ $wt: $M_HOLLOW_KEPT\"; return; }",
+            "  if [ -n \"$leftover\" ]; then echo \"✓ $wt: $M_HOLLOW_KEPT\"; return; fi",
+            "  find \"$wt\" -depth -type d -empty -delete 2>/dev/null",
+            "  if [ -e \"$wt\" ]; then echo \"✓ $wt: $M_HOLLOW_KEPT\"; else echo \"✓ $wt: $M_HOLLOW_DONE\"; fi",
+            "}",
         ]
         var fetchRepos: [String] = []
-        for worktree in worktrees where !worktree.isLocked && !worktree.isMissing && !fetchRepos.contains(worktree.repository) {
+        for worktree in worktrees where !worktree.isLocked && !worktree.isMissing && !worktree.isHollow && !fetchRepos.contains(worktree.repository) {
             fetchRepos.append(worktree.repository)
         }
         if !fetchRepos.isEmpty { lines.append("echo \(quote(messages.fetching))") }
         for repo in fetchRepos { lines.append("tidy_fetch \(quote(repo))") }
         var pruneRepos: [String] = []
+        var hollow: [Worktree] = []
         for worktree in worktrees where !worktree.isLocked {
             if worktree.isMissing {
                 if !pruneRepos.contains(worktree.repository) { pruneRepos.append(worktree.repository) }
+            } else if worktree.isHollow {
+                hollow.append(worktree)
+                lines.append("tidy_hollow_mark \(quote(worktree.repository)) \(quote(worktree.path))")
             } else {
                 lines.append("tidy_clean \(quote(worktree.repository)) \(quote(worktree.path)) \(quote(worktree.branch ?? ""))")
             }
         }
-        for repo in pruneRepos {
+        // 每个有空壳的仓库 prune 一次，但 prune 会清掉仓库里所有失效登记（见 tidy_repo_prune）。
+        var hollowRepos: [String] = []
+        for worktree in hollow where !hollowRepos.contains(worktree.repository) { hollowRepos.append(worktree.repository) }
+        for repo in hollowRepos {
+            let paths = hollow.filter { $0.repository == repo }.map { quote($0.path) }.joined(separator: " ")
+            let explicit = pruneRepos.contains(repo)
+            let okMessage = "✓ " + (repo as NSString).lastPathComponent + ": " + messages.pruned
+            lines.append("tidy_repo_prune \(quote(repo)) \(explicit ? 1 : 0) \(quote(explicit ? okMessage : "")) \(paths)")
+        }
+        for repo in pruneRepos where !hollowRepos.contains(repo) {
             lines.append("git -C \(quote(repo)) worktree prune && echo \(quote("✓ " + (repo as NSString).lastPathComponent + ": " + messages.pruned))")
+        }
+        for worktree in hollow {
+            lines.append("tidy_hollow_finish \(quote(worktree.repository)) \(quote(worktree.path))")
         }
         lines.append("echo")
         lines.append("echo \(quote(messages.done))")

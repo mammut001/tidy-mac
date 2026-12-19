@@ -25,7 +25,7 @@ struct WorktreesView: View {
     }
 
     static func isRecent(_ worktree: Worktree, now: Date = Date()) -> Bool {
-        !worktree.isMissing && now.timeIntervalSince(worktree.lastModified) < recentWindow
+        !worktree.isMissing && !worktree.isHollow && now.timeIntervalSince(worktree.lastModified) < recentWindow
     }
 
     private var selectable: [Worktree] { model.worktrees.filter { Self.isSelectable($0) } }
@@ -106,10 +106,7 @@ struct WorktreesView: View {
             Button(String(localized: "在终端中运行")) { run() }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
-            let rules = includePushed
-                ? String(localized: "git 会逐个核对：有没提交的改动、或者有还没推送的提交的，一律跳过。已进主分支的、以及提交都在远程分支上的，工作树会被移除（不经过废纸篓），本地分支也删掉；远程分支不动。")
-                : String(localized: "git 会逐个核对：有没提交的改动、或者还没进主分支的，一律跳过。通过核对的工作树会被移除（不经过废纸篓），本地分支也删掉。")
-            Text(rules + "\n" + String(localized: "一天内有文件改过、或者有终端和程序正在里面运行的，也会跳过。移除后不能撤销。"))
+            Text(Self.confirmMessage(includePushed: includePushed, hasHollow: effective.contains { $0.isHollow }))
         }
     }
 
@@ -140,7 +137,7 @@ struct WorktreesView: View {
                 }
                 Text(Self.detail(worktree))
                     .font(.caption)
-                    .foregroundStyle(worktree.isLocked || worktree.isMissing || Self.isRecent(worktree) ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(worktree.isLocked || worktree.isMissing || worktree.isHollow || Self.isRecent(worktree) ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -161,9 +158,20 @@ struct WorktreesView: View {
             .fill(focusedID == worktree.id ? TidyPalette.accent.opacity(0.12) : Color.clear))
     }
 
+    static func confirmMessage(includePushed: Bool, hasHollow: Bool) -> String {
+        let base = includePushed
+            ? String(localized: "git 会逐个核对：有没提交的改动、或者有还没推送的提交的，一律跳过。已进主分支的、以及提交都在远程分支上的，工作树会被移除（不经过废纸篓），本地分支也删掉；远程分支不动。")
+            : String(localized: "git 会逐个核对：有没提交的改动、或者还没进主分支的，一律跳过。通过核对的工作树会被移除（不经过废纸篓），本地分支也删掉。")
+        let inUse = base + "\n" + String(localized: "一天内有文件改过、或者有终端和程序正在里面运行的，也会跳过。移除后不能撤销。")
+        guard hasHollow else { return inUse }
+        let hollow = String(localized: "只剩空文件夹的（空壳）只会清掉失效的登记和空文件夹，不能撤销，分支保留。它的提交不在任何分支、远程或标签上、文件夹里还有文件、或者仓库里还有别的没选中的失效登记时，会跳过。")
+        return inUse + "\n\n" + hollow
+    }
+
     static func detail(_ worktree: Worktree, now: Date = Date()) -> String {
         if worktree.isLocked { return String(localized: "\(worktree.repositoryName) · 已锁定，不能选") }
         if worktree.isMissing { return String(localized: "\(worktree.repositoryName) · 文件夹已经不在，只剩登记") }
+        if worktree.isHollow { return String(localized: "\(worktree.repositoryName) · 只剩空文件夹，登记已失效（只清掉登记和空文件夹）") }
         let when = worktree.lastModified.formatted(.relative(presentation: .named))
         if isRecent(worktree, now: now) {
             return String(localized: "\(worktree.repositoryName) · 最后改动 \(when) · 一天内改动过，可能正在使用，不能选")

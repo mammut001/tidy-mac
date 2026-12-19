@@ -356,6 +356,240 @@ struct WorktreeTests {
         #expect(WorktreeScanner.isPushed(branch: "pushed", repository: repo))
         #expect(!WorktreeScanner.isPushed(branch: "local", repository: repo))
     }
+
+    /// 真实仓库 + 三个工作树：alive（完好）、hollow（文件删光、空目录树还在）、keeps（没了 .git，但还剩一个文件）。
+    private func hollowSetup(_ dir: TestDirectory) throws -> (home: URL, repo: URL) {
+        let home = dir.root
+        let repo = home.appendingPathComponent("Documents/GitHub/repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        let setup = try shell("""
+        git init -q -b main && echo a > a.txt && git add . && git commit -qm one &&
+        mkdir -p ../../../wts &&
+        git worktree add -q -b alive ../../../wts/alive &&
+        git worktree add -q -b hollow ../../../wts/hollow &&
+        git worktree add -q -b keeps ../../../wts/keeps &&
+        for w in hollow keeps; do
+          mkdir -p ../../../wts/$w/deep/er/still ../../../wts/$w/other/empty &&
+          echo x > ../../../wts/$w/deep/er/f.txt && ln -s a.txt ../../../wts/$w/link
+        done &&
+        rm ../../../wts/hollow/.git ../../../wts/keeps/.git &&
+        find ../../../wts/hollow -type f -delete && find ../../../wts/hollow -type l -delete &&
+        find ../../../wts/keeps -type f ! -name f.txt -delete && find ../../../wts/keeps -type l -delete
+        """, in: repo)
+        #expect(setup.status == 0, "\(setup.output)")
+        return (home, repo)
+    }
+
+    private static let hollowMessages = WorktreeCleanupScript.Messages(
+        removed: "REMOVED", dirty: "DIRTY", unmerged: "UNMERGED", failed: "FAILED", pruned: "P", done: "DONE",
+        hollowDone: "HOLLOW_DONE", hollowKept: "HOLLOW_KEPT", hollowSkipped: "HOLLOW_SKIPPED",
+        hollowHasFiles: "HAS_FILES", hollowUnreachable: "UNREACHABLE", hollowOthers: "OTHERS", pruneHeld: "HELD")
+
+    /// 把工作树按路径取出来，生成脚本并运行，返回输出。
+    private func runScript(_ dir: TestDirectory, _ trees: [Worktree]) throws -> String {
+        let scriptURL = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make(trees, messages: Self.hollowMessages).write(to: scriptURL, atomically: true, encoding: .utf8)
+        return try shell("bash '\(scriptURL.path)'", in: dir.root).output
+    }
+
+    @Test("空壳：文件夹在、.git 没了、里面没有文件才是空壳；有文件的、完好的、文件夹不在的都不是")
+    func classifiesHollowWorktrees() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (home, repo) = try hollowSetup(dir)
+        try shell("mv ../../../wts/alive ../../../wts/moved && git worktree add -q -b gone ../../../wts/gone && rm -rf ../../../wts/gone", in: repo)
+        let found = WorktreeScanner().scan(home: home)
+        let byName = Dictionary(uniqueKeysWithValues: found.map { ($0.name, $0) })
+        #expect(byName["hollow"]?.isHollow == true && byName["hollow"]?.isMissing == false)
+        // 没了 .git 但还有真实文件：不是空壳，不能当成「只剩空文件夹」。
+        #expect(byName["keeps"]?.isHollow == false && byName["keeps"]?.isMissing == false)
+        #expect(byName["gone"]?.isMissing == true && byName["gone"]?.isHollow == false)
+        // 被挪走的完好工作树：文件夹不在（isMissing），不是空壳。
+        #expect(byName["alive"]?.isMissing == true && byName["alive"]?.isHollow == false)
+        try shell("mv ../../../wts/moved ../../../wts/alive", in: repo)
+        let again = Dictionary(uniqueKeysWithValues: WorktreeScanner().scan(home: home).map { ($0.name, $0) })
+        #expect(again["alive"]?.isHollow == false && again["alive"]?.isMissing == false)
+    }
+
+    @Test("holdsNoFiles：只有目录才算；文件、符号链接、读不到都算有")
+    func holdsNoFilesRules() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let fm = FileManager.default
+        let empty = dir.root.appendingPathComponent("empty")
+        try fm.createDirectory(at: empty.appendingPathComponent("a/b/c"), withIntermediateDirectories: true)
+        #expect(WorktreeScanner.holdsNoFiles(empty))
+        let link = dir.root.appendingPathComponent("link")
+        try fm.createDirectory(at: link.appendingPathComponent("a"), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: link.appendingPathComponent("a/l").path, withDestinationPath: "/nonexistent")
+        #expect(!WorktreeScanner.holdsNoFiles(link))
+        let file = dir.root.appendingPathComponent("file")
+        try fm.createDirectory(at: file.appendingPathComponent("a/b"), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: file.appendingPathComponent("a/b/f"))
+        #expect(!WorktreeScanner.holdsNoFiles(file))
+        #expect(!WorktreeScanner.holdsNoFiles(empty, budget: 2))   // 超出预算：当作有，宁可少做
+        #expect(!WorktreeScanner.holdsNoFiles(dir.root.appendingPathComponent("nope")))
+    }
+
+    @Test("空壳的清理脚本：prune 失效登记并删空目录树，分支保留；有文件的不动登记也不动文件；不运行 status")
+    func scriptCleansHollowWorktrees() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (home, repo) = try hollowSetup(dir)
+        let found = WorktreeScanner().scan(home: home)
+        let hollow = found.filter { $0.isHollow }
+        #expect(Set(hollow.map(\.name)) == ["hollow"])
+        let alive = try #require(found.first { $0.name == "alive" })
+        let keeps = try #require(found.first { $0.name == "keeps" })
+        // 完好的、有文件的被错当成空壳传进来：脚本自己再核对一遍，什么都不做。
+        func forced(_ tree: Worktree) -> Worktree {
+            Worktree(repository: tree.repository, path: tree.path, branch: tree.branch, isLocked: false,
+                     isMissing: false, size: 1, lastModified: .now, isHollow: true)
+        }
+        let script = WorktreeCleanupScript.make(hollow + [forced(alive), forced(keeps)], messages: Self.hollowMessages)
+        #expect(!script.contains("tidy_clean '") && !script.contains("tidy_fetch '/"))
+        let wts = dir.root.appendingPathComponent("wts").resolvingSymlinksInPath().path
+        // 第一轮：keeps 缺 .git，git 也把它列为失效登记，prune 会把它的登记目录（index、HEAD）一起清掉，
+        // 它又不是空壳、没通过核对：整仓不 prune，空壳也先不动。
+        let first = try runScript(dir, hollow + [forced(alive), forced(keeps)])
+        #expect(first.contains("wts/hollow: OTHERS"), "\(first)")
+        #expect(first.contains("wts/keeps: HAS_FILES"), "\(first)")
+        #expect(first.contains("wts/alive: FAILED"), "\(first)")
+        #expect(FileManager.default.fileExists(atPath: wts + "/hollow/deep/er"))
+        #expect(FileManager.default.fileExists(atPath: repo.path + "/.git/worktrees/keeps/HEAD"))
+        // 第二轮：keeps 补回 .git（git worktree repair 的路子），仓库里就只剩空壳这一个失效登记。
+        try "gitdir: \(repo.resolvingSymlinksInPath().path)/.git/worktrees/keeps\n"
+            .write(toFile: wts + "/keeps/.git", atomically: true, encoding: .utf8)
+        let output = try runScript(dir, hollow + [forced(alive), forced(keeps)])
+        #expect(output.contains("wts/hollow: HOLLOW_DONE"), "\(output)")
+        #expect(output.contains("wts/keeps: FAILED") && output.contains("wts/alive: FAILED"), "\(output)")
+        // 空目录树整个删掉；有文件的原样保留（文件和它的目录都在）。
+        #expect(!FileManager.default.fileExists(atPath: wts + "/hollow"))
+        #expect(FileManager.default.fileExists(atPath: wts + "/keeps/deep/er/f.txt"))
+        #expect(FileManager.default.fileExists(atPath: wts + "/alive/.git"))
+        // 失效的登记清掉了；完好的、有文件的登记都还在；分支都还在。
+        let list = try shell("git worktree list --porcelain", in: repo).output
+        #expect(!list.contains("wts/hollow") && list.contains("wts/keeps") && list.contains("wts/alive"))
+        let branches = try shell("git branch --format='%(refname:short)'", in: repo).output
+        #expect(branches.contains("hollow") && branches.contains("keeps") && branches.contains("alive"))
+    }
+
+    @Test("空壳：git 没把它列为失效登记时不 prune、不删文件夹")
+    func hollowNotPrunableIsLeftAlone() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let repo = dir.root.appendingPathComponent("repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        // 一个根本没登记过的空文件夹。
+        try FileManager.default.createDirectory(at: dir.root.appendingPathComponent("stranger/sub"), withIntermediateDirectories: true)
+        try shell("git init -q -b main && echo a > a.txt && git add . && git commit -qm one", in: repo)
+        let path = dir.root.appendingPathComponent("stranger").resolvingSymlinksInPath().path
+        let tree = Worktree(repository: repo.resolvingSymlinksInPath().path, path: path, branch: nil, isLocked: false,
+                            isMissing: false, size: 0, lastModified: .now, isHollow: true)
+        let output = try runScript(dir, [tree])
+        #expect(output.contains("stranger: HOLLOW_SKIPPED"), "\(output)")
+        #expect(FileManager.default.fileExists(atPath: path + "/sub"))
+    }
+
+    /// 仓库 + 三个空壳：det-lost（游离 HEAD，有只在登记目录里的提交）、det-safe（游离 HEAD，提交在 main 上）、
+    /// onbranch（停在分支上）。
+    private func detachedSetup(_ dir: TestDirectory) throws -> (home: URL, repo: URL) {
+        let home = dir.root
+        let repo = home.appendingPathComponent("Documents/GitHub/repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        let setup = try shell("""
+        git init -q -b main && echo a > a.txt && git add . && git commit -qm one &&
+        mkdir -p ../../../wts &&
+        git worktree add -q --detach ../../../wts/det-lost &&
+        git worktree add -q --detach ../../../wts/det-safe &&
+        git worktree add -q -b onbranch ../../../wts/onbranch &&
+        git -C ../../../wts/det-lost commit -q --allow-empty -m lost1 &&
+        git -C ../../../wts/det-lost commit -q --allow-empty -m lost2 &&
+        for w in det-lost det-safe onbranch; do
+          mkdir -p ../../../wts/$w/deep/er && rm ../../../wts/$w/.git && rm ../../../wts/$w/a.txt
+        done
+        """, in: repo)
+        #expect(setup.status == 0, "\(setup.output)")
+        return (home, repo)
+    }
+
+    @Test("空壳：游离 HEAD 的提交不在任何分支、远程、标签上时不清登记；在分支上的照常清")
+    func hollowWithUnreachableHeadIsKept() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (home, repo) = try detachedSetup(dir)
+        let found = WorktreeScanner().scan(home: home)
+        let hollow = found.filter { $0.isHollow }
+        #expect(Set(hollow.map(\.name)) == ["det-lost", "det-safe", "onbranch"], "\(found.map(\.name))")
+        // 只选 det-lost：提交会丢，什么都不动。
+        let lost = try #require(hollow.first { $0.name == "det-lost" })
+        let first = try runScript(dir, [lost])
+        let wts = dir.root.appendingPathComponent("wts").resolvingSymlinksInPath().path
+        #expect(first.contains("wts/det-lost: UNREACHABLE"), "\(first)")
+        #expect(FileManager.default.fileExists(atPath: wts + "/det-lost/deep/er"))
+        #expect(FileManager.default.fileExists(atPath: repo.path + "/.git/worktrees/det-lost/HEAD"))
+        #expect(try shell("git worktree list --porcelain", in: repo).output.contains("wts/det-lost"))
+        // 三个一起选：det-lost 被跳过，同一仓库里 det-lost 仍是失效登记，整仓不 prune（宁可少做）。
+        let all = try runScript(dir, hollow)
+        #expect(all.contains("wts/det-lost: UNREACHABLE"), "\(all)")
+        #expect(all.contains("wts/det-safe: OTHERS") && all.contains("wts/onbranch: OTHERS"), "\(all)")
+        #expect(FileManager.default.fileExists(atPath: repo.path + "/.git/worktrees/det-safe"))
+        // 只选另外两个：det-lost 没选中、也是失效登记，prune 会连它一起清，所以也不动。
+        let others = try runScript(dir, hollow.filter { $0.name != "det-lost" })
+        #expect(others.contains("OTHERS"), "\(others)")
+        #expect(FileManager.default.fileExists(atPath: repo.path + "/.git/worktrees/det-lost/HEAD"))
+    }
+
+    @Test("空壳：仓库里别的失效登记都通过核对（或不存在）时才 prune；提交在分支上的游离 HEAD 照常清")
+    func hollowPrunesWhenNothingElseIsStale() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (home, repo) = try detachedSetup(dir)
+        // 把提交丢失的那个还原成完好的，另外两个就是仓库里仅有的失效登记。
+        try shell("rm -rf .git/worktrees/det-lost ../../../wts/det-lost; git worktree list", in: repo)
+        let hollow = WorktreeScanner().scan(home: home).filter { $0.isHollow }
+        #expect(Set(hollow.map(\.name)) == ["det-safe", "onbranch"])
+        let output = try runScript(dir, hollow)
+        #expect(output.contains("wts/det-safe: HOLLOW_DONE") && output.contains("wts/onbranch: HOLLOW_DONE"), "\(output)")
+        let wts = dir.root.appendingPathComponent("wts").resolvingSymlinksInPath().path
+        #expect(!FileManager.default.fileExists(atPath: wts + "/det-safe") && !FileManager.default.fileExists(atPath: wts + "/onbranch"))
+        let list = try shell("git worktree list --porcelain", in: repo).output
+        #expect(!list.contains("wts/"))
+        #expect(try shell("git branch --format='%(refname:short)'", in: repo).output.contains("onbranch"))
+    }
+
+    @Test("空壳：仓库里有没选中的失效登记（比如外接盘没挂载）时，不 prune、不删文件夹")
+    func hollowSkippedWhenAnotherRecordIsStale() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (home, repo) = try hollowSetup(dir)
+        // 一个没选中的、文件夹暂时不在的完好工作树（像是挂载点不在了）。
+        try shell("mv ../../../wts/alive ../../../wts/unmounted", in: repo)
+        let found = WorktreeScanner().scan(home: home)
+        let hollow = try #require(found.first { $0.name == "hollow" })
+        #expect(found.first { $0.name == "alive" }?.isMissing == true)
+        let output = try runScript(dir, [hollow])
+        #expect(output.contains("wts/hollow: OTHERS"), "\(output)")
+        let wts = dir.root.appendingPathComponent("wts").resolvingSymlinksInPath().path
+        #expect(FileManager.default.fileExists(atPath: wts + "/hollow/deep/er"))
+        // 没选中的那个登记原样还在，挂回来就能用。
+        #expect(FileManager.default.fileExists(atPath: repo.path + "/.git/worktrees/alive/HEAD"))
+        try shell("mv ../../../wts/unmounted ../../../wts/alive", in: repo)
+        #expect(try shell("git -C ../../../wts/alive status --porcelain", in: repo).status == 0)
+    }
+
+    @Test("空壳和「文件夹已经不在」同时选：一个整仓 prune；有没通过核对的空壳时整个 prune 都不做")
+    func hollowTogetherWithMissingRow() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (home, repo) = try detachedSetup(dir)
+        try shell("git worktree add -q -b gone ../../../wts/gone && rm -rf ../../../wts/gone", in: repo)
+        let found = WorktreeScanner().scan(home: home)
+        let gone = try #require(found.first { $0.name == "gone" && $0.isMissing })
+        let lost = try #require(found.first { $0.name == "det-lost" })
+        let safe = try #require(found.first { $0.name == "det-safe" })
+        // det-lost 通过不了核对：整仓的 prune 会连它一起清，所以都不做。
+        let held = try runScript(dir, [gone, lost, safe])
+        #expect(held.contains("UNREACHABLE") && held.contains("repo: HELD"), "\(held)")
+        #expect(FileManager.default.fileExists(atPath: repo.path + "/.git/worktrees/det-lost/HEAD"))
+        #expect(FileManager.default.fileExists(atPath: repo.path + "/.git/worktrees/gone"))
+        // 通过核对的空壳 + 文件夹已经不在：一次 prune，都收尾。
+        let fine = try runScript(dir, [gone, safe])
+        #expect(fine.contains("repo: P") && fine.contains("wts/det-safe: HOLLOW_DONE"), "\(fine)")
+        #expect(!FileManager.default.fileExists(atPath: repo.path + "/.git/worktrees/gone"))
+    }
 }
 
 @Suite("临时文件：查找与清理")
