@@ -127,6 +127,54 @@ struct MenuBarPanelLayoutTests {
         #expect(sortNowSize.width <= Self.expectedWidth + 1)
         #expect(sortNowSize.height <= Self.maxHeight)
     }
+
+    @Test("授权失效或扫描出错并带横幅时，面板仍不超过高度上限")
+    func problemStatesPanelFit() async throws {
+        let directory = try TestDirectory(name: "panel-problem-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf", contents: "hello", daysAgo: 30)
+
+        // 扫描出错：提示行 + 重新检查按钮 + 错误横幅。
+        let failing = GenericFailureAccess()
+        let failedModel = AppModel(
+            repository: InMemoryRepository(), access: failing, thresholds: .default,
+            classifier: UnavailableClassifier(), extractor: DocumentTextExtractor(),
+            settingsStore: InMemorySettingsStore(.default), watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(), notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+        await failedModel.authorize(url: directory.root)
+        failedModel.startScan()
+        await failedModel.waitUntilIdle(timeout: 10)
+        failing.isFailing = true
+        failedModel.startScan()
+        await failedModel.waitUntilIdle(timeout: 10)
+        #expect(failedModel.lastScanIssue == .failed)
+        #expect(failedModel.banner?.level == .error)
+        let failedSize = measure(failedModel)
+        print("[面板尺寸] 扫描出错：\(Int(failedSize.width)) × \(Int(failedSize.height)) pt")
+        #expect(failedSize.width <= Self.expectedWidth + 1)
+        #expect(failedSize.height <= Self.maxHeight)
+
+        // 授权失效：警告横幅 + 重新授权。
+        let switchable = SwitchableDirectoryAccess()
+        let staleModel = AppModel(
+            repository: InMemoryRepository(), access: switchable, thresholds: .default,
+            classifier: UnavailableClassifier(), extractor: DocumentTextExtractor(),
+            settingsStore: InMemorySettingsStore(.default), watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(), notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+        await staleModel.authorize(url: directory.root)
+        switchable.isFailing = true
+        staleModel.startScan()
+        await staleModel.waitUntilIdle(timeout: 10)
+        #expect(staleModel.grant?.status != .active)
+        let staleSize = measure(staleModel)
+        print("[面板尺寸] 授权失效：\(Int(staleSize.width)) × \(Int(staleSize.height)) pt")
+        #expect(staleSize.width <= Self.expectedWidth + 1)
+        #expect(staleSize.height <= Self.maxHeight)
+    }
 }
 
 /// 测量用：授权一律不可用，避免测量过程碰到文件。

@@ -7541,6 +7541,86 @@
         }
       }
     },
+    "上次检查没有完成，结果可能不是最新的。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The last check didn't finish, so the results may be out of date."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La dernière vérification ne s’est pas terminée ; les résultats peuvent être obsolètes."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पिछली जाँच पूरी नहीं हुई, इसलिए नतीजे पुराने हो सकते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前回のチェックが完了しなかったため、結果が最新でない可能性があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지난 검사가 끝나지 않아 결과가 최신이 아닐 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次检查没有完成，结果可能不是最新的。"
+          }
+        }
+      }
+    },
+    "上次检查被取消了，结果可能不完整。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The last check was cancelled, so the results may be incomplete."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La dernière vérification a été annulée ; les résultats peuvent être incomplets."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पिछली जाँच रद्द कर दी गई थी, इसलिए नतीजे अधूरे हो सकते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前回のチェックはキャンセルされたため、結果が不完全な可能性があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지난 검사가 취소되어 결과가 불완전할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次检查被取消了，结果可能不完整。"
+          }
+        }
+      }
+    },
     "上次检查：%@": {
       "localizations": {
         "en": {
@@ -26175,6 +26255,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法确认文件身份"
+          }
+        }
+      }
+    },
+    "无法确认有没有需要处理的项目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't tell whether anything needs attention"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de savoir s’il y a des éléments à traiter"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पता नहीं चल पा रहा कि कुछ संभालने लायक है या नहीं"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対応が必要な項目があるか確認できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "처리할 항목이 있는지 확인할 수 없습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法确认有没有需要处理的项目"
           }
         }
       }

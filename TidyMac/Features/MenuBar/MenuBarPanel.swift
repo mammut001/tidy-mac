@@ -19,7 +19,7 @@ struct MenuBarPanel: View {
     private static let recentLimit = MenuBarActivity.limit
 
     /// 滚动区最高多少：加上头部和页脚后整个面板不超过 520 pt（见 MenuBarPanelLayoutTests）。
-    private static let scrollMaxHeight: CGFloat = 410
+    private static let scrollMaxHeight: CGFloat = 400
     /// 滚动区按内容高度伸缩，内容少时不留一大片空白，内容多时到上限为止、其余滚动。
     /// 固定 350 pt 时「最近整理」标题正好被页脚切掉半行。初始值沿用旧高度，第一次布局后更新。
     @State private var scrollContentHeight: CGFloat = 350
@@ -31,6 +31,7 @@ struct MenuBarPanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     updateReminder
+                    problemBanner
                     Group {
                         if model.grant == nil {
                             needsAuthorization
@@ -47,6 +48,7 @@ struct MenuBarPanel: View {
                 }
                 .tidyAnimation(value: phase)
                 .tidyAnimation(value: updates.pendingUpdateVersion)
+                .tidyAnimation(value: model.banner)
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { scrollContentHeight = $0 }
             }
             .frame(height: min(scrollContentHeight, Self.scrollMaxHeight))
@@ -109,6 +111,17 @@ struct MenuBarPanel: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 13)
+    }
+
+    // MARK: 错误提示
+
+    /// 扫描失败、授权失效等错误只写进 `model.banner`；整理窗口里有横幅，面板里以前没有，
+    /// 用户看不到出了什么错。提示性（info）的横幅不放进面板，保持面板简洁。
+    @ViewBuilder private var problemBanner: some View {
+        if let banner = model.banner, banner.level != .info {
+            BannerView(banner: banner) { model.banner = nil }
+            Divider()
+        }
     }
 
     // MARK: 更新提醒
@@ -236,28 +249,39 @@ struct MenuBarPanel: View {
                 }
             }
 
-            if model.grant?.status != .active {
-                permissionWarning
+            let content = MenuBarStatusContent.from(model)
+            let overview = model.overview
+            if let notice = content.notice {
+                statusNotice(notice)
             }
 
-            let overview = model.overview
-            if overview.reviewable > 0 {
+            switch content.headline {
+            case let .count(count):
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(overview.reviewable)")
+                    Text("\(count)")
                         .font(.system(size: 32, weight: .bold, design: .rounded))
                         .foregroundStyle(TidyPalette.textPrimary)
                         .monospacedDigit()
-                        .tidyNumeric(overview.reviewable)
+                        .tidyNumeric(count)
                     Text("个下载项可以检查")
                         .font(.callout)
                         .foregroundStyle(TidyPalette.textTertiary)
                 }
-            } else {
+            case .clean:
                 Label("暂时没有需要处理的项目", systemImage: "checkmark.circle")
                     .symbolEffect(.bounce, value: model.records.first?.id)
                     .font(.callout.weight(.medium))
                     .foregroundStyle(TidyPalette.accent)
                     .padding(.vertical, 6)
+            case .unknown:
+                // 授权失效时上面的提示已经说清楚了，不再重复。
+                if content.notice != .grantUnavailable {
+                    Label("无法确认有没有需要处理的项目", systemImage: "questionmark.circle")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 6)
+                }
             }
 
             Button {
@@ -282,6 +306,36 @@ struct MenuBarPanel: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
+    }
+
+    @ViewBuilder private func statusNotice(_ notice: MenuBarStatusContent.Notice) -> some View {
+        switch notice {
+        case .grantUnavailable:
+            permissionWarning
+        case let .storageIssue(text):
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        case .scanFailed:
+            recheckNotice(String(localized: "上次检查没有完成，结果可能不是最新的。"))
+        case .scanCancelled:
+            recheckNotice(String(localized: "上次检查被取消了，结果可能不完整。"))
+        }
+    }
+
+    private func recheckNotice(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("重新检查") {
+                model.startScan()
+            }
+            .controlSize(.small)
+            .disabled(model.settings.isPaused || model.isScanning || model.isExecuting)
+        }
     }
 
     private var permissionWarning: some View {

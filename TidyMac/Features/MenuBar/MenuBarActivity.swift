@@ -158,3 +158,65 @@ enum MenuBarIconState: Equatable, Sendable {
         )
     }
 }
+
+/// 菜单栏面板里「目录与待办」一块该显示什么。
+///
+/// 只有在目录能访问、记录可用、最近一次扫描正常完成时，才能说「暂时没有需要处理的项目」。
+/// 否则空列表只代表「不知道」，绝不能显示成绿色的「一切正常」（与下载目录清理页同一条规矩）。
+struct MenuBarStatusContent: Equatable {
+    enum Notice: Equatable {
+        /// 目录授权失效或被拒绝。
+        case grantUnavailable
+        /// 记录无法保存，文件操作暂不可用；附带原因文字。
+        case storageIssue(String)
+        /// 最近一次扫描出错。
+        case scanFailed
+        /// 最近一次扫描被取消。
+        case scanCancelled
+    }
+
+    enum Headline: Equatable {
+        case count(Int)
+        /// 确认没有需要处理的项目。
+        case clean
+        /// 无法确认有没有。
+        case unknown
+    }
+
+    var notice: Notice?
+    var headline: Headline
+
+    static func resolve(
+        grant: DirectoryGrant?,
+        storageIssue: String?,
+        lastScanIssue: AppModel.ScanIssue?,
+        reviewable: Int
+    ) -> MenuBarStatusContent {
+        guard let grant else { return MenuBarStatusContent(notice: nil, headline: .unknown) }
+        // 目录进不去：旧列表可能早已过时，连数量也不展示。
+        if grant.status != .active {
+            return MenuBarStatusContent(notice: .grantUnavailable, headline: .unknown)
+        }
+        let notice: Notice? = if let storageIssue {
+            .storageIssue(storageIssue)
+        } else if lastScanIssue == .failed {
+            .scanFailed
+        } else if lastScanIssue == .cancelled {
+            .scanCancelled
+        } else {
+            nil
+        }
+        if reviewable > 0 { return MenuBarStatusContent(notice: notice, headline: .count(reviewable)) }
+        return MenuBarStatusContent(notice: notice, headline: notice == nil ? .clean : .unknown)
+    }
+
+    @MainActor
+    static func from(_ model: AppModel) -> MenuBarStatusContent {
+        resolve(
+            grant: model.grant,
+            storageIssue: model.storageIssue,
+            lastScanIssue: model.lastScanIssue,
+            reviewable: model.overview.reviewable
+        )
+    }
+}
