@@ -179,6 +179,55 @@ struct CleanupCancellationTests {
         #expect(model.report == previous)
     }
 
+    @Test("概览：检查在中途被取消后，不再开始 AI 会话扫描，也不算「检查过」")
+    func cancelledOverviewCheckSkipsSessionScan() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let sessionFile = home.url(".codex/sessions/rollout-overview-cancel.jsonl")
+        try FileManager.default.createDirectory(at: sessionFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: sessionFile)
+        try makeDirs(home.root, ["Library/Developer/Xcode/DerivedData/Old-abc"])
+
+        let spin = SpinningSizer()
+        spin.armed.set()
+        var devScanner = DevCacheScanner()
+        devScanner.sizer = { url, isCancelled in
+            if url.lastPathComponent == "Old-abc", spin.spinIfArmed(isCancelled) { return 999 }
+            return 7
+        }
+        let dev = DevCleanupModel(
+            access: FakeDevRootAccess(home: home.root, granted: Set(DevRoot.allCases)),
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("log.json")),
+            runningApps: { [] }, requestAccess: { _ in false }, scanner: devScanner)
+        let sessionEntered = StopFlag()
+        var sessionScanner = AgentSessionScanner()
+        sessionScanner.sizer = { _, _ in sessionEntered.set(); return 1 }
+        let sessions = AgentSessionsModel(
+            access: FakeHomeAccess(home: home.root),
+            logStore: AgentSessionLog(url: store.url("sessions-log.json")), cache: nil, scanner: sessionScanner)
+        let name = "TidyMacTests.cancelcheck.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let overview = CleanupOverviewModel(
+            dev: dev, sessions: sessions, scanDownloads: { _ in },
+            store: SpaceBreakdownStore(url: store.url("space.json")),
+            defaults: defaults, now: { Date(timeIntervalSince1970: 1_800_000_000) },
+            readCapacity: { nil }, isSystemBusy: { false })
+        let before = overview.lastCheckedAt
+
+        let task = Task { await overview.check() }
+        try await spin.waitUntilEntered()      // 卡在开发者空间的扫描里
+        task.cancel()
+        await task.value
+
+        #expect(spin.sawCancel.isSet)
+        #expect(!sessionEntered.isSet, "检查已被取消，不该再去解析 AI 会话")
+        #expect(sessions.report == .empty)
+        #expect(!overview.isChecking)
+        #expect(overview.lastCheckedAt == before)
+    }
+
     @Test("工作树：扫描中途取消，磁盘遍历停下，保留上一次的结果")
     func worktreesCancel() async throws {
         let home = try TestDirectory(); defer { home.cleanup() }

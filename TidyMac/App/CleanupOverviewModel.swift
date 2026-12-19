@@ -127,12 +127,20 @@ final class CleanupOverviewModel {
         // 任何一次检查都算数：之前因为忙而推迟的定时检查不用再提示。
         scheduledCheckDeferred = false
         capacity = readCapacity()
+        // 每一步之间查一次取消：被取消后不要再去开下一个整盘扫描（比如 AI 会话的大文件解析）。
+        guard !Task.isCancelled else { return }
         await dev.scan(priority: priority)
+        guard !Task.isCancelled else { return }
         await scanDownloads(priority)
+        guard !Task.isCancelled else { return }
         await sessions?.scan(priority: priority)
+        guard !Task.isCancelled else { return }
         await worktrees?.scan(priority: priority)
+        guard !Task.isCancelled else { return }
         await tempFiles?.scan(priority: priority)
+        guard !Task.isCancelled else { return }
         await simulators?.scan()
+        guard !Task.isCancelled else { return }
         await artifacts?.scan()
         // 检查中途被取消：各页保留上一次的结果，这次不算「检查过」。
         guard !Task.isCancelled else { return }

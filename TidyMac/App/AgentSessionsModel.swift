@@ -69,7 +69,8 @@ final class AgentSessionsModel {
 
     /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
     func scan(priority: TaskPriority = .utility) async {
-        guard !isScanning, !isCleaning, let home = access.beginHome() else { return }
+        // 调用它的任务已经被取消（比如页面已离开）：不要再开一次整盘解析。
+        guard !Task.isCancelled, !isScanning, !isCleaning, let home = access.beginHome() else { return }
         isScanning = true
         let stop = StopFlag()
         scanStop = stop
@@ -91,14 +92,16 @@ final class AgentSessionsModel {
                 self.scanProgress = progress
             }
         }
-        let scanned = await Task.detached(priority: priority) {
+        // 外层任务取消（页面切走、窗口关闭）和「取消」按钮都要停掉解析：用 runCancellable 转发前者，StopFlag 保留给后者。
+        let scanned = await runCancellable(priority: priority) { taskCancelled in
             let running = AgentSessionScanner.runningClaudeSessions(home: home.url)
             return scanner.scan(
                 home: home.url, now: stamp, running: running, cache: cache,
-                isCancelled: { stop.isSet }, onProgress: updateProgress
+                isCancelled: { stop.isSet || taskCancelled() }, onProgress: updateProgress
             )
-        }.value
-        guard !stop.isSet else { return }
+        }
+        // 取消后的结果不完整，丢掉，保留上一次的完整结果。
+        guard !stop.isSet, !Task.isCancelled else { return }
         report = scanned
     }
 
