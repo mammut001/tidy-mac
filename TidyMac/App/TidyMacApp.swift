@@ -237,7 +237,7 @@ struct TidyMacApp: App {
             tempFiles: tempFiles,
             simulators: SimulatorsModel(access: dev.rootAccess),
             artifacts: ProjectArtifactsModel(access: dev.rootAccess),
-            scanDownloads: { [weak model] in await model?.scanForCleanup() }
+            scanDownloads: { [weak model] priority in await model?.scanForCleanup(priority: priority) }
         )
         return (dev, overview, sessions, worktrees, tempFiles)
     }

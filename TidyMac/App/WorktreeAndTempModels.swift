@@ -62,6 +62,7 @@ final class TempFilesModel {
     @ObservationIgnored private let mutator: any FileSystemMutating
     @ObservationIgnored private let scanner: TempScanner
     @ObservationIgnored private let logStore: DevCleanupLog
+    @ObservationIgnored private let scanGate = ScanGate()
 
     init(
         access: any TempRootAccessing = BookmarkTempRootAccess(),
@@ -104,7 +105,11 @@ final class TempFilesModel {
 
     /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
     func scan(priority: TaskPriority = .utility) async {
-        guard !isScanning, !isCleaning else { return }
+        // 正在扫就等它：它是被取消（比如切走又切回）而作废的，就由这次接着扫。
+        guard !isCleaning, await scanGate.acquire() else { return }
+        var discarded = true
+        defer { scanGate.finish(discarded: discarded) }
+        guard !isCleaning else { return }
         grantedRoots = access.grantedRoots()
         let session = beginAll()
         guard !session.roots.isEmpty else { session.end(); return }
@@ -112,8 +117,14 @@ final class TempFilesModel {
         defer { isScanning = false }
         let roots = session.roots
         let scanner = scanner
-        items = await Task.detached(priority: priority) { scanner.scan(roots: roots, now: Date()) }.value
+        let found = await runCancellable(priority: priority) { isCancelled in
+            scanner.scan(roots: roots, now: Date(), isCancelled: isCancelled)
+        }
         session.end()
+        // 被取消：结果不完整，保留上一次的。
+        guard !Task.isCancelled else { return }
+        discarded = false
+        items = found
         scannedAt = Date()
     }
 

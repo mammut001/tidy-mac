@@ -109,9 +109,10 @@ struct TempScanner: Sendable {
     /// 同时量几项：电脑本来就可能因为磁盘读写卡住，不要再一下子全开。
     static let maxParallel = DiskWalk.maxParallel
 
-    var sizer: @Sendable (URL) -> Int64 = { url in
+    /// 量一项的大小。第二个参数是取消检查：取消后尽快返回，返回值此时不能当最终大小。
+    var sizer: FolderSizer = { url, isCancelled in
         (try? FileInspection.fileType(at: url)) == .directory
-            ? DevCacheScanner.allocatedSize(url)
+            ? DevCacheScanner.allocatedSize(url, isCancelled: isCancelled)
             : Int64((try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0)
     }
     var ownerID: uid_t = getuid()
@@ -205,7 +206,9 @@ struct TempScanner: Sendable {
 
     /// 规则 6：整个目录里最新的改动时间（自身和所有子项，不跟随符号链接）。最多看 `limit` 项；
     /// 超过就返回 nil（看不完：新改的可能正好在没看到的那部分，调用方要当作还在用）。
-    static func deepLastModified(_ url: URL, limit: Int = deepScanLimit) -> Date? {
+    /// 取消时也返回 nil（按「看不完」处理，调用方本来就会丢掉被取消的结果）。
+    static func deepLastModified(_ url: URL, limit: Int = deepScanLimit,
+                                 isCancelled: @Sendable () -> Bool = { false }) -> Date? {
         var latest = (try? FileInspection.version(at: url).modifiedAt) ?? .distantPast
         guard (try? FileInspection.fileType(at: url)) == .directory,
               let enumerator = FileManager.default.enumerator(
@@ -215,7 +218,7 @@ struct TempScanner: Sendable {
         var seen = 0
         for case let item as URL in enumerator {
             seen += 1
-            if seen > limit { return nil }
+            if seen > limit || isCancelled() { return nil }
             if let date = try? item.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                date > latest {
                 latest = date
@@ -232,8 +235,10 @@ struct TempScanner: Sendable {
 
     /// 规则 5：往下 `depth` 层里有没有「.git」文件（git 工作树、子模块的标志）。
     /// 不跟随符号链接，不进依赖和构建输出；最多看 `budget` 个文件夹，超过就是 `.unknown`。
+    /// 取消时同样是 `.unknown`（保守：没找完就当作可能有；被取消的扫描结果本来就会被丢掉）。
     static func searchGitWorktree(_ url: URL, depth: Int = worktreeSearchDepth,
-                                  budget: Int = worktreeSearchBudget) -> WorktreeSearch {
+                                  budget: Int = worktreeSearchBudget,
+                                  isCancelled: @Sendable () -> Bool = { false }) -> WorktreeSearch {
         guard (try? FileInspection.fileType(at: url)) == .directory else { return .none }
         var level: [URL] = [url]
         var visited = 0
@@ -241,7 +246,7 @@ struct TempScanner: Sendable {
             var next: [URL] = []
             for directory in level {
                 visited += 1
-                if visited > budget { return .unknown }
+                if visited > budget || isCancelled() { return .unknown }
                 let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
                 for name in names {
                     let child = directory.appendingPathComponent(name)
@@ -259,17 +264,19 @@ struct TempScanner: Sendable {
     }
 
     /// 最近修改时间：文件本身；文件夹看自身和往下两层里最新的（正在用的临时目录里总有新文件）。
-    static func lastModified(_ url: URL) -> Date {
+    static func lastModified(_ url: URL, isCancelled: @Sendable () -> Bool = { false }) -> Date {
         var latest = DevCacheScanner.latestModification(of: url)
         if (try? FileInspection.fileType(at: url)) == .directory {
             for child in DevCacheScanner.childDirectories(of: url).prefix(200) {
+                if isCancelled() { break }
                 latest = max(latest, DevCacheScanner.latestModification(of: child))
             }
         }
         return latest
     }
 
-    func scan(roots: [TempRoot: URL], now: Date) -> [TempItem] {
+    /// `isCancelled`：取消后尽快停下，返回的是不完整的结果，调用者要丢掉它。
+    func scan(roots: [TempRoot: URL], now: Date, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [TempItem] {
         var work: [(TempRoot, URL, String)] = []
         for (root, url) in roots {
             for relative in entries(in: url) { work.append((root, url, relative)) }
@@ -280,16 +287,18 @@ struct TempScanner: Sendable {
         let claude = claudeFolder
         let scanner = self
         BoundedParallel.forEach(count: jobs.count, maxConcurrent: Self.maxParallel) { index in
+            guard !isCancelled() else { return }
             let (root, base, relative) = jobs[index]
             let url = base.appendingPathComponent(relative)
             let session = scanner.isClaudeSession(relative)
             // 规则 6：会话目录看不完时当作刚改过（还在用）。
-            let deep = session ? Self.deepLastModified(url, limit: scanner.deepLimit) : nil
-            let modified = session ? deep ?? now : Self.lastModified(url)
+            let deep = session ? Self.deepLastModified(url, limit: scanner.deepLimit, isCancelled: isCancelled) : nil
+            let modified = session ? deep ?? now : Self.lastModified(url, isCancelled: isCancelled)
             let age = now.timeIntervalSince(modified)
-            let size = sizer(url)
+            let size = sizer(url, isCancelled)
             guard size > 0 else { return }
-            let search = Self.searchGitWorktree(url, budget: scanner.worktreeBudget)
+            let search = Self.searchGitWorktree(url, budget: scanner.worktreeBudget, isCancelled: isCancelled)
+            guard !isCancelled() else { return }   // 中途被取消：大小、最近改动、工作树结果都可能是截断的，不记
             let worktree = search == .found
             let tooLarge = (session && deep == nil) || search == .unknown
             let recent = age < (session ? Self.sessionRecentWindow : Self.recentWindow)

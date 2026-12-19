@@ -38,7 +38,7 @@ final class CleanupOverviewModel {
     @ObservationIgnored let tempFiles: TempFilesModel?
     @ObservationIgnored let simulators: SimulatorsModel?
     @ObservationIgnored let artifacts: ProjectArtifactsModel?
-    @ObservationIgnored private let scanDownloads: @MainActor () async -> Void
+    @ObservationIgnored private let scanDownloads: @MainActor (TaskPriority) async -> Void
     @ObservationIgnored private let analyzer: SpaceAnalyzer
     @ObservationIgnored private let store: SpaceBreakdownStore
     @ObservationIgnored private let defaults: UserDefaults
@@ -59,7 +59,7 @@ final class CleanupOverviewModel {
         tempFiles: TempFilesModel? = nil,
         simulators: SimulatorsModel? = nil,
         artifacts: ProjectArtifactsModel? = nil,
-        scanDownloads: @escaping @MainActor () async -> Void,
+        scanDownloads: @escaping @MainActor (TaskPriority) async -> Void,
         analyzer: SpaceAnalyzer = SpaceAnalyzer(),
         store: SpaceBreakdownStore = .standard,
         defaults: UserDefaults = .standard,
@@ -128,7 +128,7 @@ final class CleanupOverviewModel {
         scheduledCheckDeferred = false
         capacity = readCapacity()
         await dev.scan(priority: priority)
-        await scanDownloads()
+        await scanDownloads(priority)
         await sessions?.scan(priority: priority)
         await worktrees?.scan(priority: priority)
         await tempFiles?.scan(priority: priority)

@@ -3,7 +3,16 @@ import Foundation
 /// 清理的两步：扫描出候选，以及在用户确认后、交给执行器之前再核对一遍。
 ///
 /// 不持有任何状态，也不做文件变更；文件只由 `OperationExecutor` 移到废纸篓（它还会再核对身份与版本）。
+/// 一次下载目录清理扫描：根目录、授权 ID、状态快照、当前时间、取消检查 → 报告。
+typealias CleanupScanRun = @Sendable (URL, UUID, RepositorySnapshot, Date, @Sendable () -> Bool) -> CleanupReport
+
 enum CleanupService {
+    /// 真正的扫描：`scan` 加上读已安装的 App 名。
+    static let defaultScanRun: CleanupScanRun = { root, grantID, snapshot, now, isCancelled in
+        scan(root: root, grantID: grantID, snapshot: snapshot, now: now,
+             installedAppNames: CleanupScanner.installedApplicationNames(), isCancelled: isCancelled)
+    }
+
     /// 用户表达过意图的文件：始终忽略、不要自动整理，以及仍然有效的这次保留／稍后提醒。
     static func protectedIdentities(decisions: [UserDecision], now: Date) -> Set<FileIdentity> {
         var result = ReviewComposer.ignoredIdentities(in: decisions)
