@@ -183,7 +183,7 @@ struct WorktreeTests {
     private static let testMessages = WorktreeCleanupScript.Messages(
         removed: "REMOVED", dirty: "DIRTY", unmerged: "UNMERGED", failed: "FAILED", pruned: "P", done: "DONE",
         removedPushed: "REMOVED_PUSHED", unpushed: "UNPUSHED", fetching: "FETCHING", offline: "OFFLINE",
-        inUse: "INUSE", recent: "RECENT")
+        inUse: "INUSE", recent: "RECENT", restoreHint: "RESTORE branch={branch} sha={sha}", logNote: "LOGGED {path}")
 
     /// 带远程的仓库：squash 合并的、没合并但推送了的、没合并也没推送的。
     private func remoteSetup(_ dir: TestDirectory) throws -> (repo: URL, trees: [Worktree], real: (String) -> String) {
@@ -207,6 +207,78 @@ struct WorktreeTests {
                      isLocked: false, isMissing: false, size: 1, lastModified: .now)
         }
         return (repo, trees, real)
+    }
+
+    /// 记录文件里的行（制表符分隔）：时间、仓库、工作树、分支、完整提交、核对方式。
+    private func logRows(_ home: URL) throws -> [[String]] {
+        let url = home.appendingPathComponent(".tidy-mac-worktree-removals.log")
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return text.split(separator: "\n").map { $0.components(separatedBy: "\t") }
+    }
+
+    @Test("移除后留下找回线索：输出里有分支的提交和 git branch 命令，记录文件每个移除一行；跳过的不记；重建分支能找回提交")
+    func removalLeavesRestoreTrail() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (repo, trees, _) = try remoteSetup(dir)
+        let home = dir.root.appendingPathComponent("home")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let squashedTip = try shell("git rev-parse squashed", in: repo).output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pushedTip = try shell("git rev-parse pushed", in: repo).output.trimmingCharacters(in: .whitespacesAndNewlines)
+        #expect(squashedTip.count == 40 && pushedTip.count == 40)
+        let script = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make(trees, includePushed: true, messages: Self.testMessages, recentWindow: 0)
+            .write(to: script, atomically: true, encoding: .utf8)
+        let result = try shell("HOME='\(home.path)' bash '\(script.path)'", in: dir.root)
+        #expect(result.output.contains("RESTORE branch=squashed sha=\(squashedTip)"), "\(result.output)")
+        #expect(result.output.contains("RESTORE branch=pushed sha=\(pushedTip)"), "\(result.output)")
+        #expect(!result.output.contains("branch=local") && !result.output.contains("branch=later"))
+        #expect(result.output.contains("LOGGED \(home.path)/.tidy-mac-worktree-removals.log"), "\(result.output)")
+        // 提示在「完成」之前。
+        let loggedAt = try #require(result.output.range(of: "LOGGED"))
+        let doneAt = try #require(result.output.range(of: "DONE"))
+        #expect(loggedAt.lowerBound < doneAt.lowerBound)
+        let rows = try logRows(home)
+        #expect(rows.count == 2, "\(rows)")
+        #expect(rows.allSatisfy { $0.count == 6 })
+        let bySha = Dictionary(uniqueKeysWithValues: rows.map { ($0[3], $0) })
+        #expect(bySha["squashed"]?[4] == squashedTip && bySha["squashed"]?[5] == "squash")
+        #expect(bySha["pushed"]?[4] == pushedTip && bySha["pushed"]?[5] == "pushed")
+        #expect(bySha["pushed"]?[1].hasSuffix("/repo") == true)
+        #expect(bySha["pushed"]?[2].hasSuffix("/wt-pushed") == true)
+        // 分支确实没了，但提示里的命令能把它建回来。
+        #expect(try shell("git rev-parse --verify --quiet refs/heads/pushed", in: repo).status != 0)
+        #expect(try shell("git branch pushed \(pushedTip) && git rev-parse pushed", in: repo).output
+            .trimmingCharacters(in: .whitespacesAndNewlines) == pushedTip)
+    }
+
+    @Test("没有移除任何工作树：不写记录文件，也不提记录")
+    func noRemovalWritesNoLog() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (_, trees, _) = try remoteSetup(dir)
+        let home = dir.root.appendingPathComponent("home")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let script = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make(trees.filter { $0.branch == "local" || $0.branch == "later" }, includePushed: true,
+                                       messages: Self.testMessages, recentWindow: 0)
+            .write(to: script, atomically: true, encoding: .utf8)
+        let result = try shell("HOME='\(home.path)' bash '\(script.path)'", in: dir.root)
+        #expect(result.output.contains("UNPUSHED") && !result.output.contains("LOGGED") && !result.output.contains("RESTORE"))
+        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".tidy-mac-worktree-removals.log").path))
+    }
+
+    @Test("记录文件写不进去（HOME 不可写）：清理照常完成，不报错、不提记录")
+    func unwritableLogDoesNotBlockCleanup() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (repo, trees, real) = try remoteSetup(dir)
+        let script = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make(trees.filter { $0.branch == "squashed" }, messages: Self.testMessages, recentWindow: 0)
+            .write(to: script, atomically: true, encoding: .utf8)
+        let result = try shell("HOME='\(dir.root.path)/no-such-home' bash '\(script.path)'", in: dir.root)
+        #expect(result.output.contains("wt-squashed: REMOVED"), "\(result.output)")
+        #expect(result.output.contains("RESTORE branch=squashed"))
+        #expect(!result.output.contains("LOGGED") && !result.output.contains("No such file"), "\(result.output)")
+        #expect(!FileManager.default.fileExists(atPath: real("wt-squashed")))
+        #expect(try shell("git rev-parse --verify --quiet refs/heads/squashed", in: repo).status != 0)
     }
 
     @Test("squash 合并的认得出：移除并删分支；没合并的默认照旧跳过")

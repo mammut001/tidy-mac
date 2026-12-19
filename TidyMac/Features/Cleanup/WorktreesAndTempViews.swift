@@ -159,6 +159,7 @@ struct WorktreesView: View {
             ? String(localized: "git 会逐个核对：有没提交的改动、或者有还没推送的提交的，一律跳过。已进主分支的、以及提交都在远程分支上的，工作树会被移除（不经过废纸篓），本地分支也删掉；远程分支不动。")
             : String(localized: "git 会逐个核对：有没提交的改动、或者还没进主分支的，一律跳过。通过核对的工作树会被移除（不经过废纸篓），本地分支也删掉。")
         let inUse = base + "\n" + String(localized: "一天内有文件改过、或者有终端和程序正在里面运行的，也会跳过。移除后不能撤销。")
+            + "\n" + String(localized: "删掉的分支停在哪个提交，会显示在终端里，并记在你的用户文件夹下的 .tidy-mac-worktree-removals.log；之后可以用 git branch 按这个提交重建分支（只找回已提交的内容，没提交的改动和文件夹找不回）。")
         guard hasHollow else { return inUse }
         let hollow = String(localized: "只剩空文件夹的（空壳）只会清掉失效的登记和空文件夹，不能撤销，分支保留。它的提交不在任何分支、远程或标签上、文件夹里还有文件、或者仓库里还有别的没选中的失效登记时，会跳过。")
         return inUse + "\n\n" + hollow

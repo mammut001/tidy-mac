@@ -245,6 +245,10 @@ enum WorktreeCleanupScript {
         var hollowOthers = ""
         var pruneHeld = ""
         var branchKept = ""
+        /// 删掉分支后的提示，{branch}、{sha} 由脚本替换。
+        var restoreHint = ""
+        /// 最后的提示，{path} 是记录文件的路径。
+        var logNote = ""
 
         static var localized: Messages {
             Messages(
@@ -267,7 +271,9 @@ enum WorktreeCleanupScript {
                 hollowUnreachable: String(localized: "跳过：它的提交不在任何分支、远程或标签上，清掉登记会让这些提交找不回来"),
                 hollowOthers: String(localized: "跳过：这个仓库里还有别的、没选中的失效登记，prune 会一起清掉"),
                 pruneHeld: String(localized: "跳过：同一个仓库里有没通过核对的空壳，prune 会连它一起清掉"),
-                branchKept: String(localized: "工作树已移除；这是主分支，分支保留没删")
+                branchKept: String(localized: "工作树已移除；这是主分支，分支保留没删"),
+                restoreHint: String(localized: "  分支 {branch} 删除前停在 {sha}；要找回：git branch {branch} {sha}"),
+                logNote: String(localized: "移除记录（时间、仓库、分支、提交）已追加到 {path}")
             )
         }
     }
@@ -326,6 +332,17 @@ enum WorktreeCleanupScript {
             #"  h=$(git -C "$1" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) && [ "${h#origin/}" = "$b" ] && return 0"#,
             #"  return 1"#,
             #"}"#,
+            "M_RESTORE=\(quote(messages.restoreHint))",
+            "M_LOGNOTE=\(quote(messages.logNote))",
+            // 移除记录：只由这个在终端里运行的脚本写（应用本身在沙盒里，不读不写）。追加一行，写不进去不影响清理。
+            "TIDY_LOG=\"${HOME:+$HOME/.tidy-mac-worktree-removals.log}\"",
+            "TIDY_LOGGED=0",
+            // 记一行：时间、仓库、工作树、分支、分支停在的完整提交、核对方式（yes 已合并 / squash / pushed）。
+            "tidy_log() {",
+            "  [ -n \"$TIDY_LOG\" ] || return 1",
+            "  local f1=\"${2//$'\\n'/ }\" f2=\"${3//$'\\n'/ }\" f3=\"${4//$'\\n'/ }\"",
+            "  printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' \"$(date '+%Y-%m-%dT%H:%M:%S%z')\" \"$f1\" \"$f2\" \"$f3\" \"$1\" \"$5\" 2>/dev/null >>\"$TIDY_LOG\"",
+            "}",
             "tidy_fetch() {",
             "  git -C \"$1\" remote get-url origin >/dev/null 2>&1 || return 0",
             "  git -C \"$1\" fetch --quiet --prune origin >/dev/null 2>&1 || echo \"– $(basename \"$1\"): $M_OFFLINE\"",
@@ -375,14 +392,22 @@ enum WorktreeCleanupScript {
             "    case \"$newest\" in ''|*[!0-9]*) echo \"– $wt: $M_INUSE\"; return;; esac",
             "    if [ $(( $(date +%s) - newest )) -lt \"$RECENT_SECONDS\" ]; then echo \"– $wt: $M_RECENT\"; return; fi",
             "  fi",
+            // 移除前记下分支现在停在哪个提交：移除后这是找回的唯一线索。
+            "  local tip; tip=$(git -C \"$repo\" rev-parse --verify --quiet \"refs/heads/$branch^{commit}\" 2>/dev/null) || tip=\"\"",
+            "  if [ -z \"$branch\" ] || [ -z \"$tip\" ]; then tip=\"$head\"; fi",
             "  if git -C \"$repo\" worktree remove $force \"$wt\"; then",
             "    if [ \"$merged\" = pushed ]; then echo \"✓ $wt: $M_REMOVED_PUSHED\"; else echo \"✓ $wt: $M_REMOVED\"; fi",
+            "    local gone=0",
             "    if [ -n \"$branch\" ] && tidy_is_trunk \"$repo\" \"$branch\"; then echo \"  $branch: $M_BRANCH_KEPT\"",
             "    elif [ -n \"$branch\" ]; then",
-            "      if [ \"$merged\" = yes ]; then git -C \"$repo\" branch -d \"$branch\" >/dev/null 2>&1",
+            "      if [ \"$merged\" = yes ]; then git -C \"$repo\" branch -d \"$branch\" >/dev/null 2>&1 && gone=1",
             // 分支就停在核对过的提交上，才强制删（git 认不出 squash 合并）。
-            "      elif [ \"$(git -C \"$repo\" rev-parse --verify --quiet \"refs/heads/$branch\")\" = \"$head\" ]; then git -C \"$repo\" branch -D \"$branch\" >/dev/null 2>&1; fi",
+            "      elif [ \"$(git -C \"$repo\" rev-parse --verify --quiet \"refs/heads/$branch\")\" = \"$head\" ]; then git -C \"$repo\" branch -D \"$branch\" >/dev/null 2>&1 && gone=1; fi",
             "    fi",
+            "    if [ -n \"$M_RESTORE\" ] && [ \"$gone\" = 1 ]; then",
+            "      local hint=\"${M_RESTORE//'{branch}'/$branch}\"; hint=\"${hint//'{sha}'/$tip}\"; echo \"$hint\"",
+            "    fi",
+            "    if tidy_log \"$tip\" \"$repo\" \"$wt\" \"$branch\" \"$merged\"; then TIDY_LOGGED=$((TIDY_LOGGED + 1)); fi",
             "  else echo \"– $wt: $M_FAILED\"; fi",
             "}",
             // 空壳（文件夹在、没有 .git）：不运行 status / rev-parse。只在 git 自己列为 prunable 时 prune，
@@ -485,6 +510,7 @@ enum WorktreeCleanupScript {
             lines.append("tidy_hollow_finish \(quote(worktree.repository)) \(quote(worktree.path))")
         }
         lines.append("echo")
+        lines.append("if [ \"$TIDY_LOGGED\" -gt 0 ] && [ -n \"$M_LOGNOTE\" ]; then note=\"${M_LOGNOTE//'{path}'/$TIDY_LOG}\"; echo \"$note\"; fi")
         lines.append("echo \(quote(messages.done))")
         return lines.joined(separator: "\n") + "\n"
     }
