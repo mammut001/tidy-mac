@@ -102,7 +102,7 @@ struct CleanupCancellationTests {
                                   runningApps: { [] }, requestAccess: { _ in false }, requestHome: { false })
         let name = "TidyMacTests.cancel.\(UUID().uuidString)"
         let overview = CleanupOverviewModel(
-            dev: dev, scanDownloads: {}, analyzer: analyzer, store: storeFile,
+            dev: dev, scanDownloads: { _ in }, analyzer: analyzer, store: storeFile,
             defaults: UserDefaults(suiteName: name)!, now: { Date(timeIntervalSince1970: 1_800_000_000) },
             readCapacity: { nil }, isSystemBusy: { false })
         #expect(overview.breakdown == previous)
@@ -269,6 +269,195 @@ struct CleanupCancellationTests {
         #expect(model.scannedAt == firstScan)
     }
 
+    // MARK: 临时文件与下载目录：取消也要传到磁盘遍历
+
+    struct FakeTempAccess: TempRootAccessing {
+        let shared: URL
+        func grantedRoots() -> Set<TempRoot> { [.shared] }
+        func begin(_ root: TempRoot) -> (url: URL, end: @Sendable () -> Void)? {
+            root == .shared ? (shared, {}) : nil
+        }
+    }
+
+    private func tempModel(_ dir: TestDirectory, scanner: TempScanner) -> TempFilesModel {
+        TempFilesModel(access: FakeTempAccess(shared: dir.root), requestAccess: { _ in false },
+                       mutator: FakeTrashMutator(trash: dir.root), scanner: scanner,
+                       logStore: DevCleanupLog(url: dir.url("temp-log.json")))
+    }
+
+    @Test("临时文件：扫描中途取消，磁盘遍历停下，保留上一次的结果")
+    func tempFilesCancel() async throws {
+        let scratch = try TestDirectory(); defer { scratch.cleanup() }
+        try makeDirs(scratch.root, ["old-build.abc"])
+        let spin = SpinningSizer()
+        var scanner = TempScanner()
+        scanner.sizer = { _, isCancelled in spin.spinIfArmed(isCancelled) ? 999 : 5 }
+        let model = tempModel(scratch, scanner: scanner)
+        await model.scan()
+        let previous = model.items
+        #expect(previous.count == 1)
+        let firstScan = model.scannedAt
+
+        spin.armed.set()
+        let task = Task { await model.scan() }
+        try await spin.waitUntilEntered()
+        task.cancel()
+        await task.value
+
+        #expect(spin.sawCancel.isSet, "取消要传到正在量的临时文件夹，而不是等它量完")
+        #expect(!model.isScanning)
+        #expect(model.items == previous)
+        #expect(model.scannedAt == firstScan)
+    }
+
+    @Test("临时文件：切页取消了上一次扫描，紧接着打开的页面仍然能扫出结果")
+    func tempFilesScanAfterCancelledScan() async throws {
+        let scratch = try TestDirectory(); defer { scratch.cleanup() }
+        try makeDirs(scratch.root, ["old-build.abc"])
+        let spin = SpinningSizer()
+        var scanner = TempScanner()
+        scanner.sizer = { _, isCancelled in spin.spinIfArmed(isCancelled) ? 999 : 5 }
+        let model = tempModel(scratch, scanner: scanner)
+
+        spin.armed.set()
+        let first = Task { await model.scan() }
+        try await spin.waitUntilEntered()
+        first.cancel()
+        #expect(model.isScanning)
+        await model.scan()
+        await first.value
+
+        #expect(model.scannedAt != .distantPast)
+        #expect(model.items.count == 1)
+        #expect(model.items.first?.size == 5, "被打断的截断大小(999)不能当结果")
+    }
+
+    @Test("临时文件扫描器：取消后，看最近改动和找工作树的遍历都立刻停下，并按「没看完」处理")
+    func tempScannerHelpersStopWhenCancelled() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        try makeDirs(dir.root, ["wide/a/b", "wide/c"])
+        let wide = dir.url("wide")
+        #expect(TempScanner.deepLastModified(wide, limit: 1_000) != nil)
+        #expect(TempScanner.deepLastModified(wide, limit: 1_000, isCancelled: { true }) == nil)
+        #expect(TempScanner.searchGitWorktree(wide) == .none)
+        #expect(TempScanner.searchGitWorktree(wide, isCancelled: { true }) == .unknown, "没找完就当作可能有")
+        // 一开始就取消：一项也不量，不返回任何东西。
+        let sized = SizerCallCounter()
+        var scanner = TempScanner()
+        scanner.sizer = { _, _ in sized.bump(); return 5 }
+        #expect(scanner.scan(roots: [.shared: dir.root], now: Date(), isCancelled: { true }).isEmpty)
+        #expect(sized.count == 0)
+    }
+
+    /// 带一份授权、能让下载目录扫描「卡住」的 AppModel（扫描函数由测试注入）。
+    private func downloadsModel(_ dir: TestDirectory, run: @escaping CleanupScanRun) async -> AppModel {
+        var settings = AppSettings.default
+        settings.autoSortEnabled = false
+        let model = AppModel(
+            repository: InMemoryRepository(), access: TemporaryDirectoryAccess(),
+            classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false, cleanupScan: run)
+        await model.bootstrap()
+        await model.authorize(url: dir.root)
+        model.startScan()
+        await model.waitUntilIdle()
+        return model
+    }
+
+    @Test("下载目录：扫描（比对重复文件要读整个文件）中途取消，磁盘读取停下，保留上一次的报告")
+    func downloadsScanCancel() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let spin = SpinningSizer()
+        let first = Date(timeIntervalSince1970: 100)
+        let model = await downloadsModel(dir) { _, _, _, _, isCancelled in
+            spin.spinIfArmed(isCancelled)
+                ? CleanupReport(candidates: [], scannedAt: Date(timeIntervalSince1970: 999))
+                : CleanupReport(candidates: [], scannedAt: first)
+        }
+        await model.scanForCleanup()
+        #expect(model.cleanupReport.scannedAt == first)
+
+        spin.armed.set()
+        let task = Task { await model.scanForCleanup() }
+        try await spin.waitUntilEntered()
+        task.cancel()
+        await task.value
+
+        #expect(spin.sawCancel.isSet, "取消要传到正在读文件的扫描，而不是等它读完")
+        #expect(!model.isScanningCleanup)
+        #expect(model.cleanupReport.scannedAt == first, "被取消的、不完整的报告不能顶掉上一次的")
+        #expect(model.cleanupPageState != .scanFailed)
+    }
+
+    @Test("下载目录：切页取消了上一次扫描，紧接着打开的页面仍然能扫出结果")
+    func downloadsScanAfterCancelledScan() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let spin = SpinningSizer()
+        let done = Date(timeIntervalSince1970: 100)
+        let model = await downloadsModel(dir) { _, _, _, _, isCancelled in
+            spin.spinIfArmed(isCancelled)
+                ? CleanupReport(candidates: [], scannedAt: Date(timeIntervalSince1970: 999))
+                : CleanupReport(candidates: [], scannedAt: done)
+        }
+        #expect(model.cleanupReport.scannedAt == .distantPast)
+
+        spin.armed.set()
+        let first = Task { await model.scanForCleanup() }
+        try await spin.waitUntilEntered()
+        first.cancel()
+        #expect(model.isScanningCleanup)
+        await model.scanForCleanup()      // 新页面的 .task：不能因为「正在扫」就白白返回
+        await first.value
+
+        #expect(model.cleanupReport.scannedAt == done)
+        #expect(!model.isScanningCleanup)
+    }
+
+    @Test("概览检查：取消检查会停掉下载目录的扫描，不记为检查过，下载目录保留上一次的报告")
+    func overviewCancelStopsDownloadsScan() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let spin = SpinningSizer()
+        let first = Date(timeIntervalSince1970: 100)
+        let model = await downloadsModel(dir) { _, _, _, _, isCancelled in
+            spin.spinIfArmed(isCancelled)
+                ? CleanupReport(candidates: [], scannedAt: Date(timeIntervalSince1970: 999))
+                : CleanupReport(candidates: [], scannedAt: first)
+        }
+        await model.scanForCleanup()
+        let overview = makeTestOverview(home: home.root, homeAccess: true,
+                                        scanDownloads: { [weak model] priority in
+                                            await model?.scanForCleanup(priority: priority)
+                                        })
+        spin.armed.set()
+        let check = Task { await overview.check() }
+        try await spin.waitUntilEntered()
+        check.cancel()
+        await check.value
+
+        #expect(spin.sawCancel.isSet)
+        #expect(model.cleanupReport.scannedAt == first)
+        #expect(overview.lastCheckedAt == .distantPast, "被取消的检查不算检查过")
+        #expect(!overview.isChecking)
+    }
+
+    @Test("概览检查：定时检查把 .background 传给下载目录扫描，手动检查用 .utility")
+    func scheduledCheckScansDownloadsInBackground() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let seen = PriorityLog()
+        let scheduled = makeTestOverview(home: home.root, homeAccess: true,
+                                         scanDownloads: { priority in seen.add(priority) })
+        await scheduled.runScheduledCheckIfDue()
+        #expect(seen.values == [.background], "定时检查读文件算哈希，不能用最高的用户优先级")
+
+        let manual = makeTestOverview(home: home.root, homeAccess: true,
+                                      scanDownloads: { priority in seen.add(priority) })
+        await manual.check()
+        #expect(seen.values == [.background, .utility])
+    }
+
     // MARK: 视图切换取消扫描后，新打开的页面不能白白返回
 
     private func devModel(home: TestDirectory, store: TestDirectory, scanner: DevCacheScanner) -> DevCleanupModel {
@@ -368,7 +557,7 @@ struct CleanupCancellationTests {
         let name = "TidyMacTests.cancelcheck.\(UUID().uuidString)"
         let stamp = Date(timeIntervalSince1970: 1_800_000_000)
         let overview = CleanupOverviewModel(
-            dev: dev, scanDownloads: {}, store: SpaceBreakdownStore(url: store.url("space.json")),
+            dev: dev, scanDownloads: { _ in }, store: SpaceBreakdownStore(url: store.url("space.json")),
             defaults: UserDefaults(suiteName: name)!, now: { stamp },
             readCapacity: { nil }, isSystemBusy: { false })
         let before = overview.lastCheckedAt
@@ -386,6 +575,13 @@ struct CleanupCancellationTests {
         #expect(dev.report.candidates.count == 1)
         #expect(!overview.isChecking)
     }
+}
+
+final class PriorityLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [TaskPriority] = []
+    func add(_ priority: TaskPriority) { lock.withLock { storage.append(priority) } }
+    var values: [TaskPriority] { lock.withLock { storage } }
 }
 
 final class SizerCallCounter: @unchecked Sendable {

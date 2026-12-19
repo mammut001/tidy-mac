@@ -166,6 +166,8 @@ final class AppModel {
     private let bootstrapsAutomatically: Bool
     /// 注入的时钟。到点重检、扫描完成时间都用它，才能用固定时钟测试而不是真的等。
     private let clock: any DateProviding
+    /// 下载目录清理扫描的实际执行者（默认 `CleanupService.scan`）。
+    private let cleanupScan: CleanupScanRun
 
     /// 自动整理的停止信号。执行器在每个计划开始时会清掉它自己的停止标志，
     /// 而自动整理一次可能执行好几个计划（每个类别一批）；只靠执行器的标志，
@@ -232,12 +234,15 @@ final class AppModel {
         storageIssue: String? = nil,
         startupNotice: String? = nil,
         automaticallyBootstrap: Bool = true,
-        mutator: (any FileSystemMutating)? = nil
+        mutator: (any FileSystemMutating)? = nil,
+        cleanupScan: CleanupScanRun? = nil
     ) {
         self.storageIssue = storageIssue
         self.startupNotice = startupNotice
         self.bootstrapsAutomatically = automaticallyBootstrap
         self.clock = clock
+        // cleanupScan 只给测试注入（例如让扫描卡住，验证取消和优先级）。
+        self.cleanupScan = cleanupScan ?? CleanupService.defaultScanRun
         self.repository = repository
         self.access = access
         self.thresholds = thresholds
@@ -2326,6 +2331,8 @@ final class AppModel {
     /// 最近一次检查没能读取目录（打不开授权）。此时空报告不代表「没有可清理的文件」。
     private(set) var cleanupScanFailed = false
     @ObservationIgnored private var cleanupScopeRevision = 0
+    /// 一次只跑一个清理扫描；被取消（切页）的那次收尾时，后来的请求会接着扫，不会白白返回。
+    @ObservationIgnored private let cleanupScanGate = ScanGate()
 
     /// 清理范围的标识：授权目录、状态或根目录身份变了就变。清理页用它在换目录、重新授权后自动重新检查。
     var cleanupScopeKey: String {
@@ -2364,8 +2371,15 @@ final class AppModel {
     }
 
     /// 在授权目录顶层找可以清理的文件（只读）。
-    func scanForCleanup() async {
-        guard let grant, grant.status == .active, !grantTransitionInProgress, !isScanningCleanup else { return }
+    /// 比对重复文件要读整个文件：用户在清理页点的检查用 .userInitiated，定时检查传 .background。
+    /// 外层任务被取消（切页、取消检查）时磁盘读取真的会停，保留上一次的结果。
+    func scanForCleanup(priority: TaskPriority = .userInitiated) async {
+        guard grant?.status == .active, !grantTransitionInProgress else { return }
+        // 正在扫就等它：它是被取消而作废的，就由这次接着扫。
+        guard await cleanupScanGate.acquire() else { return }
+        var discarded = true
+        defer { cleanupScanGate.finish(discarded: discarded) }
+        guard let grant, grant.status == .active, !grantTransitionInProgress else { return }
         let scopeRevision = cleanupScopeRevision
         isScanningCleanup = true
         defer { isScanningCleanup = false }
@@ -2378,17 +2392,16 @@ final class AppModel {
         let snapshot = await repository.snapshot()
         let root = grantAccess.rootURL
         let now = clock.now
-        let report = await Task.detached(priority: .userInitiated) {
-            CleanupService.scan(
-                root: root,
-                grantID: grant.id,
-                snapshot: snapshot,
-                now: now,
-                installedAppNames: CleanupScanner.installedApplicationNames()
-            )
-        }.value
+        let grantID = grant.id
+        let run = cleanupScan
+        let report = await runCancellable(priority: priority) { isCancelled in
+            run(root, grantID, snapshot, now, isCancelled)
+        }
+        // 被取消：结果不完整，保留上一次的。
+        guard !Task.isCancelled else { return }
         // 扫描期间换了目录：结果作废。
         guard cleanupScopeRevision == scopeRevision, !grantTransitionInProgress else { return }
+        discarded = false
         cleanupScanFailed = false
         cleanupReport = report
     }
