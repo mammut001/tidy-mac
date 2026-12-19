@@ -9,10 +9,20 @@ struct DevCacheScanner: Sendable {
         let runningBundleIDs: Set<String>
         let now: Date
         var catalog: [DevTarget] = DevTargetCatalog.all
+        /// 现在有没有编译器或构建工具在运行（规则 14）；只在有需要守卫的项时才问一次。
+        /// 默认读内核进程表，读不出来当作有。测试里替换。
+        var buildRunning: @Sendable () -> Bool = { TempScanner.isBuildRunning() }
     }
 
     /// 计算文件夹占用（可注入，测试用确定的值）。
     var sizer: FolderSizer = { url, isCancelled in DevCacheScanner.allocatedSize(url, isCancelled: isCancelled) }
+
+    /// 深处活动时间最多看这么多项；看不完当作还在用（规则 14）。测试里调小。
+    var deepLimit: Int = TempScanner.deepScanLimit
+    /// 取整个文件夹里最新的修改时间；看不完、被取消返回 nil。测试里可换。
+    var deepWalker: @Sendable (URL, Int, @Sendable () -> Bool) -> Date? = { url, limit, isCancelled in
+        TempScanner.deepLastModified(url, limit: limit, isCancelled: isCancelled)
+    }
 
     /// 扫描。`sizeNotices` 为 false 时，只给建议／受保护的位置先不算大小（交给 `measureNotices`）。
     /// 可清理项的大小并行计算。
@@ -28,12 +38,21 @@ struct DevCacheScanner: Sendable {
         let work = collected
         // 并行算大小：都是读元数据，SSD 上并行能快好几倍。
         let sizes = SizeBox(count: work.count)
+        let deepResults = DeepActivityBox(count: work.count)
         let sizer = sizer
+        let deepLimit = deepLimit
+        let deepWalker = deepWalker
+        let now = input.now
         BoundedParallel.forEach(count: work.count, maxConcurrent: DiskWalk.maxParallel) { index in
             if isCancelled() { return }
             let item = work[index]
-            if case .cleanable = item.target.handling {
+            if case let .cleanable(_, minimumAge) = item.target.handling {
                 sizes.set(index, sizer(item.url, isCancelled))
+                // 规则 14：只对第一层看起来已经够旧的项往深处看（其余的反正不是建议项），共用的编译缓存不看。
+                if item.target.deepActivityScan, !item.target.sharedCacheChildren.contains(item.url.lastPathComponent),
+                   now.timeIntervalSince(Self.latestModification(of: item.url)) >= minimumAge, !isCancelled() {
+                    deepResults.set(index, deepWalker(item.url, deepLimit, isCancelled))
+                }
             } else if sizeNotices, item.target.measuresSize {
                 sizes.set(index, sizer(item.url, isCancelled))
             }
@@ -49,15 +68,34 @@ struct DevCacheScanner: Sendable {
 
         var candidates: [DevCandidate] = []
         var notices: [DevNotice] = []
+        // 规则 14：有编译器或构建工具在运行（读不出来也算）。只问一次，而且只在有需要守卫的项时问。
+        var buildRunningCache: Bool?
+        func isBuildRunning() -> Bool {
+            if let cached = buildRunningCache { return cached }
+            let value = input.buildRunning()
+            buildRunningCache = value
+            return value
+        }
         for (index, item) in work.enumerated() {
             let target = item.target
             switch target.handling {
             case let .cleanable(preselect, minimumAge):
                 let size = sizes.get(index) ?? 0
                 guard size > 0 else { continue }   // 没有可腾的空间就不列
-                let modified = Self.latestModification(of: item.url)
+                var modified = Self.latestModification(of: item.url)
                 var blocked = target.guardingApps(forItemNamed: item.url.lastPathComponent)
                     .first { input.runningBundleIDs.contains($0) }
+                let isSharedCache = target.sharedCacheChildren.contains(item.url.lastPathComponent)
+                if blocked == nil, target.guardsBuildProcesses, isBuildRunning() {
+                    blocked = DevTarget.buildRunningBlock
+                }
+                // 规则 14：深处最近有改动，或者文件太多没查完：当作还在用。
+                if let deep = deepResults.get(index) {
+                    switch deep {
+                    case let .latest(date): modified = max(modified, date)
+                    case .incomplete: if blocked == nil { blocked = DevTarget.recentActivityBlock }
+                    }
+                }
                 // 规则 12：工具自己的使用记录也算活动；写了记录文件却一个都找不到，就看不出来，不算建议项。
                 var lastActivity: Date? = modified
                 if !target.activityMarkers.isEmpty {
@@ -72,6 +110,7 @@ struct DevCacheScanner: Sendable {
                 }
                 let isOrphan = target.orphanProjectFile.map { Self.isOrphanProject(at: item.url, file: $0) } ?? false
                 let oldEnough = lastActivity.map { input.now.timeIntervalSince($0) >= minimumAge } ?? false
+                if blocked == nil, case .latest = deepResults.get(index), !oldEnough { blocked = DevTarget.recentActivityBlock }
                 let keptForModel = newestForModel.contains(item.url.standardizedFileURL.path)
                 candidates.append(DevCandidate(
                     targetID: target.id,
@@ -81,9 +120,10 @@ struct DevCacheScanner: Sendable {
                     size: size,
                     modifiedAt: modified,
                     blockedBy: blocked,
-                    isPreselected: (preselect || isOrphan) && blocked == nil && oldEnough && !keptForModel,
+                    isPreselected: (preselect || isOrphan) && blocked == nil && oldEnough && !keptForModel && !isSharedCache,
                     label: Self.itemLabel(target: target, url: item.url),
-                    isOrphan: isOrphan
+                    isOrphan: isOrphan,
+                    isSharedCache: isSharedCache
                 ))
             case .advisory:
                 notices.append(DevNotice(targetID: target.id, homeRelativePath: item.relative, owner: target.owner,
@@ -387,6 +427,25 @@ struct DevCacheScanner: Sendable {
 private struct FileID: Hashable {
     let device: dev_t
     let inode: ino_t
+}
+
+/// 并行写入的深处活动时间表（规则 14）。
+private enum DeepActivity: Sendable {
+    case latest(Date)
+    /// 看不完（超过上限）或被取消。
+    case incomplete
+}
+
+private final class DeepActivityBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [DeepActivity?]
+
+    init(count: Int) { values = Array(repeating: nil, count: count) }
+
+    func set(_ index: Int, _ date: Date?) {
+        lock.withLock { values[index] = date.map(DeepActivity.latest) ?? .incomplete }
+    }
+    func get(_ index: Int) -> DeepActivity? { lock.withLock { values[index] } }
 }
 
 /// 并行写入的大小表。

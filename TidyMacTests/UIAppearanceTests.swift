@@ -76,7 +76,7 @@ struct UIAppearanceTests {
         let dev = DevCleanupModel(
             access: FakeDevRootAccess(home: FileManager.default.temporaryDirectory, granted: []),
             logStore: DevCleanupLog(url: FileManager.default.temporaryDirectory.appendingPathComponent("tm-\(UUID()).json")),
-            runningApps: { [] }, requestAccess: { _ in false }
+            runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false }
         )
         let size = measure(DeveloperCleanupView().environment(dev), size: CGSize(width: 640, height: 420))
         #expect(size.width <= 640)

@@ -257,7 +257,7 @@ struct SnapshotTests {
             access: FakeDevRootAccess(home: home.root, granted: [.library, .dotCache, .npm, .android]),
             mutator: FakeTrashMutator(trash: trash.root),
             logStore: DevCleanupLog(url: trash.root.appendingPathComponent("log.json")),
-            runningApps: { ["com.anthropic.claudefordesktop"] },
+            runningApps: { ["com.anthropic.claudefordesktop"] }, buildRunning: { false },
             requestAccess: { _ in false }
         )
         await dev.scan()

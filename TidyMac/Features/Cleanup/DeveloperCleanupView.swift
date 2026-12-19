@@ -190,7 +190,7 @@ struct DeveloperCleanupView: View {
                 }
             }
             // 最近用过的（规则 13）照常列在各组里，只是灰着不能选，并写明原因。
-            let groups = Dictionary(grouping: report.candidates.filter { $0.blockedBy == nil || $0.isRecentlyUsed }, by: \.group)
+            let groups = Dictionary(grouping: report.candidates.filter { $0.blockedBy == nil || $0.isInUseBlock }, by: \.group)
                 .sorted { $0.key < $1.key }
             ForEach(groups, id: \.key) { group, items in
                 Section {
@@ -481,6 +481,7 @@ struct DeveloperCleanupView: View {
 
     static func title(for candidate: DevCandidate) -> String {
         switch candidate.targetID {
+        case "xcode.derivedData" where candidate.isSharedCache: String(localized: "共享编译缓存：\(candidate.name)")
         case "xcode.derivedData": String(localized: "构建缓存：\(candidate.name)")
         case let id where id.hasPrefix("xcode.deviceSupport"): String(localized: "设备支持文件：\(candidate.name)")
         case "xcode.cache": String(localized: "Xcode 缓存")
@@ -516,8 +517,18 @@ struct DeveloperCleanupView: View {
         if candidate.isRecentlyUsed {
             return String(localized: "最近三天内用过：过几天再清理")
         }
+        if candidate.isBuildRunning {
+            return String(localized: "正在构建（有编译器或 xcodebuild 在运行）：构建结束后再清理")
+        }
+        if candidate.isRecentlyActive {
+            return String(localized: "里面最近有改动，或文件太多没查完，当作正在用：过几天再清理")
+        }
         if let blocked = candidate.blockedBy {
             return String(localized: "\(appName(blocked)) 正在运行：退出后再清理")
+        }
+        if candidate.isSharedCache {
+            // 所有项目共用：下次任何构建都会重新生成。废纸篓里的可以放回；直接删除不能恢复，但不会丢东西。
+            return String(localized: "~/\(candidate.homeRelativePath) · 共享编译缓存，下次构建会重新生成（第一次构建会慢一些）。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西")
         }
         if candidate.targetID.hasPrefix("claude.iosSim") {
             // 构建输出：下次构建会重新生成。废纸篓里的可以放回；直接删除不能恢复，但什么都不会丢。

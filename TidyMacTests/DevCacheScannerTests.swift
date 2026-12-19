@@ -49,7 +49,7 @@ struct DevCacheScannerTests {
     }
 
     private func scan(_ home: FakeHome, roots: [DevRoot] = DevRoot.allCases, running: Set<String> = []) -> DevCleanupReport {
-        DevCacheScanner().scan(.init(roots: home.roots(roots), runningBundleIDs: running, now: Date()))
+        DevCacheScanner().scan(.init(roots: home.roots(roots), runningBundleIDs: running, now: Date(), buildRunning: { false }))
     }
 
     private func candidate(_ report: DevCleanupReport, _ path: String) -> DevCandidate? {

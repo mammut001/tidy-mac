@@ -21,6 +21,8 @@ final class DevCleanupModel {
     @ObservationIgnored private let mutator: any FileSystemMutating
     @ObservationIgnored private let logStore: DevCleanupLog
     @ObservationIgnored private let runningApps: @Sendable () -> Set<String>
+    /// 现在有没有编译器或构建工具在运行（DerivedData 的守卫，规则 14）。
+    @ObservationIgnored private let buildRunning: @Sendable () -> Bool
     @ObservationIgnored private let requestAccess: @MainActor (DevRoot) -> Bool
     @ObservationIgnored private let requestHome: @MainActor () -> Bool
     @ObservationIgnored private let scanner: DevCacheScanner
@@ -34,6 +36,7 @@ final class DevCleanupModel {
         mutator: any FileSystemMutating = POSIXFileSystemMutator(),
         logStore: DevCleanupLog = .standard,
         runningApps: @escaping @Sendable () -> Set<String> = { DevCleanupService.runningBundleIDs() },
+        buildRunning: @escaping @Sendable () -> Bool = { TempScanner.isBuildRunning() },
         requestAccess: @escaping @MainActor (DevRoot) -> Bool = { BookmarkDevRootAccess.request($0) },
         requestHome: @escaping @MainActor () -> Bool = { BookmarkDevRootAccess.requestHome() },
         scanner: DevCacheScanner = DevCacheScanner()
@@ -45,6 +48,7 @@ final class DevCleanupModel {
         self.requestAccess = requestAccess
         self.requestHome = requestHome
         self.scanner = scanner
+        self.buildRunning = buildRunning
         grantedRoots = access.grantedRoots()
         hasHomeAccess = access.hasHomeAccess
         log = logStore.load()
@@ -102,6 +106,7 @@ final class DevCleanupModel {
         let roots = session.roots
         let running = runningApps()
         let scanner = scanner
+        let buildRunning = buildRunning
         generation += 1
         let current = generation
         measureTask?.cancel()
@@ -109,7 +114,7 @@ final class DevCleanupModel {
         // 先出可以清理的项；只给建议、受保护的大目录随后在后台补算大小。
         // 扫描要读几十万个文件的元数据，不能和你手上的工作（编译等）抢磁盘：默认 .utility，定时检查用 .background。
         let scanned = await runCancellable(priority: priority) { isCancelled in
-            scanner.scan(.init(roots: roots, runningBundleIDs: running, now: Date()), sizeNotices: false, isCancelled: isCancelled)
+            scanner.scan(.init(roots: roots, runningBundleIDs: running, now: Date(), buildRunning: buildRunning), sizeNotices: false, isCancelled: isCancelled)
         }
         // 被取消：扫描器返回的是空的、不完整的结果，保留上一次的。
         guard !Task.isCancelled else { return }
@@ -160,11 +165,12 @@ final class DevCleanupModel {
         let running = runningApps()
         let mutator = mutator
         let scanner = scanner
+        let buildRunning = buildRunning
         // 直接删除要逐个 unlink 几十万个文件，按 .utility 跑（同时压低磁盘 I/O 档位，别拖慢正在编译的机器）；
         // 移到废纸篓只是改名，很快，保持 .userInitiated。
         let result = await runDetached(priority: Self.deletionPriority(permanently: permanently)) {
             DevCleanupService.trash(selected, permanently: permanently, roots: roots, runningBundleIDs: running,
-                                    mutator: mutator, scanner: scanner)
+                                    mutator: mutator, scanner: scanner, buildRunning: buildRunning)
         }
         session.end()
         logStore.append(result.moved)

@@ -30243,6 +30243,166 @@
         }
       }
     },
+    "共享编译缓存：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared compile cache: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache de compilation partagé : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "साझा कंपाइल कैश: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有コンパイルキャッシュ：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "공유 컴파일 캐시: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共享编译缓存：%@"
+          }
+        }
+      }
+    },
+    "正在构建（有编译器或 xcodebuild 在运行）：构建结束后再清理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Building (a compiler or xcodebuild is running): clean it up after the build finishes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilation en cours (un compilateur ou xcodebuild est actif) : à nettoyer une fois la compilation terminée"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बिल्ड चल रहा है (कंपाइलर या xcodebuild चल रहा है): बिल्ड खत्म होने के बाद साफ़ करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビルド中（コンパイラまたは xcodebuild が実行中）：ビルドが終わってから整理してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빌드 중(컴파일러 또는 xcodebuild가 실행 중): 빌드가 끝난 뒤에 정리하세요"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在构建（有编译器或 xcodebuild 在运行）：构建结束后再清理"
+          }
+        }
+      }
+    },
+    "里面最近有改动，或文件太多没查完，当作正在用：过几天再清理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changed recently inside, or too many files to check fully, so treated as in use: clean it up in a few days"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifié récemment à l'intérieur, ou trop de fichiers pour tout vérifier, donc considéré comme en cours d'utilisation : à nettoyer dans quelques jours"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अंदर हाल ही में बदलाव हुआ है, या फ़ाइलें इतनी ज़्यादा हैं कि पूरी जाँच नहीं हो सकी, इसलिए इसे उपयोग में माना गया है: कुछ दिन बाद साफ़ करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内部が最近変更された、またはファイルが多すぎて確認しきれないため、使用中として扱います：数日後に整理してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내부가 최근에 변경되었거나 파일이 너무 많아 다 확인하지 못해 사용 중으로 처리합니다: 며칠 뒤에 정리하세요"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "里面最近有改动，或文件太多没查完，当作正在用：过几天再清理"
+          }
+        }
+      }
+    },
+    "~/%@ · 共享编译缓存，下次构建会重新生成（第一次构建会慢一些）。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Shared compile cache. The next build regenerates it (the first build will be slower). Moved to the Trash it can be put back; permanently deleted it cannot, but nothing is lost."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Cache de compilation partagé. La prochaine compilation le régénère (la première sera plus lente). Mis à la corbeille, il peut être remis en place ; supprimé définitivement, il ne peut pas être récupéré, mais rien n'est perdu."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · साझा कंपाइल कैश। अगला बिल्ड इसे फिर से बना देगा (पहला बिल्ड धीमा होगा)। ट्रैश में भेजने पर इसे वापस रखा जा सकता है; स्थायी रूप से हटाने पर वापस नहीं आता, पर कुछ भी खोता नहीं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 共有のコンパイルキャッシュです。次回のビルドで再生成されます（最初のビルドは遅くなります）。ゴミ箱に移した場合は元に戻せます。完全に削除した場合は戻せませんが、失われるものはありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 공유 컴파일 캐시입니다. 다음 빌드 때 다시 생성됩니다(첫 빌드는 더 느려집니다). 휴지통으로 옮기면 되돌릴 수 있고, 완전히 삭제하면 되돌릴 수 없지만 잃는 것은 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 共享编译缓存，下次构建会重新生成（第一次构建会慢一些）。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西"
+          }
+        }
+      }
+    },
     "构建缓存：%@": {
       "localizations": {
         "en": {

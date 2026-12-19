@@ -70,7 +70,7 @@ struct DevCleanupFlowTests {
             access: FakeDevRootAccess(home: home.root, granted: granted),
             mutator: mutator,
             logStore: DevCleanupLog(url: trash.root.appendingPathComponent("log.json")),
-            runningApps: { running.ids },
+            runningApps: { running.ids }, buildRunning: { false },
             requestAccess: { _ in false }
         )
         return (model, mutator)
@@ -107,7 +107,7 @@ struct DevCleanupFlowTests {
             access: FakeDevRootAccess(home: home.root, granted: Set(DevRoot.allCases)),
             mutator: mutator,
             logStore: DevCleanupLog(url: trash.root.appendingPathComponent("log.json")),
-            runningApps: { [] }, requestAccess: { _ in false })
+            runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false })
 
         await model.scan()
         let ids = model.report.preselectedIDs.sorted()
