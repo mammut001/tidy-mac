@@ -181,11 +181,22 @@ struct SimulatorsView: View {
 
     // MARK: 各部分
 
-    private func cacheResultLabel(_ result: (devices: Int, freed: Int64, skipped: Int, simulatorAppRunning: Bool)) -> some View {
+    private func cacheResultLabel(_ result: (devices: Int, freed: Int64, skipped: Int, simulatorAppRunning: Bool, failed: Int)) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Label(String(localized: "已清掉 \(result.devices) 台模拟器的缓存和日志，腾出了 \(FileInspection.formatBytes(result.freed))。"),
-                  systemImage: "checkmark.circle")
-                .foregroundStyle(.tint)
+            if result.devices == 0 && result.failed > 0 {
+                // 一样都没删掉：不能打勾说「已清掉」。
+                Label(String(localized: "没能清掉缓存和日志：有 \(result.failed) 台设备的文件删不掉（权限不够，或文件正在使用）。"),
+                      systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            } else {
+                Label(String(localized: "已清掉 \(result.devices) 台模拟器的缓存和日志，腾出了 \(FileInspection.formatBytes(result.freed))。"),
+                      systemImage: "checkmark.circle")
+                    .foregroundStyle(.tint)
+                if result.failed > 0 {
+                    Text("有 \(result.failed) 台没清干净：部分文件删不掉（权限不够，或文件正在使用）。")
+                        .foregroundStyle(.orange)
+                }
+            }
             if result.simulatorAppRunning {
                 Text("有设备没清：「模拟器」App 正在运行。退出它之后再试。")
                     .foregroundStyle(.orange)

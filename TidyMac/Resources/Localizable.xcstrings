@@ -18733,6 +18733,170 @@
         }
       }
     },
+    "有 %lld 台没清干净：部分文件删不掉（权限不够，或文件正在使用）。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld device was not fully cleared: some files could not be deleted (not enough permission, or the files are in use)."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld devices were not fully cleared: some files could not be deleted (not enough permission, or the files are in use)."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld appareil n’a pas été entièrement nettoyé : certains fichiers n’ont pas pu être supprimés (droits insuffisants ou fichiers en cours d’utilisation)."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld appareils n’ont pas été entièrement nettoyés : certains fichiers n’ont pas pu être supprimés (droits insuffisants ou fichiers en cours d’utilisation)."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld डिवाइस पूरी तरह साफ़ नहीं हुआ: कुछ फ़ाइलें हटाई नहीं जा सकीं (अनुमति पर्याप्त नहीं, या फ़ाइलें उपयोग में हैं)।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld डिवाइस पूरी तरह साफ़ नहीं हुए: कुछ फ़ाइलें हटाई नहीं जा सकीं (अनुमति पर्याप्त नहीं, या फ़ाइलें उपयोग में हैं)।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 台のデバイスは完全には消去できませんでした：一部のファイルを削除できません（権限が足りないか、ファイルが使用中です）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기기 %lld대가 완전히 정리되지 않았습니다: 일부 파일을 삭제할 수 없습니다(권한이 부족하거나 파일이 사용 중입니다)."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "有 %lld 台没清干净：部分文件删不掉（权限不够，或文件正在使用）。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "没能清掉缓存和日志：有 %lld 台设备的文件删不掉（权限不够，或文件正在使用）。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Could not clear caches and logs: files on %lld device could not be deleted (not enough permission, or the files are in use)."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Could not clear caches and logs: files on %lld devices could not be deleted (not enough permission, or the files are in use)."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Impossible de vider les caches et journaux : des fichiers de %lld appareil n’ont pas pu être supprimés (droits insuffisants ou fichiers en cours d’utilisation)."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Impossible de vider les caches et journaux : des fichiers de %lld appareils n’ont pas pu être supprimés (droits insuffisants ou fichiers en cours d’utilisation)."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "कैश और लॉग साफ़ नहीं हो सके: %lld डिवाइस की फ़ाइलें हटाई नहीं जा सकीं (अनुमति पर्याप्त नहीं, या फ़ाइलें उपयोग में हैं)।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "कैश और लॉग साफ़ नहीं हो सके: %lld डिवाइस की फ़ाइलें हटाई नहीं जा सकीं (अनुमति पर्याप्त नहीं, या फ़ाइलें उपयोग में हैं)।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャッシュとログを消去できませんでした：%lld 台のデバイスでファイルを削除できません（権限が足りないか、ファイルが使用中です）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "캐시와 로그를 정리하지 못했습니다: 기기 %lld대의 파일을 삭제할 수 없습니다(권한이 부족하거나 파일이 사용 중입니다)."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "没能清掉缓存和日志：有 %lld 台设备的文件删不掉（权限不够，或文件正在使用）。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "已清掉不存在的工作树登记": {
       "localizations": {
         "en": {
