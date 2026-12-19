@@ -18,17 +18,18 @@ struct DevCacheScanner: Sendable {
     /// 可清理项的大小并行计算。
     func scan(_ input: Input, sizeNotices: Bool = true, isCancelled: @Sendable () -> Bool = { false }) -> DevCleanupReport {
         struct Work { let target: DevTarget; let root: URL; let url: URL; let relative: String }
-        var work: [Work] = []
+        var collected: [Work] = []
         for target in input.catalog {
             guard let root = input.roots[target.root] else { continue }
             for url in locations(of: target, root: root) {
-                work.append(Work(target: target, root: root, url: url, relative: homeRelativePath(url, root: root, target: target)))
+                collected.append(Work(target: target, root: root, url: url, relative: homeRelativePath(url, root: root, target: target)))
             }
         }
+        let work = collected
         // 并行算大小：都是读元数据，SSD 上并行能快好几倍。
         let sizes = SizeBox(count: work.count)
         let sizer = sizer
-        DispatchQueue.concurrentPerform(iterations: work.count) { index in
+        BoundedParallel.forEach(count: work.count, maxConcurrent: DiskWalk.maxParallel) { index in
             if isCancelled() { return }
             let item = work[index]
             if case .cleanable = item.target.handling {
@@ -101,7 +102,7 @@ struct DevCacheScanner: Sendable {
         }
         let sizes = SizeBox(count: urls.count)
         let sizer = sizer
-        DispatchQueue.concurrentPerform(iterations: urls.count) { index in
+        BoundedParallel.forEach(count: urls.count, maxConcurrent: DiskWalk.maxParallel) { index in
             guard !isCancelled(), let url = urls[index].1 else { return }
             let size = sizer(url, isCancelled)
             // 量到一半被取消的大小是截断的，不记。

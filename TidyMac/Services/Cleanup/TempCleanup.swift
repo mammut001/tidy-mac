@@ -107,7 +107,7 @@ struct TempScanner: Sendable {
     /// 找 git 工作树最多往下几层（「s/<id>/scratchpad/wt/<名字>/.git」是第 4 层）。
     static let worktreeSearchDepth = 4
     /// 同时量几项：电脑本来就可能因为磁盘读写卡住，不要再一下子全开。
-    static let maxParallel = 3
+    static let maxParallel = DiskWalk.maxParallel
 
     var sizer: @Sendable (URL) -> Int64 = { url in
         (try? FileInspection.fileType(at: url)) == .directory
