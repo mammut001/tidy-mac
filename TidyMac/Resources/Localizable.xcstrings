@@ -41607,6 +41607,46 @@
         }
       }
     },
+    "跳过：没能确认提交已经在 origin 远程上（连不上远程，或没有 origin）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "skipped: couldn't confirm the commits are on the origin remote (can't reach it, or there is no origin)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ignoré : impossible de confirmer que les commits sont sur le dépôt distant origin (inaccessible, ou pas d'origin)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा: पुष्टि नहीं हो सकी कि कमिट रिमोट origin पर हैं (रिमोट से जुड़ नहीं सका, या origin है ही नहीं)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：コミットがリモート origin にあることを確認できませんでした（接続できないか、origin がありません）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: 커밋이 원격 origin에 있는지 확인하지 못함 (연결할 수 없거나 origin이 없음)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：没能确认提交已经在 origin 远程上（连不上远程，或没有 origin）"
+          }
+        }
+      }
+    },
     "跳过：模拟器服务里没有这台设备": {
       "localizations": {
         "en": {

@@ -182,8 +182,8 @@ struct WorktreeTests {
 
     private static let testMessages = WorktreeCleanupScript.Messages(
         removed: "REMOVED", dirty: "DIRTY", unmerged: "UNMERGED", failed: "FAILED", pruned: "P", done: "DONE",
-        removedPushed: "REMOVED_PUSHED", unpushed: "UNPUSHED", fetching: "FETCHING", offline: "OFFLINE",
-        inUse: "INUSE", recent: "RECENT", restoreHint: "RESTORE branch={branch} sha={sha}", logNote: "LOGGED {path}")
+        removedPushed: "REMOVED_PUSHED", unpushed: "UNPUSHED", unverified: "UNVERIFIED", fetching: "FETCHING",
+        offline: "OFFLINE", inUse: "INUSE", recent: "RECENT", restoreHint: "RESTORE branch={branch} sha={sha}", logNote: "LOGGED {path}")
 
     /// 带远程的仓库：squash 合并的、没合并但推送了的、没合并也没推送的。
     private func remoteSetup(_ dir: TestDirectory) throws -> (repo: URL, trees: [Worktree], real: (String) -> String) {
@@ -321,6 +321,74 @@ struct WorktreeTests {
         #expect(branches.contains("local") && branches.contains("later"))
         let remote = try shell("git ls-remote --heads origin", in: repo).output
         #expect(remote.contains("refs/heads/pushed"))
+    }
+
+    /// 只跑「pushed」这一个工作树（已推送、没合并），打开「已推送的也清理」。
+    private func runPushedOnly(_ dir: TestDirectory, _ trees: [Worktree]) throws -> String {
+        let script = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make(trees.filter { $0.branch == "pushed" }, includePushed: true,
+                                       messages: Self.testMessages, recentWindow: 0)
+            .write(to: script, atomically: true, encoding: .utf8)
+        return try shell("bash '\(script.path)'", in: dir.root).output
+    }
+
+    @Test("正常推送到 origin 并且更新成功：照旧移除，不报没能确认")
+    func pushedToOriginVerifiedIsRemoved() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (repo, trees, real) = try remoteSetup(dir)
+        let output = try runPushedOnly(dir, trees)
+        #expect(output.contains("wt-pushed: REMOVED_PUSHED"), "\(output)")
+        #expect(!output.contains("UNVERIFIED") && !output.contains("OFFLINE"), "\(output)")
+        #expect(!FileManager.default.fileExists(atPath: real("wt-pushed")))
+        #expect(try shell("git rev-parse --verify --quiet refs/heads/pushed", in: repo).status != 0)
+    }
+
+    @Test("提交只在别的远程（fork）上、origin 上的分支已经没了：不算已推送，工作树和分支都保留")
+    func pushedOnlyToOtherRemoteIsKept() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (repo, trees, real) = try remoteSetup(dir)
+        let setup = try shell("""
+        git init -q --bare ../fork.git && git remote add fork ../fork.git && git push -q fork pushed &&
+        git --git-dir=../origin.git branch -D pushed
+        """, in: repo)
+        #expect(setup.status == 0, "\(setup.output)")
+        let before = try shell("git rev-parse pushed", in: repo).output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let output = try runPushedOnly(dir, trees)
+        #expect(output.contains("wt-pushed: UNPUSHED"), "\(output)")
+        #expect(!output.contains("REMOVED"), "\(output)")
+        #expect(FileManager.default.fileExists(atPath: real("wt-pushed") + "/p.txt"))
+        #expect(try shell("git rev-parse refs/heads/pushed", in: repo).output.trimmingCharacters(in: .whitespacesAndNewlines) == before)
+    }
+
+    @Test("origin 连不上、只剩本地缓存的 origin/分支：不信缓存，跳过并说明没能确认，工作树和分支都保留")
+    func pushedWithUnreachableOriginIsKept() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (repo, trees, real) = try remoteSetup(dir)
+        // 远程上的分支其实已经没了，本地缓存里还有 origin/pushed；再让 origin 连不上。
+        let setup = try shell("""
+        git --git-dir=../origin.git branch -D pushed && mv ../origin.git ../origin-gone.git &&
+        git rev-parse --verify --quiet refs/remotes/origin/pushed
+        """, in: repo)
+        #expect(setup.status == 0, "\(setup.output)")
+        let output = try runPushedOnly(dir, trees)
+        #expect(output.contains("OFFLINE"), "\(output)")
+        #expect(output.contains("wt-pushed: UNVERIFIED"), "\(output)")
+        #expect(!output.contains("REMOVED"), "\(output)")
+        #expect(FileManager.default.fileExists(atPath: real("wt-pushed") + "/p.txt"))
+        #expect(try shell("git rev-parse --verify --quiet refs/heads/pushed", in: repo).status == 0)
+    }
+
+    @Test("仓库没有 origin：没法确认，不移除")
+    func pushedWithoutOriginIsKept() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (repo, trees, real) = try remoteSetup(dir)
+        let setup = try shell("git remote rename origin upstream", in: repo)
+        #expect(setup.status == 0, "\(setup.output)")
+        let output = try runPushedOnly(dir, trees)
+        #expect(output.contains("wt-pushed: UNVERIFIED"), "\(output)")
+        #expect(!output.contains("REMOVED"), "\(output)")
+        #expect(FileManager.default.fileExists(atPath: real("wt-pushed") + "/p.txt"))
+        #expect(try shell("git rev-parse --verify --quiet refs/heads/pushed", in: repo).status == 0)
     }
 
     // MARK: 正在使用、刚改过的工作树不删
@@ -461,18 +529,23 @@ struct WorktreeTests {
         #expect(WorktreesView.recentWindow == WorktreeCleanupScript.recentWindow)
     }
 
-    @Test("连不上远程：说一声，照样用本地记录核对")
+    @Test("连不上远程：说一声；已合并的照样用本地记录核对，「已推送」没法确认的一律不移除")
     func offlineFallsBack() throws {
         let dir = try TestDirectory(); defer { dir.cleanup() }
-        let (repo, trees, _) = try remoteSetup(dir)
+        let (repo, trees, real) = try remoteSetup(dir)
         try shell("git remote set-url origin ../nowhere.git", in: repo)
+        let home = dir.root.appendingPathComponent("home")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         let script = dir.root.appendingPathComponent("clean.sh")
         try WorktreeCleanupScript.make(trees, includePushed: true, messages: Self.testMessages, recentWindow: 0)
             .write(to: script, atomically: true, encoding: .utf8)
-        let result = try shell("bash '\(script.path)'", in: dir.root)
+        let result = try shell("HOME='\(home.path)' bash '\(script.path)'", in: dir.root)
         #expect(result.output.contains("repo: OFFLINE"), "\(result.output)")
-        #expect(result.output.contains("wt-pushed: REMOVED_PUSHED"))
-        #expect(result.output.contains("wt-local: UNPUSHED"))
+        #expect(result.output.contains("wt-squashed: REMOVED"), "\(result.output)")
+        #expect(result.output.contains("wt-pushed: UNVERIFIED"), "\(result.output)")
+        #expect(result.output.contains("wt-local: UNVERIFIED"), "\(result.output)")
+        #expect(FileManager.default.fileExists(atPath: real("wt-pushed") + "/p.txt"))
+        #expect(try shell("git rev-parse --verify --quiet refs/heads/pushed", in: repo).status == 0)
     }
 
     @Test("已推送的提示：本地分支和 origin 同名分支一致（单独的引用文件或 packed-refs）")

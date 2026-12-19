@@ -233,6 +233,8 @@ enum WorktreeCleanupScript {
         var done: String
         var removedPushed = ""
         var unpushed = ""
+        /// 没能确认提交已经在 origin 远程上（没有 origin，或这次没更新成功）。
+        var unverified = ""
         var fetching = ""
         var offline = ""
         var inUse = ""
@@ -260,6 +262,7 @@ enum WorktreeCleanupScript {
                 done: String(localized: "完成。回到 Tidy Mac 会自动重新检查。"),
                 removedPushed: String(localized: "已移除（还没进主分支，改动留在远程分支上）"),
                 unpushed: String(localized: "跳过：有还没推送到远程的提交"),
+                unverified: String(localized: "跳过：没能确认提交已经在 origin 远程上（连不上远程，或没有 origin）"),
                 fetching: String(localized: "正在从远程更新分支信息…"),
                 offline: String(localized: "连不上远程，用本地已有的记录核对"),
                 inUse: String(localized: "跳过：可能正在使用（有程序在里面运行，或无法确认）"),
@@ -314,6 +317,7 @@ enum WorktreeCleanupScript {
             "M_FAILED=\(quote(messages.failed))",
             "M_REMOVED_PUSHED=\(quote(messages.removedPushed))",
             "M_UNPUSHED=\(quote(messages.unpushed))",
+            "M_UNVERIFIED=\(quote(messages.unverified))",
             "M_OFFLINE=\(quote(messages.offline))",
             "M_INUSE=\(quote(messages.inUse))",
             "M_RECENT=\(quote(messages.recent))",
@@ -343,9 +347,13 @@ enum WorktreeCleanupScript {
             "  local f1=\"${2//$'\\n'/ }\" f2=\"${3//$'\\n'/ }\" f3=\"${4//$'\\n'/ }\"",
             "  printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' \"$(date '+%Y-%m-%dT%H:%M:%S%z')\" \"$f1\" \"$f2\" \"$f3\" \"$1\" \"$5\" 2>/dev/null >>\"$TIDY_LOG\"",
             "}",
+            // 只有这次从 origin 成功更新过的仓库，才信它的远程分支记录（「已推送」的核对靠这个）。
+            // 没有 origin、连不上，都不记：本地缓存的 origin/xxx 可能早就在远程被删、被强推走了。
+            "FETCHED_OK=''",
             "tidy_fetch() {",
-            "  git -C \"$1\" remote get-url origin >/dev/null 2>&1 || return 0",
-            "  git -C \"$1\" fetch --quiet --prune origin >/dev/null 2>&1 || echo \"– $(basename \"$1\"): $M_OFFLINE\"",
+            "  git -C \"$1\" remote get-url origin >/dev/null 2>&1 || return 1",
+            "  if git -C \"$1\" fetch --quiet --prune origin >/dev/null 2>&1; then FETCHED_OK=\"$FETCHED_OK\"$'\\n'\"$1\"; return 0; fi",
+            "  echo \"– $(basename \"$1\"): $M_OFFLINE\"; return 1",
             "}",
             "REGENERABLE=\(quote(regenerablePattern))",
             // 有进程的当前目录在工作树里（终端、AI 助手、编辑器的终端）：返回 0。没有 lsof 或没读到任何输出，
@@ -381,8 +389,10 @@ enum WorktreeCleanupScript {
             "  done",
             "  if [ \"$merged\" = no ]; then",
             "    if [ \"$INCLUDE_PUSHED\" != 1 ]; then echo \"– $wt: $M_UNMERGED\"; return; fi",
-            // 提交都在某个远程分支上：删本地的不会丢东西。
-            "    if [ -z \"$(git -C \"$repo\" branch -r --contains \"$head\" 2>/dev/null)\" ]; then echo \"– $wt: $M_UNPUSHED\"; return; fi",
+            // 提交都在 origin 的某个分支上：删本地的不会丢东西。必须是这次刚从 origin 更新成功的记录；
+            // 别的远程（fork 等）不会被更新、清理，不算数。
+            "    if ! printf '%s\\n' \"$FETCHED_OK\" | grep -qxF -- \"$repo\"; then echo \"– $wt: $M_UNVERIFIED\"; return; fi",
+            "    if [ -z \"$(git -C \"$repo\" for-each-ref --contains \"$head\" --format='%(refname)' refs/remotes/origin 2>/dev/null | grep -vx 'refs/remotes/origin/HEAD')\" ]; then echo \"– $wt: $M_UNPUSHED\"; return; fi",
             "    merged=pushed",
             "  fi",
             // 移除前最后一道关：有程序在里面、或一天内还有文件改动，都不删；查不出来也不删。
