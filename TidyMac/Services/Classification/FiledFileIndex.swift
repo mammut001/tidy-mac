@@ -127,18 +127,106 @@ enum FiledFileIndex {
     ///
     /// 只列文件名，不读版本、不比对内容，远比完整枚举便宜；
     /// 让「没有错误分类可纠正」的常见情况直接跳过重评估。
-    static func hasMisplacedSensitiveName(root: URL) -> Bool {
+    ///
+    /// 传入 `cache` 时：某个分类目录上次检查「干净」、且它的签名（修改时间、条目数等）没变，
+    /// 就只花一次 stat，不再列目录、逐个文件名过检测器（代价与归档文件数成正比）。
+    /// 只缓存「干净」的结果；发现可疑文件名不缓存，下次照样重查，宁可多做也不漏。
+    static func hasMisplacedSensitiveName(root: URL, cache: MisplacedSensitiveProbeCache? = nil) -> Bool {
         let fm = FileManager.default
         for kind in FileKind.allCases where kind != .unsorted && kind != .safeBox {
             let directory = root.appendingPathComponent(kind.directoryName, isDirectory: true)
+            // 先取签名、后列目录：列目录期间若有变动，签名已是旧的，下次必然对不上，会重查。
+            let signature = cache == nil ? nil : MisplacedSensitiveProbeCache.signature(of: directory)
+            if let cache {
+                // 目录不存在（或不是目录）：没有可列的东西，一次 stat 就够。
+                guard let signature else { continue }
+                if cache.isClean(path: directory.path, signature: signature) { continue }
+            }
+            cache?.noteListing()
             guard let names = try? fm.contentsOfDirectory(atPath: directory.path) else { continue }
+            var foundSensitive = false
             for name in names where !name.hasPrefix(".") {
                 // 与 AutoSorter.reclassification 保持一致：只关心高置信度的敏感文件。
                 if SensitiveContentDetector.detect(fileName: name, content: nil).isHighConfidence {
-                    return true
+                    foundSensitive = true
+                    break
                 }
             }
+            if foundSensitive { return true }
+            if let cache, let signature { cache.markClean(path: directory.path, signature: signature) }
         }
         return false
+    }
+}
+
+/// 记住「某个分类目录在某个签名下没有可疑文件名」，让没变化的归档目录不必每次扫描都重新过一遍。
+///
+/// 签名取自目录自身的 stat：修改时间（纳秒）、inode、大小、链接数。
+/// 目录里增删、改名文件都会改它的修改时间。线程安全，可在后台线程使用。
+final class MisplacedSensitiveProbeCache: @unchecked Sendable {
+    struct Signature: Hashable, Sendable {
+        let modifiedSeconds: Int
+        let modifiedNanoseconds: Int
+        let inode: UInt64
+        let size: Int64
+        let linkCount: UInt64
+    }
+
+    private let lock = NSLock()
+    private var clean: [String: Signature] = [:]
+    private var listings = 0
+
+    /// 真正列过几次目录（测试用：确认没变化时没有重复列目录）。
+    var listingCount: Int { lock.withLock { listings } }
+
+    static func signature(of directory: URL) -> Signature? {
+        var info = stat()
+        guard stat(directory.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { return nil }
+        return Signature(
+            modifiedSeconds: Int(info.st_mtimespec.tv_sec),
+            modifiedNanoseconds: Int(info.st_mtimespec.tv_nsec),
+            inode: UInt64(info.st_ino),
+            size: Int64(info.st_size),
+            linkCount: UInt64(info.st_nlink)
+        )
+    }
+
+    func isClean(path: String, signature: Signature) -> Bool {
+        lock.withLock { clean[path] == signature }
+    }
+
+    /// 记下「干净」。目录刚改过（两秒内）时不记：时间戳精度有限，
+    /// 列目录之后紧接着发生的变动可能落在同一个时间戳里，签名就分不出来了。
+    func markClean(path: String, signature: Signature) {
+        let modified = Double(signature.modifiedSeconds) + Double(signature.modifiedNanoseconds) / 1e9
+        guard Date().timeIntervalSince1970 - modified > 2 else {
+            lock.withLock { clean[path] = nil }
+            return
+        }
+        lock.withLock { clean[path] = signature }
+    }
+
+    func noteListing() {
+        lock.withLock { listings += 1 }
+    }
+}
+
+/// AppModel 读取归档目录用的文件系统入口。
+///
+/// 这些读取的代价与归档文件数成正比，AppModel 在主线程，所以一律通过它在后台线程执行。
+/// 抽成可注入的闭包：测试可以确认它们没有在主线程运行，也能数调用次数。
+struct FiledArchiveReader: Sendable {
+    var mediaStems: @Sendable (URL) -> Set<String>
+    var hasMisplacedSensitiveName: @Sendable (URL) -> Bool
+    var collect: @Sendable (URL, [OperationRecord]) -> [FiledFile]
+
+    /// 真实实现。每个实例带一份独立的探针缓存。
+    static func live() -> FiledArchiveReader {
+        let cache = MisplacedSensitiveProbeCache()
+        return FiledArchiveReader(
+            mediaStems: { FiledFileIndex.mediaStems(inFolder: $0) },
+            hasMisplacedSensitiveName: { FiledFileIndex.hasMisplacedSensitiveName(root: $0, cache: cache) },
+            collect: { FiledFileIndex.collect(root: $0, records: $1) }
+        )
     }
 }
