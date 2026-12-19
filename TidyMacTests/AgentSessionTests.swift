@@ -658,6 +658,25 @@ struct AgentSessionsModelTests {
         #expect(try Data(contentsOf: cache.url) == savedCache)
     }
 
+    @Test("会话扫描：定时检查传 .background，从 userInitiated 的主线程任务发起也不被提级")
+    func scanKeepsRequestedPriority() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let file = home.url(".codex/sessions/rollout-prio-test.jsonl")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: file)
+        let probe = PriorityProbe()
+        let model = AgentSessionsModel(
+            access: FakeHomeAccess(home: home.root),
+            logStore: AgentSessionLog(url: home.url("log.json")), cache: AgentSessionCache(url: home.url("cache.json")),
+            runningSessions: { _ in probe.record(); return [] }
+        )
+        await Task(priority: .userInitiated) { @MainActor in
+            await model.scan(priority: .background)
+        }.value
+        #expect(model.report.sessions.count == 1)
+        #expect(probe.allAtMost(.background), "\(probe.summary)")
+    }
+
     @Test("扫描、移走、记录、重新扫描；没授权个人文件夹时什么都不做")
     func modelFlow() async throws {
         let home = try TestDirectory(); defer { home.cleanup() }

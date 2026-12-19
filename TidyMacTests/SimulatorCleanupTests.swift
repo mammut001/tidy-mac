@@ -319,6 +319,28 @@ struct SimulatorCleanupTests {
         #expect(model.log.isEmpty)
     }
 
+    @Test("清缓存和日志：从 userInitiated 的主线程任务发起，清理工作仍在 utility 里跑")
+    @MainActor
+    func clearCachesRunsAtUtility() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1, caches: 10_000)
+        let suite = "TidyMacTests.simulators.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let probe = PriorityProbe()
+        let armed = StopFlag()
+        let model = SimulatorsModel(access: FakeHomeAccess(home: home.root), defaults: defaults,
+                                    logStore: DevCleanupLog(url: home.root.appendingPathComponent("log.json")),
+                                    isSimulatorAppRunning: { if armed.isSet { probe.record() }; return false })
+        await model.scan()
+        armed.set()
+        await Task(priority: .userInitiated) { @MainActor in
+            await model.clearCaches(udids: [Self.ids[0]])
+        }.value
+        #expect(model.lastCacheResult?.devices == 1)
+        #expect(probe.allAtMost(.utility), "\(probe.summary)")
+    }
+
     @Test("清缓存和日志：不跟随符号链接——链接指向的外面的文件不动")
     func neverFollowsSymlinks() throws {
         let home = try TestDirectory(); defer { home.cleanup() }

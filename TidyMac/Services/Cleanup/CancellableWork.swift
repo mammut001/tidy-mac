@@ -5,7 +5,16 @@ final class CancelFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false
     var isSet: Bool { lock.withLock { value } }
-    func set() { lock.withLock { value = true } }
+    private var task: Task<Void, Never>?
+    func set() {
+        let pending = lock.withLock { () -> Task<Void, Never>? in value = true; return task }
+        pending?.cancel()
+    }
+    /// 登记要跟着取消的分离任务；登记时已经取消了就立刻取消它。
+    func attach(_ work: Task<Void, Never>) {
+        let alreadySet = lock.withLock { () -> Bool in task = work; return value }
+        if alreadySet { work.cancel() }
+    }
 }
 
 /// 在后台线程跑一段同步的磁盘工作，并且让外层任务的取消真的传进去。
@@ -20,14 +29,17 @@ func runCancellable<T: Sendable>(
     _ body: @escaping @Sendable (_ isCancelled: @escaping @Sendable () -> Bool) -> T
 ) async -> T {
     let flag = CancelFlag()
-    let work = Task.detached(priority: priority) {
-        body { flag.isSet }
-    }
     return await withTaskCancellationHandler {
-        await work.value
+        // 不 `await work.value`：从主线程等分离任务会把它提级，`priority` 就白设了（见 runDetached）。
+        // 让分离任务自己恢复 continuation；取消仍然通过 flag 和 `work.cancel()` 传进去。
+        await withCheckedContinuation { continuation in
+            let work = Task.detached(priority: priority) {
+                continuation.resume(returning: body { flag.isSet })
+            }
+            flag.attach(work)
+        }
     } onCancel: {
         flag.set()
-        work.cancel()
     }
 }
 

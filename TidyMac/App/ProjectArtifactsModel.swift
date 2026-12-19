@@ -67,9 +67,10 @@ final class ProjectArtifactsModel {
         let selected = items.filter { ids.contains($0.id) && $0.isSelectable }
         let scanner = scanner
         let mutator = mutator
-        let result = await Task.detached(priority: .utility) {
+        // runDetached 而不是 `await Task.detached{}.value`：后者从主线程等会把 .utility 提级。
+        let result = await runDetached(priority: .utility) {
             scanner.remove(selected, home: home.url, now: Date(), mutator: mutator, permanently: permanently)
-        }.value
+        }
         home.end()
         let now = Date()
         logStore.append(result.removed.map { removal in
@@ -90,9 +91,9 @@ final class ProjectArtifactsModel {
               let home = access.beginHome() else { return }
         isCleaning = true
         let scanner = scanner
-        let outcome = await Task.detached(priority: .utility) {
+        let outcome = await runDetached(priority: .utility) {
             scanner.trim(item, home: home.url, now: Date())
-        }.value
+        }
         home.end()
         if case let .trimmed(freed, _) = outcome, freed > 0 {
             logStore.append([DevCleanupLogEntry(id: UUID(), at: Date(),

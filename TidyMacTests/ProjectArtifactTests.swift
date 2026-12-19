@@ -996,3 +996,68 @@ struct AllocatedSizeTests {
         #expect(DevCacheScanner.allocatedSize(folder) == single)
     }
 }
+
+// MARK: - 删除和精简在 utility 里跑，不被主线程的等待提级
+
+/// 记下删除时的任务优先级，其余照常移到测试用的「废纸篓」。
+private final class TaskPriorityRecordingMutator: FileSystemMutating, @unchecked Sendable {
+    let probe: PriorityProbe
+    private let base: FakeTrashMutator
+    init(trash: URL, probe: PriorityProbe) { self.base = FakeTrashMutator(trash: trash); self.probe = probe }
+    func moveWithoutOverwrite(from: URL, to: URL) throws { try base.moveWithoutOverwrite(from: from, to: to) }
+    func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+    func moveToTrash(_ url: URL) throws -> URL { probe.record(); return try base.moveToTrash(url) }
+    func removePermanently(_ url: URL) throws { probe.record(); try FileManager.default.removeItem(at: url) }
+}
+
+@MainActor
+@Suite("项目构建产物：删除和精简不被提级")
+struct ProjectArtifactsPriorityTests {
+    @Test("删除：从 userInitiated 的主线程任务发起，删除工作仍在 utility 里跑")
+    func removeRunsAtUtility() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try RustFixture.makeTarget(home: home.root)
+        let probe = PriorityProbe()
+        let model = ProjectArtifactsModel(
+            access: FakeHomeAccess(home: home.root),
+            mutator: TaskPriorityRecordingMutator(trash: trash.root, probe: probe),
+            logStore: DevCleanupLog(url: trash.root.appendingPathComponent("artifacts-log.json"))
+        )
+        await model.scan()
+        let rust = try #require(model.items.first { $0.kind == .rustTarget })
+        await Task(priority: .userInitiated) { @MainActor in
+            await model.remove(ids: [rust.id])
+        }.value
+        #expect(model.lastResult?.removed == 1)
+        #expect(probe.allAtMost(.utility), "\(probe.summary)")
+    }
+
+    @Test("精简：从 userInitiated 的主线程任务发起，精简工作仍在 utility 里跑")
+    func trimRunsAtUtility() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let (_, expected) = try RustFixture.makeTarget(home: home.root)
+        let probe = PriorityProbe()
+        let armed = StopFlag()
+        var scanner = ProjectArtifactScanner()
+        // 扫描时也会拿 cargo 锁；只记精简那一次（精简之后的重新扫描不算）。
+        scanner.cargoLocks = { url in
+            if armed.isSet, probe.count == 0 { probe.record() }
+            return CargoBuildLock.acquire(url)
+        }
+        let model = ProjectArtifactsModel(
+            access: FakeHomeAccess(home: home.root), scanner: scanner,
+            mutator: FakeTrashMutator(trash: trash.root),
+            logStore: DevCleanupLog(url: trash.root.appendingPathComponent("artifacts-log.json"))
+        )
+        await model.scan()
+        let rust = try #require(model.items.first { $0.kind == .rustTarget && $0.canTrim })
+        armed.set()
+        await Task(priority: .userInitiated) { @MainActor in
+            await model.trim(id: rust.id)
+        }.value
+        #expect(model.lastTrim?.outcome == .trimmed(freed: expected, complete: true))
+        #expect(probe.allAtMost(.utility), "\(probe.summary)")
+    }
+}

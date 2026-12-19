@@ -37,6 +37,8 @@ final class AgentSessionsModel {
     @ObservationIgnored private let cache: AgentSessionCache?
     @ObservationIgnored private let scanner: AgentSessionScanner
     @ObservationIgnored private let now: @Sendable () -> Date
+    /// 读出正在运行的会话（在后台线程里调用）。测试里可以换掉。
+    @ObservationIgnored private let runningSessions: @Sendable (URL) -> Set<String>
 
     init(
         access: any DevRootAccessing,
@@ -44,7 +46,8 @@ final class AgentSessionsModel {
         logStore: AgentSessionLog = .standard,
         cache: AgentSessionCache? = .standard,
         scanner: AgentSessionScanner = AgentSessionScanner(),
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        runningSessions: @escaping @Sendable (URL) -> Set<String> = { AgentSessionScanner.runningClaudeSessions(home: $0) }
     ) {
         self.access = access
         self.mutator = mutator
@@ -52,6 +55,7 @@ final class AgentSessionsModel {
         self.cache = cache
         self.scanner = scanner
         self.now = now
+        self.runningSessions = runningSessions
         refreshHistory()
     }
 
@@ -91,14 +95,17 @@ final class AgentSessionsModel {
                 self.scanProgress = progress
             }
         }
-        let scanned = await Task.detached(priority: priority) {
-            let running = AgentSessionScanner.runningClaudeSessions(home: home.url)
+        let runningSessions = runningSessions
+        // 不用裸的 Task.detached 再等 .value：从主线程等它会把 .background / .utility 提级（见 CancellableWork.swift）。
+        // runCancellable 让外层任务的取消也传进遍历；取消后得到的是不完整的结果，丢掉。
+        let scanned = await runCancellable(priority: priority) { cancelled in
+            let running = runningSessions(home.url)
             return scanner.scan(
                 home: home.url, now: stamp, running: running, cache: cache,
-                isCancelled: { stop.isSet }, onProgress: updateProgress
+                isCancelled: { stop.isSet || cancelled() }, onProgress: updateProgress
             )
-        }.value
-        guard !stop.isSet else { return }
+        }
+        guard !stop.isSet, !Task.isCancelled else { return }
         report = scanned
     }
 
@@ -117,8 +124,9 @@ final class AgentSessionsModel {
         let selected = report.sessions.filter { batch.ids.contains($0.id) && !$0.isActive }
         let mutator = mutator
         let stamp = now()
+        let runningSessions = runningSessions
         let result = await Task.detached(priority: .userInitiated) {
-            let running = AgentSessionScanner.runningClaudeSessions(home: home.url)
+            let running = runningSessions(home.url)
             return AgentSessionCleanupService.trash(selected, home: home.url, running: running, mutator: mutator, now: stamp)
         }.value
         home.end()
