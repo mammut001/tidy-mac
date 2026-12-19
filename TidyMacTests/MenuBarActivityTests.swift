@@ -343,3 +343,165 @@ struct MenuBarActivityTests {
         #expect(fallbackRoot.url == directory.root)
     }
 }
+
+/// 授权成功后可以让后续扫描以「非授权类」错误失败（扫描出错，而不是目录进不去）。
+final class GenericFailureAccess: DirectoryAccessing, @unchecked Sendable {
+    struct Boom: Error {}
+    private let lock = NSLock()
+    private var failing = false
+    var isFailing: Bool {
+        get { lock.withLock { failing } }
+        set { lock.withLock { failing = newValue } }
+    }
+    func beginAccess(grant: DirectoryGrant) throws -> GrantAccess {
+        if isFailing { throw Boom() }
+        return try TemporaryDirectoryAccess().beginAccess(grant: grant)
+    }
+}
+
+/// 菜单栏面板「目录与待办」：目录进不去、记录不可用、扫描失败或被取消时，
+/// 空列表只代表「不知道」，绝不能显示成绿色的「暂时没有需要处理的项目」。
+@Suite("菜单栏面板状态")
+struct MenuBarStatusContentTests {
+    private func grant(_ status: GrantStatus) -> DirectoryGrant {
+        DirectoryGrant(bookmark: Data(), displayPath: "/tmp/Downloads", createdAt: Date(), status: status)
+    }
+
+    private func resolve(
+        _ grant: DirectoryGrant?,
+        storageIssue: String? = nil,
+        issue: AppModel.ScanIssue? = nil,
+        reviewable: Int = 0
+    ) -> MenuBarStatusContent {
+        MenuBarStatusContent.resolve(grant: grant, storageIssue: storageIssue, lastScanIssue: issue, reviewable: reviewable)
+    }
+
+    @Test("一切正常且没有项目：才显示「没有需要处理」")
+    func cleanOnlyWhenEverythingIsFine() {
+        let content = resolve(grant(.active))
+        #expect(content.headline == .clean)
+        #expect(content.notice == nil)
+    }
+
+    @Test("有项目：显示数量，没有提示")
+    func hasItems() {
+        let content = resolve(grant(.active), reviewable: 7)
+        #expect(content.headline == .count(7))
+        #expect(content.notice == nil)
+    }
+
+    @Test("授权过期或被拒绝：不显示「没有需要处理」，也不显示旧数量")
+    func staleOrDeniedGrant() {
+        for status in [GrantStatus.stale, .denied] {
+            for reviewable in [0, 5] {
+                let content = resolve(grant(status), reviewable: reviewable)
+                #expect(content.notice == .grantUnavailable)
+                #expect(content.headline == .unknown)
+            }
+        }
+    }
+
+    @Test("记录不可用：空列表显示为无法确认，并带原因")
+    func storageIssueIsNotClean() {
+        let content = resolve(grant(.active), storageIssue: "无法保存整理记录")
+        #expect(content.notice == .storageIssue("无法保存整理记录"))
+        #expect(content.headline == .unknown)
+        #expect(resolve(grant(.active), storageIssue: "x", reviewable: 3).headline == .count(3))
+    }
+
+    @Test("扫描失败：空列表显示为无法确认")
+    func scanFailureIsNotClean() {
+        let content = resolve(grant(.active), issue: .failed)
+        #expect(content.notice == .scanFailed)
+        #expect(content.headline == .unknown)
+        // 已有的项目仍然列出，但同时提示结果可能过时。
+        let withItems = resolve(grant(.active), issue: .failed, reviewable: 2)
+        #expect(withItems.notice == .scanFailed)
+        #expect(withItems.headline == .count(2))
+    }
+
+    @Test("扫描被取消：空列表显示为无法确认")
+    func cancelledScanIsNotClean() {
+        let content = resolve(grant(.active), issue: .cancelled)
+        #expect(content.notice == .scanCancelled)
+        #expect(content.headline == .unknown)
+    }
+
+    @Test("记录不可用优先于扫描问题")
+    func storageIssueWinsOverScanIssue() {
+        #expect(resolve(grant(.active), storageIssue: "坏了", issue: .failed).notice == .storageIssue("坏了"))
+    }
+
+    @Test("没有授权：不给出「没有需要处理」")
+    func noGrant() {
+        #expect(resolve(nil).headline == .unknown)
+    }
+}
+
+/// 扫描没有正常完成时，模型要记下来，菜单栏面板才能据此不报「一切正常」。
+@MainActor
+@Suite("菜单栏面板：扫描问题记录")
+struct MenuBarScanIssueTests {
+    private func makeModel(access: any DirectoryAccessing) async -> AppModel {
+        var settings = AppSettings.default
+        settings.autoSortEnabled = false
+        let model = AppModel(
+            repository: InMemoryRepository(), access: access, thresholds: .default,
+            classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await model.bootstrap()
+        return model
+    }
+
+    @Test("扫描出错：记为失败并在面板上不显示「没有需要处理」；重新扫描成功后清除")
+    func failedScanIsRecordedAndClearedByNextScan() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let access = GenericFailureAccess()
+        let model = await makeModel(access: access)
+        await model.authorize(url: dir.root)
+        model.startScan()
+        await model.waitUntilIdle()
+        #expect(model.lastScanIssue == nil)
+
+        access.isFailing = true
+        model.startScan()
+        await model.waitUntilIdle()
+        #expect(model.lastScanIssue == .failed)
+        #expect(model.banner?.level == .error)
+        let content = MenuBarStatusContent.from(model)
+        #expect(content.notice == .scanFailed)
+        #expect(content.headline == .unknown)
+
+        access.isFailing = false
+        model.startScan()
+        await model.waitUntilIdle()
+        #expect(model.lastScanIssue == nil)
+        #expect(MenuBarStatusContent.from(model).headline == .clean)
+    }
+
+    @Test("用户取消扫描：记为取消；换授权后清除")
+    func cancelledScanIsRecorded() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let other = try TestDirectory(); defer { other.cleanup() }
+        let model = await makeModel(access: TemporaryDirectoryAccess())
+        await model.authorize(url: dir.root)
+        model.startScan()
+        if model.isScanning {
+            model.cancelScan()
+            #expect(model.lastScanIssue == .cancelled)
+            #expect(MenuBarStatusContent.from(model).headline == .unknown)
+        }
+        await model.waitUntilIdle()
+
+        // 没有在扫描时点取消不算。
+        let issueBefore = model.lastScanIssue
+        model.cancelScan()
+        #expect(model.lastScanIssue == issueBefore)
+
+        await model.authorize(url: other.root)
+        #expect(model.lastScanIssue == nil)
+    }
+}

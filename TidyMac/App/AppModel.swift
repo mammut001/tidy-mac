@@ -32,6 +32,7 @@ final class AppModel {
                 cleanupScopeRevision += 1
                 cleanupReport = .empty
                 cleanupScanFailed = false
+                lastScanIssue = nil
             }
         }
     }
@@ -43,6 +44,11 @@ final class AppModel {
     /// 生产仓储初始化失败时只允许查看，不以临时内存记录执行文件操作。
     let storageIssue: String?
     private(set) var isBootstrapped = false
+
+    /// 最近一次整理扫描没有正常完成的原因。有值时，现有的建议列表不一定是最新的，
+    /// 菜单栏面板据此不显示「没有需要处理的项目」。新一轮扫描开始或换授权时清除。
+    enum ScanIssue: Equatable { case failed, cancelled }
+    private(set) var lastScanIssue: ScanIssue?
 
     var settings: AppSettings
 
@@ -352,7 +358,7 @@ final class AppModel {
         grantTransitionInProgress = true
         defer { grantTransitionInProgress = false }
         do {
-            cancelScan()
+            abortScan()
             rescanRequested = false
             // 旧目录上可能还有整理在跑：先让整条自动整理链路或当前批次停下，再换授权。
             requestAutoSortStop()
@@ -427,7 +433,7 @@ final class AppModel {
         guard grant != nil, !isUpdatingHistory else { return }
         grantTransitionInProgress = true
         defer { grantTransitionInProgress = false }
-        cancelScan()
+        abortScan()
         rescanRequested = false
         invalidateAnalysis()
         watcher.stop()
@@ -467,7 +473,14 @@ final class AppModel {
 
     // MARK: 扫描
 
+    /// 用户点「取消」：记下这次扫描没有完成，界面不能再把旧结果当成「已经检查过」。
     func cancelScan() {
+        if isScanning { lastScanIssue = .cancelled }
+        abortScan()
+    }
+
+    /// 内部使用（换授权、移除授权、暂停）：作废在途扫描，但不算「扫描被取消」。
+    private func abortScan() {
         scanTask?.cancel()
         scanGeneration += 1
         isScanning = false
@@ -496,6 +509,7 @@ final class AppModel {
         let generation = scanGeneration
         let startEpoch = mutationEpoch
         isScanning = true
+        lastScanIssue = nil
         scansStarted += 1
         scanProgress = 0
         let startedAt = Date()
@@ -532,6 +546,8 @@ final class AppModel {
                     )
                     if !result.cancelled {
                         self.topLevelFolders = result.folders
+                    } else {
+                        self.lastScanIssue = .cancelled
                     }
                 }
                 self.isScanning = false
@@ -571,6 +587,7 @@ final class AppModel {
             } catch {
                 guard generation == self.scanGeneration else { return }
                 self.isScanning = false
+                self.lastScanIssue = .failed
                 self.banner = Banner(level: .error, text: String(localized: "扫描失败：\(error.localizedDescription)"))
             }
         }
@@ -2026,7 +2043,7 @@ final class AppModel {
             // 正在跑的自动整理在当前文件之后停下：「暂停」要立刻生效，不能等剩下的类别批次跑完。
             requestAutoSortStop()
             watcher.stop()
-            cancelScan()
+            abortScan()
             invalidateAnalysis()
             dueItems = []
         } else {
