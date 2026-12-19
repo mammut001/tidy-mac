@@ -136,7 +136,9 @@ struct CleanupWindow: View {
                 }
                 .transition(.opacity)
             case .developer:
-                DeveloperCleanupView()
+                DeveloperCleanupView(openScope: { scope in
+                    withAnimation(TidyMotion.gentle) { section = scope }
+                })
                     .transition(.opacity)
             case .aiSessions:
                 AgentSessionsView()

@@ -7,7 +7,7 @@ import Foundation
 // 2. 三种处理方式：
 //    - 可清理：工具会自己重建的缓存（DerivedData、旧的设备支持文件、包管理器缓存、AI 工具缓存）；
 //    - 只给建议：由别的程序管理、我们在沙盒里不能安全处理的（模拟器设备、测试设备副本、AI 会话记录），
-//      给出官方命令或交给 Kanjo；
+//      给出官方命令，或指到本 App 里处理它的那一页（Codex 会话 → 「AI 会话」）；
 //    - 受保护：模型文件、归档、会被工具直接运行的浏览器等，列出来但永远不动。
 // 3. 只移到废纸篓（可以在 Finder 里「放回原处」），从不直接删除。
 // 4. 对应 App 正在运行时，它的缓存不能选（与 Kanjo 的「active」一样）。
@@ -109,8 +109,6 @@ struct DevTarget: Sendable, Identifiable, Equatable {
     var runningAppBundleIDs: [String] = []
     /// 子文件夹名去掉这个后缀就是对应 App 的 bundle ID（Squirrel 的「com.example.App.ShipIt」）。
     var appBundleIDFromChildSuffix: String? = nil
-    /// 只给建议的项交给哪个 App 处理（例如 Codex 会话交给 Kanjo）。
-    var advisoryApp: String? = nil
     /// 只给建议的项：每一项自己的命令，「{name}」换成这一项的名字（去掉 `childrenWithSuffix` 的后缀）。
     /// 这种命令只给你复制，不在终端里替你运行（终端只运行目录表里写死的命令）。
     var itemCommandTemplate: String? = nil
@@ -207,8 +205,6 @@ struct DevNotice: Identifiable, Sendable, Equatable {
     var size: Int64?
     let isProtected: Bool
     let command: String?
-    /// 交给哪个 App 处理（bundle ID）。
-    var appBundleID: String? = nil
     /// false：不算大小（规则 10），界面上也不显示「计算中」。
     var measuresSize = true
 
@@ -372,7 +368,7 @@ enum DevTargetCatalog {
         DevTarget(id: "playwright.browsers", root: .library, path: "Caches/ms-playwright", layout: .directory, owner: .playwright,
                   handling: .protected),
 
-        // AI 工具（来自 Kanjo 的规则：缓存随时可删；会话要先由 Kanjo 记下用量；记忆永远不删）
+        // AI 工具（来自 Kanjo 的规则：缓存随时可删；会话在「AI 会话」页确认后才移走；记忆永远不删）
         // Electron／Chromium App 的磁盘缓存（规则 7），每个 App 由它自己的 bundle ID 守着。
         electronApp(id: "claude.electronCache", folder: "Claude", owner: .claude, bundleID: claudeBundleID),
         electronApp(id: "antigravity.electronCache", folder: "Antigravity", owner: .antigravity, bundleID: antigravityBundleID),
@@ -398,7 +394,7 @@ enum DevTargetCatalog {
                   handling: .cleanable(preselect: true, minimumAge: 86_400),
                   runningAppBundleIDs: ["com.openai.codex"]),
         DevTarget(id: "codex.sessions", root: .codex, path: "sessions", layout: .directory, owner: .codex,
-                  handling: .advisory(command: nil), advisoryApp: "com.lanshuagent.kanjo"),
+                  handling: .advisory(command: nil)),
         DevTarget(id: "antigravity.cache", root: .gemini, path: ".",
                   layout: .matchingChildren(prefixes: ["antigravity", "gemini-cli"], subpath: "cache"),
                   owner: .antigravity, handling: .cleanable(preselect: true, minimumAge: 3_600),

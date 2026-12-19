@@ -9746,46 +9746,6 @@
         }
       }
     },
-    "会话记录里有用量数据。请在 Kanjo 里清理：它会先记下用量，再移到废纸篓。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sessions contain usage data. Clean them in Kanjo: it records the usage first, then moves them to the Trash."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les sessions contiennent des données d'utilisation. Nettoyez-les dans Kanjo : il enregistre d'abord l'utilisation, puis les met à la Corbeille."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "सेशन में इस्तेमाल का डेटा होता है। इन्हें Kanjo में साफ़ करें: वह पहले इस्तेमाल दर्ज करता है, फिर ट्रैश में ले जाता है।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "セッションには使用量のデータが含まれます。Kanjo で整理してください。使用量を記録してからゴミ箱に移します。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "세션에는 사용량 데이터가 들어 있습니다. Kanjo에서 정리하세요. 사용량을 먼저 기록한 뒤 휴지통으로 옮깁니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "会话记录里有用量数据。请在 Kanjo 里清理：它会先记下用量，再移到废纸篓。"
-          }
-        }
-      }
-    },
     "会重新扫描后才能再次看到建议。你的文件不会被改动，保留／忽略的选择也会保留。": {
       "localizations": {
         "en": {
@@ -33006,46 +32966,6 @@
         }
       }
     },
-    "没有安装 Kanjo。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kanjo isn't installed."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kanjo n'est pas installé."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kanjo इंस्टॉल नहीं है।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kanjo はインストールされていません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kanjo가 설치되어 있지 않습니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "没有安装 Kanjo。"
-          }
-        }
-      }
-    },
     "没有执行任何操作": {
       "localizations": {
         "en": {
@@ -46231,6 +46151,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "工作树已移除；这是主分支，分支保留没删"
+          }
+        }
+      }
+    },
+    "会话记录在「AI 会话」页处理：在那里看清每个会话，确认后移到废纸篓（可以从废纸篓放回），并记下用量。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessions are handled on the “AI Sessions” page: review each one there, then move them to the Trash after you confirm (you can put them back from the Trash). Usage is recorded first."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les sessions se gèrent dans la page « Sessions IA » : examinez chacune, puis déplacez-les à la Corbeille après confirmation (vous pouvez les remettre depuis la Corbeille). L’utilisation est d’abord enregistrée."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सेशन “AI सेशन” पेज पर संभाले जाते हैं: वहाँ हर सेशन देखें, पुष्टि के बाद उन्हें ट्रैश में भेजें (ट्रैश से वापस रख सकते हैं)। पहले इस्तेमाल दर्ज किया जाता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セッションは「AI セッション」ページで扱います。そこで内容を確認し、確認後にゴミ箱へ移します（ゴミ箱から戻せます）。使用量は先に記録されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "세션은 「AI 세션」 페이지에서 처리합니다. 거기서 각 세션을 확인하고, 확인 후 휴지통으로 옮기세요(휴지통에서 되돌릴 수 있습니다). 사용량은 먼저 기록됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会话记录在「AI 会话」页处理：在那里看清每个会话，确认后移到废纸篓（可以从废纸篓放回），并记下用量。"
+          }
+        }
+      }
+    },
+    "前往「AI 会话」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go to AI Sessions"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aller à Sessions IA"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI सेशन पर जाएँ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI セッションを開く"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 세션으로 이동"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往「AI 会话」"
           }
         }
       }

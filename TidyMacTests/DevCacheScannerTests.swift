@@ -271,7 +271,23 @@ struct DevCacheScannerTests {
         #expect(DevCacheScanner().measureNotices(report.notices, home: home.roots())[devices.id] == nil)
         #expect(commands["simulator.testDevices"] == "xcrun simctl --set testing delete all")
         #expect(commands["codex.sessions"] == .some(nil))
-        #expect(report.notices.first { $0.targetID == "codex.sessions" }?.appBundleID == "com.lanshuagent.kanjo")
+    }
+
+    @Test("Codex 会话记录指向本 App 的「AI 会话」页，不再指给别的 App")
+    @MainActor func codexSessionsRouteToAISessionsPage() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        try home.folder(".codex/sessions/2026")
+        let report = scan(home)
+        let notice = try #require(report.notices.first { $0.targetID == "codex.sessions" })
+        #expect(notice.command == nil && !notice.isProtected)
+        #expect(DeveloperCleanupView.noticeRoute("codex.sessions") == .aiSessions)
+        #expect(DeveloperCleanupView.noticeRoute("simulator.devices") == nil)
+        #expect(DeveloperCleanupView.noticeRoute("xcode.archives") == nil)
+        let text = DeveloperCleanupView.noticeExplanation("codex.sessions")
+        #expect(!text.contains("Kanjo"))
+        #expect(text.contains("AI 会话"))
+        // 按钮名也不能提别的 App。
+        #expect(!String(localized: "前往「AI 会话」").contains("Kanjo"))
     }
 
     // MARK: Xcode

@@ -89,7 +89,7 @@ struct DevCacheScanner: Sendable {
                 notices.append(DevNotice(targetID: target.id, homeRelativePath: item.relative, owner: target.owner,
                                           size: sizes.get(index), isProtected: false,
                                           command: target.advisoryCommand(forItemNamed: item.url.lastPathComponent),
-                                          appBundleID: target.advisoryApp, measuresSize: target.measuresSize))
+                                          measuresSize: target.measuresSize))
             case .protected:
                 notices.append(DevNotice(targetID: target.id, homeRelativePath: item.relative, owner: target.owner,
                                           size: sizes.get(index), isProtected: true, command: nil))
