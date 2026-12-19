@@ -28,6 +28,22 @@ final class SpinningSizer: @unchecked Sendable {
     }
 }
 
+/// 记下后台工作里读到的任务优先级。运行时在「高优先级任务等低优先级分离任务」时会把后者提级，
+/// 所以 `await Task.detached(priority: .utility) { }.value` 里读到的是 userInitiated；用 runDetached / runCancellable 才是 utility。
+final class PriorityProbe: @unchecked Sendable {
+    private let lock = NSLock()
+    private var seen: [UInt8] = []
+
+    func record() { lock.withLock { seen.append(Task.currentPriority.rawValue) } }
+    var count: Int { lock.withLock { seen.count } }
+
+    /// 记到过，而且每次都不高于 `ceiling`。
+    func allAtMost(_ ceiling: TaskPriority) -> Bool {
+        lock.withLock { !seen.isEmpty && seen.allSatisfy { $0 <= ceiling.rawValue } }
+    }
+    var summary: String { lock.withLock { "\(seen)" } }
+}
+
 @MainActor
 @Suite("清理扫描：取消真的传到磁盘遍历")
 struct CleanupCancellationTests {
@@ -591,4 +607,68 @@ final class SizerCallCounter: @unchecked Sendable {
     private var n = 0
     func bump() { lock.withLock { n += 1 } }
     var count: Int { lock.withLock { n } }
+}
+
+@Suite("后台优先级：不被主线程的等待提级")
+struct DetachedPriorityGuardTests {
+    @Test("runDetached 里读到的是 utility，裸 await Task.detached{}.value 会被提成 userInitiated")
+    func helperKeepsPriority() async {
+        let probe = PriorityProbe()
+        await Task(priority: .userInitiated) { @MainActor in
+            await runDetached(priority: .utility) { probe.record() }
+        }.value
+        #expect(probe.allAtMost(.utility), "\(probe.summary)")
+    }
+
+    @Test("runCancellable 里读到的也是 utility（它不能 await 分离任务本身），取消照样传进去")
+    func runCancellableKeepsPriorityAndCancellation() async throws {
+        let probe = PriorityProbe()
+        await Task(priority: .userInitiated) { @MainActor in
+            await runCancellable(priority: .utility) { _ in probe.record() }
+        }.value
+        #expect(probe.allAtMost(.utility), "\(probe.summary)")
+
+        let entered = StopFlag()
+        let sawCancel = StopFlag()
+        let task = Task {
+            await runCancellable(priority: .utility) { isCancelled in
+                entered.set()
+                let deadline = Date().addingTimeInterval(10)
+                while !isCancelled(), Date() < deadline { Thread.sleep(forTimeInterval: 0.001) }
+                if isCancelled() { sawCancel.set() }
+                return Task.isCancelled
+            }
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while !entered.isSet, Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        task.cancel()
+        let innerSawTaskCancel = await task.value
+        #expect(sawCancel.isSet)
+        #expect(innerSawTaskCancel, "分离任务本身也被取消")
+
+        // 还没开始就已经取消：body 一开始就看到取消。
+        let early = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await runCancellable(priority: .utility) { isCancelled in isCancelled() }
+        }
+        #expect(await early.value)
+    }
+
+    @Test("源码守卫：TidyMac/App 里不能再出现 await Task.detached(priority: 低于 userInitiated)")
+    func noEscalatingDetachedAwaitInApp() throws {
+        let appDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("TidyMac/App", isDirectory: true)
+        let files = try #require(FileManager.default.enumerator(at: appDir, includingPropertiesForKeys: nil))
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        #expect(files.count > 5, "没找到源码目录：\(appDir.path)")
+        let pattern = try NSRegularExpression(pattern: #"await\s+Task\.detached\(priority:\s*+(?!\.userInitiated)"#)
+        var offenders: [String] = []
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            if pattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil {
+                offenders.append(file.lastPathComponent)
+            }
+        }
+        #expect(offenders.isEmpty, "改用 runDetached / runCancellable：\(offenders)")
+    }
 }

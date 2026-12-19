@@ -658,6 +658,105 @@ struct AgentSessionsModelTests {
         #expect(try Data(contentsOf: cache.url) == savedCache)
     }
 
+    @Test("会话扫描：定时检查传 .background，从 userInitiated 的主线程任务发起也不被提级")
+    func scanKeepsRequestedPriority() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let file = home.url(".codex/sessions/rollout-prio-test.jsonl")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: file)
+        let probe = PriorityProbe()
+        let model = AgentSessionsModel(
+            access: FakeHomeAccess(home: home.root),
+            logStore: AgentSessionLog(url: home.url("log.json")), cache: AgentSessionCache(url: home.url("cache.json")),
+            runningSessions: { _ in probe.record(); return [] }
+        )
+        await Task(priority: .userInitiated) { @MainActor in
+            await model.scan(priority: .background)
+        }.value
+        #expect(model.report.sessions.count == 1)
+        #expect(probe.allAtMost(.background), "\(probe.summary)")
+    }
+
+    @Test("会话扫描：切页取消了上一次扫描，紧接着打开的页面仍然能扫出结果")
+    func scanAfterCancelledScanStillScans() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let file = home.url(".codex/sessions/rollout-gate-test.jsonl")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: file)
+        let spin = SpinningSizer()
+        var scanner = AgentSessionScanner()
+        scanner.sizer = { _, isCancelled in spin.spinIfArmed(isCancelled) ? 999 : 5 }
+        let cache = AgentSessionCache(url: home.url("cache.json"))
+        let model = AgentSessionsModel(
+            access: FakeHomeAccess(home: home.root),
+            logStore: AgentSessionLog(url: home.url("log.json")), cache: cache, scanner: scanner
+        )
+        #expect(model.report.scannedAt == .distantPast)
+
+        spin.armed.set()
+        let first = Task { await model.scan() }       // 概览的检查或上一页的 .task
+        try await spin.waitUntilEntered()
+        first.cancel()                                // 切页：外层任务被取消
+        #expect(model.isScanning, "被取消的扫描还在收尾，这正是竞态的窗口")
+        await model.scan()                            // 新页面的 .task：不能因为「正在扫」就白白返回
+        await first.value
+
+        #expect(model.report.scannedAt != .distantPast, "页面不能一直是没扫过的空白")
+        #expect(model.report.sessions.count == 1)
+        #expect(model.report.sessions.first?.size == 5, "被打断的截断大小(999)不能当结果")
+        #expect(!model.isScanning)
+        #expect(FileManager.default.fileExists(atPath: cache.url.path), "补扫完整跑完，缓存也存了")
+    }
+
+    @Test("会话扫描：被取消的扫描结果不发布，也不写缓存")
+    func cancelledScanPublishesNothing() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let file = home.url(".codex/sessions/rollout-gate-test.jsonl")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: file)
+        let spin = SpinningSizer()
+        var scanner = AgentSessionScanner()
+        scanner.sizer = { _, isCancelled in spin.spinIfArmed(isCancelled) ? 999 : 5 }
+        let cache = AgentSessionCache(url: home.url("cache.json"))
+        let model = AgentSessionsModel(
+            access: FakeHomeAccess(home: home.root),
+            logStore: AgentSessionLog(url: home.url("log.json")), cache: cache, scanner: scanner
+        )
+        spin.armed.set()
+        let first = Task { await model.scan() }
+        try await spin.waitUntilEntered()
+        first.cancel()
+        await first.value
+
+        #expect(spin.sawCancel.isSet, "外层取消传进了遍历")
+        #expect(model.report.scannedAt == .distantPast)
+        #expect(!model.isScanning)
+        #expect(!FileManager.default.fileExists(atPath: cache.url.path))
+    }
+
+    @Test("会话扫描：同时两个正常的扫描请求，第二个等第一个跑完，不重复扫")
+    func concurrentScansDoNotRescan() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let file = home.url(".codex/sessions/rollout-gate-test.jsonl")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: file)
+        let calls = SizerCallCounter()
+        var scanner = AgentSessionScanner()
+        scanner.sizer = { _, _ in calls.bump(); return 5 }
+        let model = AgentSessionsModel(
+            access: FakeHomeAccess(home: home.root),
+            logStore: AgentSessionLog(url: home.url("log.json")), cache: AgentSessionCache(url: home.url("cache.json")),
+            scanner: scanner
+        )
+        async let a: Void = model.scan()
+        async let b: Void = model.scan()
+        _ = await (a, b)
+        let once = calls.count
+        #expect(model.report.sessions.count == 1)
+        await model.scan()
+        #expect(calls.count == 2 * once, "只有第三次（串行）才会再扫一轮")
+    }
+
     @Test("扫描、移走、记录、重新扫描；没授权个人文件夹时什么都不做")
     func modelFlow() async throws {
         let home = try TestDirectory(); defer { home.cleanup() }

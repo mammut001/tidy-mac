@@ -100,9 +100,9 @@ final class SimulatorsModel {
         isCleaning = true
         let mutator = mutator
         let isRunning = isSimulatorAppRunning
-        let result = await Task.detached(priority: .utility) {
+        let result = await runDetached(priority: .utility) {
             SimulatorCacheCleaner.clear(targets, home: home.url, isSimulatorAppRunning: isRunning, mutator: mutator)
-        }.value
+        }
         home.end()
         logStore.append(result.removed)
         log = logStore.load()

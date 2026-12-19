@@ -10,6 +10,7 @@ final class AgentSessionsModel {
     private(set) var scanProgress: AgentSessionScanProgress?
     private(set) var isCancellingScan = false
     @ObservationIgnored private var scanStop: StopFlag?
+    @ObservationIgnored private let scanGate = ScanGate()
     private(set) var isCleaning = false
     private var savedHistory: [AgentSessionLogEntry] = []
     private var unsavedHistory: [AgentSessionLogEntry] = []
@@ -37,6 +38,8 @@ final class AgentSessionsModel {
     @ObservationIgnored private let cache: AgentSessionCache?
     @ObservationIgnored private let scanner: AgentSessionScanner
     @ObservationIgnored private let now: @Sendable () -> Date
+    /// 读出正在运行的会话（在后台线程里调用）。测试里可以换掉。
+    @ObservationIgnored private let runningSessions: @Sendable (URL) -> Set<String>
 
     init(
         access: any DevRootAccessing,
@@ -44,7 +47,8 @@ final class AgentSessionsModel {
         logStore: AgentSessionLog = .standard,
         cache: AgentSessionCache? = .standard,
         scanner: AgentSessionScanner = AgentSessionScanner(),
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        runningSessions: @escaping @Sendable (URL) -> Set<String> = { AgentSessionScanner.runningClaudeSessions(home: $0) }
     ) {
         self.access = access
         self.mutator = mutator
@@ -52,6 +56,7 @@ final class AgentSessionsModel {
         self.cache = cache
         self.scanner = scanner
         self.now = now
+        self.runningSessions = runningSessions
         refreshHistory()
     }
 
@@ -69,7 +74,12 @@ final class AgentSessionsModel {
 
     /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
     func scan(priority: TaskPriority = .utility) async {
-        guard !isScanning, !isCleaning, let home = access.beginHome() else { return }
+        // 切页会取消上一页的 .task；被取消的扫描还在收尾时，新页面的 scan() 要排在它后面，
+        // 它的结果被丢掉了就轮到自己扫（见 ScanGate），不能因为「正在扫」就白白返回。
+        guard await scanGate.acquire() else { return }
+        var discarded = true
+        defer { scanGate.finish(discarded: discarded) }
+        guard !isCleaning, let home = access.beginHome() else { return }
         isScanning = true
         let stop = StopFlag()
         scanStop = stop
@@ -91,14 +101,20 @@ final class AgentSessionsModel {
                 self.scanProgress = progress
             }
         }
-        let scanned = await Task.detached(priority: priority) {
-            let running = AgentSessionScanner.runningClaudeSessions(home: home.url)
+        let runningSessions = runningSessions
+        // 不用裸的 Task.detached 再等 .value：从主线程等它会把 .background / .utility 提级（见 CancellableWork.swift）。
+        // runCancellable 让外层任务的取消也传进遍历；取消后得到的是不完整的结果，丢掉。
+        let scanned = await runCancellable(priority: priority) { cancelled in
+            let running = runningSessions(home.url)
             return scanner.scan(
                 home: home.url, now: stamp, running: running, cache: cache,
-                isCancelled: { stop.isSet }, onProgress: updateProgress
+                isCancelled: { stop.isSet || cancelled() }, onProgress: updateProgress
             )
-        }.value
-        guard !stop.isSet else { return }
+        }
+        // 用户点了「取消」：不算被丢掉的，排在后面的请求不必再扫。外层任务被取消才让后来的请求补扫。
+        guard !stop.isSet else { discarded = false; return }
+        guard !Task.isCancelled else { return }
+        discarded = false
         report = scanned
     }
 
@@ -117,8 +133,9 @@ final class AgentSessionsModel {
         let selected = report.sessions.filter { batch.ids.contains($0.id) && !$0.isActive }
         let mutator = mutator
         let stamp = now()
+        let runningSessions = runningSessions
         let result = await Task.detached(priority: .userInitiated) {
-            let running = AgentSessionScanner.runningClaudeSessions(home: home.url)
+            let running = runningSessions(home.url)
             return AgentSessionCleanupService.trash(selected, home: home.url, running: running, mutator: mutator, now: stamp)
         }.value
         home.end()
