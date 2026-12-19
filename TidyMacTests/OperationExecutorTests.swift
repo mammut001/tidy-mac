@@ -407,42 +407,107 @@ struct OperationExecutorTests {
 
     // MARK: A08
 
-    @Test("A08 记账失败后停止后续项，不执行剩余文件")
-    func loggingFailureStopsFurtherItems() async throws {
+    /// 执行器的写入顺序：savePlan(running)、第 1 项 updatePlan(executing)、移动、
+    /// appendRecord、updatePlan（persist 的第二步）、第 2 项 updatePlan(executing)……
+    /// 用"再放行 N 次写入"精确选中要失败的那一次，不依赖时间。
+    private func makeTwoFileRun(
+        _ directory: TestDirectory
+    ) throws -> (plan: OperationPlan, first: String, second: String) {
+        let first = try directory.writeFile("x.pdf")
+        let second = try directory.writeFile("y.pdf")
+        let items = [
+            try makeItem(for: first, in: directory, target: "已归档/票据/\(first)"),
+            try makeItem(for: second, in: directory, target: "已归档/票据/\(second)"),
+        ]
+        return (makePlan(directory: directory, items: items), first, second)
+    }
+
+    @Test("A08a 执行中状态写入失败：该项不移动，后续项不动，两项都留给重启核对")
+    func executingStateWriteFailureLeavesFileUnmoved() async throws {
         let directory = try TestDirectory()
         defer { directory.cleanup() }
-        let firstName = try directory.writeFile("x.pdf")
-        let secondName = try directory.writeFile("y.pdf")
-
+        let run = try makeTwoFileRun(directory)
         let repository = InMemoryRepository()
         let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
 
-        // 计划落盘成功后立刻让仓储失败，模拟"执行中记账失败"。
-        let items = [
-            try makeItem(for: firstName, in: directory, target: "已归档/票据/\(firstName)"),
-            try makeItem(for: secondName, in: directory, target: "已归档/票据/\(secondName)"),
-        ]
-        let plan = makePlan(directory: directory, items: items)
+        // 放行 savePlan(running)；第 1 项的 updatePlan(executing) 失败。
+        repository.failWrites(after: 1)
+        let outcome = try await executor.execute(plan: run.plan, grant: makeGrant(for: directory))
 
-        // 先放行 updatePlan(running)，之后所有写入失败。
-        repository.failWrites = false
-        let task = Task {
-            try await executor.execute(plan: plan, grant: makeGrant(for: directory))
-        }
-        // 给执行器一点时间进入第一项后关闭写入。
-        try await Task.sleep(for: .milliseconds(120))
-        repository.failWrites = true
-
-        let outcome = try await task.value
-
-        // 无论失败发生在第几项，都必须满足：不出现"两项都移动成功但只记一件"。
         let snapshot = await repository.snapshot()
-        let movedFirst = directory.exists("已归档/票据/\(firstName)")
-        let movedSecond = directory.exists("已归档/票据/\(secondName)")
-        if outcome.abortedByLoggingFailure {
-            #expect(!(movedFirst && movedSecond))
-        }
-        #expect(snapshot.plans.contains { $0.id == plan.id })
+        #expect(outcome.abortedByLoggingFailure)
+        #expect(outcome.plan.items.map(\.status) == [.needsReconciliation, .needsReconciliation])
+        #expect(directory.exists(run.first))
+        #expect(directory.exists(run.second))
+        #expect(!directory.exists("已归档/票据/\(run.first)"))
+        #expect(!directory.exists("已归档/票据/\(run.second)"))
+        #expect(snapshot.records.isEmpty)
+    }
+
+    @Test("A08b 移动成功后记录写入失败：该项待核对、后续项不动，重启核对补记一条记录")
+    func recordWriteFailureAfterMoveStopsAndReconciles() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let run = try makeTwoFileRun(directory)
+        let repository = InMemoryRepository()
+        try await repository.upsertGrant(makeGrant(for: directory))
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+
+        // 放行 savePlan 和第 1 项的 updatePlan(executing)；appendRecord 失败。
+        repository.failWrites(after: 2)
+        let outcome = try await executor.execute(plan: run.plan, grant: makeGrant(for: directory))
+
+        var snapshot = await repository.snapshot()
+        #expect(outcome.abortedByLoggingFailure)
+        #expect(outcome.plan.items.map(\.status) == [.needsReconciliation, .needsReconciliation])
+        #expect(directory.exists("已归档/票据/\(run.first)"))
+        #expect(!directory.exists(run.first))
+        #expect(directory.exists(run.second))
+        #expect(!directory.exists("已归档/票据/\(run.second)"))
+        #expect(snapshot.records.isEmpty)
+
+        repository.stopFailingWrites()
+        let service = ReconciliationService(repository: repository, access: TemporaryDirectoryAccess())
+        let report = await service.reconcilePendingWork()
+        snapshot = await repository.snapshot()
+        #expect(!report.writeFailed)
+        #expect(snapshot.records.count == 1)
+        #expect(snapshot.records.first?.itemID == run.plan.items[0].id)
+        #expect(snapshot.records.first?.status == .succeeded)
+        #expect(snapshot.plans.first?.items.map(\.status) == [.succeeded, .skipped])
+        #expect(directory.exists(run.second))
+    }
+
+    @Test("A08c 记录已写入但计划更新失败：不重复补记，重启核对收尾")
+    func planUpdateFailureAfterRecordDoesNotDuplicate() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let run = try makeTwoFileRun(directory)
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+
+        // 放行 savePlan、updatePlan(executing)、appendRecord；persist 里的 updatePlan 失败。
+        repository.failWrites(after: 3)
+        let outcome = try await executor.execute(plan: run.plan, grant: makeGrant(for: directory))
+
+        var snapshot = await repository.snapshot()
+        #expect(outcome.abortedByLoggingFailure)
+        #expect(outcome.plan.items.map(\.status) == [.needsReconciliation, .needsReconciliation])
+        #expect(directory.exists("已归档/票据/\(run.first)"))
+        #expect(directory.exists(run.second))
+        #expect(snapshot.records.count == 1)
+        #expect(snapshot.plans.first?.items.first?.status == .executing)
+
+        repository.stopFailingWrites()
+        let service = ReconciliationService(repository: repository, access: TemporaryDirectoryAccess())
+        let report = await service.reconcilePendingWork()
+        snapshot = await repository.snapshot()
+        #expect(!report.writeFailed)
+        #expect(snapshot.records.count == 1)
+        #expect(snapshot.records.first?.itemID == run.plan.items[0].id)
+        #expect(snapshot.plans.first?.items.map(\.status) == [.succeeded, .skipped])
+        #expect(snapshot.plans.first?.status == .completedWithIssues)
+        #expect(directory.exists(run.second))
     }
 
     @Test("停止后最终状态写入失败，已完成项保有记录并报告写入失败")
