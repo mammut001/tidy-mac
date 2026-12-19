@@ -39,7 +39,7 @@ enum CleanupService {
     }
 
     /// 确认之后、执行之前再核对：文件还是扫描时的那个版本；重复的「保留的那份」还在且内容仍然相同；
-    /// 已解压的文件夹仍然完整。任何一条不再成立的就不移动（返回在 `dropped` 里）。
+    /// 已解压的文件夹仍然完整；副本的原件不在同一批里（否则两份都移走会一个不剩）。任何一条不再成立的就不移动（返回在 `dropped` 里）。
     static func verify(
         _ candidates: [CleanupCandidate],
         root: URL,
@@ -48,7 +48,13 @@ enum CleanupService {
         var kept: [CleanupCandidate] = []
         var dropped: [CleanupCandidate] = []
         let folders = Set(CleanupScanner.listTopLevel(root: root).filter(\.isDirectory).map(\.name))
+        // 副本和它「保留的那份」同时在这一批里：只动原件，副本留下，不能一个都不剩。
+        let pairedCopies = CleanupCandidate.copiesWithKeeperAlsoIn(candidates)
         for candidate in candidates {
+            if pairedCopies.contains(candidate.id) {
+                dropped.append(candidate)
+                continue
+            }
             let url = root.appendingPathComponent(candidate.relativePath)
             guard (try? FileInspection.fileType(at: url)) == .regular,
                   let current = try? FileInspection.version(at: url),

@@ -49,6 +49,18 @@ struct CleanupCandidate: Identifiable, Equatable, Sendable {
     var displayName: String { (relativePath as NSString).lastPathComponent }
     var size: Int64 { version.size }
 
+    /// 同一批里「保留的那份」也在其中的副本的 id。
+    ///
+    /// 「保留的那份」自己也可能因为别的理由（已装好的安装包、已解压、又大又久）被列出；两份都移走就一个不剩，
+    /// 所以这样的副本不能和它的原件一起动：副本留下，只移动原件（原件自己的理由成立）。
+    static func copiesWithKeeperAlsoIn(_ candidates: [CleanupCandidate]) -> Set<String> {
+        let paths = Set(candidates.map(\.relativePath))
+        return Set(candidates.compactMap { candidate in
+            if case .duplicate(let keeper) = candidate.reason, paths.contains(keeper) { return candidate.id }
+            return nil
+        })
+    }
+
     var group: Group {
         if isSensitive { return .sensitive }
         switch reason {
@@ -75,8 +87,15 @@ struct CleanupReport: Equatable, Sendable {
             .map { (group: $0.key, items: $0.value.sorted { $0.size > $1.size }) }
     }
 
+    /// 建议项。副本的原件也是建议项时，只建议原件，不建议副本（否则两份都会被移走）。
     var preselectedIDs: Set<String> {
-        Set(candidates.filter(\.isPreselected).map(\.id))
+        let preselected = candidates.filter(\.isPreselected)
+        return Set(preselected.map(\.id)).subtracting(CleanupCandidate.copiesWithKeeperAlsoIn(preselected))
+    }
+
+    /// 这个副本的原件也在清理列表里（界面据此给一句提示）。
+    func keeperIsAlsoListed(_ candidate: CleanupCandidate) -> Bool {
+        CleanupCandidate.copiesWithKeeperAlsoIn(candidates).contains(candidate.id)
     }
 
     func totalSize(of ids: Set<String>) -> Int64 {

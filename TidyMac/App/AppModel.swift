@@ -2408,6 +2408,8 @@ final class AppModel {
         var count: Int { candidates.count }
         var size: Int64 { candidates.reduce(0) { $0 + $1.size } }
         var sensitiveCount: Int { candidates.filter(\.isSensitive).count }
+        /// 副本和它的原件同时选中时的副本（核对时只动原件，副本留下）。
+        var pairedCopyIDs: Set<String> { CleanupCandidate.copiesWithKeeperAlsoIn(candidates) }
     }
 
     func prepareCleanup(ids: Set<String>) throws -> CleanupConfirmation {
