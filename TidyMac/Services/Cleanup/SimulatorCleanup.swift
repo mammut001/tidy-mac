@@ -17,8 +17,10 @@ import Foundation
 // 4. 测试副本（~/Library/Developer/XCTestDevices）是 Xcode 跑测试时自动复制的，下次跑测试会重新创建：
 //    用 `xcrun simctl --set testing delete all` 一次删掉；有副本不是关着的（测试正在跑）就不删。
 // 5. UDID 只接受标准格式，脚本里不会出现任何别的字符串。
-// 6. 每台设备的大小分三块：缓存和日志（data/Library/Caches、data/var/db/diagnostics）、
-//    App 数据（data/Containers）、系统资源（其余，例如墙纸缓存、MobileAsset）。
+// 6. 每台设备的大小分四块：缓存和日志（data/Library/Caches、data/var/db/diagnostics）、
+//    App 数据（data/Containers）、照片和视频（data/Media：导入模拟器的照片库，重建不了，只有抹掉内容能清）、
+//    系统资源（其余，例如墙纸缓存、MobileAsset；不确定能不能清，Tidy Mac 不碰）。
+//    照片和视频永远不是建议项，Tidy Mac 也不直接删它。
 // 7. 「清掉缓存和日志」由 Tidy Mac 自己（个人文件夹授权）直接删除那两个文件夹里的东西，App 和数据保留；
 //    只清关着的设备（device.plist 的 state 是 1），并且「模拟器」App（com.apple.iphonesimulator）没在运行；
 //    删之前逐台再核对这两条；不跟随符号链接；每个文件夹记一条清理记录（直接删除，不能恢复）。
@@ -30,16 +32,23 @@ import Foundation
 //    Tidy Mac 不下载任何东西；删掉的版本要测得在 Xcode 里重新下载。
 // 10. 扫描在 .utility 优先级跑，不跟编译抢磁盘。
 
-/// 一台设备占的地方分成三块（规则 6）。
+/// 一台设备占的地方分成四块（规则 6）。
 struct SimulatorSizeBreakdown: Sendable, Equatable {
     /// data/Library/Caches + data/var/db/diagnostics：可以清掉，模拟器下次启动会重建。
     var cachesAndLogs: Int64
     /// data/Containers：装的 App 和它们的数据。
     var appData: Int64
+    /// data/Media：添加到这台模拟器里的照片和视频（照片库和缩略图）。不是缓存，重建不了；
+    /// 只有「抹掉内容」能清掉，同时设备里的 App 和数据也一起重置。永远不是建议项，Tidy Mac 不直接删。
+    var mediaLibrary: Int64 = 0
     /// 其余：墙纸缓存（PRBPosterExtensionDataStore）、MobileAsset 等系统资源。
     var system: Int64
 
-    static let empty = SimulatorSizeBreakdown(cachesAndLogs: 0, appData: 0, system: 0)
+    static let empty = SimulatorSizeBreakdown(cachesAndLogs: 0, appData: 0, mediaLibrary: 0, system: 0)
+
+    /// 照片和视频达到这个大小（1 GB）才在界面里提示怎么清。
+    static let mediaHintThreshold: Int64 = 1_000_000_000
+    var showsMediaHint: Bool { mediaLibrary >= Self.mediaHintThreshold }
 }
 
 struct SimulatorDevice: Identifiable, Sendable, Equatable {
@@ -146,6 +155,8 @@ struct SimulatorScanner: Sendable {
     static let cachePaths = ["data/Library/Caches", "data/var/db/diagnostics"]
     /// 设备里装的 App 和数据。
     static let appDataPath = "data/Containers"
+    /// 设备里的照片和视频（照片库）。只统计大小，不清理（规则 6）。
+    static let mediaLibraryPath = "data/Media"
     // l10n:data-end
 
     static func isUDID(_ text: String) -> Bool {
@@ -198,11 +209,13 @@ struct SimulatorScanner: Sendable {
         return sizer(url, isCancelled)
     }
 
-    /// 三块大小（规则 6）。
+    /// 四块大小（规则 6）。
     func breakdown(of folder: URL, total: Int64, isCancelled: @Sendable () -> Bool = { false }) -> SimulatorSizeBreakdown {
         let caches = Self.cachePaths.reduce(Int64(0)) { $0 + size(of: $1, in: folder, isCancelled: isCancelled) }
         let apps = size(of: Self.appDataPath, in: folder, isCancelled: isCancelled)
-        return SimulatorSizeBreakdown(cachesAndLogs: caches, appData: apps, system: max(0, total - caches - apps))
+        let media = size(of: Self.mediaLibraryPath, in: folder, isCancelled: isCancelled)
+        return SimulatorSizeBreakdown(cachesAndLogs: caches, appData: apps, mediaLibrary: media,
+                                      system: max(0, total - caches - apps - media))
     }
 
     func scan(home: URL, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [SimulatorDevice] {

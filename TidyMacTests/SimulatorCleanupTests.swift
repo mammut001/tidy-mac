@@ -16,13 +16,14 @@ struct SimulatorCleanupTests {
     private func device(_ home: URL, _ base: String, _ udid: String, name: String?, state: Int? = 1,
                         daysAgo: Double? = nil, bytes: Int = 4_000, deviceType: String = Self.iPhone,
                         runtime: String = Self.iOS27, isDeleted: Bool = false,
-                        caches: Int = 0, diagnostics: Int = 0, containers: Int = 0) throws -> URL {
+                        caches: Int = 0, diagnostics: Int = 0, containers: Int = 0, media: Int = 0) throws -> URL {
         let folder = home.appendingPathComponent(base + "/" + udid)
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("data"), withIntermediateDirectories: true)
         try Data(count: bytes).write(to: folder.appendingPathComponent("data/blob"))
         for (relative, size) in [("data/Library/Caches/com.apple.coresymbolicationd", caches),
                                  ("data/var/db/diagnostics/Persist", diagnostics),
-                                 ("data/Containers/Data", containers)] where size > 0 {
+                                 ("data/Containers/Data", containers),
+                                 ("data/Media/DCIM/100APPLE", media)] where size > 0 {
             let dir = folder.appendingPathComponent(relative)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try Data(count: size).write(to: dir.appendingPathComponent("blob"))
@@ -159,6 +160,43 @@ struct SimulatorCleanupTests {
         #expect(b.appData >= 100_000 && b.appData < 200_000)
         #expect(b.system >= 400_000)
         #expect(b.cachesAndLogs + b.appData + b.system == found.size)
+    }
+
+    @Test("照片和视频（data/Media）单独成一块，不算进系统资源；达到 1 GB 才提示（规则 6）")
+    func mediaLibraryIsItsOwnBucket() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1,
+                   bytes: 4_000, containers: 100_000, media: 700_000)
+        let found = try #require(SimulatorScanner().scan(home: home.root).first)
+        let b = found.breakdown
+        #expect(b.mediaLibrary >= 700_000 && b.mediaLibrary < 800_000)
+        #expect(b.system < 100_000, "照片不能再被算成系统资源")
+        #expect(b.cachesAndLogs + b.appData + b.mediaLibrary + b.system == found.size)
+        #expect(!b.showsMediaHint)
+        #expect(SimulatorSizeBreakdown(cachesAndLogs: 0, appData: 0, mediaLibrary: 1_000_000_000, system: 0).showsMediaHint)
+        #expect(!SimulatorSizeBreakdown(cachesAndLogs: 0, appData: 0, mediaLibrary: 999_999_999, system: 0).showsMediaHint)
+    }
+
+    @Test("data/Media 是符号链接时算 0，不跟随；照片库永远不是建议项，也不被清缓存碰")
+    func symlinkedMediaCountsZeroAndIsNeverTouched() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let folder = try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1,
+                                caches: 10_000)
+        let outside = home.root.appendingPathComponent("elsewhere/Media")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data(count: 500_000).write(to: outside.appendingPathComponent("photo"))
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("data/Media"), withDestinationURL: outside)
+        let found = try #require(SimulatorScanner().scan(home: home.root).first)
+        #expect(found.breakdown.mediaLibrary == 0)
+        #expect(SimulatorSuggestions.reasons(for: [found], kept: []).isEmpty)
+
+        let withPhotos = try TestDirectory(); defer { withPhotos.cleanup() }
+        let photoFolder = try device(withPhotos.root, SimulatorScanner.devicesPath, Self.ids[1], name: "iPhone", daysAgo: 1,
+                                     caches: 10_000, media: 50_000)
+        _ = SimulatorCacheCleaner.clear([Self.ids[1]], home: withPhotos.root, isSimulatorAppRunning: { false },
+                                        mutator: POSIXFileSystemMutator(), now: Self.now)
+        #expect(FileManager.default.fileExists(atPath: photoFolder.appendingPathComponent("data/Media/DCIM/100APPLE/blob").path),
+                "清缓存和日志不能碰照片库")
     }
 
     @Test("有设备在用的系统版本：按 device.plist 的 runtime 统计，残留不算（规则 9）")

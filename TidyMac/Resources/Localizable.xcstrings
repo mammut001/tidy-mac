@@ -34368,6 +34368,46 @@
         }
       }
     },
+    "照片和视频 %@：添加到这台模拟器里的照片和视频，不是缓存，删掉后重建不了；只有「抹掉内容」能清掉，设备里装的 App 和数据也会一起重置。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos and videos %@: photos and videos added to this simulator. Not a cache, and they cannot be rebuilt once removed. Only “Erase Contents” clears them, and it also resets the device's apps and data."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos et vidéos %@ : photos et vidéos ajoutées à ce simulateur. Ce n'est pas un cache et elles ne peuvent pas être reconstruites une fois supprimées. Seul « Effacer le contenu » les supprime, et cela réinitialise aussi les apps et les données de l'appareil."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ोटो और वीडियो %@: इस सिमुलेटर में जोड़ी गई फ़ोटो और वीडियो। यह कैश नहीं है और हटाने के बाद दोबारा नहीं बन सकता। इसे केवल “सामग्री मिटाएँ” से साफ़ किया जा सकता है, और इससे डिवाइस के ऐप और डेटा भी रीसेट हो जाते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写真とビデオ %@：このシミュレータに追加された写真とビデオです。キャッシュではなく、削除すると再構築できません。消去できるのは「内容を消去」だけで、デバイス内の App とデータも一緒にリセットされます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사진 및 비디오 %@: 이 시뮬레이터에 추가된 사진과 비디오입니다. 캐시가 아니며 삭제하면 다시 만들 수 없습니다. '콘텐츠 지우기'로만 지울 수 있고, 기기 안의 앱과 데이터도 함께 초기화됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "照片和视频 %@：添加到这台模拟器里的照片和视频，不是缓存，删掉后重建不了；只有「抹掉内容」能清掉，设备里装的 App 和数据也会一起重置。"
+          }
+        }
+      }
+    },
     "版本": {
       "localizations": {
         "en": {
@@ -37906,6 +37946,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "维护已暂停"
+          }
+        }
+      }
+    },
+    "缓存和日志 %@ · App 数据 %@ · 照片和视频 %@ · 系统资源 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caches and logs %1$@ · App data %2$@ · Photos and videos %3$@ · System resources %4$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caches et journaux %1$@ · données d'apps %2$@ · photos et vidéos %3$@ · ressources système %4$@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कैश और लॉग %1$@ · ऐप डेटा %2$@ · फ़ोटो और वीडियो %3$@ · सिस्टम संसाधन %4$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャッシュとログ %1$@ · App データ %2$@ · 写真とビデオ %3$@ · システムリソース %4$@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "캐시 및 로그 %1$@ · 앱 데이터 %2$@ · 사진 및 비디오 %3$@ · 시스템 리소스 %4$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缓存和日志 %1$@ · App 数据 %2$@ · 照片和视频 %3$@ · 系统资源 %4$@"
           }
         }
       }
