@@ -268,4 +268,129 @@ struct CleanupCancellationTests {
         #expect(model.items == previous)
         #expect(model.scannedAt == firstScan)
     }
+
+    // MARK: 视图切换取消扫描后，新打开的页面不能白白返回
+
+    private func devModel(home: TestDirectory, store: TestDirectory, scanner: DevCacheScanner) -> DevCleanupModel {
+        DevCleanupModel(
+            access: FakeDevRootAccess(home: home.root, granted: Set(DevRoot.allCases)),
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("log.json")),
+            runningApps: { [] }, requestAccess: { _ in false }, scanner: scanner)
+    }
+
+    @Test("开发者空间：切页取消了上一次扫描，紧接着打开的页面仍然能扫出结果")
+    func scanAfterCancelledScanStillScans() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        try makeDirs(home.root, ["Library/Developer/Xcode/DerivedData/Old-abc"])
+        let spin = SpinningSizer()
+        var scanner = DevCacheScanner()
+        scanner.sizer = { url, isCancelled in
+            if url.lastPathComponent == "Old-abc", spin.spinIfArmed(isCancelled) { return 999 }
+            return 7
+        }
+        let model = devModel(home: home, store: store, scanner: scanner)
+        #expect(model.report.scannedAt == .distantPast)
+
+        spin.armed.set()
+        let first = Task { await model.scan() }       // 概览的检查走到这里
+        try await spin.waitUntilEntered()
+        first.cancel()                                // 切到开发者空间页：概览的 task 被取消
+        #expect(model.isScanning, "被取消的扫描还在收尾，这正是竞态的窗口")
+        await model.scan()                            // 新页面的 .task：不能因为「正在扫」就白白返回
+        await first.value
+
+        #expect(model.report.scannedAt != .distantPast, "页面不能一直是没扫过的空白")
+        #expect(model.report.candidates.count == 1)
+        #expect(model.report.candidates.first?.size == 7, "被打断的截断大小(999)不能当结果")
+        #expect(!model.isScanning)
+    }
+
+    @Test("工作树：切页取消了上一次扫描，紧接着打开的页面仍然能扫出结果")
+    func worktreesScanAfterCancelledScan() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let tree = home.root.appendingPathComponent("Documents/GitHub/app-wt/feature")
+        try makeDirs(home.root, ["Documents/GitHub/app-wt/feature"])
+        let admin = home.url("Documents/GitHub/app/.git/worktrees/feature")
+        try FileManager.default.createDirectory(at: admin, withIntermediateDirectories: true)
+        try (tree.path + "/.git\n").write(to: admin.appendingPathComponent("gitdir"), atomically: true, encoding: .utf8)
+        try "ref: refs/heads/feat/x\n".write(to: admin.appendingPathComponent("HEAD"), atomically: true, encoding: .utf8)
+        let spin = SpinningSizer()
+        var scanner = WorktreeScanner()
+        scanner.sizer = { _, isCancelled in spin.spinIfArmed(isCancelled) ? 999 : 5 }
+        let model = WorktreesModel(access: FakeHomeAccess(home: home.root), scanner: scanner)
+
+        spin.armed.set()
+        let first = Task { await model.scan() }
+        try await spin.waitUntilEntered()
+        first.cancel()
+        #expect(model.isScanning)
+        await model.scan()
+        await first.value
+
+        #expect(model.scannedAt != .distantPast)
+        #expect(model.worktrees.count == 1)
+        #expect(model.worktrees.first?.size == 5)
+    }
+
+    @Test("同时两个正常的扫描请求：第二个等第一个跑完，不重复扫")
+    func concurrentScansDoNotRescan() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        try makeDirs(home.root, ["Library/Developer/Xcode/DerivedData/Old-abc"])
+        let calls = SizerCallCounter()
+        var scanner = DevCacheScanner()
+        scanner.sizer = { _, _ in calls.bump(); return 7 }
+        let model = devModel(home: home, store: store, scanner: scanner)
+
+        async let a: Void = model.scan()
+        async let b: Void = model.scan()
+        _ = await (a, b)
+        let once = calls.count
+        #expect(model.report.candidates.count == 1)
+        await model.scan()
+        #expect(calls.count == 2 * once, "只有第三次（串行）才会再扫一轮")
+    }
+
+    @Test("概览检查：切页取消了检查，回来再检查会接着做完并记为检查过")
+    func checkAfterCancelledCheckCompletes() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        try makeDirs(home.root, ["Library/Developer/Xcode/DerivedData/Old-abc"])
+        let spin = SpinningSizer()
+        var scanner = DevCacheScanner()
+        scanner.sizer = { url, isCancelled in
+            if url.lastPathComponent == "Old-abc", spin.spinIfArmed(isCancelled) { return 999 }
+            return 7
+        }
+        let dev = devModel(home: home, store: store, scanner: scanner)
+        let name = "TidyMacTests.cancelcheck.\(UUID().uuidString)"
+        let stamp = Date(timeIntervalSince1970: 1_800_000_000)
+        let overview = CleanupOverviewModel(
+            dev: dev, scanDownloads: {}, store: SpaceBreakdownStore(url: store.url("space.json")),
+            defaults: UserDefaults(suiteName: name)!, now: { stamp },
+            readCapacity: { nil }, isSystemBusy: { false })
+        let before = overview.lastCheckedAt
+
+        spin.armed.set()
+        let first = Task { await overview.refreshIfStale() }   // 概览页的 .task
+        try await spin.waitUntilEntered()
+        first.cancel()                                          // 切到别的页
+        #expect(overview.isChecking)
+        await overview.refreshIfStale()                         // 马上切回概览页：被取消的检查还在收尾
+        await first.value
+        #expect(before == .distantPast)
+        await overview.waitForBreakdown()
+        #expect(overview.lastCheckedAt == stamp)
+        #expect(dev.report.candidates.count == 1)
+        #expect(!overview.isChecking)
+    }
+}
+
+final class SizerCallCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var n = 0
+    func bump() { lock.withLock { n += 1 } }
+    var count: Int { lock.withLock { n } }
 }

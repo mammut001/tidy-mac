@@ -27,6 +27,7 @@ final class DevCleanupModel {
     /// 每次扫描加一：旧扫描补算出的大小不能写进新结果。
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var measureTask: Task<Void, Never>?
+    @ObservationIgnored private let scanGate = ScanGate()
 
     init(
         access: any DevRootAccessing = BookmarkDevRootAccess(),
@@ -88,9 +89,13 @@ final class DevCleanupModel {
 
     /// 扫描默认在 .utility 优先级跑：电脑卡的时候不跟前台抢磁盘（定时检查传 .background）。
     func scan(priority: TaskPriority = .utility) async {
-        guard !isScanning, !isCleaning else { return }
+        guard !isCleaning, await scanGate.acquire() else { return }
+        var discarded = true
         isScanning = true
-        defer { isScanning = false }
+        defer {
+            isScanning = false
+            scanGate.finish(discarded: discarded)
+        }
         refreshGrants()
         let session = beginAll()
         defer { session.end() }
@@ -108,6 +113,7 @@ final class DevCleanupModel {
         }
         // 被取消：扫描器返回的是空的、不完整的结果，保留上一次的。
         guard !Task.isCancelled else { return }
+        discarded = false
         report = scanned
         measureNotices(generation: current, priority: priority)
     }

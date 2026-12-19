@@ -20,6 +20,7 @@ final class ProjectArtifactsModel {
     @ObservationIgnored private let scanner: ProjectArtifactScanner
     @ObservationIgnored private let mutator: any FileSystemMutating
     @ObservationIgnored private let logStore: DevCleanupLog
+    @ObservationIgnored private let scanGate = ScanGate()
 
     init(access: any DevRootAccessing, scanner: ProjectArtifactScanner = ProjectArtifactScanner(),
          mutator: any FileSystemMutating = POSIXFileSystemMutator(),
@@ -42,7 +43,10 @@ final class ProjectArtifactsModel {
     var blockedSize: Int64 { items.filter { !$0.isSelectable }.reduce(0) { $0 + $1.size } }
 
     func scan() async {
-        guard !isScanning, !isCleaning, let home = access.beginHome() else { return }
+        guard !isCleaning, await scanGate.acquire() else { return }
+        var discarded = true
+        defer { scanGate.finish(discarded: discarded) }
+        guard let home = access.beginHome() else { return }
         isScanning = true
         defer { isScanning = false }
         let scanner = scanner
@@ -52,6 +56,7 @@ final class ProjectArtifactsModel {
         home.end()
         // 被取消：结果不完整，保留上一次的。
         guard !Task.isCancelled else { return }
+        discarded = false
         items = found
         scannedAt = Date()
     }

@@ -33,3 +33,36 @@ func runCancellable<T: Sendable>(
 
 /// 量一个文件夹大小的函数：第二个参数是取消检查，遍历中途要查，取消后尽快返回（返回值此时不能当最终大小）。
 typealias FolderSizer = @Sendable (URL, @Sendable () -> Bool) -> Int64
+
+
+/// 一个扫描同一时间只跑一次，而且「被取消的那次」不会让后来的请求白白返回。
+///
+/// 页面切换会取消上一页的 `.task`，被取消的扫描要等磁盘遍历收尾才真正结束；
+/// 这时新打开的页面调 `scan()`，如果看到「正在扫」就直接返回，而被取消的那次又把结果丢掉，
+/// 这一页就一直是空的。所以：正在跑时先等它结束；它是被取消、结果被丢掉的，就轮到自己扫；它正常完成了就不用再扫。
+@MainActor
+final class ScanGate {
+    private var running = false
+    private var lastDiscarded = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    /// true：拿到了名额，调用者去扫，扫完必须调 `finish`。false：别人已经扫完了，或者自己也被取消了，什么都不用做。
+    func acquire() async -> Bool {
+        while running {
+            await withCheckedContinuation { waiters.append($0) }
+            if Task.isCancelled { return false }
+            if !lastDiscarded { return false }
+        }
+        running = true
+        return true
+    }
+
+    /// `discarded`：这次被取消、结果没有发布。
+    func finish(discarded: Bool) {
+        running = false
+        lastDiscarded = discarded
+        let pending = waiters
+        waiters = []
+        pending.forEach { $0.resume() }
+    }
+}
