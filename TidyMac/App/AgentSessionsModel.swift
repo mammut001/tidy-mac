@@ -10,6 +10,7 @@ final class AgentSessionsModel {
     private(set) var scanProgress: AgentSessionScanProgress?
     private(set) var isCancellingScan = false
     @ObservationIgnored private var scanStop: StopFlag?
+    @ObservationIgnored private let scanGate = ScanGate()
     private(set) var isCleaning = false
     private var savedHistory: [AgentSessionLogEntry] = []
     private var unsavedHistory: [AgentSessionLogEntry] = []
@@ -73,7 +74,12 @@ final class AgentSessionsModel {
 
     /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
     func scan(priority: TaskPriority = .utility) async {
-        guard !isScanning, !isCleaning, let home = access.beginHome() else { return }
+        // 切页会取消上一页的 .task；被取消的扫描还在收尾时，新页面的 scan() 要排在它后面，
+        // 它的结果被丢掉了就轮到自己扫（见 ScanGate），不能因为「正在扫」就白白返回。
+        guard await scanGate.acquire() else { return }
+        var discarded = true
+        defer { scanGate.finish(discarded: discarded) }
+        guard !isCleaning, let home = access.beginHome() else { return }
         isScanning = true
         let stop = StopFlag()
         scanStop = stop
@@ -105,7 +111,10 @@ final class AgentSessionsModel {
                 isCancelled: { stop.isSet || cancelled() }, onProgress: updateProgress
             )
         }
-        guard !stop.isSet, !Task.isCancelled else { return }
+        // 用户点了「取消」：不算被丢掉的，排在后面的请求不必再扫。外层任务被取消才让后来的请求补扫。
+        guard !stop.isSet else { discarded = false; return }
+        guard !Task.isCancelled else { return }
+        discarded = false
         report = scanned
     }
 
