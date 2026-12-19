@@ -19,14 +19,9 @@ struct WorktreesView: View {
     static let recentWindow: TimeInterval = WorktreeCleanupScript.recentWindow
 
     /// 能不能选：锁住的不能；一天内改动过的不能（文件夹已经不在的只剩登记，不受影响）。
-    static func isSelectable(_ worktree: Worktree, now: Date = Date()) -> Bool {
-        if worktree.isLocked { return false }
-        return worktree.isMissing || !isRecent(worktree, now: now)
-    }
+    static func isSelectable(_ worktree: Worktree, now: Date = Date()) -> Bool { worktree.isSelectable(now: now) }
 
-    static func isRecent(_ worktree: Worktree, now: Date = Date()) -> Bool {
-        !worktree.isMissing && !worktree.isHollow && now.timeIntervalSince(worktree.lastModified) < recentWindow
-    }
+    static func isRecent(_ worktree: Worktree, now: Date = Date()) -> Bool { worktree.isRecent(now: now) }
 
     private var selectable: [Worktree] { model.worktrees.filter { Self.isSelectable($0) } }
     private var effective: [Worktree] { selectable.filter { selection.contains($0.id) } }
@@ -76,7 +71,7 @@ struct WorktreesView: View {
             HStack(spacing: 10) {
                 Text(effective.isEmpty
                      ? String(localized: "未选择工作树")
-                     : String(localized: "已选择 \(effective.count) 个 · \(FileInspection.formatBytes(effective.reduce(0) { $0 + $1.size }))"))
+                     : String(localized: "已选择 \(effective.count) 个 · 最多 \(FileInspection.formatBytes(effective.reduce(0) { $0 + $1.size }))（git 核对后才清理，没合并或有改动的会跳过）"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -84,6 +79,7 @@ struct WorktreesView: View {
                     selection.formUnion(selectable.map(\.id))
                 }
                 .buttonStyle(.borderless)
+                .help(String(localized: "只是勾上一天内没改动过的；清理时 git 还会逐个核对，没合并、有改动或没推送的会跳过。"))
                 Button(String(localized: "重新检查")) { Task { await model.scan() } }
                     .disabled(model.isScanning || !overview.dev.hasHomeAccess)
                 Button(String(localized: "在终端中清理…")) { confirming = true }

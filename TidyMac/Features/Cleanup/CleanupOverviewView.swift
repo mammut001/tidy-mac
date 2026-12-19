@@ -36,7 +36,7 @@ struct CleanupOverviewView: View {
         overview.tempFiles.map { ReclaimableSummary.temp($0.items) } ?? ReclaimableSummary()
     }
     private var worktreesSummary: ReclaimableSummary {
-        overview.worktrees.map { ReclaimableSummary.worktrees($0.worktrees) } ?? ReclaimableSummary()
+        overview.worktrees.map { ReclaimableSummary.worktrees($0.worktrees, artifacts: overview.artifacts?.items ?? []) } ?? ReclaimableSummary()
     }
     /// AI 会话一律要你自己确认，算进「需要你确认」；正在进行的算正在用。
     private var sessionsSummary: ReclaimableSummary {
@@ -324,7 +324,7 @@ struct CleanupOverviewView: View {
                               size: sessionsSummary.total, inUse: sessionsSummary.inUse, scope: .aiSessions)
                 }
                 if worktreesSummary.total > 0 || worktreesSummary.inUse > 0 {
-                    sourceRow(title: String(localized: "Git 工作树（已合并的才清理）"), symbol: "arrow.triangle.branch",
+                    sourceRow(title: String(localized: "Git 工作树（最多，git 核对后才清理）"), symbol: "arrow.triangle.branch",
                               size: worktreesSummary.total, inUse: worktreesSummary.inUse, scope: .worktrees)
                 }
                 if tempSummary.total > 0 || tempSummary.inUse > 0 {

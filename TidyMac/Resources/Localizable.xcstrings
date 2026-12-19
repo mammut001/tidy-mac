@@ -506,6 +506,46 @@
         }
       }
     },
+    "%@ · 只剩空文件夹，登记已失效（只清掉登记和空文件夹）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · only empty folders remain, the record is stale (only the record and empty folders will be cleared)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · il ne reste que des dossiers vides, l'entrée est périmée (seules l'entrée et les dossiers vides seront supprimés)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · सिर्फ़ खाली फ़ोल्डर बचे हैं, रिकॉर्ड अमान्य है (सिर्फ़ रिकॉर्ड और खाली फ़ोल्डर साफ़ होंगे)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 空のフォルダだけが残り、登録は無効です（登録と空のフォルダだけを消します）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 빈 폴더만 남았고 등록은 무효입니다 (등록과 빈 폴더만 정리합니다)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 只剩空文件夹，登记已失效（只清掉登记和空文件夹）"
+          }
+        }
+      }
+    },
     "%@ · 已标为保留：不会被建议，取消保留才能勾选": {
       "localizations": {
         "en": {
@@ -4853,42 +4893,42 @@
         }
       }
     },
-    "Git 工作树（已合并的才清理）": {
+    "Git 工作树（最多，git 核对后才清理）": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Git worktrees (only merged ones are cleaned)"
+            "value": "Git worktrees (up to; removed only after git checks)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Worktrees Git (seuls ceux fusionnés sont nettoyés)"
+            "value": "Worktrees Git (au maximum ; supprimés après vérification par git)"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Git वर्कट्री (सिर्फ़ मर्ज हुए साफ़ होते हैं)"
+            "value": "Git वर्कट्री (अधिकतम; git की जाँच के बाद ही साफ़)"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Git ワークツリー（マージ済みのみ整理）"
+            "value": "Git ワークツリー（最大・git の確認後にのみ削除）"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Git 워크트리(병합된 것만 정리)"
+            "value": "Git 워크트리(최대, git 확인 후에만 정리)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Git 工作树（已合并的才清理）"
+            "value": "Git 工作树（最多，git 核对后才清理）"
           }
         }
       }
@@ -13728,6 +13768,46 @@
         }
       }
     },
+    "只剩空文件夹的（空壳）只会清掉失效的登记和空文件夹，不能撤销，分支保留。它的提交不在任何分支、远程或标签上、文件夹里还有文件、或者仓库里还有别的没选中的失效登记时，会跳过。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hollow worktrees (only empty folders left) only have their stale record and empty folders cleared. This cannot be undone; branches are kept. They are skipped if their commits are not on any branch, remote or tag, if the folder still contains files, or if the repository has other stale records that were not selected."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour les worktrees vides (il ne reste que des dossiers vides), seuls l'entrée périmée et les dossiers vides sont supprimés. Action irréversible ; les branches sont conservées. Ils sont ignorés si leurs commits ne sont sur aucune branche, aucun dépôt distant ni aucune étiquette, si le dossier contient encore des fichiers, ou si le dépôt contient d'autres entrées périmées non sélectionnées."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिर्फ़ खाली फ़ोल्डर बचे वर्कट्री (खाली खोल) में केवल अमान्य रिकॉर्ड और खाली फ़ोल्डर साफ़ होते हैं। इसे पहले जैसा नहीं किया जा सकता; ब्रांच बनी रहती हैं। अगर इनके कमिट किसी ब्रांच, रिमोट या टैग पर नहीं हैं, फ़ोल्डर में अभी फ़ाइलें हैं, या रिपॉज़िटरी में कुछ और चुने न गए अमान्य रिकॉर्ड हैं, तो इन्हें छोड़ दिया जाता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空のフォルダだけが残っているもの（空の殻）は、無効な登録と空のフォルダだけを消します。元に戻せません。ブランチは残します。コミットがどのブランチ・リモート・タグにもない場合、フォルダにファイルが残っている場合、またはリポジトリに選択されていない無効な登録が他にある場合はスキップします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빈 폴더만 남은 항목(빈 껍데기)은 무효 등록과 빈 폴더만 정리합니다. 되돌릴 수 없으며 브랜치는 유지됩니다. 커밋이 어떤 브랜치, 원격, 태그에도 없거나, 폴더에 파일이 남아 있거나, 저장소에 선택하지 않은 무효 등록이 더 있으면 건너뜁니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只剩空文件夹的（空壳）只会清掉失效的登记和空文件夹，不能撤销，分支保留。它的提交不在任何分支、远程或标签上、文件夹里还有文件、或者仓库里还有别的没选中的失效登记时，会跳过。"
+          }
+        }
+      }
+    },
     "只手动整理": {
       "localizations": {
         "en": {
@@ -13764,6 +13844,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "只手动整理"
+          }
+        }
+      }
+    },
+    "只是勾上一天内没改动过的；清理时 git 还会逐个核对，没合并、有改动或没推送的会跳过。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only ticks the ones untouched for a day. When cleaning, git still checks each one and skips worktrees that are unmerged, changed or unpushed."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coche seulement ceux inchangés depuis un jour. Au nettoyage, git vérifie chacun et ignore les worktrees non fusionnés, modifiés ou non poussés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "केवल वे चुनता है जो एक दिन से नहीं बदले। साफ़ करते समय git हर एक की जाँच करता है और बिना मर्ज, बदलाव वाली या बिना पुश की वर्कट्री छोड़ देता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 日以上変更されていないものだけを選択します。クリーンアップ時は git が 1 つずつ確認し、未マージ・変更あり・未プッシュのワークツリーはスキップされます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "하루 동안 변경되지 않은 항목만 선택합니다. 정리할 때 git이 하나씩 확인하여 병합되지 않았거나 변경되었거나 푸시되지 않은 워크트리는 건너뜁니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只是勾上一天内没改动过的；清理时 git 还会逐个核对，没合并、有改动或没推送的会跳过。"
           }
         }
       }
@@ -18773,6 +18893,86 @@
         }
       }
     },
+    "已清掉失效的登记和空文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleared the stale record and the empty folders"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrée périmée et dossiers vides supprimés"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अमान्य रिकॉर्ड और खाली फ़ोल्डर साफ़ किए गए"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無効な登録と空のフォルダを消しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "무효가 된 등록과 빈 폴더를 정리했습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已清掉失效的登记和空文件夹"
+          }
+        }
+      }
+    },
+    "已清掉失效的登记；文件夹里还有文件，没有删": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleared the stale record; the folder still contains files, so it was kept"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrée périmée supprimée ; le dossier contient encore des fichiers, il a été conservé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अमान्य रिकॉर्ड साफ़ किया गया; फ़ोल्डर में अब भी फ़ाइलें हैं, इसलिए उसे रखा गया"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無効な登録は消しました。フォルダにはまだファイルがあるため残しています"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "무효가 된 등록은 정리했지만, 폴더에 파일이 남아 있어 그대로 두었습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已清掉失效的登记；文件夹里还有文件，没有删"
+          }
+        }
+      }
+    },
     "已清除建议缓存。你的保留／忽略选择和操作记录仍然保留。": {
       "localizations": {
         "en": {
@@ -19570,6 +19770,88 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "已选择 %lld 个 · %@"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "已选择 %lld 个 · 最多 %@（git 核对后才清理，没合并或有改动的会跳过）": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld selected · up to %@ (removed only after git checks; unmerged or changed ones are skipped)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld selected · up to %@ (removed only after git checks; unmerged or changed ones are skipped)"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld sélectionné · jusqu’à %@ (supprimé après vérification par git ; les non fusionnés ou modifiés sont ignorés)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld sélectionnés · jusqu’à %@ (supprimés après vérification par git ; les non fusionnés ou modifiés sont ignorés)"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld चुना गया · अधिकतम %@ (git की जाँच के बाद ही साफ़; बिना मर्ज या बदलाव वाले छोड़ दिए जाएँगे)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld चुने गए · अधिकतम %@ (git की जाँच के बाद ही साफ़; बिना मर्ज या बदलाव वाले छोड़ दिए जाएँगे)"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件を選択 · 最大 %@（git の確認後にのみ削除。未マージや変更ありはスキップ）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 선택됨 · 최대 %@ (git 확인 후에만 정리, 병합되지 않았거나 변경된 항목은 건너뜀)"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已选择 %lld 个 · 最多 %@（git 核对后才清理，没合并或有改动的会跳过）"
                 }
               }
             }
@@ -40039,6 +40321,46 @@
         }
       }
     },
+    "跳过：git 没有把这个登记列为已失效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped: git does not list this record as stale"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignoré : git ne considère pas cette entrée comme périmée"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा गया: git इस रिकॉर्ड को अमान्य नहीं मानता"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：git がこの登録を無効と見なしていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: git이 이 등록을 무효로 보지 않습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：git 没有把这个登记列为已失效"
+          }
+        }
+      }
+    },
     "跳过：一天内有文件改过，可能正在使用": {
       "localizations": {
         "en": {
@@ -40119,6 +40441,86 @@
         }
       }
     },
+    "跳过：同一个仓库里有没通过核对的空壳，prune 会连它一起清掉": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped: this repository has a hollow worktree that failed the checks, and prune would clear it too"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignoré : ce dépôt contient une coquille vide qui n'a pas passé les vérifications, que prune supprimerait aussi"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा गया: इसी रिपॉज़िटरी में एक खाली खोल जाँच में पास नहीं हुआ, और prune उसे भी साफ़ कर देगा"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：同じリポジトリに確認を通らなかった空の殻があり、prune で一緒に消えてしまいます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: 같은 저장소에 점검을 통과하지 못한 빈 껍데기가 있고, prune이 함께 지웁니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：同一个仓库里有没通过核对的空壳，prune 会连它一起清掉"
+          }
+        }
+      }
+    },
+    "跳过：它的提交不在任何分支、远程或标签上，清掉登记会让这些提交找不回来": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped: its commits are not on any branch, remote or tag; clearing the record would make them hard to recover"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignoré : ses commits ne sont sur aucune branche, aucun dépôt distant ni aucune étiquette ; supprimer l'entrée les rendrait difficiles à retrouver"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा गया: इसके कमिट किसी ब्रांच, रिमोट या टैग पर नहीं हैं; रिकॉर्ड हटाने से उन्हें वापस पाना मुश्किल हो जाएगा"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：コミットがどのブランチ・リモート・タグにも含まれていません。登録を消すと復元しにくくなります"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: 커밋이 어떤 브랜치, 원격, 태그에도 없습니다. 등록을 지우면 복구하기 어려워집니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：它的提交不在任何分支、远程或标签上，清掉登记会让这些提交找不回来"
+          }
+        }
+      }
+    },
     "跳过：当前 Xcode 用的就是这个版本": {
       "localizations": {
         "en": {
@@ -40155,6 +40557,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "跳过：当前 Xcode 用的就是这个版本"
+          }
+        }
+      }
+    },
+    "跳过：文件夹里还有文件，不是空壳": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped: the folder still contains files, so it is not hollow"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignoré : le dossier contient encore des fichiers, ce n'est pas une coquille vide"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा गया: फ़ोल्डर में अभी फ़ाइलें हैं, इसलिए यह खाली खोल नहीं है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：フォルダにまだファイルがあるため、空の殻ではありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: 폴더에 아직 파일이 있어 빈 껍데기가 아닙니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：文件夹里还有文件，不是空壳"
           }
         }
       }
@@ -40395,6 +40837,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "跳过：还没合并进主分支"
+          }
+        }
+      }
+    },
+    "跳过：这个仓库里还有别的、没选中的失效登记，prune 会一起清掉": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped: this repository has other stale records that were not selected, and prune would clear them too"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignoré : ce dépôt contient d'autres entrées périmées non sélectionnées, que prune supprimerait aussi"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा गया: इस रिपॉज़िटरी में कुछ और अमान्य रिकॉर्ड हैं जो चुने नहीं गए, और prune उन्हें भी साफ़ कर देगा"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：このリポジトリには選択されていない無効な登録が他にあり、prune で一緒に消えてしまいます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: 이 저장소에 선택하지 않은 무효 등록이 더 있고, prune이 함께 지웁니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：这个仓库里还有别的、没选中的失效登记，prune 会一起清掉"
           }
         }
       }
@@ -44623,366 +45105,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "，"
-          }
-        }
-      }
-    },
-    "%@ · 只剩空文件夹，登记已失效（只清掉登记和空文件夹）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · only empty folders remain, the record is stale (only the record and empty folders will be cleared)"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · il ne reste que des dossiers vides, l'entrée est périmée (seules l'entrée et les dossiers vides seront supprimés)"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · सिर्फ़ खाली फ़ोल्डर बचे हैं, रिकॉर्ड अमान्य है (सिर्फ़ रिकॉर्ड और खाली फ़ोल्डर साफ़ होंगे)"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · 空のフォルダだけが残り、登録は無効です（登録と空のフォルダだけを消します）"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · 빈 폴더만 남았고 등록은 무효입니다 (등록과 빈 폴더만 정리합니다)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · 只剩空文件夹，登记已失效（只清掉登记和空文件夹）"
-          }
-        }
-      }
-    },
-    "只剩空文件夹的（空壳）只会清掉失效的登记和空文件夹，不能撤销，分支保留。它的提交不在任何分支、远程或标签上、文件夹里还有文件、或者仓库里还有别的没选中的失效登记时，会跳过。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hollow worktrees (only empty folders left) only have their stale record and empty folders cleared. This cannot be undone; branches are kept. They are skipped if their commits are not on any branch, remote or tag, if the folder still contains files, or if the repository has other stale records that were not selected."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pour les worktrees vides (il ne reste que des dossiers vides), seuls l'entrée périmée et les dossiers vides sont supprimés. Action irréversible ; les branches sont conservées. Ils sont ignorés si leurs commits ne sont sur aucune branche, aucun dépôt distant ni aucune étiquette, si le dossier contient encore des fichiers, ou si le dépôt contient d'autres entrées périmées non sélectionnées."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "सिर्फ़ खाली फ़ोल्डर बचे वर्कट्री (खाली खोल) में केवल अमान्य रिकॉर्ड और खाली फ़ोल्डर साफ़ होते हैं। इसे पहले जैसा नहीं किया जा सकता; ब्रांच बनी रहती हैं। अगर इनके कमिट किसी ब्रांच, रिमोट या टैग पर नहीं हैं, फ़ोल्डर में अभी फ़ाइलें हैं, या रिपॉज़िटरी में कुछ और चुने न गए अमान्य रिकॉर्ड हैं, तो इन्हें छोड़ दिया जाता है।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "空のフォルダだけが残っているもの（空の殻）は、無効な登録と空のフォルダだけを消します。元に戻せません。ブランチは残します。コミットがどのブランチ・リモート・タグにもない場合、フォルダにファイルが残っている場合、またはリポジトリに選択されていない無効な登録が他にある場合はスキップします。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "빈 폴더만 남은 항목(빈 껍데기)은 무효 등록과 빈 폴더만 정리합니다. 되돌릴 수 없으며 브랜치는 유지됩니다. 커밋이 어떤 브랜치, 원격, 태그에도 없거나, 폴더에 파일이 남아 있거나, 저장소에 선택하지 않은 무효 등록이 더 있으면 건너뜁니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "只剩空文件夹的（空壳）只会清掉失效的登记和空文件夹，不能撤销，分支保留。它的提交不在任何分支、远程或标签上、文件夹里还有文件、或者仓库里还有别的没选中的失效登记时，会跳过。"
-          }
-        }
-      }
-    },
-    "已清掉失效的登记和空文件夹": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cleared the stale record and the empty folders"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Entrée périmée et dossiers vides supprimés"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "अमान्य रिकॉर्ड और खाली फ़ोल्डर साफ़ किए गए"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "無効な登録と空のフォルダを消しました"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "무효가 된 등록과 빈 폴더를 정리했습니다"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已清掉失效的登记和空文件夹"
-          }
-        }
-      }
-    },
-    "已清掉失效的登记；文件夹里还有文件，没有删": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cleared the stale record; the folder still contains files, so it was kept"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Entrée périmée supprimée ; le dossier contient encore des fichiers, il a été conservé"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "अमान्य रिकॉर्ड साफ़ किया गया; फ़ोल्डर में अब भी फ़ाइलें हैं, इसलिए उसे रखा गया"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "無効な登録は消しました。フォルダにはまだファイルがあるため残しています"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "무효가 된 등록은 정리했지만, 폴더에 파일이 남아 있어 그대로 두었습니다"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已清掉失效的登记；文件夹里还有文件，没有删"
-          }
-        }
-      }
-    },
-    "跳过：git 没有把这个登记列为已失效": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skipped: git does not list this record as stale"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ignoré : git ne considère pas cette entrée comme périmée"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "छोड़ा गया: git इस रिकॉर्ड को अमान्य नहीं मानता"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スキップ：git がこの登録を無効と見なしていません"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "건너뜀: git이 이 등록을 무효로 보지 않습니다"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "跳过：git 没有把这个登记列为已失效"
-          }
-        }
-      }
-    },
-    "跳过：同一个仓库里有没通过核对的空壳，prune 会连它一起清掉": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skipped: this repository has a hollow worktree that failed the checks, and prune would clear it too"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ignoré : ce dépôt contient une coquille vide qui n'a pas passé les vérifications, que prune supprimerait aussi"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "छोड़ा गया: इसी रिपॉज़िटरी में एक खाली खोल जाँच में पास नहीं हुआ, और prune उसे भी साफ़ कर देगा"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スキップ：同じリポジトリに確認を通らなかった空の殻があり、prune で一緒に消えてしまいます"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "건너뜀: 같은 저장소에 점검을 통과하지 못한 빈 껍데기가 있고, prune이 함께 지웁니다"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "跳过：同一个仓库里有没通过核对的空壳，prune 会连它一起清掉"
-          }
-        }
-      }
-    },
-    "跳过：它的提交不在任何分支、远程或标签上，清掉登记会让这些提交找不回来": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skipped: its commits are not on any branch, remote or tag; clearing the record would make them hard to recover"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ignoré : ses commits ne sont sur aucune branche, aucun dépôt distant ni aucune étiquette ; supprimer l'entrée les rendrait difficiles à retrouver"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "छोड़ा गया: इसके कमिट किसी ब्रांच, रिमोट या टैग पर नहीं हैं; रिकॉर्ड हटाने से उन्हें वापस पाना मुश्किल हो जाएगा"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スキップ：コミットがどのブランチ・リモート・タグにも含まれていません。登録を消すと復元しにくくなります"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "건너뜀: 커밋이 어떤 브랜치, 원격, 태그에도 없습니다. 등록을 지우면 복구하기 어려워집니다"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "跳过：它的提交不在任何分支、远程或标签上，清掉登记会让这些提交找不回来"
-          }
-        }
-      }
-    },
-    "跳过：文件夹里还有文件，不是空壳": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skipped: the folder still contains files, so it is not hollow"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ignoré : le dossier contient encore des fichiers, ce n'est pas une coquille vide"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "छोड़ा गया: फ़ोल्डर में अभी फ़ाइलें हैं, इसलिए यह खाली खोल नहीं है"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スキップ：フォルダにまだファイルがあるため、空の殻ではありません"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "건너뜀: 폴더에 아직 파일이 있어 빈 껍데기가 아닙니다"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "跳过：文件夹里还有文件，不是空壳"
-          }
-        }
-      }
-    },
-    "跳过：这个仓库里还有别的、没选中的失效登记，prune 会一起清掉": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skipped: this repository has other stale records that were not selected, and prune would clear them too"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ignoré : ce dépôt contient d'autres entrées périmées non sélectionnées, que prune supprimerait aussi"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "छोड़ा गया: इस रिपॉज़िटरी में कुछ और अमान्य रिकॉर्ड हैं जो चुने नहीं गए, और prune उन्हें भी साफ़ कर देगा"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スキップ：このリポジトリには選択されていない無効な登録が他にあり、prune で一緒に消えてしまいます"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "건너뜀: 이 저장소에 선택하지 않은 무효 등록이 더 있고, prune이 함께 지웁니다"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "跳过：这个仓库里还有别的、没选中的失效登记，prune 会一起清掉"
           }
         }
       }

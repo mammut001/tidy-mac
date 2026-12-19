@@ -47,6 +47,37 @@ struct Worktree: Identifiable, Sendable, Equatable {
 
     var name: String { (path as NSString).lastPathComponent }
     var repositoryName: String { (repository as NSString).lastPathComponent }
+
+    /// 一天内改动过：AI 助手、编辑器可能正在里面干活（文件夹已经不在或空壳的不算）。
+    func isRecent(now: Date = Date()) -> Bool {
+        !isMissing && !isHollow && now.timeIntervalSince(lastModified) < WorktreeCleanupScript.recentWindow
+    }
+
+    /// 能不能选：锁住的不能；一天内改动过的不能（文件夹已经不在的只剩登记，不受影响）。
+    func isSelectable(now: Date = Date()) -> Bool {
+        if isLocked { return false }
+        return isMissing || !isRecent(now: now)
+    }
+
+    /// 每个工作树去掉「项目构建产物」页已经单独列出的 node_modules、target、.venv 等之后的大小（键是工作树路径）。
+    /// 概览把两页的数字加在一起，同一份文件夹不能算两次；还没查构建产物时 `artifacts` 为空，大小不变。
+    /// 构建产物放在最里面（路径最长）的那个工作树名下，同一个路径只扣一次；扣得比工作树本身还大时按 0 算。
+    static func sizesExcludingArtifacts(_ worktrees: [Worktree], artifacts: [ProjectArtifact]) -> [String: Int64] {
+        func normalized(_ path: String) -> String { URL(fileURLWithPath: path).standardizedFileURL.path }
+        let owners = worktrees.filter { !$0.isMissing && !$0.isHollow }
+            .map { (id: $0.id, prefix: normalized($0.path) + "/") }
+            .sorted { $0.prefix.count > $1.prefix.count }
+        var covered: [String: Int64] = [:]
+        var seen: Set<String> = []
+        for artifact in artifacts {
+            let path = normalized(artifact.path)
+            guard seen.insert(path).inserted,
+                  let owner = owners.first(where: { path.hasPrefix($0.prefix) }) else { continue }
+            covered[owner.id, default: 0] += artifact.size
+        }
+        return Dictionary(worktrees.map { ($0.id, max(0, $0.size - (covered[$0.id] ?? 0))) },
+                          uniquingKeysWith: { first, _ in first })
+    }
 }
 
 struct WorktreeScanner: Sendable {
