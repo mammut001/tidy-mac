@@ -327,6 +327,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    /// 清理还在进行就不退出（菜单栏的「退出」和 ⌘Q 都走这里）。
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        CleanupActivity.terminateReply()
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         NotificationCenter.default.post(name: .tidymacOpenReviewWindow, object: nil)
         return true

@@ -58,6 +58,7 @@ final class AgentSessionsModel {
         self.now = now
         self.runningSessions = runningSessions
         refreshHistory()
+        CleanupActivity.register(self) { $0.isCleaning }
     }
 
     var hasAccess: Bool { access.hasHomeAccess }
@@ -134,9 +135,13 @@ final class AgentSessionsModel {
         let mutator = mutator
         let stamp = now()
         let runningSessions = runningSessions
+        let logStore = logStore
         let result = await Task.detached(priority: .userInitiated) {
             let running = runningSessions(home.url)
-            return AgentSessionCleanupService.trash(selected, home: home.url, running: running, mutator: mutator, now: stamp)
+            // 每移走一个文件就写一次记录：中途退出或崩溃时，已经在废纸篓里的也能从记录里放回。
+            // 这里写失败不要紧：批量结束后整批还会再写一次（同一个 id，不会重复）。
+            return AgentSessionCleanupService.trash(selected, home: home.url, running: running, mutator: mutator, now: stamp,
+                                                    onEntry: { _ = try? logStore.append([$0]) })
         }.value
         home.end()
         if !result.moved.isEmpty {

@@ -78,6 +78,7 @@ final class TempFilesModel {
         self.logStore = logStore
         grantedRoots = access.grantedRoots()
         log = logStore.load()
+        CleanupActivity.register(self) { $0.isCleaning }
     }
 
     var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
@@ -137,15 +138,19 @@ final class TempFilesModel {
         let scanner = scanner
         let mutator = mutator
         // 直接删除是重 I/O，按 .utility 跑；移到废纸篓只是改名，保持 .userInitiated。
+        let logStore = logStore
+        let now = Date()
+        // 每项动过就写一次记录（中途退出或崩溃不丢）；批量结束后整批再写一次，同一个 id 不会重复。
+        let entry: @Sendable (TempRemoval) -> DevCleanupLogEntry = { removal in
+            DevCleanupLogEntry(id: removal.id, at: now, homeRelativePath: removal.path,
+                               size: removal.item.size, trashPath: removal.trashPath)
+        }
         let result = await runDetached(priority: DevCleanupModel.deletionPriority(permanently: permanently)) {
-            scanner.trash(selected, roots: roots, now: Date(), mutator: mutator, permanently: permanently)
+            scanner.trash(selected, roots: roots, now: Date(), mutator: mutator, permanently: permanently,
+                          onItem: { logStore.append([entry($0)]) })
         }
         session.end()
-        let now = Date()
-        logStore.append(result.moved.map { removal in
-            DevCleanupLogEntry(id: UUID(), at: now, homeRelativePath: removal.path,
-                               size: removal.item.size, trashPath: removal.trashPath)
-        })
+        logStore.append(result.moved.map(entry))
         log = logStore.load()
         lastResult = (result.moved.count, result.moved.reduce(0) { $0 + $1.item.size }, result.skipped, permanently)
         isCleaning = false

@@ -329,10 +329,15 @@ struct ProjectArtifactScanner: Sendable {
 
     /// 删之前再核对（规则 5、6、7），然后移到废纸篓（`permanently` 时直接删除）。返回动过的项和跳过的个数。
     /// Rust 的 target 动的时候拿住 cargo 的锁，动完就放。
+    /// `onItem` 在每一项移走（或删除）之后立刻调用，用来马上写进清理记录：整批要几分钟，中途退出或崩溃时已经动过的不会没有记录。
     func remove(_ items: [ProjectArtifact], home: URL, now: Date, mutator: any FileSystemMutating,
-                permanently: Bool = false)
+                permanently: Bool = false, onItem: (@Sendable (ProjectArtifactRemoval) -> Void)? = nil)
         -> (removed: [ProjectArtifactRemoval], skipped: Int) {
         var removed: [ProjectArtifactRemoval] = []
+        func record(_ removal: ProjectArtifactRemoval) {
+            removed.append(removal)
+            onItem?(removal)
+        }
         var skipped = 0
         // 每个项目动过之后的活动时间：我们自己删东西会改动项目顶层文件夹的修改时间，不能当成别人在用。
         var ownActivity: [String: Date] = [:]
@@ -361,7 +366,7 @@ struct ProjectArtifactScanner: Sendable {
                 do {
                     try mutator.removePermanently(url)
                     didRemove = true
-                    removed.append(ProjectArtifactRemoval(item: item, trashPath: ""))
+                    record(ProjectArtifactRemoval(item: item, trashPath: ""))
                 } catch {
                     // 删到一半失败：重新量一遍剩下的，按实际删掉的记（规则 5）。
                     let left = (try? FileInspection.fileType(at: url)) == nil
@@ -369,7 +374,7 @@ struct ProjectArtifactScanner: Sendable {
                     let freed = max(0, item.size - left)
                     if freed > 0 {
                         didRemove = true
-                        removed.append(ProjectArtifactRemoval(item: item, trashPath: "", freed: freed, isComplete: false))
+                        record(ProjectArtifactRemoval(item: item, trashPath: "", freed: freed, isComplete: false))
                     } else {
                         skipped += 1
                     }
@@ -377,7 +382,7 @@ struct ProjectArtifactScanner: Sendable {
             } else {
                 guard let moved = try? mutator.moveToTrash(url) else { skipped += 1; continue }
                 didRemove = true
-                removed.append(ProjectArtifactRemoval(item: item, trashPath: moved.path))
+                record(ProjectArtifactRemoval(item: item, trashPath: moved.path))
             }
         }
         return (removed, skipped)
@@ -396,6 +401,8 @@ struct ProjectArtifactScanner: Sendable {
 
 /// 一项被动过的构建产物：去了哪里（直接删除时没有废纸篓位置）、腾出了多少。
 struct ProjectArtifactRemoval: Sendable, Equatable {
+    /// 对应的清理记录条目的 id：逐项写入和批量结束时再写一次用同一个 id，不会重复。
+    let id = UUID()
     let item: ProjectArtifact
     /// 移到废纸篓时系统给出的位置；直接删除时为空。
     let trashPath: String

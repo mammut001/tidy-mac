@@ -30,6 +30,7 @@ final class ProjectArtifactsModel {
         self.mutator = mutator
         self.logStore = logStore
         log = logStore.load()
+        CleanupActivity.register(self) { $0.isCleaning }
     }
 
     var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
@@ -67,16 +68,21 @@ final class ProjectArtifactsModel {
         let selected = items.filter { ids.contains($0.id) && $0.isSelectable }
         let scanner = scanner
         let mutator = mutator
+        let logStore = logStore
+        let homeURL = home.url
+        let now = Date()
+        // 每项动过就写一次记录（中途退出或崩溃不丢）；批量结束后整批再写一次，同一个 id 不会重复。
+        let entry: @Sendable (ProjectArtifactRemoval) -> DevCleanupLogEntry = { removal in
+            DevCleanupLogEntry(id: removal.id, at: now, homeRelativePath: Self.logPath(removal.item.path, home: homeURL),
+                               size: removal.freed, trashPath: removal.trashPath)
+        }
         // runDetached 而不是 `await Task.detached{}.value`：后者从主线程等会把 .utility 提级。
         let result = await runDetached(priority: .utility) {
-            scanner.remove(selected, home: home.url, now: Date(), mutator: mutator, permanently: permanently)
+            scanner.remove(selected, home: homeURL, now: Date(), mutator: mutator, permanently: permanently,
+                           onItem: { logStore.append([entry($0)]) })
         }
         home.end()
-        let now = Date()
-        logStore.append(result.removed.map { removal in
-            DevCleanupLogEntry(id: UUID(), at: now, homeRelativePath: Self.logPath(removal.item.path, home: home.url),
-                               size: removal.freed, trashPath: removal.trashPath)
-        })
+        logStore.append(result.removed.map(entry))
         log = logStore.load()
         lastResult = (result.removed.count, result.removed.reduce(0) { $0 + $1.freed }, result.skipped, permanently,
                       result.removed.filter { !$0.isComplete }.count)
@@ -108,7 +114,7 @@ final class ProjectArtifactsModel {
     }
 
     /// 记录里的路径：个人文件夹里的记相对路径，之外的记绝对路径。
-    private static func logPath(_ path: String, home: URL) -> String {
+    nonisolated private static func logPath(_ path: String, home: URL) -> String {
         let prefix = home.path + "/"
         return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
     }

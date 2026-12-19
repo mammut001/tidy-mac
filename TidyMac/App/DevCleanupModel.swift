@@ -52,6 +52,7 @@ final class DevCleanupModel {
         grantedRoots = access.grantedRoots()
         hasHomeAccess = access.hasHomeAccess
         log = logStore.load()
+        CleanupActivity.register(self) { $0.isCleaning }
     }
 
     /// 访问层（概览量空间分布时要用整个个人文件夹）。
@@ -168,9 +169,12 @@ final class DevCleanupModel {
         let buildRunning = buildRunning
         // 直接删除要逐个 unlink 几十万个文件，按 .utility 跑（同时压低磁盘 I/O 档位，别拖慢正在编译的机器）；
         // 移到废纸篓只是改名，很快，保持 .userInitiated。
+        let logStore = logStore
+        // 每项动过就写一次记录（中途退出或崩溃不丢）；批量结束后整批再写一次，同一个 id 不会重复。
         let result = await runDetached(priority: Self.deletionPriority(permanently: permanently)) {
             DevCleanupService.trash(selected, permanently: permanently, roots: roots, runningBundleIDs: running,
-                                    mutator: mutator, scanner: scanner, buildRunning: buildRunning)
+                                    mutator: mutator, scanner: scanner, buildRunning: buildRunning,
+                                    onItem: { logStore.append([$0]) })
         }
         session.end()
         logStore.append(result.moved)
