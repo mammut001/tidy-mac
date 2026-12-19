@@ -469,7 +469,7 @@ struct DeveloperCleanupView: View {
         case let id where id.hasPrefix("xcode.deviceSupport"): String(localized: "设备支持文件：\(candidate.name)")
         case "xcode.cache": String(localized: "Xcode 缓存")
         case "claude.electronCache", "antigravity.electronCache", "cursor.electronCache", "manus.electronCache",
-             "grok.electronCache":
+             "grok.electronCache", "codex.electronCache.default", "codex.electronCache.browserApp":
             String(localized: "\(ownerName(candidate.owner)) 缓存：\(candidate.electronCacheName)")
         case "cursor.cachedData": String(localized: "Cursor 旧版本的代码缓存：\(String(candidate.name.prefix(8)))")
         case "antigravity.appCache": String(localized: "Antigravity 缓存（下载与更新）")
@@ -562,7 +562,6 @@ struct DeveloperCleanupView: View {
         case "huggingface.models": String(localized: "Hugging Face 模型")
         case "playwright.browsers": String(localized: "Playwright 浏览器")
         case "xcode.archives": String(localized: "Xcode 归档")
-        case "codex.browser": String(localized: "Codex 内置浏览器")
         default: notice.targetID
         }
     }
@@ -583,8 +582,6 @@ struct DeveloperCleanupView: View {
             String(localized: "Playwright 运行测试用的浏览器，删了测试就跑不起来。不会清理。")
         case "xcode.archives":
             String(localized: "App 归档，用来分析崩溃报告。不会清理。")
-        case "codex.browser":
-            String(localized: "Codex 桌面版要运行的浏览器，放在缓存目录里但不是缓存。不会清理。")
         default:
             ""
         }
@@ -596,6 +593,10 @@ private extension DevCandidate {
     /// 「…/Claude/Cache」→「Cache」；「…/Claude/Service Worker/CacheStorage」→「Service Worker」。
     var electronCacheName: String {
         let parts = homeRelativePath.split(separator: "/").map(String.init)
+        // Codex 的缓存在 Caches/Codex/<配置文件夹>/…：保留配置文件夹，不然 Default 和 codex-browser-app 里的 Cache 分不清。
+        if let codex = parts.firstIndex(of: "Codex"), codex > 0, parts[codex - 1] == "Caches", codex + 1 < parts.count {
+            return parts[(codex + 1)...].joined(separator: "/")
+        }
         var tail = parts
         if tail.last == "CacheStorage", tail.dropLast().last == "Service Worker" { tail.removeLast() }
         if let index = tail.lastIndex(of: "Partitions"), index + 1 < tail.count {

@@ -87,6 +87,11 @@ APP=~/Library/Developer/Xcode/DerivedData/TidyMac-*/Build/Products/Debug/TidyMac
 [6] 废纸篓恢复端到端：通过
 ```
 
+## 2026-12-18 Codex 的 Chromium 缓存不再整个受保护
+
+- 实测 `~/Library/Caches/Codex` 里只有 Chromium 配置文件夹 `Default` 和 `codex-browser-app`（Cache、Code Cache 等，没有可执行文件），真正的数据在 `Application Support/Codex`。原来整个文件夹受保护，约 2.2 GB 可再生缓存列不出来。
+- 目录表改为两项 `codex.electronCache.default`／`codex.electronCache.browserApp`（沿用 `electronCaches` 布局，只认缓存子目录和 `Partitions/*` 下的缓存；Local Storage、IndexedDB 等存储类不列），Codex 运行时不能选，满一小时才算建议项。`Caches/Codex` 里其他东西、`Application Support/Codex` 都不在目录表里，不会被列出。移除了原先的受保护项 `codex.browser` 及其两条文案。
+
 ## 2026-12-15 批量归档支持混合类别、积压文件也要等到达延迟、并发改动验收
 
 - **一批归档可以混合类别**。原来一批只能落在一个类别上，混合时提示「请用底部「归档类别」统一选择，或分批归档」；现在每项自己带类别（`OperationItem.categoryID`，旧状态文件没有该字段时回落到计划上的类别），确认弹窗照旧逐条列出每个文件的目标路径。执行器、记账、启动核对与「文件去向」提示都按条目自己的类别算。自动整理仍按类别分批，行为不变。
@@ -115,7 +120,7 @@ APP=~/Library/Developer/Xcode/DerivedData/TidyMac-*/Build/Products/Debug/TidyMac
 ## 2026-12-02 清理（第三阶段：其他 App 的缓存）
 
 - 新增目录表项：App 自动更新已下载的安装包（Electron「*-updater」、Squirrel「*.ShipIt」，一天以上才默认勾选；ShipIt 文件夹名就是 App 的 bundle ID，对应 App 运行时不能选）、Chrome／Firefox 的磁盘缓存子目录（不碰配置文件，浏览器运行时不能选）、SwiftPM 缓存。
-- 新增受保护项：`~/Library/Caches/Codex`（Codex 桌面版运行的内置浏览器，不是缓存）。
+- 新增受保护项：`~/Library/Caches/Codex`（当时的判断；2026-12-18 实测只有 Chromium 缓存，已改为只列缓存子目录）。
 - 目录表重叠测试改为按布局判断「这条规则会不会选中受保护的位置」，并有自检测试证明它能发现问题。
 - 这台 Mac 上可腾出：App 更新下载约 3.7 GB，加上浏览器缓存。全量 **400 个测试通过**。
 

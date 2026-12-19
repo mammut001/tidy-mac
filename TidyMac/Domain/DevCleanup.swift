@@ -253,10 +253,12 @@ enum DevTargetCatalog {
     static let grokBundleID = "com.anysphere.sand"
     /// 「Lark.app」（飞书国际版），数据在 Application Support/LarkShell。
     static let larkBundleID = "com.electron.lark"
+    static let codexBundleID = "com.openai.codex"
 
     /// 一个 Electron／Chromium App 的磁盘缓存（规则 7）。`folder` 是 Application Support 下的文件夹名。
-    static func electronApp(id: String, folder: String, owner: DevTarget.Owner, bundleID: String) -> DevTarget {
-        DevTarget(id: id, root: .library, path: "Application Support/" + folder, layout: .electronCaches, owner: owner,
+    /// `path` 默认是 Application Support 下的 `folder`；Codex 的缓存在 Caches 里，要写明路径。
+    static func electronApp(id: String, folder: String, owner: DevTarget.Owner, bundleID: String, path: String? = nil) -> DevTarget {
+        DevTarget(id: id, root: .library, path: path ?? "Application Support/" + folder, layout: .electronCaches, owner: owner,
                   handling: .cleanable(preselect: true, minimumAge: 3_600), runningAppBundleIDs: [bundleID])
     }
 
@@ -371,9 +373,14 @@ enum DevTargetCatalog {
                   layout: .matchingChildren(prefixes: ["antigravity", "gemini-cli"], subpath: "cache"),
                   owner: .antigravity, handling: .cleanable(preselect: true, minimumAge: 3_600),
                   runningAppBundleIDs: ["com.google.antigravity"]),
-        // Codex 桌面版在这里放着它要运行的浏览器（codex-browser-app）：不是缓存。
-        DevTarget(id: "codex.browser", root: .library, path: "Caches/Codex", layout: .directory, owner: .codex,
-                  handling: .protected),
+        // Codex 桌面版的 Chromium 磁盘缓存在 Caches/Codex 里：实测只有 Default 和 codex-browser-app 两个配置文件夹，
+        // 里面都是 Cache、Code Cache 之类，没有可执行文件；真正的数据在 Application Support/Codex，不碰。
+        // 只认这两个文件夹下 `electronCacheSubpaths` 列出的缓存子目录（含 Default/Partitions/*），
+        // Caches/Codex 里其他任何东西都不在目录表里，不会被列出。Codex 运行时不能选。
+        electronApp(id: "codex.electronCache.default", folder: "Codex", owner: .codex, bundleID: codexBundleID,
+                    path: "Caches/Codex/Default"),
+        electronApp(id: "codex.electronCache.browserApp", folder: "Codex", owner: .codex, bundleID: codexBundleID,
+                    path: "Caches/Codex/codex-browser-app"),
 
         // 其他 App
         // App 自动更新下载好的安装包：Electron 的「*-updater」、Squirrel 的「*.ShipIt」。删了只是下次更新重新下载。

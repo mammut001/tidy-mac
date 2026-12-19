@@ -177,14 +177,76 @@ struct DevCacheScannerTests {
         #expect(candidate(running, "Library/Caches/Firefox/Profiles/abc.default-release/cache2")?.blockedBy == nil)
     }
 
-    @Test("Codex 内置浏览器受保护；SwiftPM 缓存可清理")
-    func codexBrowserProtectedSwiftPMCleanable() throws {
+    @Test("Codex：Caches/Codex 里只列 Chromium 缓存子目录；Application Support/Codex 和其他东西永远不列")
+    func codexChromiumCachesOnly() throws {
         let home = try FakeHome(); defer { home.dir.cleanup() }
-        try home.folder("Library/Caches/Codex/codex-browser-app", daysAgo: 30)
+        let base = "Library/Caches/Codex"
+        for sub in ["Default/Cache", "Default/Code Cache", "Default/Partitions/codex-browser-app/Cache",
+                    "Default/Partitions/codex-browser-app/Code Cache", "Default/Partitions/p2/Service Worker/CacheStorage",
+                    "codex-browser-app/Cache", "codex-browser-app/Code Cache"] {
+            try home.folder("\(base)/\(sub)", daysAgo: 2)
+        }
+        // 缓存目录里的存储类数据、没见过的文件夹：不碰。
+        for sub in ["Default/Local Storage", "Default/IndexedDB", "Default/Partitions/codex-browser-app/IndexedDB",
+                    "Default/Partitions/codex-browser-app/Local Storage", "codex-browser-app/Local Storage",
+                    "Other", "Other/Cache", "bin"] {
+            try home.folder("\(base)/\(sub)", daysAgo: 2)
+        }
+        // 真正的 App 数据在 Application Support。
+        try home.folder("Library/Application Support/Codex/Cache", daysAgo: 2)
+        try home.folder("Library/Application Support/Codex/Local Storage", daysAgo: 2)
+        let report = scan(home)
+        let codex = report.candidates.filter { $0.owner == .codex }
+        #expect(Set(codex.map(\.homeRelativePath)) == Set([
+            "Default/Cache", "Default/Code Cache", "Default/Partitions/codex-browser-app/Cache",
+            "Default/Partitions/codex-browser-app/Code Cache", "Default/Partitions/p2/Service Worker/CacheStorage",
+            "codex-browser-app/Cache", "codex-browser-app/Code Cache",
+        ].map { "\(base)/\($0)" }))
+        #expect(!report.candidates.contains { $0.homeRelativePath.contains("Application Support/Codex") })
+        #expect(report.notices.allSatisfy { $0.owner != .codex || $0.targetID == "codex.sessions" })
+        #expect(codex.allSatisfy { $0.isPreselected })
+        // Codex 在运行：全部不能选。
+        let running = scan(home, running: [DevTargetCatalog.codexBundleID])
+        #expect(running.candidates.filter { $0.owner == .codex }.allSatisfy { $0.blockedBy == "com.openai.codex" && !$0.isPreselected })
+        // 刚用过的（不满 1 小时）不算建议项。
+        let fresh = try FakeHome(); defer { fresh.dir.cleanup() }
+        try fresh.folder("\(base)/Default/Cache", daysAgo: 0.001)
+        #expect(candidate(scan(fresh), "\(base)/Default/Cache")?.isPreselected == false)
+    }
+
+    @Test("Codex：符号链接的 Cache 和符号链接的 Default 都跳过")
+    func codexSymlinksAreSkipped() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let outside = try home.folder("Elsewhere/precious", daysAgo: 30)
+        let base = home.url.appendingPathComponent("Library/Caches/Codex", isDirectory: true)
+        try FileManager.default.createDirectory(at: base.appendingPathComponent("Default"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: base.appendingPathComponent("Default/Cache"), withDestinationURL: outside)
+        try home.folder("Library/Caches/Codex/Default/Code Cache", daysAgo: 2)
+        // codex-browser-app 整个是符号链接。
+        try FileManager.default.createSymbolicLink(at: base.appendingPathComponent("codex-browser-app"), withDestinationURL: outside)
+        let paths = Set(scan(home).candidates.map(\.homeRelativePath))
+        #expect(paths == ["Library/Caches/Codex/Default/Code Cache"])
+    }
+
+    @Test("Codex 缓存的目录表项：都由 Codex 的 bundle ID 守着，不在受保护项里")
+    func codexCatalogEntries() throws {
+        let entries = DevTargetCatalog.all.filter { $0.id.hasPrefix("codex.electronCache") }
+        #expect(Set(entries.map(\.path)) == ["Caches/Codex/Default", "Caches/Codex/codex-browser-app"])
+        for entry in entries {
+            #expect(entry.layout == .electronCaches)
+            #expect(entry.runningAppBundleIDs == ["com.openai.codex"])
+            #expect(entry.handling == .cleanable(preselect: true, minimumAge: 3_600))
+        }
+        #expect(!DevTargetCatalog.all.contains { $0.id == "codex.browser" })
+        #expect(!DevTargetCatalog.all.contains { $0.root == .library && $0.path.hasPrefix("Application Support/Codex") })
+    }
+
+    @Test("SwiftPM 缓存可清理")
+    func swiftPMCleanable() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
         try home.folder("Library/Caches/org.swift.swiftpm", daysAgo: 3)
         let report = scan(home)
         #expect(report.candidates.map(\.homeRelativePath) == ["Library/Caches/org.swift.swiftpm"])
-        #expect(report.notices.contains { $0.targetID == "codex.browser" && $0.isProtected })
     }
 
     // MARK: 2：只给建议
