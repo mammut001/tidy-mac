@@ -25,6 +25,12 @@ import Foundation
 // 12. 构建只读不写的缓存（Cargo 的 registry/src、git/checkouts），文件夹的修改时间说明不了最近有没有在用：
 //     改看工具自己记录使用的文件（Cargo 的 ~/.cargo/.global-cache），它最近改过就不算建议项；
 //     这个文件不存在（老版本 Cargo）就看不出来，也不算建议项。只影响建议项，照样能手动选。
+// 13. Claude 桌面版的 iOS 模拟器构建缓存（Application Support/Claude/simulator-builds、simulator-build-cache）：
+//     每个子文件夹是一个项目的构建输出，下次构建会重新生成。Claude 桌面版一直开着，它的 iOS 模拟器小程序
+//     （com.anthropic.claude.ios-sim，没有图标和界面的后台程序）也会跟着常驻整个会话，所以两者都不能拿来守卫
+//     （会永远选不了，而且用户也没法单独退出小程序）。只看每个子文件夹自己的 `.last-used`
+//     （内容是毫秒时间戳，读不出就用文件夹的修改时间），三天内用过的不能选；清理前服务层会再查一次。不预勾；
+//     只有 `.project` 里记的源项目已经不存在（明确是 ENOENT）、又三天没用的，才算建议项。
 
 /// 需要你单独授权的位置（沙盒应用只能访问你在弹窗里选过的文件夹）。
 enum DevRoot: String, CaseIterable, Codable, Sendable, Identifiable {
@@ -113,6 +119,11 @@ struct DevTarget: Sendable, Identifiable, Equatable {
     /// 工具自己记录使用的文件（相对 `root`）。它们里最新的修改时间也算这一项最近的活动；
     /// 写了但一个都不存在时看不出最近有没有在用，不算建议项（规则 12）。
     var activityMarkers: [String] = []
+    /// 每个子文件夹自己的使用记录文件名（内容是毫秒时间戳，规则 13）。写了它，子文件夹在 `minimumAge` 内用过就不能选；
+    /// 读不出内容时用文件夹的修改时间。
+    var childActivityFile: String? = nil
+    /// 子文件夹里记着源项目路径的文件名（规则 13）。记的路径已经不存在（ENOENT）就是孤儿，算建议项。
+    var orphanProjectFile: String? = nil
 
     /// Cargo 每次运行都会更新的使用记录（Cargo 1.78 起的 last-use 数据库）。
     static let cargoActivityMarkers = [".global-cache", ".global-cache-wal", ".global-cache-journal"]
@@ -120,6 +131,9 @@ struct DevTarget: Sendable, Identifiable, Equatable {
     /// Electron／Chromium 的磁盘缓存子目录（规则 7）。存储类的（Local Storage、IndexedDB、Cookies、Session Storage）不在里面。
     static let electronCacheSubpaths = ["Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache",
                                         "Service Worker/CacheStorage"]
+
+    /// 「最近用过」的占位原因：放在 `DevCandidate.blockedBy` 里表示不能选，但不是因为某个 App 在运行（规则 13）。
+    static let recentlyUsedBlock = "tidymac.recentlyUsed"
 
     /// 某一项对应的、运行时不能清理的 App。
     func guardingApps(forItemNamed name: String) -> [String] {
@@ -163,8 +177,13 @@ struct DevCandidate: Identifiable, Sendable, Equatable {
     let isPreselected: Bool
     /// 比文件夹名更好认的名字（npx 的包名）。读不出就是 nil。
     var label: String? = nil
+    /// 记着的源项目已经不存在（规则 13）。
+    var isOrphan = false
 
     var name: String { (homeRelativePath as NSString).lastPathComponent }
+
+    /// 因为最近用过而不能选（不是某个 App 在运行）。
+    var isRecentlyUsed: Bool { blockedBy == DevTarget.recentlyUsedBlock }
 
     var group: Group {
         switch owner {
@@ -218,7 +237,7 @@ struct DevCleanupReport: Sendable, Equatable {
     }
 
     var blockedApps: [BlockedApp] {
-        Dictionary(grouping: candidates.filter { $0.blockedBy != nil }, by: { $0.blockedBy! })
+        Dictionary(grouping: candidates.filter { $0.blockedBy != nil && !$0.isRecentlyUsed }, by: { $0.blockedBy! })
             .map { BlockedApp(bundleID: $0.key, count: $0.value.count, size: $0.value.reduce(0) { $0 + $1.size }) }
             .sorted { ($0.size, $0.bundleID) > ($1.size, $1.bundleID) }
     }
@@ -358,6 +377,15 @@ enum DevTargetCatalog {
         electronApp(id: "cursor.electronCache", folder: "Cursor", owner: .cursor, bundleID: cursorBundleID),
         electronApp(id: "manus.electronCache", folder: "Manus", owner: .manus, bundleID: manusBundleID),
         electronApp(id: "grok.electronCache", folder: "Grok Bot", owner: .grok, bundleID: grokBundleID),
+        // Claude 桌面版 iOS 模拟器的构建输出（规则 13）：DerivedData、共享编译缓存，下次模拟器构建会重新生成（第一次会慢一些）。
+        // 文件夹名是项目哈希，每个子文件夹一项。不拿 Claude 主程序和它的 iOS 模拟器小程序守卫（都是整个会话常驻，
+        // 会让这两项永远选不了）：看每个子文件夹的 `.last-used`，三天内用过的不能选。
+        DevTarget(id: "claude.iosSim.builds", root: .library, path: "Application Support/Claude/simulator-builds",
+                  layout: .eachChild, owner: .claude, handling: .cleanable(preselect: false, minimumAge: 3 * 86_400),
+                  childActivityFile: ".last-used", orphanProjectFile: ".project"),
+        DevTarget(id: "claude.iosSim.cache", root: .library, path: "Application Support/Claude/simulator-build-cache",
+                  layout: .eachChild, owner: .claude, handling: .cleanable(preselect: false, minimumAge: 3 * 86_400),
+                  childActivityFile: ".last-used"),
         // Cursor 每个版本留一份编译好的代码缓存，只有最新的那个在用（规则 8）。旧版本的跟 Cursor 运行与否无关。
         DevTarget(id: "cursor.cachedData", root: .library, path: "Application Support/Cursor/CachedData",
                   layout: .eachChildExceptNewest, owner: .cursor, handling: .cleanable(preselect: true, minimumAge: 86_400)),

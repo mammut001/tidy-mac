@@ -56,13 +56,21 @@ struct DevCacheScanner: Sendable {
                 let size = sizes.get(index) ?? 0
                 guard size > 0 else { continue }   // 没有可腾的空间就不列
                 let modified = Self.latestModification(of: item.url)
-                let blocked = target.guardingApps(forItemNamed: item.url.lastPathComponent)
+                var blocked = target.guardingApps(forItemNamed: item.url.lastPathComponent)
                     .first { input.runningBundleIDs.contains($0) }
                 // 规则 12：工具自己的使用记录也算活动；写了记录文件却一个都找不到，就看不出来，不算建议项。
                 var lastActivity: Date? = modified
                 if !target.activityMarkers.isEmpty {
                     lastActivity = Self.latestMarkerModification(target.activityMarkers, root: item.root).map { max($0, modified) }
                 }
+                // 规则 13：每个子文件夹自己的使用记录；三天内用过的不能选。
+                if target.childActivityFile != nil {
+                    lastActivity = Self.childLastActivity(target: target, url: item.url)
+                    if blocked == nil, Self.isRecentlyUsed(target: target, url: item.url, minimumAge: minimumAge, now: input.now) {
+                        blocked = DevTarget.recentlyUsedBlock
+                    }
+                }
+                let isOrphan = target.orphanProjectFile.map { Self.isOrphanProject(at: item.url, file: $0) } ?? false
                 let oldEnough = lastActivity.map { input.now.timeIntervalSince($0) >= minimumAge } ?? false
                 let keptForModel = newestForModel.contains(item.url.standardizedFileURL.path)
                 candidates.append(DevCandidate(
@@ -73,8 +81,9 @@ struct DevCacheScanner: Sendable {
                     size: size,
                     modifiedAt: modified,
                     blockedBy: blocked,
-                    isPreselected: preselect && blocked == nil && oldEnough && !keptForModel,
-                    label: Self.itemLabel(target: target, url: item.url)
+                    isPreselected: (preselect || isOrphan) && blocked == nil && oldEnough && !keptForModel,
+                    label: Self.itemLabel(target: target, url: item.url),
+                    isOrphan: isOrphan
                 ))
             case .advisory:
                 notices.append(DevNotice(targetID: target.id, homeRelativePath: item.relative, owner: target.owner,
@@ -254,6 +263,48 @@ struct DevCacheScanner: Sendable {
             }
         }
         return latest
+    }
+
+    /// 子文件夹自己的最近使用时间（规则 13）：`.last-used` 的毫秒时间戳与文件夹最近修改时间里较晚的那个
+    /// （更保守）；记录读不出来就只看文件夹的修改时间。
+    static func childLastActivity(target: DevTarget, url: URL) -> Date {
+        let modified = latestModification(of: url)
+        guard let file = target.childActivityFile, let recorded = readEpochMilliseconds(url.appendingPathComponent(file)) else { return modified }
+        return max(recorded, modified)
+    }
+
+    /// 子文件夹最近 `minimumAge` 内用过。读不出任何时间也算用过（不确定就不动）。
+    static func isRecentlyUsed(target: DevTarget, url: URL, minimumAge: TimeInterval, now: Date) -> Bool {
+        guard target.childActivityFile != nil else { return false }
+        let last = childLastActivity(target: target, url: url)
+        guard last > .distantPast else { return true }
+        return now.timeIntervalSince(last) < minimumAge
+    }
+
+    /// 文件里只有一个毫秒时间戳。只认真正的小文件（不跟随符号链接，规则 5）；格式不对返回 nil。
+    static func readEpochMilliseconds(_ file: URL) -> Date? {
+        guard let text = readSmallRegularFile(file, limit: 64),
+              let value = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              value.isFinite, value > 0, value < 1e14 else { return nil }
+        return Date(timeIntervalSince1970: value / 1_000)
+    }
+
+    /// `.project` 里记的源项目路径已经不存在（lstat 明确返回 ENOENT）。读不出、不是绝对路径、
+    /// 被沙盒拒绝访问（EPERM／EACCES）都不算孤儿：不确定就不动（规则 13）。
+    static func isOrphanProject(at url: URL, file: String) -> Bool {
+        guard let text = readSmallRegularFile(url.appendingPathComponent(file), limit: 4_096) else { return false }
+        let path = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard path.hasPrefix("/"), path.count > 1, !path.contains("\0"), !path.contains("\n") else { return false }
+        var info = stat()
+        return lstat(path, &info) != 0 && errno == ENOENT
+    }
+
+    private static func readSmallRegularFile(_ file: URL, limit: Int) -> String? {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
+        guard attributes?[.type] as? FileAttributeType == .typeRegular,
+              let size = attributes?[.size] as? NSNumber, size.intValue <= limit,
+              let data = try? Data(contentsOf: file) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     /// 工具使用记录文件里最新的修改时间；一个都不存在时为 nil（规则 12）。

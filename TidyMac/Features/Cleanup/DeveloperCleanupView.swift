@@ -188,7 +188,8 @@ struct DeveloperCleanupView: View {
                         .font(.callout.weight(.semibold))
                 }
             }
-            let groups = Dictionary(grouping: report.candidates.filter { $0.blockedBy == nil }, by: \.group)
+            // 最近用过的（规则 13）照常列在各组里，只是灰着不能选，并写明原因。
+            let groups = Dictionary(grouping: report.candidates.filter { $0.blockedBy == nil || $0.isRecentlyUsed }, by: \.group)
                 .sorted { $0.key < $1.key }
             ForEach(groups, id: \.key) { group, items in
                 Section {
@@ -471,6 +472,8 @@ struct DeveloperCleanupView: View {
         case "claude.electronCache", "antigravity.electronCache", "cursor.electronCache", "manus.electronCache",
              "grok.electronCache", "codex.electronCache.default", "codex.electronCache.browserApp":
             String(localized: "\(ownerName(candidate.owner)) 缓存：\(candidate.electronCacheName)")
+        case "claude.iosSim.builds": String(localized: "Claude iOS 模拟器的构建输出：\(String(candidate.name.prefix(8)))")
+        case "claude.iosSim.cache": String(localized: "Claude iOS 模拟器的共享编译缓存")
         case "cursor.cachedData": String(localized: "Cursor 旧版本的代码缓存：\(String(candidate.name.prefix(8)))")
         case "antigravity.appCache": String(localized: "Antigravity 缓存（下载与更新）")
         case "npm.npx": String(localized: "npx 下载的包：\(candidate.label ?? candidate.name)")
@@ -495,8 +498,17 @@ struct DeveloperCleanupView: View {
     }
 
     static func detail(for candidate: DevCandidate) -> String {
+        if candidate.isRecentlyUsed {
+            return String(localized: "最近三天内用过：过几天再清理")
+        }
         if let blocked = candidate.blockedBy {
             return String(localized: "\(appName(blocked)) 正在运行：退出后再清理")
+        }
+        if candidate.targetID.hasPrefix("claude.iosSim") {
+            // 构建输出：下次构建会重新生成。废纸篓里的可以放回；直接删除不能恢复，但什么都不会丢。
+            return candidate.isOrphan
+                ? String(localized: "~/\(candidate.homeRelativePath) · 源项目已经不存在。构建输出，移到废纸篓可以放回；直接删除不能恢复，但不会丢东西")
+                : String(localized: "~/\(candidate.homeRelativePath) · 构建输出，下次 iOS 模拟器构建会重新生成（第一次会慢一些）。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西")
         }
         // 规则 9：这台设备最新的设备支持文件不算建议项；修改时间是复制符号的时间，不代表最近有没有用。
         if candidate.targetID.hasPrefix("xcode.deviceSupport"), !candidate.isPreselected {
