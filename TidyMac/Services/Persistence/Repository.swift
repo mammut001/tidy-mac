@@ -652,6 +652,22 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
     private var storage: RepositorySnapshot
     /// 设为 true 时，所有写操作抛错，用于验证"记账失败即停止"。
     var failWrites = false
+    /// 剩余允许成功的写操作数。降到 0 之后，所有写操作抛错；nil 表示不按次数限制。
+    private var remainingSuccessfulWrites: Int?
+
+    /// 再放行 `count` 次写操作，之后的写操作一律失败，直到调用 `stopFailingWrites()`。
+    /// 用来确定性地让"第 N 次写入"失败，不依赖时间。每次调用都会重新计数。
+    func failWrites(after count: Int) {
+        lock.withLock { remainingSuccessfulWrites = max(0, count) }
+    }
+
+    /// 取消所有写入失败设置（全部失败与按次数失败）。
+    func stopFailingWrites() {
+        lock.withLock {
+            failWrites = false
+            remainingSuccessfulWrites = nil
+        }
+    }
 
     init(_ snapshot: RepositorySnapshot = RepositorySnapshot()) {
         storage = snapshot
@@ -660,9 +676,14 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
     private func mutate(_ body: (inout RepositorySnapshot) throws -> Void) throws {
         try lock.withLock {
             guard !failWrites else { throw PersistenceError.writeFailed }
+            if let remaining = remainingSuccessfulWrites {
+                guard remaining > 0 else { throw PersistenceError.writeFailed }
+            }
             var updated = storage
             try body(&updated)
             storage = updated
+            // 只有真正写入成功的操作才消耗额度（例如 updatePlan 找不到计划时不算）。
+            if let remaining = remainingSuccessfulWrites { remainingSuccessfulWrites = remaining - 1 }
         }
     }
 
