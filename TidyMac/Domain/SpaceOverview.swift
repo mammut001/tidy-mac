@@ -129,11 +129,15 @@ struct ReclaimableSummary: Sendable, Equatable {
         return summary
     }
 
-    /// Git 工作树：锁定的选不了；其余要你确认（git 在终端里核对）。
-    static func worktrees(_ worktrees: [Worktree]) -> ReclaimableSummary {
+    /// Git 工作树：「最多」能腾出多少，不是一定能清掉：真正删之前 git 会在终端里逐个核对，没合并、有改动、没推送的会跳过。
+    /// 锁定的、一天内改动过的选不了，算正在用；文件夹已经不在的、只剩空壳的没有东西可腾，不算。
+    /// `artifacts`：「项目构建产物」页已经列出的 node_modules、target 等，不再算进它所在的工作树（概览把两页加在一起）。
+    static func worktrees(_ worktrees: [Worktree], artifacts: [ProjectArtifact] = [], now: Date = Date()) -> ReclaimableSummary {
+        let sizes = Worktree.sizesExcludingArtifacts(worktrees, artifacts: artifacts)
         var summary = ReclaimableSummary()
-        for worktree in worktrees {
-            if worktree.isLocked { summary.inUse += worktree.size } else { summary.review += worktree.size }
+        for worktree in worktrees where !worktree.isMissing && !worktree.isHollow {
+            let size = sizes[worktree.id] ?? worktree.size
+            if worktree.isLocked || worktree.isRecent(now: now) { summary.inUse += size } else { summary.review += size }
         }
         return summary
     }

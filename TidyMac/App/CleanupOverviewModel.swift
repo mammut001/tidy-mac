@@ -330,11 +330,15 @@ enum LargestItems {
         return items
     }
 
-    static func worktrees(_ worktrees: [Worktree]) -> [LargestItem] {
-        worktrees.filter { !$0.isMissing && !$0.isHollow }.map { worktree in
-            LargestItem(scope: .worktrees, itemID: worktree.id, name: worktree.repositoryName + " › " + worktree.name,
-                        path: ProjectArtifact.tildePath(worktree.path), size: worktree.size,
-                        status: worktree.isLocked ? .inUse : .terminal)
+    /// 工作树的大小去掉了「项目构建产物」页已经单独列出的部分（那些在构建产物里各有一行）；锁定的、一天内改动过的算正在用。
+    static func worktrees(_ worktrees: [Worktree], artifacts: [ProjectArtifact] = [], now: Date = Date()) -> [LargestItem] {
+        let sizes = Worktree.sizesExcludingArtifacts(worktrees, artifacts: artifacts)
+        return worktrees.filter { !$0.isMissing && !$0.isHollow }.compactMap { worktree in
+            let size = sizes[worktree.id] ?? worktree.size
+            guard size > 0 else { return nil }
+            return LargestItem(scope: .worktrees, itemID: worktree.id, name: worktree.repositoryName + " › " + worktree.name,
+                               path: ProjectArtifact.tildePath(worktree.path), size: size,
+                               status: worktree.isLocked || worktree.isRecent(now: now) ? .inUse : .terminal)
         }
     }
 
@@ -368,7 +372,7 @@ extension CleanupOverviewModel {
             items += LargestItems.simulators(scannedSimulators.devices, clones: scannedSimulators.testClones,
                                              kept: scannedSimulators.kept)
         }
-        if let worktrees { items += LargestItems.worktrees(worktrees.worktrees) }
+        if let worktrees { items += LargestItems.worktrees(worktrees.worktrees, artifacts: artifacts?.items ?? []) }
         if let tempFiles { items += LargestItems.temp(tempFiles.items) }
         if let downloads { items += LargestItems.downloads(downloads, rootPath: downloadsRoot) }
         return LargestItems.top(items, limit: limit)

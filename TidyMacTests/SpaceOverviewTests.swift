@@ -428,11 +428,17 @@ struct OverviewHonestyTests {
         let testing = ReclaimableSummary.simulators(devices: [], clones: SimulatorTestClones(count: 2, size: 3, anyBooted: true))
         #expect(testing == ReclaimableSummary(inUse: 3))
 
+        // 锁定的、一天内改动过的选不了，算正在用；一天没改过的才算「最多能腾出」；已经不在的、空壳的不算。
+        let old = Date.now.addingTimeInterval(-3 * 86_400)
         let worktrees = ReclaimableSummary.worktrees([
-            Worktree(repository: "/r", path: "/r/locked", branch: "l", isLocked: true, isMissing: false, size: 2, lastModified: .now),
-            Worktree(repository: "/r", path: "/r/free", branch: "f", isLocked: false, isMissing: false, size: 6, lastModified: .now),
+            Worktree(repository: "/r", path: "/r/locked", branch: "l", isLocked: true, isMissing: false, size: 2, lastModified: old),
+            Worktree(repository: "/r", path: "/r/free", branch: "f", isLocked: false, isMissing: false, size: 6, lastModified: old),
+            Worktree(repository: "/r", path: "/r/recent", branch: "n", isLocked: false, isMissing: false, size: 40, lastModified: .now),
+            Worktree(repository: "/r", path: "/r/gone", branch: nil, isLocked: false, isMissing: true, size: 300, lastModified: old),
+            Worktree(repository: "/r", path: "/r/hollow", branch: nil, isLocked: false, isMissing: false, size: 5_000,
+                     lastModified: old, isHollow: true),
         ])
-        #expect(worktrees == ReclaimableSummary(review: 6, inUse: 2))
+        #expect(worktrees == ReclaimableSummary(review: 6, inUse: 42))
         #expect((artifacts + temps).inUse == 141 + 35_401)
     }
 
@@ -570,12 +576,14 @@ struct LargestItemsTests {
         #expect(kept.first?.status == .needsReview)
         #expect(ReclaimableSummary.simulators(devices: [keptDevice], clones: .empty, kept: ["U3"]) == ReclaimableSummary(review: 6))
 
+        let longAgo = Date.now.addingTimeInterval(-3 * 86_400)
         let worktrees = LargestItems.worktrees([
-            Worktree(repository: "/r/app", path: "/r/wt/a", branch: "a", isLocked: true, isMissing: false, size: 2, lastModified: .now),
-            Worktree(repository: "/r/app", path: "/r/wt/b", branch: "b", isLocked: false, isMissing: false, size: 6, lastModified: .now),
+            Worktree(repository: "/r/app", path: "/r/wt/a", branch: "a", isLocked: true, isMissing: false, size: 2, lastModified: longAgo),
+            Worktree(repository: "/r/app", path: "/r/wt/b", branch: "b", isLocked: false, isMissing: false, size: 6, lastModified: longAgo),
+            Worktree(repository: "/r/app", path: "/r/wt/new", branch: "n", isLocked: false, isMissing: false, size: 9, lastModified: .now),
             Worktree(repository: "/r/app", path: "/r/wt/gone", branch: nil, isLocked: false, isMissing: true, size: 0, lastModified: .now),
         ])
-        #expect(worktrees.map(\.status) == [.inUse, .terminal])
+        #expect(worktrees.map(\.status) == [.inUse, .terminal, .inUse], "一天内改动过的选不了，算正在用")
 
         let temp = LargestItems.temp([
             TempItem(root: .shared, relativePath: "claude-501/s/123", kind: .claudeScratch, size: 6_700,
@@ -590,6 +598,71 @@ struct LargestItemsTests {
         #expect(temp.map(\.itemID) == ["shared:claude-501/s/456", "shared:ci.abc", "shared:wide"], "有工作树的临时目录不列")
         #expect(temp.map(\.status) == [.inUse, .suggested, .inUse], "没查完的算正在用")
         #expect(temp.first?.path == "/tmp/claude-501/s/456")
+    }
+}
+
+@MainActor
+@Suite("概览：工作树不重复计算构建产物")
+struct WorktreeOverlapTests {
+    private let old = Date.now.addingTimeInterval(-5 * 86_400)
+
+    private func tree(_ path: String, size: Int64, modified: Date? = nil, locked: Bool = false) -> Worktree {
+        Worktree(repository: "/r/app", path: path, branch: "b", isLocked: locked, isMissing: false, size: size,
+                 lastModified: modified ?? old)
+    }
+    private func artifact(_ path: String, size: Int64, project: String) -> ProjectArtifact {
+        ProjectArtifact(project: project, path: path, kind: .nodeModules, size: size, lastBuilt: old,
+                        isRecent: false, isPreselected: false)
+    }
+
+    @Test("工作树里的 node_modules 已经在构建产物里列过：工作树只算剩下的，两页加起来不重复")
+    func artifactsInsideWorktreeAreNotCountedTwice() {
+        let worktrees = [tree("/r/wt/a", size: 1_000), tree("/r/wt/b", size: 500)]
+        let artifacts = [artifact("/r/wt/a/node_modules", size: 700, project: "/r/wt/a"),
+                         artifact("/r/wt/a/web/node_modules", size: 100, project: "/r/wt/a"),
+                         artifact("/r/app/node_modules", size: 50, project: "/r/app")]
+        let summary = ReclaimableSummary.worktrees(worktrees, artifacts: artifacts)
+        #expect(summary == ReclaimableSummary(review: 200 + 500))
+        let combined = summary + ReclaimableSummary.artifacts(artifacts)
+        #expect(combined.total == 1_500 + 50, "a 的 1000 + b 的 500 + 仓库自己的 50，每个字节只算一次")
+        // 还没查构建产物时不扣（那一页也没有数字）。
+        #expect(ReclaimableSummary.worktrees(worktrees) == ReclaimableSummary(review: 1_500))
+    }
+
+    @Test("名字只是前缀相同的文件夹不算在工作树里；扣得比工作树还大时按 0 算；同一个路径只扣一次")
+    func overlapEdges() {
+        let worktrees = [tree("/r/wt/a", size: 100)]
+        let sizes = Worktree.sizesExcludingArtifacts(worktrees, artifacts: [
+            artifact("/r/wt/a-other/node_modules", size: 60, project: "/r/wt/a-other"),
+            artifact("/r/wt/a/node_modules", size: 30, project: "/r/wt/a"),
+            artifact("/r/wt/a/node_modules", size: 30, project: "/r/wt/a/sub"),
+        ])
+        #expect(sizes["/r/wt/a"] == 70)
+        let over = Worktree.sizesExcludingArtifacts(worktrees, artifacts: [artifact("/r/wt/a/node_modules", size: 900, project: "/r/wt/a")])
+        #expect(over["/r/wt/a"] == 0)
+    }
+
+    @Test("工作树套着工作树：构建产物扣在最里面那个名下")
+    func nestedWorktrees() {
+        let worktrees = [tree("/r/wt/a", size: 1_000), tree("/r/wt/a/inner", size: 400)]
+        let sizes = Worktree.sizesExcludingArtifacts(worktrees, artifacts: [
+            artifact("/r/wt/a/inner/node_modules", size: 300, project: "/r/wt/a/inner")])
+        #expect(sizes["/r/wt/a/inner"] == 100)
+        #expect(sizes["/r/wt/a"] == 1_000)
+    }
+
+    @Test("一天内改动过的工作树算正在用，不算可腾出；扣掉构建产物后一点不剩的不进「最大的几项」")
+    func recentWorktreeAndLargestItems() {
+        let worktrees = [tree("/r/wt/new", size: 800, modified: .now), tree("/r/wt/old", size: 600),
+                         tree("/r/wt/only-deps", size: 300)]
+        let artifacts = [artifact("/r/wt/new/node_modules", size: 500, project: "/r/wt/new"),
+                         artifact("/r/wt/only-deps/node_modules", size: 300, project: "/r/wt/only-deps")]
+        let summary = ReclaimableSummary.worktrees(worktrees, artifacts: artifacts)
+        #expect(summary == ReclaimableSummary(review: 600, inUse: 300))
+        let items = LargestItems.worktrees(worktrees, artifacts: artifacts)
+        #expect(items.map(\.itemID) == ["/r/wt/new", "/r/wt/old"])
+        #expect(items.map(\.size) == [300, 600])
+        #expect(items.map(\.status) == [.inUse, .terminal])
     }
 }
 
