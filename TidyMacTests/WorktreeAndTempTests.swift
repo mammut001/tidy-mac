@@ -471,8 +471,11 @@ struct TempSessionAndWorktreeTests {
             #expect(!item.isSelectable)
             #expect(!item.isPreselected)
         }
+        // 普通仓库不是工作树（不拦住勾选），但另有标记：不算建议项、不能直接删除（见 gitRepositoryRowsAreTrashOnly）。
         #expect(byPath["clone"]?.isGitWorktree == false)
+        #expect(byPath["clone"]?.hasGitRepository == true)
         #expect(byPath["deps"]?.isGitWorktree == false, "依赖里不找")
+        #expect(byPath["deps"]?.hasGitRepository == false, "依赖里不找")
 
         // 就算有人硬把它交给清理（比如扫描后才变成工作树）：动之前再查一遍，不动。
         let forged = TempItem(root: .shared, relativePath: "bench-wt", kind: .other, size: 1, lastModified: .distantPast,
@@ -482,6 +485,65 @@ struct TempSessionAndWorktreeTests {
         #expect(tmp.exists("bench-wt/.git"))
         #expect(TempScanner.containsGitWorktree(tmp.url("\(claude)/s/wt-session")))
         #expect(!TempScanner.containsGitWorktree(tmp.url("\(claude)/s/wt-session"), depth: 2), "超过层数不找")
+    }
+
+    @Test("规则 5：里面有普通 git 仓库（.git 是文件夹）的一行不算建议项，只能移到废纸篓、不能直接删除；动之前也会再查")
+    func gitRepositoryRowsAreTrashOnly() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        // 二十天没动的克隆（第一层）、会话 scratchpad 深处的仓库、依赖里的 .git、还有一个普通文件夹。
+        try make(tmp.root, "clone/.git/HEAD", daysAgo: 20, bytes: 40)
+        try make(tmp.root, "clone/src/main.rs", daysAgo: 20)
+        try make(tmp.root, "\(claude)/s/old-session/scratchpad/repo/.git/HEAD", daysAgo: 10, bytes: 40)
+        try make(tmp.root, "deps/node_modules/x/.git/HEAD", daysAgo: 20, bytes: 40)
+        try make(tmp.root, "plain/x.bin", daysAgo: 20)
+
+        #expect(TempScanner.searchGitWorktree(tmp.url("clone")) == .repository)
+        #expect(!TempScanner.containsGitWorktree(tmp.url("clone")), "普通仓库不是工作树")
+        #expect(TempScanner.searchGitWorktree(tmp.url("deps")) == .none)
+        #expect(TempScanner.searchGitWorktree(tmp.url("plain")) == .none)
+
+        let scanner = TempScanner()
+        let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
+        let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
+        let clone = try #require(byPath["clone"])
+        #expect(clone.hasGitRepository)
+        #expect(!clone.isGitWorktree)
+        #expect(clone.isSelectable, "能选，但只能移到废纸篓")
+        #expect(!clone.isPreselected, "没推送的提交只在本地：不算建议项")
+        let session = try #require(byPath["\(claude)/s/old-session"])
+        #expect(session.hasGitRepository)
+        #expect(!session.isPreselected)
+        #expect(byPath["deps"]?.hasGitRepository == false)
+        #expect(byPath["deps"]?.isPreselected == true)
+        #expect(byPath["plain"]?.hasGitRepository == false)
+        #expect(byPath["plain"]?.isPreselected == true)
+
+        // 直接删除：动之前再查一遍，不动（就算这一项被伪造成没有仓库标记）。
+        let forged = TempItem(root: .shared, relativePath: "clone", kind: .other, size: 1, lastModified: .distantPast,
+                              isRecent: false, isPreselected: false)
+        for item in [clone, forged] {
+            let denied = scanner.trash([item], roots: [.shared: tmp.root], now: Date(),
+                                       mutator: FakeTrashMutator(trash: trash.root), permanently: true)
+            #expect(denied.moved.isEmpty)
+            #expect(denied.skipped == 1)
+            #expect(tmp.exists("clone/.git/HEAD"))
+        }
+
+        // 移到废纸篓：可以（放回原处能找回）。
+        let mutator = FakeTrashMutator(trash: trash.root)
+        let result = scanner.trash([clone], roots: [.shared: tmp.root], now: Date(), mutator: mutator)
+        #expect(result.moved.map(\.item.relativePath) == ["clone"])
+        #expect(!tmp.exists("clone"))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: trash.root.path).count == 1)
+
+        // 仓库藏在没找完的地方：照旧当作可能有工作树，直接删除和移到废纸篓都不动。
+        var narrow = scanner
+        narrow.worktreeBudget = 1
+        let wide = TempItem(root: .shared, relativePath: "plain", kind: .other, size: 1, lastModified: .distantPast,
+                            isRecent: false, isPreselected: false)
+        try make(tmp.root, "plain/a/b.bin", daysAgo: 20)
+        #expect(narrow.trash([wide], roots: [.shared: tmp.root], now: Date(), mutator: mutator).moved.isEmpty)
     }
 
     @Test("规则 6、4：会话目录项太多看不完：当作还在用，不能选、不算建议项；动之前看不完也不动")

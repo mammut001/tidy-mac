@@ -192,6 +192,8 @@ struct TempFilesView: View {
         nonmutating set { chosen = newValue }
     }
     private var selectedSize: Int64 { model.items.filter { selection.contains($0.id) }.reduce(0) { $0 + $1.size } }
+    /// 选中的里面有普通 git 仓库：没推送的提交会跟着走，只能移到废纸篓。
+    private var selectionHasRepository: Bool { model.items.contains { selection.contains($0.id) && $0.hasGitRepository } }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -300,10 +302,12 @@ struct TempFilesView: View {
                 focusedID = nil
                 Task { await model.trash(ids: ids) }
             }
-            Button(String(localized: "直接删除，马上腾出空间"), role: .destructive) {
-                let ids = selection
-                focusedID = nil
-                Task { await model.trash(ids: ids, permanently: true) }
+            if !selectionHasRepository {
+                Button(String(localized: "直接删除，马上腾出空间"), role: .destructive) {
+                    let ids = selection
+                    focusedID = nil
+                    Task { await model.trash(ids: ids, permanently: true) }
+                }
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
@@ -315,6 +319,9 @@ struct TempFilesView: View {
     private var confirmMessage: String {
         LocalizedText.sentences([
             String(localized: "都是最近没动过的临时文件（Claude Code 会话目录一天、其他三天），动之前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。"),
+            selectionHasRepository
+                ? String(localized: "选中的里面有 git 仓库，没推送的提交和暂存只在这台电脑上，所以只能移到废纸篓，不提供直接删除；放回原处后才能找回。")
+                : "",
             overview.isDiskLow ? CleanupOverviewView.lowDiskWarning : "",
         ])
     }
@@ -361,6 +368,9 @@ struct TempFilesView: View {
         }
         if item.isGitWorktree { return String(localized: "\(kind) · 是 git 工作树，请在「Git 工作树」里清理") }
         if item.isTooLargeToCheck { return String(localized: "\(kind) · 东西太多，查不完是否还在用、有没有 git 工作树，不能选") }
+        if item.hasGitRepository, !item.isRecent {
+            return String(localized: "\(kind) · 里面有 git 仓库，没推送的提交只在本地，只能移到废纸篓")
+        }
         if item.isRecent, item.isClaudeSession { return String(localized: "\(kind) · 一天内还在用，不能选") }
         if item.isRecent { return String(localized: "\(kind) · 三天内还在用，不能选") }
         let when = item.lastModified.formatted(.relative(presentation: .named))
