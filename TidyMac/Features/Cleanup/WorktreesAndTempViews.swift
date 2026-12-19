@@ -197,6 +197,29 @@ struct WorktreesView: View {
 
 /// 清理里的「临时文件」：/tmp 与系统临时文件夹里你自己的、最近没动过的东西（规矩见 TempCleanup.swift）。
 struct TempFilesView: View {
+    /// 清理结果那一行。没动的项目要说出来：全部没动时写明「没有移动／删除任何项目」，不能只报 0 项。
+    static func resultText(_ result: (moved: Int, freed: Int64, skipped: Int, permanently: Bool)) -> String {
+        var sentences: [String]
+        if result.moved == 0 {
+            sentences = [result.permanently
+                ? String(localized: "没有删除任何项目。")
+                : String(localized: "没有移动任何项目。")]
+        } else {
+            sentences = [result.permanently
+                ? String(localized: "已删除 \(result.moved) 项，腾出了 \(FileInspection.formatBytes(result.freed))。")
+                : String(localized: "已把 \(result.moved) 项（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。")]
+        }
+        if result.skipped > 0 {
+            sentences.append(String(localized: "有 \(result.skipped) 项没有动：在确认后发生了变化、还在使用，或没能移动／删除。"))
+        }
+        return LocalizedText.sentences(sentences)
+    }
+
+    /// 一项都没动、或有的没动：用警告图标，不显示成功的对勾。
+    static func resultSymbol(_ result: (moved: Int, freed: Int64, skipped: Int, permanently: Bool)) -> String {
+        result.moved == 0 || result.skipped > 0 ? "exclamationmark.triangle" : "checkmark.circle"
+    }
+
     @Environment(TempFilesModel.self) private var model
     @Environment(CleanupOverviewModel.self) private var overview
     @State private var chosen: Set<String>?
@@ -259,10 +282,7 @@ struct TempFilesView: View {
                 ScrollViewReader { proxy in
                 List {
                     if let result = model.lastResult {
-                        Label(result.permanently
-                              ? String(localized: "已删除 \(result.moved) 项，腾出了 \(FileInspection.formatBytes(result.freed))。")
-                              : String(localized: "已把 \(result.moved) 项（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。"),
-                              systemImage: "checkmark.circle")
+                        Label(Self.resultText(result), systemImage: Self.resultSymbol(result))
                             .font(.callout).foregroundStyle(.tint)
                     }
                     ForEach(model.items) { row($0) }

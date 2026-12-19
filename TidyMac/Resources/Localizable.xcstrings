@@ -10953,6 +10953,168 @@
         }
       }
     },
+    "没有移动任何项目。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was moved."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien n'a été déplacé."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कुछ भी नहीं ले जाया गया।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移動した項目はありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이동한 항목이 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有移动任何项目。"
+          }
+        }
+      }
+    },
+    "没有删除任何项目。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was deleted."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien n'a été supprimé."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कुछ भी नहीं हटाया गया।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除した項目はありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제한 항목이 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有删除任何项目。"
+          }
+        }
+      }
+    },
+    "有 %lld 项没有动：在确认后发生了变化、还在使用，或没能移动／删除。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item was left untouched: it changed after you confirmed, is still in use, or couldn't be moved or deleted."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld items were left untouched: they changed after you confirmed, are still in use, or couldn't be moved or deleted."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément n'a pas été touché : il a changé après votre confirmation, est encore utilisé, ou n'a pas pu être déplacé ou supprimé."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments n'ont pas été touchés : ils ont changé après votre confirmation, sont encore utilisés, ou n'ont pas pu être déplacés ou supprimés."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम को नहीं छुआ गया: पुष्टि के बाद वह बदल गया, अभी उपयोग में है, या उसे ले जाया या हटाया नहीं जा सका।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम को नहीं छुआ गया: पुष्टि के बाद वे बदल गए, अभी उपयोग में हैं, या उन्हें ले जाया या हटाया नहीं जा सका।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 項目はそのままにしました。確認後に変更された、使用中、または移動／削除できなかったものです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 항목은 그대로 두었습니다. 확인 후 변경되었거나, 사용 중이거나, 이동·삭제하지 못했습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "有 %lld 项没有动：在确认后发生了变化、还在使用，或没能移动／删除。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "其中 %lld 项没删干净，按实际删掉的算。": {
       "localizations": {
         "en": {
@@ -10961,13 +11123,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": " %lld item wasn't fully deleted; only what was actually deleted is counted."
+                  "value": "%lld item wasn't fully deleted; only what was actually deleted is counted."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": " %lld items weren't fully deleted; only what was actually deleted is counted."
+                  "value": "%lld items weren't fully deleted; only what was actually deleted is counted."
                 }
               }
             }

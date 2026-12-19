@@ -1032,3 +1032,86 @@ final class ConcurrencyProbe: @unchecked Sendable {
     func enter() { lock.withLock { running += 1; peak = max(peak, running) } }
     func leave(_ index: Int) { lock.withLock { running -= 1; seen.append(index) } }
 }
+
+@Suite("清理结果那一行：没动的项目要说出来")
+@MainActor
+struct CleanupResultLineTests {
+    private func temp(_ moved: Int, _ skipped: Int, permanently: Bool) -> (moved: Int, freed: Int64, skipped: Int, permanently: Bool) {
+        (moved, moved == 0 ? 0 : 2_048, skipped, permanently)
+    }
+
+    private func artifact(_ removed: Int, _ skipped: Int, permanently: Bool, incomplete: Int = 0)
+        -> (removed: Int, freed: Int64, skipped: Int, permanently: Bool, incomplete: Int) {
+        (removed, removed == 0 ? 0 : 2_048, skipped, permanently, incomplete)
+    }
+
+    @Test("临时文件：全部移动了，没有「没有动」的提示，对勾")
+    func tempAllMoved() {
+        for permanently in [false, true] {
+            let result = temp(3, 0, permanently: permanently)
+            let text = TempFilesView.resultText(result)
+            #expect(text.contains("3 项"), "\(text)")
+            #expect(!text.contains("没有动") && !text.contains("没有移动任何") && !text.contains("没有删除任何"), "\(text)")
+            #expect(TempFilesView.resultSymbol(result) == "checkmark.circle")
+        }
+    }
+
+    @Test("临时文件：部分没动，写出有几项没动，警告图标")
+    func tempPartlySkipped() {
+        let trash = temp(2, 1, permanently: false)
+        let trashText = TempFilesView.resultText(trash)
+        #expect(trashText.contains("已把 2 项") && trashText.contains("废纸篓"), "\(trashText)")
+        #expect(trashText.contains("有 1 项没有动"), "\(trashText)")
+        #expect(TempFilesView.resultSymbol(trash) == "exclamationmark.triangle")
+
+        let gone = temp(2, 4, permanently: true)
+        let goneText = TempFilesView.resultText(gone)
+        #expect(goneText.contains("已删除 2 项") && goneText.contains("有 4 项没有动"), "\(goneText)")
+        #expect(TempFilesView.resultSymbol(gone) == "exclamationmark.triangle")
+    }
+
+    @Test("临时文件：一项都没动，不能写「已把 0 项」，警告图标")
+    func tempAllSkipped() {
+        let trash = temp(0, 3, permanently: false)
+        let trashText = TempFilesView.resultText(trash)
+        #expect(trashText.contains("没有移动任何项目") && trashText.contains("有 3 项没有动"), "\(trashText)")
+        #expect(!trashText.contains("已把") && !trashText.contains("废纸篓，清空"), "\(trashText)")
+        #expect(TempFilesView.resultSymbol(trash) == "exclamationmark.triangle")
+
+        let gone = temp(0, 3, permanently: true)
+        let goneText = TempFilesView.resultText(gone)
+        #expect(goneText.contains("没有删除任何项目") && goneText.contains("有 3 项没有动"), "\(goneText)")
+        #expect(!goneText.contains("已删除"), "\(goneText)")
+        #expect(TempFilesView.resultSymbol(gone) == "exclamationmark.triangle")
+    }
+
+    @Test("构建产物：全部移动了，对勾；部分没动、全部没动，写明并用警告图标；两种模式都一样")
+    func artifactResults() {
+        for permanently in [false, true] {
+            let all = artifact(3, 0, permanently: permanently)
+            let allText = ProjectArtifactsView.resultText(all)
+            #expect(allText.contains("3 项") && !allText.contains("没有动") && !allText.contains("没有移动任何") && !allText.contains("没有删除任何"), "\(allText)")
+            #expect(ProjectArtifactsView.resultSymbol(all) == "checkmark.circle")
+
+            let some = artifact(2, 1, permanently: permanently)
+            let someText = ProjectArtifactsView.resultText(some)
+            #expect(someText.contains("2 项") && someText.contains("有 1 项没有动"), "\(someText)")
+            #expect(ProjectArtifactsView.resultSymbol(some) == "exclamationmark.triangle")
+
+            let none = artifact(0, 2, permanently: permanently)
+            let noneText = ProjectArtifactsView.resultText(none)
+            #expect(noneText.contains(permanently ? "没有删除任何项目" : "没有移动任何项目"), "\(noneText)")
+            #expect(noneText.contains("有 2 项没有动"), "\(noneText)")
+            #expect(!noneText.contains("已把") && !noneText.contains("已删除"), "\(noneText)")
+            #expect(ProjectArtifactsView.resultSymbol(none) == "exclamationmark.triangle")
+        }
+    }
+
+    @Test("构建产物：没删干净的提示仍然保留，图标仍是警告")
+    func artifactIncompleteStillShown() {
+        let result = artifact(2, 0, permanently: true, incomplete: 1)
+        let text = ProjectArtifactsView.resultText(result)
+        #expect(text.contains("已删除 2 项") && text.contains("其中 1 项没删干净"), "\(text)")
+        #expect(ProjectArtifactsView.resultSymbol(result) == "exclamationmark.triangle")
+    }
+}
