@@ -426,6 +426,126 @@
         }
       }
     },
+    "%@ · 上次构建 %@ · 旁边没有 requirements.txt、pyproject.toml 或锁文件，删掉可能装不回来": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · last built %2$@ · no requirements.txt, pyproject.toml or lock file beside it, so it may not be possible to reinstall after deleting"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · dernière compilation %2$@ · ni requirements.txt, ni pyproject.toml, ni fichier de verrouillage à côté : la réinstallation sera peut-être impossible après suppression"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · आख़िरी बिल्ड %2$@ · बगल में requirements.txt, pyproject.toml या लॉक फ़ाइल नहीं है, इसलिए हटाने के बाद इसे वापस बनाना शायद मुमकिन न हो"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 最終ビルド %2$@ · 隣に requirements.txt、pyproject.toml、ロックファイルがないため、削除すると元に戻せない可能性があります"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 마지막 빌드 %2$@ · 옆에 requirements.txt, pyproject.toml, 잠금 파일이 없어 삭제하면 복원하지 못할 수 있습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ · 上次构建 %2$@ · 旁边没有 requirements.txt、pyproject.toml 或锁文件，删掉可能装不回来"
+          }
+        }
+      }
+    },
+    "%@ · 上次构建 %@ · 这个项目三天内有改动，可能正在用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · last built %2$@ · this project changed in the last 3 days, it may be in use"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · dernière compilation %2$@ · ce projet a changé ces 3 derniers jours, il est peut-être en cours d'utilisation"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · आख़िरी बिल्ड %2$@ · यह प्रोजेक्ट पिछले 3 दिनों में बदला है, शायद इस्तेमाल में है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 最終ビルド %2$@ · このプロジェクトは 3 日以内に変更されており、使用中の可能性があります"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 마지막 빌드 %2$@ · 이 프로젝트는 3일 안에 변경되어 사용 중일 수 있습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ · 上次构建 %2$@ · 这个项目三天内有改动，可能正在用"
+          }
+        }
+      }
+    },
+    "%@ · 上次构建 %@ · 这个项目三天内有改动，可能正在用；旁边也没有依赖清单，删掉可能装不回来": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · last built %2$@ · this project changed in the last 3 days, it may be in use; there is also no dependency list beside it, so it may not be possible to reinstall after deleting"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · dernière compilation %2$@ · ce projet a changé ces 3 derniers jours, il est peut-être en cours d'utilisation ; aucune liste de dépendances à côté non plus, la réinstallation sera peut-être impossible après suppression"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · आख़िरी बिल्ड %2$@ · यह प्रोजेक्ट पिछले 3 दिनों में बदला है, शायद इस्तेमाल में है; बगल में डिपेंडेंसी की सूची भी नहीं है, इसलिए हटाने के बाद इसे वापस बनाना शायद मुमकिन न हो"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 最終ビルド %2$@ · このプロジェクトは 3 日以内に変更されており、使用中の可能性があります。隣に依存関係の一覧もないため、削除すると元に戻せない可能性があります"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 마지막 빌드 %2$@ · 이 프로젝트는 3일 안에 변경되어 사용 중일 수 있습니다. 옆에 의존성 목록도 없어 삭제하면 복원하지 못할 수 있습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ · 上次构建 %2$@ · 这个项目三天内有改动，可能正在用；旁边也没有依赖清单，删掉可能装不回来"
+          }
+        }
+      }
+    },
     "%@ · 东西太多，查不完是否还在用、有没有 git 工作树，不能选": {
       "localizations": {
         "en": {
@@ -42529,6 +42649,46 @@
         }
       }
     },
+    "选中的 Python 虚拟环境旁边没有 requirements.txt、pyproject.toml 或锁文件，删掉后可能装不回原来的包。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some selected Python virtual environments have no requirements.txt, pyproject.toml or lock file beside them, so you may not be able to reinstall the same packages after deleting."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certains environnements virtuels Python sélectionnés n'ont ni requirements.txt, ni pyproject.toml, ni fichier de verrouillage à côté : après suppression, vous ne pourrez peut-être pas réinstaller les mêmes paquets."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "चुने गए कुछ Python वर्चुअल एनवायरनमेंट के बगल में requirements.txt, pyproject.toml या लॉक फ़ाइल नहीं है, इसलिए हटाने के बाद आप वही पैकेज शायद दोबारा इंस्टॉल न कर पाएँ।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した Python 仮想環境の一部は、隣に requirements.txt、pyproject.toml、ロックファイルがないため、削除すると元のパッケージを入れ直せない可能性があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 Python 가상 환경 중 일부는 옆에 requirements.txt, pyproject.toml, 잠금 파일이 없어, 삭제하면 원래 패키지를 다시 설치하지 못할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选中的 Python 虚拟环境旁边没有 requirements.txt、pyproject.toml 或锁文件，删掉后可能装不回原来的包。"
+          }
+        }
+      }
+    },
     "选中的 Rust target 整个删掉后，下次 cargo build 要全量重编，磁盘读写很重，别和别的编译同时进行；想保留当前构建，用那一行的「精简」。": {
       "localizations": {
         "en": {
@@ -42605,6 +42765,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "选中的文件都在确认后发生了变化，没有移动任何文件。"
+          }
+        }
+      }
+    },
+    "选中的有些项目三天内有改动，可能正在用：正在跑的开发服务器或 Python 进程会找不到依赖。确定它们没在用再删。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some selected items belong to projects that changed in the last 3 days and may be in use: a running dev server or Python process would lose its dependencies. Delete them only if you're sure they aren't in use."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certains éléments sélectionnés appartiennent à des projets modifiés ces 3 derniers jours, peut-être en cours d'utilisation : un serveur de développement ou un processus Python en cours perdrait ses dépendances. Ne les supprimez que si vous êtes sûr qu'ils ne sont pas utilisés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "चुनी गई कुछ चीज़ें ऐसे प्रोजेक्ट की हैं जो पिछले 3 दिनों में बदले हैं और शायद इस्तेमाल में हैं: चल रहा डेवलपमेंट सर्वर या Python प्रोसेस अपनी डिपेंडेंसी खो देगा। पक्का हो जाए कि इस्तेमाल में नहीं हैं, तभी हटाएँ।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した項目の一部は、3 日以内に変更されたプロジェクトのもので、使用中の可能性があります。実行中の開発サーバーや Python プロセスが依存関係を失います。使われていないと確認できてから削除してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 항목 중 일부는 3일 안에 변경된 프로젝트의 것이라 사용 중일 수 있습니다. 실행 중인 개발 서버나 Python 프로세스가 의존성을 잃게 됩니다. 사용 중이 아닌 것을 확인한 뒤에 삭제하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选中的有些项目三天内有改动，可能正在用：正在跑的开发服务器或 Python 进程会找不到依赖。确定它们没在用再删。"
           }
         }
       }
@@ -43490,82 +43690,82 @@
         }
       }
     },
-    "都是依赖和编译输出，下次构建或安装依赖时会重新生成。动之前会再核对一遍：还是真的文件夹、还认得出是构建产物；Rust 的 target 不能正在编译，其他的三天内没有构建过。直接删除会马上腾出空间，不能恢复；移到废纸篓的话，清空废纸篓之前可以「放回原处」，但清空之前腾不出空间。": {
+    "都是依赖和编译输出，下次构建或安装依赖时会重新生成。动之前会再核对一遍：还是真的文件夹、还认得出是构建产物；Rust 的 target 不能正在编译，其他的三天内没有构建过、扫描之后项目也没有新的改动。直接删除会马上腾出空间，不能恢复；移到废纸篓的话，清空废纸篓之前可以「放回原处」，但清空之前腾不出空间。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "These are all dependencies and build output, regenerated the next time you build or install dependencies. Each is checked again before anything happens: it must still be a real folder and still recognizable as build output; a Rust target must not be building, and the others must not have been built in the last 3 days. Deleting permanently frees space right away and can't be undone; if you move them to the Trash, you can put them back until you empty the Trash, but no space is freed until then."
+            "value": "These are all dependencies and build output, regenerated the next time you build or install dependencies. Each is checked again before anything happens: it must still be a real folder and still recognizable as build output; a Rust target must not be building, and the others must not have been built in the last 3 days, and their project must not have changed since the scan. Deleting permanently frees space right away and can't be undone; if you move them to the Trash, you can put them back until you empty the Trash, but no space is freed until then."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce sont des dépendances et des sorties de compilation, régénérées à la prochaine compilation ou installation des dépendances. Tout est revérifié avant : il doit toujours s'agir d'un vrai dossier, encore reconnu comme sortie de compilation ; un dossier target Rust ne doit pas être en cours de compilation, et les autres ne doivent pas avoir été compilés ces 3 derniers jours. La suppression définitive libère l'espace tout de suite, sans récupération possible ; si vous les mettez à la Corbeille, vous pouvez les remettre tant qu'elle n'est pas vidée, mais l'espace n'est libéré qu'une fois la Corbeille vidée."
+            "value": "Ce sont des dépendances et des sorties de compilation, régénérées à la prochaine compilation ou installation des dépendances. Tout est revérifié avant : il doit toujours s'agir d'un vrai dossier, encore reconnu comme sortie de compilation ; un dossier target Rust ne doit pas être en cours de compilation, les autres ne doivent pas avoir été compilés ces 3 derniers jours, et leur projet ne doit pas avoir changé depuis l'analyse. La suppression définitive libère l'espace tout de suite, sans récupération possible ; si vous les mettez à la Corbeille, vous pouvez les remettre tant qu'elle n'est pas vidée, mais l'espace n'est libéré qu'une fois la Corbeille vidée."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "ये सब डिपेंडेंसी और बिल्ड आउटपुट हैं, जो अगली बिल्ड या डिपेंडेंसी इंस्टॉल करने पर फिर बन जाते हैं। कुछ भी करने से पहले फिर जाँच होती है: यह अब भी असली फ़ोल्डर है और बिल्ड आउटपुट के रूप में पहचाना जाता है; Rust target कंपाइल नहीं हो रहा होना चाहिए, और बाक़ी पिछले 3 दिनों में बिल्ड नहीं हुए होने चाहिए। सीधे हटाने से जगह तुरंत खाली होती है, पर वापस नहीं लाया जा सकता; ट्रैश में डालने पर ट्रैश ख़ाली करने से पहले 'वापस रखें' कर सकते हैं, लेकिन ट्रैश ख़ाली होने तक जगह खाली नहीं होती।"
+            "value": "ये सब डिपेंडेंसी और बिल्ड आउटपुट हैं, जो अगली बिल्ड या डिपेंडेंसी इंस्टॉल करने पर फिर बन जाते हैं। कुछ भी करने से पहले फिर जाँच होती है: यह अब भी असली फ़ोल्डर है और बिल्ड आउटपुट के रूप में पहचाना जाता है; Rust target कंपाइल नहीं हो रहा होना चाहिए, और बाक़ी पिछले 3 दिनों में बिल्ड नहीं हुए होने चाहिए और स्कैन के बाद उनका प्रोजेक्ट भी नहीं बदला होना चाहिए। सीधे हटाने से जगह तुरंत खाली होती है, पर वापस नहीं लाया जा सकता; ट्रैश में डालने पर ट्रैश ख़ाली करने से पहले 'वापस रखें' कर सकते हैं, लेकिन ट्रैश ख़ाली होने तक जगह खाली नहीं होती।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "どれも依存関係とビルド出力で、次回のビルドや依存関係のインストール時に再生成されます。処理の前にもう一度、本物のフォルダのままでビルド出力だと判別できること、Rust の target はビルド中でないこと、それ以外は 3 日以内にビルドされていないことを確認します。直接削除するとすぐに容量が空きますが、復元はできません。ゴミ箱に入れた場合は、ゴミ箱を空にするまでは「元に戻す」ことができますが、空にするまで容量は空きません。"
+            "value": "どれも依存関係とビルド出力で、次回のビルドや依存関係のインストール時に再生成されます。処理の前にもう一度、本物のフォルダのままでビルド出力だと判別できること、Rust の target はビルド中でないこと、それ以外は 3 日以内にビルドされておらず、スキャン後にプロジェクトも変更されていないことを確認します。直接削除するとすぐに容量が空きますが、復元はできません。ゴミ箱に入れた場合は、ゴミ箱を空にするまでは「元に戻す」ことができますが、空にするまで容量は空きません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "모두 의존성과 빌드 출력이며, 다음 빌드나 의존성 설치 때 다시 생성됩니다. 작업 전에 다시 한번 확인합니다: 여전히 실제 폴더인지, 빌드 산출물로 인식되는지, Rust target은 빌드 중이 아닌지, 나머지는 3일 안에 빌드된 적이 없는지. 바로 삭제하면 즉시 공간이 확보되며 복구할 수 없습니다. 휴지통으로 옮기면 휴지통을 비우기 전까지 ‘되돌려 놓기’할 수 있지만, 비우기 전에는 공간이 확보되지 않습니다."
+            "value": "모두 의존성과 빌드 출력이며, 다음 빌드나 의존성 설치 때 다시 생성됩니다. 작업 전에 다시 한번 확인합니다: 여전히 실제 폴더인지, 빌드 산출물로 인식되는지, Rust target은 빌드 중이 아닌지, 나머지는 3일 안에 빌드된 적이 없고 검사 이후 프로젝트도 변경되지 않았는지. 바로 삭제하면 즉시 공간이 확보되며 복구할 수 없습니다. 휴지통으로 옮기면 휴지통을 비우기 전까지 ‘되돌려 놓기’할 수 있지만, 비우기 전에는 공간이 확보되지 않습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "都是依赖和编译输出，下次构建或安装依赖时会重新生成。动之前会再核对一遍：还是真的文件夹、还认得出是构建产物；Rust 的 target 不能正在编译，其他的三天内没有构建过。直接删除会马上腾出空间，不能恢复；移到废纸篓的话，清空废纸篓之前可以「放回原处」，但清空之前腾不出空间。"
+            "value": "都是依赖和编译输出，下次构建或安装依赖时会重新生成。动之前会再核对一遍：还是真的文件夹、还认得出是构建产物；Rust 的 target 不能正在编译，其他的三天内没有构建过、扫描之后项目也没有新的改动。直接删除会马上腾出空间，不能恢复；移到废纸篓的话，清空废纸篓之前可以「放回原处」，但清空之前腾不出空间。"
           }
         }
       }
     },
-    "都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时会重新生成。两周没构建过的是建议项；三天内构建过的可能正在用，不能选。Rust 的 target 例外：只要 cargo 没在编译就能选，也可以只「精简」，保留当前构建。指向别处的链接不会列出。": {
+    "都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时一般会重新生成（Python 虚拟环境要靠 requirements.txt、pyproject.toml 或锁文件才装得回来）。两周没构建过、项目三天内也没有改动的是建议项；没有依赖清单的虚拟环境不算建议项。三天内构建过的可能正在用，不能选。Rust 的 target 例外：只要 cargo 没在编译就能选，也可以只「精简」，保留当前构建。指向别处的链接不会列出。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "These are all dependencies and build output: deleting them loses no code, and they're regenerated the next time you build or install dependencies. Items not built for two weeks are suggestions; items built in the last 3 days may be in use and can't be selected. Rust targets are the exception: they can be selected whenever cargo isn't building, or you can just trim them and keep the current build. Links pointing elsewhere aren't listed."
+            "value": "These are all dependencies and build output: deleting them loses no code, and they're usually regenerated the next time you build or install dependencies (a Python virtual environment can only be restored from requirements.txt, pyproject.toml or a lock file). Items not built for two weeks, in projects with no changes in the last 3 days, are suggestions; virtual environments with no dependency list are not. Items built in the last 3 days may be in use and can't be selected. Rust targets are the exception: they can be selected whenever cargo isn't building, or you can just trim them and keep the current build. Links pointing elsewhere aren't listed."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce sont des dépendances et des sorties de compilation : les supprimer ne fait perdre aucun code, elles sont régénérées à la prochaine compilation ou installation des dépendances. Celles non compilées depuis deux semaines sont suggérées ; celles compilées ces 3 derniers jours sont peut-être en cours d'utilisation et ne peuvent pas être sélectionnées. Exception pour les dossiers target Rust : sélectionnables tant que cargo ne compile pas, ils peuvent aussi être seulement « allégés » en conservant la compilation actuelle. Les liens pointant ailleurs ne sont pas listés."
+            "value": "Ce sont des dépendances et des sorties de compilation : les supprimer ne fait perdre aucun code, elles sont en général régénérées à la prochaine compilation ou installation des dépendances (un environnement virtuel Python ne se restaure qu'avec requirements.txt, pyproject.toml ou un fichier de verrouillage). Celles non compilées depuis deux semaines, dans des projets inchangés ces 3 derniers jours, sont suggérées ; les environnements virtuels sans liste de dépendances ne le sont pas. Celles compilées ces 3 derniers jours sont peut-être en cours d'utilisation et ne peuvent pas être sélectionnées. Exception pour les dossiers target Rust : sélectionnables tant que cargo ne compile pas, ils peuvent aussi être seulement « allégés » en conservant la compilation actuelle. Les liens pointant ailleurs ne sont pas listés."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "ये सब डिपेंडेंसी और बिल्ड आउटपुट हैं; हटाने से कोई कोड नहीं जाता, और अगली बिल्ड या डिपेंडेंसी इंस्टॉल करने पर ये फिर बन जाते हैं। जो दो हफ़्ते से बिल्ड नहीं हुए, वे सुझाव हैं; जो पिछले 3 दिनों में बिल्ड हुए, वे शायद इस्तेमाल में हैं और चुने नहीं जा सकते। Rust target अपवाद है: जब तक cargo कंपाइल नहीं कर रहा, इसे चुन सकते हैं, या सिर्फ़ \"ट्रिम\" करके मौजूदा बिल्ड रख सकते हैं। कहीं और ले जाने वाले लिंक सूची में नहीं दिखते।"
+            "value": "ये सब डिपेंडेंसी और बिल्ड आउटपुट हैं; हटाने से कोई कोड नहीं जाता, और अगली बिल्ड या डिपेंडेंसी इंस्टॉल करने पर ये आम तौर पर फिर बन जाते हैं (Python वर्चुअल एनवायरनमेंट requirements.txt, pyproject.toml या लॉक फ़ाइल से ही वापस बनता है)। जो दो हफ़्ते से बिल्ड नहीं हुए और जिनका प्रोजेक्ट पिछले 3 दिनों में नहीं बदला, वे सुझाव हैं; डिपेंडेंसी की सूची के बिना वर्चुअल एनवायरनमेंट सुझाव नहीं हैं। जो पिछले 3 दिनों में बिल्ड हुए, वे शायद इस्तेमाल में हैं और चुने नहीं जा सकते। Rust target अपवाद है: जब तक cargo कंपाइल नहीं कर रहा, इसे चुन सकते हैं, या सिर्फ़ \"ट्रिम\" करके मौजूदा बिल्ड रख सकते हैं। कहीं और ले जाने वाले लिंक सूची में नहीं दिखते।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "どれも依存関係とビルド出力で、削除してもコードは失われず、次回のビルドや依存関係のインストール時に再生成されます。2 週間ビルドされていないものが推奨項目です。3 日以内にビルドされたものは使用中の可能性があるため選択できません。Rust の target は例外で、cargo がビルド中でなければ選択でき、現在のビルドを残して「スリム化」だけすることもできます。別の場所を指すリンクは表示しません。"
+            "value": "どれも依存関係とビルド出力で、削除してもコードは失われず、通常は次回のビルドや依存関係のインストール時に再生成されます（Python 仮想環境は requirements.txt、pyproject.toml、ロックファイルがあって初めて復元できます）。2 週間ビルドされておらず、プロジェクトも 3 日以内に変更されていないものが推奨項目です。依存関係の一覧がない仮想環境は推奨項目になりません。3 日以内にビルドされたものは使用中の可能性があるため選択できません。Rust の target は例外で、cargo がビルド中でなければ選択でき、現在のビルドを残して「スリム化」だけすることもできます。別の場所を指すリンクは表示しません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "모두 의존성과 빌드 출력이므로 삭제해도 코드는 사라지지 않으며, 다음 빌드나 의존성 설치 때 다시 생성됩니다. 2주 동안 빌드하지 않은 항목은 제안 항목입니다. 3일 안에 빌드한 항목은 사용 중일 수 있어 선택할 수 없습니다. Rust target은 예외로, cargo가 빌드 중이 아니면 선택할 수 있고 현재 빌드를 유지한 채 ‘줄이기’만 할 수도 있습니다. 다른 곳을 가리키는 링크는 표시되지 않습니다."
+            "value": "모두 의존성과 빌드 출력이므로 삭제해도 코드는 사라지지 않으며, 보통 다음 빌드나 의존성 설치 때 다시 생성됩니다(Python 가상 환경은 requirements.txt, pyproject.toml 또는 잠금 파일이 있어야 복원할 수 있습니다). 2주 동안 빌드하지 않았고 프로젝트도 3일 안에 변경되지 않은 항목이 제안 항목입니다. 의존성 목록이 없는 가상 환경은 제안 항목이 아닙니다. 3일 안에 빌드한 항목은 사용 중일 수 있어 선택할 수 없습니다. Rust target은 예외로, cargo가 빌드 중이 아니면 선택할 수 있고 현재 빌드를 유지한 채 ‘줄이기’만 할 수도 있습니다. 다른 곳을 가리키는 링크는 표시되지 않습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时会重新生成。两周没构建过的是建议项；三天内构建过的可能正在用，不能选。Rust 的 target 例外：只要 cargo 没在编译就能选，也可以只「精简」，保留当前构建。指向别处的链接不会列出。"
+            "value": "都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时一般会重新生成（Python 虚拟环境要靠 requirements.txt、pyproject.toml 或锁文件才装得回来）。两周没构建过、项目三天内也没有改动的是建议项；没有依赖清单的虚拟环境不算建议项。三天内构建过的可能正在用，不能选。Rust 的 target 例外：只要 cargo 没在编译就能选，也可以只「精简」，保留当前构建。指向别处的链接不会列出。"
           }
         }
       }

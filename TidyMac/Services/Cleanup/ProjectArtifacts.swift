@@ -10,6 +10,11 @@ import Foundation
 //    .build ↔ Package.swift，.venv/venv ↔ 里面有 pyvenv.cfg。
 // 3. 符号链接不碰（工作树里的 .venv、node_modules 常常是指向别处共享依赖的链接）。
 // 4. 三天内构建过的不能选（可能正在用）；两周没构建过的算建议项。
+//    但只看产物自己的修改时间不够：用 venv、读 node_modules 不会改动它们，天天在用的项目也会显得「很久没动」。
+//    所以还看项目的活动时间（.git 的 index、HEAD、logs/HEAD，加上项目顶层的文件和文件夹）：三天内有动静的项目，
+//    它的构建产物（Rust 的 target 除外，它有 cargo 的锁）不算建议项，行里说明「可能正在用」；仍然可以手动选，
+//    但扫描之后项目又有新动静，删之前跳过。Python 虚拟环境旁边没有 requirements*.txt、pyproject.toml、
+//    Pipfile.lock、poetry.lock、uv.lock 时也不算建议项（删掉可能装不回原来的包）。
 // 5. 删之前再核对一遍规则 2、3、4（Rust 看规则 6、Xcode 看规则 7），然后移到废纸篓；
 //    确认后也可以直接删除（马上腾出空间，不可恢复）。直接删除中途失败的，重新量一遍，按实际删掉的记。
 // 6. Rust 的 target 不看三天：cargo 正在编译（锁被拿着，见 CargoTargetSweep）时不能选、不能精简，
@@ -41,9 +46,16 @@ struct ProjectArtifact: Identifiable, Sendable, Equatable {
     let isBuilding: Bool
     /// Rust：「精简」能腾出的空间（保守估计）；别的种类是 0。
     let trimmableSize: Int64
+    /// 项目最近一次有动静的时间（规则 4）：删之前再算一遍，比它新说明扫描之后项目又有人在动。
+    let projectActivity: Date
+    /// 项目三天内有动静，可能正在用，所以不算建议项。Rust 的 target 不看这一条（规则 6），总是 false。
+    let isProjectActive: Bool
+    /// Python 虚拟环境：旁边没有依赖清单，删掉可能装不回来，所以不算建议项。别的种类总是 false。
+    let lacksDependencyManifest: Bool
 
     init(project: String, path: String, kind: Kind, size: Int64, lastBuilt: Date, isRecent: Bool,
-         isPreselected: Bool, isBuilding: Bool = false, trimmableSize: Int64 = 0) {
+         isPreselected: Bool, isBuilding: Bool = false, trimmableSize: Int64 = 0,
+         projectActivity: Date = .distantPast, isProjectActive: Bool = false, lacksDependencyManifest: Bool = false) {
         self.project = project
         self.path = path
         self.kind = kind
@@ -53,6 +65,9 @@ struct ProjectArtifact: Identifiable, Sendable, Equatable {
         self.isPreselected = isPreselected
         self.isBuilding = isBuilding
         self.trimmableSize = trimmableSize
+        self.projectActivity = projectActivity
+        self.isProjectActive = isProjectActive
+        self.lacksDependencyManifest = lacksDependencyManifest
     }
 
     /// 能不能勾选整个删掉：Rust 只要没在编译就能选（规则 6）；别的三天内构建过的不能选（规则 4）。
@@ -97,6 +112,10 @@ struct ProjectArtifactScanner: Sendable {
                                        "Pods", "DerivedData", "vendor", ".git"]
     /// 可能装着 Xcode 构建数据、自己却绝不能整个删的文件夹（规则 7）。
     static let derivedDataParents: Set<String> = ["build", "dist"]
+    /// Python 虚拟环境旁边有这些之一，才算装得回来（规则 4）；另外 requirements*.txt 也算。
+    static let pythonManifests: Set<String> = ["pyproject.toml", "Pipfile.lock", "poetry.lock", "uv.lock"]
+    /// 项目活动时间看的 git 文件（相对 git 目录）。
+    static let gitActivityFiles = ["index", "HEAD", "logs/HEAD"]
     // l10n:data-end
 
     /// 名字和旁边的项目文件都对得上（规则 2），而且是真的文件夹、不是链接（规则 3）。Xcode 构建数据按内容认，见 `isXcodeDerivedData`。
@@ -162,6 +181,49 @@ struct ProjectArtifactScanner: Sendable {
         return latest
     }
 
+    /// 虚拟环境旁边有没有能装回依赖的清单（规则 4）。
+    static func hasDependencyManifest(besideVenv venv: URL) -> Bool {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: venv.deletingLastPathComponent().path)) ?? []
+        return names.contains { name in
+            pythonManifests.contains(name) || (name.hasPrefix("requirements") && name.hasSuffix(".txt"))
+        }
+    }
+
+    /// 项目的 git 目录：仓库里是 .git 文件夹，工作树里是 .git 文件（「gitdir: 路径」，可以是相对路径）。
+    static func gitDirectory(of project: URL) -> URL? {
+        let dotGit = project.appendingPathComponent(".git")
+        switch try? FileInspection.fileType(at: dotGit) {
+        case .directory:
+            return dotGit
+        case .regular:
+            guard let text = try? String(contentsOf: dotGit, encoding: .utf8),
+                  let line = text.split(whereSeparator: \.isNewline).first,
+                  line.hasPrefix("gitdir:") else { return nil }
+            let path = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
+            guard !path.isEmpty else { return nil }
+            return URL(fileURLWithPath: path, relativeTo: project).standardizedFileURL
+        default:
+            return nil
+        }
+    }
+
+    /// 项目最近一次有动静的时间（规则 4）：git 的 index、HEAD、logs/HEAD，加上项目顶层的文件和文件夹自己的修改时间
+    /// （不进依赖和输出文件夹）。读不到的当作没有。
+    static func projectActivity(_ project: URL) -> Date {
+        var latest = Date.distantPast
+        func consider(_ url: URL) {
+            if let date = try? FileInspection.version(at: url).modifiedAt, date > latest { latest = date }
+        }
+        if let git = gitDirectory(of: project) {
+            for name in gitActivityFiles { consider(git.appendingPathComponent(name)) }
+        }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: project.path)) ?? []
+        for name in names.sorted().prefix(500) where !skipped.contains(name) && name != ".DS_Store" {
+            consider(project.appendingPathComponent(name))
+        }
+        return latest
+    }
+
     /// 项目文件夹：仓库本身和它登记的、还在的工作树。
     func projects(home: URL) -> [URL] {
         var seen: Set<String> = []
@@ -218,10 +280,15 @@ struct ProjectArtifactScanner: Sendable {
 
     func scan(home: URL, now: Date, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [ProjectArtifact] {
         var work: [(project: URL, url: URL, kind: ProjectArtifact.Kind)] = []
+        var activities: [String: Date] = [:]
         for project in projects(home: home) where !isCancelled() {
-            for (url, kind) in artifacts(in: project) { work.append((project, url, kind)) }
+            let found = artifacts(in: project)
+            // 只有真有构建产物的项目才算活动时间。
+            if found.contains(where: { $0.1 != .rustTarget }) { activities[project.path] = Self.projectActivity(project) }
+            for (url, kind) in found { work.append((project, url, kind)) }
         }
         let items = work
+        let activityByProject = activities
         let box = ArtifactBox(count: items.count)
         let next = IndexCounter()
         // 最多同时量 3 个（规则 8）：每个工作线程依次领下一项。
@@ -236,10 +303,16 @@ struct ProjectArtifactScanner: Sendable {
                 let age = now.timeIntervalSince(built)
                 let recent = age < Self.recentWindow
                 let selectable = item.kind == .rustTarget ? !building : !recent
+                // 项目活动（规则 4）：Rust 的 target 有 cargo 的锁，不看这一条。
+                let activity = activityByProject[item.project.path] ?? .distantPast
+                let projectActive = item.kind != .rustTarget && now.timeIntervalSince(activity) < Self.recentWindow
+                let unpinned = item.kind == .pythonVenv && !Self.hasDependencyManifest(besideVenv: item.url)
                 box.set(index, ProjectArtifact(project: item.project.path, path: item.url.path, kind: item.kind,
                                                size: measured.size, lastBuilt: built, isRecent: recent,
-                                               isPreselected: selectable && age >= Self.preselectAge,
-                                               isBuilding: building, trimmableSize: measured.trimmable))
+                                               isPreselected: selectable && !projectActive && !unpinned && age >= Self.preselectAge,
+                                               isBuilding: building, trimmableSize: measured.trimmable,
+                                               projectActivity: activity, isProjectActive: projectActive,
+                                               lacksDependencyManifest: unpinned))
             }
         }
         return box.values.compactMap { $0 }.sorted { $0.size > $1.size }
@@ -261,9 +334,20 @@ struct ProjectArtifactScanner: Sendable {
         -> (removed: [ProjectArtifactRemoval], skipped: Int) {
         var removed: [ProjectArtifactRemoval] = []
         var skipped = 0
+        // 每个项目动过之后的活动时间：我们自己删东西会改动项目顶层文件夹的修改时间，不能当成别人在用。
+        var ownActivity: [String: Date] = [:]
         for item in items {
             let url = URL(fileURLWithPath: item.path, isDirectory: true)
             guard item.isSelectable, Self.stillMatches(item, url, home: home) else { skipped += 1; continue }
+            let projectURL = URL(fileURLWithPath: item.project, isDirectory: true)
+            if item.kind != .rustTarget {
+                // 扫描之后项目又有动静、而且是三天内：可能正在用，跳过（规则 4）。
+                let activity = Self.projectActivity(projectURL)
+                let baseline = max(item.projectActivity, ownActivity[item.project] ?? .distantPast)
+                guard activity <= baseline || now.timeIntervalSince(activity) >= Self.recentWindow else { skipped += 1; continue }
+            }
+            var didRemove = false
+            defer { if didRemove { ownActivity[item.project] = Self.projectActivity(projectURL) } }
             var hold: CargoLockHold?
             if item.kind == .rustTarget {
                 // 正在编译就不动；拿到的锁一直拿到删完。
@@ -276,6 +360,7 @@ struct ProjectArtifactScanner: Sendable {
             if permanently {
                 do {
                     try mutator.removePermanently(url)
+                    didRemove = true
                     removed.append(ProjectArtifactRemoval(item: item, trashPath: ""))
                 } catch {
                     // 删到一半失败：重新量一遍剩下的，按实际删掉的记（规则 5）。
@@ -283,6 +368,7 @@ struct ProjectArtifactScanner: Sendable {
                         ? 0 : measure(url, kind: item.kind, now: now).size
                     let freed = max(0, item.size - left)
                     if freed > 0 {
+                        didRemove = true
                         removed.append(ProjectArtifactRemoval(item: item, trashPath: "", freed: freed, isComplete: false))
                     } else {
                         skipped += 1
@@ -290,6 +376,7 @@ struct ProjectArtifactScanner: Sendable {
                 }
             } else {
                 guard let moved = try? mutator.moveToTrash(url) else { skipped += 1; continue }
+                didRemove = true
                 removed.append(ProjectArtifactRemoval(item: item, trashPath: moved.path))
             }
         }
