@@ -396,6 +396,9 @@ struct ReviewWindow: View {
                     folderPreviewPane.frame(width: 310)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.reviewItems.isEmpty, case let state = ReviewEmptyState.from(model), state != .clean {
+                // 授权失效、扫描失败或被取消时，空列表不代表「处理完了」。
+                unconfirmedState(state)
             } else if model.reviewItems.isEmpty {
                 ContentUnavailableView {
                     Label("顶层文件已处理完", systemImage: "checkmark.circle")
@@ -517,7 +520,50 @@ struct ReviewWindow: View {
         }
     }
 
+    @ViewBuilder
     private var emptyState: some View {
+        let state = ReviewEmptyState.from(model)
+        // 正在扫描时先说「正在检查」；授权失效时扫描不可能成功，直接说明。
+        if state == .grantUnavailable || (!model.isScanning && state != .clean && state != .noGrant) {
+            unconfirmedState(state)
+        } else {
+            plainEmptyState
+        }
+    }
+
+    /// 无法确认有没有需要处理的项目：不显示绿色对勾，并给出下一步。
+    private func unconfirmedState(_ state: ReviewEmptyState) -> some View {
+        ContentUnavailableView {
+            switch state {
+            case .grantUnavailable:
+                Label("目录授权已失效", systemImage: "exclamationmark.triangle")
+            default:
+                Label("无法确认有没有需要处理的项目", systemImage: "questionmark.circle")
+            }
+        } description: {
+            switch state {
+            case .grantUnavailable:
+                Text("无法访问该目录，请重新授权后再整理。")
+            case .unconfirmed(.scanFailed):
+                Text("上次检查没有完成，结果可能不是最新的。")
+            case .unconfirmed(.scanCancelled):
+                Text("上次检查被取消了，结果可能不完整。")
+            default:
+                EmptyView()
+            }
+        } actions: {
+            if state == .grantUnavailable {
+                Button("重新授权") { chooseDirectory() }
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Button("重新检查") { model.startScan() }
+                    .disabled(model.settings.isPaused || model.isScanning || model.isExecuting)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var plainEmptyState: some View {
         VStack(spacing: 12) {
             Spacer()
             Image(systemName: model.grant == nil ? "folder.badge.questionmark" : "checkmark.circle")

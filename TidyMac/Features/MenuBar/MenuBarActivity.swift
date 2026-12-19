@@ -220,3 +220,42 @@ struct MenuBarStatusContent: Equatable {
         )
     }
 }
+
+/// 整理窗口里「没有文件可显示」时该说什么。
+///
+/// 空列表只有在目录能访问、记录可用、最近一次扫描正常完成时才是「没有需要处理的项目」；
+/// 否则只代表「不知道」，不能显示成绿色对勾（与菜单栏面板、下载目录清理页同一条规矩）。
+enum ReviewEmptyState: Equatable {
+    /// 还没有选目录。
+    case noGrant
+    /// 目录授权失效或被拒绝：需要重新授权。
+    case grantUnavailable
+    /// 无法确认有没有：扫描失败、被取消，或记录不可用。
+    case unconfirmed(MenuBarStatusContent.Notice)
+    /// 确认没有需要处理的项目。
+    case clean
+
+    static func resolve(
+        grant: DirectoryGrant?,
+        storageIssue: String?,
+        lastScanIssue: AppModel.ScanIssue?
+    ) -> ReviewEmptyState {
+        guard grant != nil else { return .noGrant }
+        let content = MenuBarStatusContent.resolve(
+            grant: grant,
+            storageIssue: storageIssue,
+            lastScanIssue: lastScanIssue,
+            reviewable: 0
+        )
+        switch content.notice {
+        case .grantUnavailable: return .grantUnavailable
+        case let notice?: return .unconfirmed(notice)
+        case nil: return .clean
+        }
+    }
+
+    @MainActor
+    static func from(_ model: AppModel) -> ReviewEmptyState {
+        resolve(grant: model.grant, storageIssue: model.storageIssue, lastScanIssue: model.lastScanIssue)
+    }
+}
