@@ -505,3 +505,53 @@ struct MenuBarScanIssueTests {
         #expect(model.lastScanIssue == nil)
     }
 }
+
+/// 整理窗口的空状态：和菜单栏面板同一条规矩，只有确认无误才显示绿色对勾。
+@Suite("整理窗口空状态")
+struct ReviewEmptyStateTests {
+    private func grant(_ status: GrantStatus) -> DirectoryGrant {
+        DirectoryGrant(bookmark: Data(), displayPath: "/tmp/Downloads", createdAt: Date(), status: status)
+    }
+
+    private func resolve(
+        _ grant: DirectoryGrant?,
+        storageIssue: String? = nil,
+        issue: AppModel.ScanIssue? = nil
+    ) -> ReviewEmptyState {
+        ReviewEmptyState.resolve(grant: grant, storageIssue: storageIssue, lastScanIssue: issue)
+    }
+
+    @Test("没有目录：提示先选目录")
+    func noGrant() {
+        #expect(resolve(nil) == .noGrant)
+    }
+
+    @Test("授权过期或被拒绝：不是「没有需要处理」")
+    func staleOrDeniedGrant() {
+        for status in [GrantStatus.stale, .denied] {
+            #expect(resolve(grant(status)) == .grantUnavailable)
+            // 即使上一次扫描有别的结果，授权问题优先。
+            #expect(resolve(grant(status), issue: .cancelled) == .grantUnavailable)
+        }
+    }
+
+    @Test("扫描被取消：无法确认")
+    func cancelledScan() {
+        #expect(resolve(grant(.active), issue: .cancelled) == .unconfirmed(.scanCancelled))
+    }
+
+    @Test("扫描失败：无法确认")
+    func failedScan() {
+        #expect(resolve(grant(.active), issue: .failed) == .unconfirmed(.scanFailed))
+    }
+
+    @Test("记录不可用：无法确认")
+    func storageIssue() {
+        #expect(resolve(grant(.active), storageIssue: "无法保存") == .unconfirmed(.storageIssue("无法保存")))
+    }
+
+    @Test("一切正常：才是真正的「没有需要处理」")
+    func clean() {
+        #expect(resolve(grant(.active)) == .clean)
+    }
+}
