@@ -346,7 +346,8 @@ enum LargestItems {
     static func temp(_ items: [TempItem]) -> [LargestItem] {
         items.filter { !$0.isGitWorktree }.map { item in
             LargestItem(scope: .tempFiles, itemID: item.id,
-                        name: item.isClaudeSession ? String(localized: "Claude Code 会话临时目录 \(item.name)") : item.name,
+                        name: item.isClaudeSession ? String(localized: "Claude Code 会话临时目录 \(item.name)")
+                            : item.kind == .compilerModuleCache ? String(localized: "编译器模块缓存 \(item.name)") : item.name,
                         path: item.displayPath, size: item.size,
                         status: !item.isSelectable ? .inUse : item.isPreselected ? .suggested : .needsReview)
         }

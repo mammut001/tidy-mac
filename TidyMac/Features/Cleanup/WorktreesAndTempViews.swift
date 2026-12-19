@@ -233,6 +233,7 @@ struct TempFilesView: View {
     }
     private var selectedSize: Int64 { model.items.filter { selection.contains($0.id) }.reduce(0) { $0 + $1.size } }
     /// 选中的里面有普通 git 仓库：没推送的提交会跟着走，只能移到废纸篓。
+    private var selectionHasModuleCache: Bool { model.items.contains { selection.contains($0.id) && $0.kind == .compilerModuleCache } }
     private var selectionHasRepository: Bool { model.items.contains { selection.contains($0.id) && $0.hasGitRepository } }
 
     var body: some View {
@@ -265,6 +266,7 @@ struct TempFilesView: View {
                     Button(String(localized: "授权 /tmp…")) { Task { await model.grant(.shared) } }
                         .buttonStyle(.borderedProminent)
                     Button(String(localized: "授权系统临时文件夹…")) { Task { await model.grant(.user) } }
+                    Button(String(localized: "授权系统缓存文件夹…")) { Task { await model.grant(.userCache) } }
                 }
                 .frame(maxHeight: .infinity)
             } else if model.items.isEmpty {
@@ -359,6 +361,9 @@ struct TempFilesView: View {
             selectionHasRepository
                 ? String(localized: "选中的里面有 git 仓库，没推送的提交和暂存只在这台电脑上，所以只能移到废纸篓，不提供直接删除；放回原处后才能找回。")
                 : "",
+            selectionHasModuleCache
+                ? String(localized: "选中的里面有编译器模块缓存：删掉不影响任何文件，下次编译会自动重建，只是第一次编译会慢一些。")
+                : "",
             overview.isDiskLow ? CleanupOverviewView.lowDiskWarning : "",
         ])
     }
@@ -401,6 +406,7 @@ struct TempFilesView: View {
             : String(localized: "Claude Code 临时目录")
         case .appUpdate: String(localized: "App 更新残留")
         case .buildCache: String(localized: "构建缓存")
+        case .compilerModuleCache: String(localized: "编译器模块缓存（clang／swiftc）")
         case .other: item.root.displayPath
         }
         if item.isGitWorktree { return String(localized: "\(kind) · 是 git 工作树，请在「Git 工作树」里清理") }
@@ -408,6 +414,7 @@ struct TempFilesView: View {
         if item.hasGitRepository, !item.isRecent {
             return String(localized: "\(kind) · 里面有 git 仓库，没推送的提交只在本地，只能移到废纸篓")
         }
+        if item.isCompilerRunning { return String(localized: "\(kind) · 编译器正在运行，不能选") }
         if item.isRecent, item.isClaudeSession { return String(localized: "\(kind) · 一天内还在用，不能选") }
         if item.isRecent { return String(localized: "\(kind) · 三天内还在用，不能选") }
         let when = item.lastModified.formatted(.relative(presentation: .named))
