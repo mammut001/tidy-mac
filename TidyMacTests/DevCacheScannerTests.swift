@@ -261,12 +261,13 @@ struct DevCacheScannerTests {
         #expect(report.candidates.isEmpty)
         let commands = Dictionary(uniqueKeysWithValues: report.notices.map { ($0.targetID, $0.command) })
         #expect(commands["simulator.devices"] == "xcrun simctl delete unavailable")
-        // 规则 10：那条命令腾不出整个文件夹的空间，所以模拟器设备不算大小；测试副本照样算。
+        // 规则 10：那条命令腾不出整个文件夹的空间，所以模拟器设备不算大小；测试副本由「模拟器」页量，这里也不量。
         let devices = try #require(report.notices.first { $0.targetID == "simulator.devices" })
         #expect(devices.size == nil && !devices.measuresSize)
-        #expect((report.notices.first { $0.targetID == "simulator.testDevices" }?.size ?? 0) > 0)
+        let testDevices = try #require(report.notices.first { $0.targetID == "simulator.testDevices" })
+        #expect(testDevices.size == nil && !testDevices.measuresSize)
         #expect(report.reclaimable.advisory
-                == report.notices.filter { $0.targetID != "simulator.devices" }.reduce(Int64(0)) { $0 + ($1.size ?? 0) })
+                == report.notices.filter(\.measuresSize).reduce(Int64(0)) { $0 + ($1.size ?? 0) })
         #expect(DevCacheScanner().measureNotices(report.notices, home: home.roots())[devices.id] == nil)
         #expect(commands["simulator.testDevices"] == "xcrun simctl --set testing delete all")
         #expect(commands["codex.sessions"] == .some(nil))

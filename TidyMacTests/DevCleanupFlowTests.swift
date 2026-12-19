@@ -169,10 +169,11 @@ struct DevCleanupFlowTests {
         await model.waitForNoticeSizes()
         #expect(model.report.notices.count == 3)
         let measured = model.report.notices.filter(\.measuresSize)
-        #expect(measured.count == 2)
+        #expect(measured.map(\.targetID) == ["huggingface.models"])
         #expect(measured.allSatisfy { ($0.size ?? 0) > 0 })
-        // 模拟器设备不算大小（DevCleanup.swift 规则 10）：交给「模拟器」页。
+        // 模拟器设备和测试副本不算大小（DevCleanup.swift 规则 10）：交给「模拟器」页，那里本来就量。
         #expect(model.report.notices.first { $0.targetID == "simulator.devices" }?.size == nil)
+        #expect(model.report.notices.first { $0.targetID == "simulator.testDevices" }?.size == nil)
         #expect(!model.isMeasuringNotices)
     }
 

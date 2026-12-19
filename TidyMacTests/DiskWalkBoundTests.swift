@@ -110,7 +110,9 @@ struct DiskWalkBoundTests {
         try makeDeviceFolders(home, base: SimulatorScanner.devicesPath)
         let probe = ConcurrencyProbe()
         var scanner = SimulatorScanner()
-        scanner.sizer = { url, _ in Self.measure(probe, Self.deviceNumber(url)) }
+        scanner.deviceSizer = { url, prefixes, _ in
+            (Self.measure(probe, Self.deviceNumber(url)), Array(repeating: 0, count: prefixes.count))
+        }
         _ = scanner.scan(home: home.root)
         expectBounded(probe)
     }
@@ -140,5 +142,96 @@ struct DiskWalkBoundTests {
         let report = scanner.scan(home: home.root, now: Date(), running: [])
         expectBounded(probe)
         #expect(report.sessions.count == Self.count)
+    }
+
+    // MARK: 同一个文件夹一次检查只读一遍
+
+    /// 记下每个被量的路径的并发安全清单。
+    final class PathLog: @unchecked Sendable {
+        private let lock = NSLock()
+        private var storage: [String] = []
+        func add(_ url: URL) { lock.withLock { storage.append(url.standardizedFileURL.path) } }
+        func add(_ text: String) { lock.withLock { storage.append(text) } }
+        var paths: [String] { lock.withLock { storage } }
+    }
+
+    @Test("模拟器设备：整台和四块在同一次遍历里量，不再各读一遍")
+    func simulatorDeviceIsWalkedOnce() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        try makeDeviceFolders(home, base: SimulatorScanner.devicesPath)
+        let walked = PathLog()
+        let requested = PathLog()
+        var scanner = SimulatorScanner()
+        scanner.sizer = { url, _ in walked.add(url); return 1 }
+        scanner.deviceSizer = { url, prefixes, _ in
+            walked.add(url)
+            requested.add(prefixes.joined(separator: "|"))
+            return (100, [10, 5, 20, 30])
+        }
+        _ = scanner.scan(home: home.root)
+        #expect(walked.paths.count == Self.count, "每台设备只量一次：\(walked.paths.count)")
+        #expect(Set(walked.paths).count == Self.count)
+        #expect(requested.paths.allSatisfy { $0 == SimulatorScanner.breakdownPaths.joined(separator: "|") })
+        let measured = scanner.measure(home.root)
+        #expect(measured.total == 100)
+        #expect(measured.breakdown == SimulatorSizeBreakdown(cachesAndLogs: 15, appData: 20, mediaLibrary: 30, system: 35))
+    }
+
+    @Test("概览检查：模拟器设备和测试副本只由「模拟器」页量，开发者空间不再量一遍")
+    @MainActor
+    func overviewCheckWalksSimulatorTreesOnce() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let udids = ["00000000-AAAA-BBBB-CCCC-DDDDDDDDDDDD", "11111111-AAAA-BBBB-CCCC-DDDDDDDDDDDD"]
+        for udid in udids {
+            for base in [SimulatorScanner.devicesPath, SimulatorScanner.testClonesPath] {
+                let folder = home.root.appendingPathComponent(base + "/" + udid + "/data/Media", isDirectory: true)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try Data(count: 100).write(to: folder.appendingPathComponent("blob"))
+            }
+            let info: [String: Any] = ["name": "iPhone", "runtime": "com.apple.CoreSimulator.SimRuntime.iOS-27-0",
+                                       "deviceType": "iPhone", "UDID": udid, "state": 1]
+            try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)
+                .write(to: home.root.appendingPathComponent(SimulatorScanner.devicesPath + "/" + udid + "/device.plist"))
+        }
+        let devSized = PathLog(), simulatorSized = PathLog(), deviceSized = PathLog()
+        var devScanner = DevCacheScanner()
+        devScanner.sizer = { url, isCancelled in devSized.add(url); return DevCacheScanner.allocatedSize(url, isCancelled: isCancelled) }
+        var simulatorScanner = SimulatorScanner()
+        simulatorScanner.sizer = { url, isCancelled in
+            simulatorSized.add(url); return DevCacheScanner.allocatedSize(url, isCancelled: isCancelled)
+        }
+        simulatorScanner.deviceSizer = { url, prefixes, isCancelled in
+            deviceSized.add(url); return DevCacheScanner.allocatedSizes(url, prefixes: prefixes, isCancelled: isCancelled)
+        }
+        let access = FakeHomeAccess(home: home.root)
+        let dev = DevCleanupModel(access: access, mutator: FakeTrashMutator(trash: store.root),
+                                  logStore: DevCleanupLog(url: store.url("log.json")),
+                                  runningApps: { [] }, requestAccess: { _ in false }, scanner: devScanner)
+        let name = "TidyMacTests.walkonce.\(UUID().uuidString)"
+        let simulators = SimulatorsModel(access: access, scanner: simulatorScanner,
+                                         defaults: UserDefaults(suiteName: name + ".simulators")!,
+                                         logStore: DevCleanupLog(url: store.url("simulators-log.json")),
+                                         isSimulatorAppRunning: { false })
+        let overview = CleanupOverviewModel(
+            dev: dev, simulators: simulators, scanDownloads: { _ in },
+            store: SpaceBreakdownStore(url: store.url("space.json")), defaults: UserDefaults(suiteName: name)!,
+            now: { Date(timeIntervalSince1970: 1_800_000_000) }, readCapacity: { nil }, isSystemBusy: { false })
+
+        await overview.check()
+        await dev.waitForNoticeSizes()
+        await overview.waitForBreakdown()
+
+        func isSimulatorTree(_ path: String) -> Bool {
+            path.contains("/Library/Developer/CoreSimulator") || path.contains("/Library/Developer/XCTestDevices")
+        }
+        #expect(!devSized.paths.contains(where: isSimulatorTree), "开发者空间不能再量模拟器文件夹：\(devSized.paths)")
+        #expect(deviceSized.paths.count == udids.count, "每台设备整台只走一遍")
+        #expect(Set(deviceSized.paths).count == udids.count)
+        #expect(simulatorSized.paths.count == udids.count, "每个测试副本只量一次")
+        #expect(Set(simulatorSized.paths).count == udids.count)
+        #expect(simulators.devices.count == udids.count)
+        #expect(simulators.devices.allSatisfy { $0.breakdown.mediaLibrary >= 100 })
+        #expect(simulators.testClones.count == udids.count && simulators.testClones.size >= 200)
     }
 }

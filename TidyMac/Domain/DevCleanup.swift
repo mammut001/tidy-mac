@@ -305,12 +305,14 @@ enum DevTargetCatalog {
                   layout: .directory, owner: .xcode,
                   handling: .cleanable(preselect: true, minimumAge: 3_600), runningAppBundleIDs: xcodeBundleIDs),
         // 模拟器设备：这条命令只删已经不能用的设备，往往一点空间也腾不出；整个文件夹的大小不算（规则 10），
-        // 每台设备占多少、怎么删，交给「模拟器」页。
+        // 每台设备占多少、怎么删，交给「模拟器」页。测试副本也一样：「模拟器」页本来就量它，这里再量一遍
+        // 是把同一个文件夹（曾有 1576 个副本、82 GB）在一次检查里读两遍。
         DevTarget(id: "simulator.devices", root: .library, path: "Developer/CoreSimulator/Devices",
                   layout: .directory, owner: .simulator, handling: .advisory(command: "xcrun simctl delete unavailable"),
                   measuresSize: false),
         DevTarget(id: "simulator.testDevices", root: .library, path: "Developer/XCTestDevices",
-                  layout: .directory, owner: .simulator, handling: .advisory(command: "xcrun simctl --set testing delete all")),
+                  layout: .directory, owner: .simulator, handling: .advisory(command: "xcrun simctl --set testing delete all"),
+                  measuresSize: false),
         DevTarget(id: "xcode.archives", root: .library, path: "Developer/Xcode/Archives",
                   layout: .directory, owner: .xcode, handling: .protected),
 
