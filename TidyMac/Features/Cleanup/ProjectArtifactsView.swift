@@ -41,7 +41,7 @@ struct ProjectArtifactsView: View {
                 ScrollViewReader { proxy in
                 List {
                     if let result = model?.lastResult {
-                        Label(Self.resultText(result), systemImage: result.incomplete > 0 ? "exclamationmark.triangle" : "checkmark.circle")
+                        Label(Self.resultText(result), systemImage: Self.resultSymbol(result))
                             .font(.callout).foregroundStyle(.tint)
                     }
                     if let trim = model?.lastTrim {
@@ -223,11 +223,28 @@ struct ProjectArtifactsView: View {
     }
 
     static func resultText(_ result: (removed: Int, freed: Int64, skipped: Int, permanently: Bool, incomplete: Int)) -> String {
-        let main = result.permanently
-            ? String(localized: "已删除 \(result.removed) 项，腾出了 \(FileInspection.formatBytes(result.freed))。")
-            : String(localized: "已把 \(result.removed) 项（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。")
-        guard result.incomplete > 0 else { return main }
-        return main + String(localized: "其中 \(result.incomplete) 项没删干净，按实际删掉的算。")
+        var sentences: [String]
+        if result.removed == 0 {
+            sentences = [result.permanently
+                ? String(localized: "没有删除任何项目。")
+                : String(localized: "没有移动任何项目。")]
+        } else {
+            sentences = [result.permanently
+                ? String(localized: "已删除 \(result.removed) 项，腾出了 \(FileInspection.formatBytes(result.freed))。")
+                : String(localized: "已把 \(result.removed) 项（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。")]
+        }
+        if result.skipped > 0 {
+            sentences.append(String(localized: "有 \(result.skipped) 项没有动：在确认后发生了变化、还在使用，或没能移动／删除。"))
+        }
+        if result.incomplete > 0 {
+            sentences.append(String(localized: "其中 \(result.incomplete) 项没删干净，按实际删掉的算。"))
+        }
+        return LocalizedText.sentences(sentences)
+    }
+
+    /// 一项都没动、有的没动或没删干净：警告图标，不显示成功的对勾。
+    static func resultSymbol(_ result: (removed: Int, freed: Int64, skipped: Int, permanently: Bool, incomplete: Int)) -> String {
+        result.removed == 0 || result.skipped > 0 || result.incomplete > 0 ? "exclamationmark.triangle" : "checkmark.circle"
     }
 
     static func trimText(_ path: String, _ outcome: ProjectArtifactTrimOutcome) -> String {
