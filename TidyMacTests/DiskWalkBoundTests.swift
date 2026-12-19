@@ -49,7 +49,7 @@ struct DiskWalkBoundTests {
                                handling: .cleanable(preselect: false, minimumAge: 0))
         let probe = ConcurrencyProbe()
         var scanner = DevCacheScanner()
-        scanner.sizer = { Self.measure(probe, Self.number(in: $0)) }
+        scanner.sizer = { url, _ in Self.measure(probe, Self.number(in: url)) }
         let report = scanner.scan(.init(roots: [.library: home.root.appendingPathComponent("Library", isDirectory: true)],
                                         runningBundleIDs: [], now: Date(), catalog: [target]))
         expectBounded(probe)
@@ -65,7 +65,7 @@ struct DiskWalkBoundTests {
         }
         let probe = ConcurrencyProbe()
         var scanner = DevCacheScanner()
-        scanner.sizer = { Self.measure(probe, Self.number(in: $0)) }
+        scanner.sizer = { url, _ in Self.measure(probe, Self.number(in: url)) }
         let sizes = scanner.measureNotices(notices, home: [.library: library])
         expectBounded(probe)
         #expect(sizes.count == Self.count)
@@ -86,7 +86,7 @@ struct DiskWalkBoundTests {
         }
         let probe = ConcurrencyProbe()
         var scanner = WorktreeScanner()
-        scanner.sizer = { Self.measure(probe, Self.number(in: $0)) }
+        scanner.sizer = { url, _ in Self.measure(probe, Self.number(in: url)) }
         let found = scanner.scan(home: home.root)
         expectBounded(probe)
         #expect(found.count == Self.count)
@@ -110,7 +110,7 @@ struct DiskWalkBoundTests {
         try makeDeviceFolders(home, base: SimulatorScanner.devicesPath)
         let probe = ConcurrencyProbe()
         var scanner = SimulatorScanner()
-        scanner.sizer = { Self.measure(probe, Self.deviceNumber($0)) }
+        scanner.sizer = { url, _ in Self.measure(probe, Self.deviceNumber(url)) }
         _ = scanner.scan(home: home.root)
         expectBounded(probe)
     }
@@ -121,7 +121,7 @@ struct DiskWalkBoundTests {
         try makeDeviceFolders(home, base: SimulatorScanner.testClonesPath)
         let probe = ConcurrencyProbe()
         var scanner = SimulatorScanner()
-        scanner.sizer = { Self.measure(probe, Self.deviceNumber($0)) }
+        scanner.sizer = { url, _ in Self.measure(probe, Self.deviceNumber(url)) }
         _ = scanner.testClones(home: home.root)
         expectBounded(probe)
     }
