@@ -180,6 +180,9 @@ struct TempScanner: Sendable {
         "swift", "swiftc", "swift-frontend", "swift-driver", "swift-build", "swift-test", "swift-package",
         "swift-autolink-e", "c++", "cc", "ld", "ld-prelink",
     ]
+    /// 构建工具的进程名（不含上面的编译器）。只给开发者空间的 DerivedData 用，不影响临时文件页的模块缓存规则：
+    /// XCBBuildService 会在 Xcode 开着时一直在，放进编译器集合会让那一页永远选不了。
+    static let buildToolProcessNames: Set<String> = ["xcodebuild", "XCBBuildService", "SWBBuildService"]
     /// Claude Code 把每个会话的临时目录放在「claude-<uid>/s/<id>」。
     static let sessionsFolder = "s"
     /// 找 git 工作树时不往里钻的文件夹：依赖和构建输出，里面不会有工作树，却有成千上万个子文件夹。
@@ -225,24 +228,40 @@ struct TempScanner: Sendable {
 
     /// 内核进程表里有没有编译器在运行。读不出来时返回 true（保守：当作有）。
     static func isCompilerRunning() -> Bool {
+        guard let names = runningProcessNames() else { return true }
+        return names.contains(where: isCompilerName)
+    }
+
+    /// 内核进程表里有没有编译器或构建工具（xcodebuild 等）在运行。读不出来时返回 true（保守：当作有）。
+    /// 开发者空间用它挡住 DerivedData：构建写的是深处的文件，文件夹自己的修改时间看不出来。
+    static func isBuildRunning() -> Bool {
+        isBuildRunning(among: runningProcessNames())
+    }
+
+    /// `names` 里有没有编译器或构建工具；`nil`（进程表读不出来）当作有。
+    static func isBuildRunning(among names: [String]?) -> Bool {
+        guard let names else { return true }
+        return names.contains { isCompilerName($0) || buildToolProcessNames.contains($0) }
+    }
+
+    /// 内核进程表里所有进程的名字；读不出来时返回 nil。
+    static func runningProcessNames() -> [String]? {
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL]
         var size = 0
-        guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return true }
+        guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return nil }
         // 查询和读取之间进程数会变，多留一些余量。
         var capacity = size + size / 4 + MemoryLayout<kinfo_proc>.stride * 16
         var buffer = [UInt8](repeating: 0, count: capacity)
-        guard sysctl(&mib, UInt32(mib.count), &buffer, &capacity, nil, 0) == 0 else { return true }
+        guard sysctl(&mib, UInt32(mib.count), &buffer, &capacity, nil, 0) == 0 else { return nil }
         let count = capacity / MemoryLayout<kinfo_proc>.stride
-        guard count > 0 else { return true }
-        return buffer.withUnsafeBytes { raw -> Bool in
-            for index in 0..<count {
+        guard count > 0 else { return nil }
+        return buffer.withUnsafeBytes { raw -> [String] in
+            (0..<count).map { index in
                 let info = raw.loadUnaligned(fromByteOffset: index * MemoryLayout<kinfo_proc>.stride, as: kinfo_proc.self)
-                let name = withUnsafePointer(to: info.kp_proc.p_comm) {
+                return withUnsafePointer(to: info.kp_proc.p_comm) {
                     $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXCOMLEN) + 1) { String(cString: $0) }
                 }
-                if isCompilerName(name) { return true }
             }
-            return false
         }
     }
 

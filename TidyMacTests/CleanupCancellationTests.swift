@@ -115,7 +115,7 @@ struct CleanupCancellationTests {
         let access = FakeHomeAccess(home: home.root)
         let dev = DevCleanupModel(access: access, mutator: FakeTrashMutator(trash: store.root),
                                   logStore: DevCleanupLog(url: store.url("log.json")),
-                                  runningApps: { [] }, requestAccess: { _ in false }, requestHome: { false })
+                                  runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false }, requestHome: { false })
         let name = "TidyMacTests.cancel.\(UUID().uuidString)"
         let overview = CleanupOverviewModel(
             dev: dev, scanDownloads: { _ in }, analyzer: analyzer, store: storeFile,
@@ -151,7 +151,7 @@ struct CleanupCancellationTests {
             access: FakeDevRootAccess(home: home.root, granted: Set(DevRoot.allCases)),
             mutator: FakeTrashMutator(trash: store.root),
             logStore: DevCleanupLog(url: store.url("log.json")),
-            runningApps: { [] }, requestAccess: { _ in false }, scanner: scanner)
+            runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false }, scanner: scanner)
 
         await model.scan()                  // 出结果，随后在后台补算「模型文件」的大小，卡在 sizer 里
         try await spin.waitUntilEntered()
@@ -179,7 +179,7 @@ struct CleanupCancellationTests {
             access: FakeDevRootAccess(home: home.root, granted: Set(DevRoot.allCases)),
             mutator: FakeTrashMutator(trash: store.root),
             logStore: DevCleanupLog(url: store.url("log.json")),
-            runningApps: { [] }, requestAccess: { _ in false }, scanner: scanner)
+            runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false }, scanner: scanner)
         await model.scan()
         let previous = model.report
         #expect(previous.candidates.count == 1)
@@ -483,7 +483,7 @@ struct CleanupCancellationTests {
             access: FakeDevRootAccess(home: home.root, granted: Set(DevRoot.allCases)),
             mutator: FakeTrashMutator(trash: store.root),
             logStore: DevCleanupLog(url: store.url("log.json")),
-            runningApps: { [] }, requestAccess: { _ in false }, scanner: scanner)
+            runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false }, scanner: scanner)
     }
 
     @Test("开发者空间：切页取消了上一次扫描，紧接着打开的页面仍然能扫出结果")

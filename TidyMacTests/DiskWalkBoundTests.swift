@@ -207,7 +207,7 @@ struct DiskWalkBoundTests {
         let access = FakeHomeAccess(home: home.root)
         let dev = DevCleanupModel(access: access, mutator: FakeTrashMutator(trash: store.root),
                                   logStore: DevCleanupLog(url: store.url("log.json")),
-                                  runningApps: { [] }, requestAccess: { _ in false }, scanner: devScanner)
+                                  runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false }, scanner: devScanner)
         let name = "TidyMacTests.walkonce.\(UUID().uuidString)"
         let simulators = SimulatorsModel(access: access, scanner: simulatorScanner,
                                          defaults: UserDefaults(suiteName: name + ".simulators")!,

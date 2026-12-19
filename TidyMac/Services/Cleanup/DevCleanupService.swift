@@ -207,6 +207,8 @@ enum DevCleanupService {
         case appRunning(String)
         /// 最近用过（Claude iOS 模拟器的构建缓存，规则 13）。
         case recentlyUsed
+        /// 现在有编译器或构建工具（xcodebuild 等）在运行，或里面最近有改动／没查完（DerivedData，规则 14）。
+        case buildRunning
         case trashFailed
     }
 
@@ -226,9 +228,12 @@ enum DevCleanupService {
         mutator: any FileSystemMutating,
         now: Date = Date(),
         scanner: DevCacheScanner = DevCacheScanner(),
-        catalog: [DevTarget] = DevTargetCatalog.all
+        catalog: [DevTarget] = DevTargetCatalog.all,
+        buildRunning: @Sendable () -> Bool = { TempScanner.isBuildRunning() },
+        isCancelled: @Sendable () -> Bool = { false }
     ) -> Result {
         var result = Result()
+        // 规则 14：每一项移动前都现查一次，扫描之后才开始的构建也挡得住（每项一次，因为一批可能要清理很久）。
         for candidate in candidates {
             guard let root = roots[candidate.root] else {
                 result.skipped.append((candidate, .notAuthorized)); continue
@@ -255,6 +260,19 @@ enum DevCleanupService {
             if case let .cleanable(_, minimumAge) = target.handling,
                DevCacheScanner.isRecentlyUsed(target: target, url: url, minimumAge: minimumAge, now: now) {
                 result.skipped.append((candidate, .recentlyUsed)); continue
+            }
+            // 规则 14：现在有编译器或构建工具在运行（读不出来也算），或里面最近有改动／没查完：不动。
+            if target.guardsBuildProcesses, buildRunning() {
+                result.skipped.append((candidate, .buildRunning)); continue
+            }
+            // 与扫描一致：第一层看起来够旧的才往深处看；用户明确选了的较新项目照旧（有构建在跑时上面已经挡住）。
+            if target.deepActivityScan, case let .cleanable(_, minimumAge) = target.handling,
+               !target.sharedCacheChildren.contains(url.lastPathComponent),
+               now.timeIntervalSince(DevCacheScanner.latestModification(of: url)) >= minimumAge {
+                guard let deep = scanner.deepWalker(url, scanner.deepLimit, isCancelled),
+                      now.timeIntervalSince(deep) >= minimumAge else {
+                    result.skipped.append((candidate, .buildRunning)); continue
+                }
             }
             do {
                 // 直接删除时不留废纸篓位置（记录里为空）。

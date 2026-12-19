@@ -31,6 +31,12 @@ import Foundation
 //     （会永远选不了，而且用户也没法单独退出小程序）。只看每个子文件夹自己的 `.last-used`
 //     （内容是毫秒时间戳，读不出就用文件夹的修改时间），三天内用过的不能选；清理前服务层会再查一次。不预勾；
 //     只有 `.project` 里记的源项目已经不存在（明确是 ENOENT）、又三天没用的，才算建议项。
+// 14. DerivedData（和 Xcode 缓存）：构建写在 Logs／Build／Index 的深处，文件夹自己和第一层的修改时间不变，
+//     所以活动时间取整个文件夹里最新的修改时间（最多看 5 万项，看不完、被取消都当作还在用，不能选）。
+//     命令行的 xcodebuild、swift build 检测不到 Xcode.app，所以内核进程表里有编译器或 xcodebuild／XCBBuildService／
+//     SWBBuildService 时，DerivedData 整项不能选（读不出进程表也当作有）；清理前服务层再查一次。
+//     所有项目共用的编译缓存（SDKExplicitPrecompiledModules、ModuleCache.noindex、CompilationCache.noindex）
+//     每次构建都读但只在生成新模块时才写，修改时间看不出在用：永远不是建议项，写明下次构建会重新生成。
 
 /// 需要你单独授权的位置（沙盒应用只能访问你在弹窗里选过的文件夹）。
 enum DevRoot: String, CaseIterable, Codable, Sendable, Identifiable {
@@ -124,6 +130,13 @@ struct DevTarget: Sendable, Identifiable, Equatable {
     var childActivityFile: String? = nil
     /// 子文件夹里记着源项目路径的文件名（规则 13）。记的路径已经不存在（ENOENT）就是孤儿，算建议项。
     var orphanProjectFile: String? = nil
+    /// 活动时间要往深处看（DerivedData：构建写在 Logs／Build／Index 里，文件夹和第一层的修改时间不变）。
+    /// 在 `DevCacheScanner.deepLimit` 项内取整个文件夹里最新的修改时间；看不完就当作还在用（规则 14）。
+    var deepActivityScan = false
+    /// 有编译器或构建工具（xcodebuild 等）在运行时整项不能清理（规则 14）。
+    var guardsBuildProcesses = false
+    /// 这些名字的子文件夹是所有项目共用的编译缓存：构建只读它，修改时间看不出在用，所以永远不是建议项（规则 14）。
+    var sharedCacheChildren: Set<String> = []
 
     /// Cargo 每次运行都会更新的使用记录（Cargo 1.78 起的 last-use 数据库）。
     static let cargoActivityMarkers = [".global-cache", ".global-cache-wal", ".global-cache-journal"]
@@ -134,6 +147,12 @@ struct DevTarget: Sendable, Identifiable, Equatable {
 
     /// 「最近用过」的占位原因：放在 `DevCandidate.blockedBy` 里表示不能选，但不是因为某个 App 在运行（规则 13）。
     static let recentlyUsedBlock = "tidymac.recentlyUsed"
+    /// 「里面最近有改动，或文件太多没查完」的占位原因（规则 14）：当作正在用，不能选。
+    static let recentActivityBlock = "tidymac.recentActivity"
+    /// 「有编译器或构建工具在运行」的占位原因（规则 14）：不能选。
+    static let buildRunningBlock = "tidymac.buildRunning"
+    /// DerivedData 里所有项目共用的编译缓存文件夹（规则 14）。
+    static let derivedDataSharedCaches: Set<String> = ["SDKExplicitPrecompiledModules", "ModuleCache.noindex", "CompilationCache.noindex"]
 
     /// 某一项对应的、运行时不能清理的 App。
     func guardingApps(forItemNamed name: String) -> [String] {
@@ -184,6 +203,14 @@ struct DevCandidate: Identifiable, Sendable, Equatable {
 
     /// 因为最近用过而不能选（不是某个 App 在运行）。
     var isRecentlyUsed: Bool { blockedBy == DevTarget.recentlyUsedBlock }
+    /// 里面最近有改动（或文件太多没查完），当作正在用（规则 14）。
+    var isRecentlyActive: Bool { blockedBy == DevTarget.recentActivityBlock }
+    /// 有编译器或构建工具在运行（规则 14）。
+    var isBuildRunning: Bool { blockedBy == DevTarget.buildRunningBlock }
+    /// 不能选的原因是「在用」而不是某个 App 在运行：照常列在各组里，灰着并写明原因。
+    var isInUseBlock: Bool { isRecentlyUsed || isRecentlyActive || isBuildRunning }
+    /// 所有项目共用的编译缓存（规则 14）：永远不是建议项。
+    var isSharedCache = false
 
     var group: Group {
         switch owner {
@@ -237,7 +264,7 @@ struct DevCleanupReport: Sendable, Equatable {
     }
 
     var blockedApps: [BlockedApp] {
-        Dictionary(grouping: candidates.filter { $0.blockedBy != nil && !$0.isRecentlyUsed }, by: { $0.blockedBy! })
+        Dictionary(grouping: candidates.filter { $0.blockedBy != nil && !$0.isInUseBlock }, by: { $0.blockedBy! })
             .map { BlockedApp(bundleID: $0.key, count: $0.value.count, size: $0.value.reduce(0) { $0 + $1.size }) }
             .sorted { ($0.size, $0.bundleID) > ($1.size, $1.bundleID) }
     }
@@ -287,7 +314,8 @@ enum DevTargetCatalog {
         DevTarget(id: "xcode.derivedData", root: .library, path: "Developer/Xcode/DerivedData",
                   layout: .eachChild, owner: .xcode,
                   handling: .cleanable(preselect: true, minimumAge: 7 * 86_400),
-                  runningAppBundleIDs: xcodeBundleIDs),
+                  runningAppBundleIDs: xcodeBundleIDs,
+                  deepActivityScan: true, guardsBuildProcesses: true, sharedCacheChildren: DevTarget.derivedDataSharedCaches),
         // 设备支持文件：建议项看「这台设备型号有没有更新的版本」，不看修改时间（那是复制符号的时间，规则 9）。
         DevTarget(id: "xcode.deviceSupport.iOS", root: .library, path: "Developer/Xcode/iOS DeviceSupport",
                   layout: .deviceSupport, owner: .xcode,
@@ -303,7 +331,8 @@ enum DevTargetCatalog {
                   handling: .cleanable(preselect: true, minimumAge: 0), runningAppBundleIDs: xcodeBundleIDs),
         DevTarget(id: "xcode.cache", root: .library, path: "Caches/com.apple.dt.Xcode",
                   layout: .directory, owner: .xcode,
-                  handling: .cleanable(preselect: true, minimumAge: 3_600), runningAppBundleIDs: xcodeBundleIDs),
+                  handling: .cleanable(preselect: true, minimumAge: 3_600), runningAppBundleIDs: xcodeBundleIDs,
+                  deepActivityScan: true),
         // 模拟器设备：这条命令只删已经不能用的设备，往往一点空间也腾不出；整个文件夹的大小不算（规则 10），
         // 每台设备占多少、怎么删，交给「模拟器」页。测试副本也一样：「模拟器」页本来就量它，这里再量一遍
         // 是把同一个文件夹（曾有 1576 个副本、82 GB）在一次检查里读两遍。

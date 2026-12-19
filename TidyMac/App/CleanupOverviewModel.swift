@@ -282,10 +282,10 @@ enum LargestItems {
     }
 
     static func dev(_ report: DevCleanupReport, includeSimulatorNotices: Bool) -> [LargestItem] {
-        let candidates = report.candidates.filter { $0.blockedBy == nil || $0.isRecentlyUsed }.map { candidate in
+        let candidates = report.candidates.filter { $0.blockedBy == nil || $0.isInUseBlock }.map { candidate in
             LargestItem(scope: .developer, itemID: candidate.id, name: DeveloperCleanupView.title(for: candidate),
                         path: "~/" + candidate.homeRelativePath, size: candidate.size,
-                        status: candidate.isRecentlyUsed ? .inUse : candidate.isPreselected ? .suggested : .needsReview)
+                        status: candidate.isInUseBlock ? .inUse : candidate.isPreselected ? .suggested : .needsReview)
         }
         // 对应 App 正在运行的：开发者空间那一页把它们合成每个 App 一行，这里也一样，「去处理」才找得到那一行。
         let blocked = report.blockedApps.map { app in

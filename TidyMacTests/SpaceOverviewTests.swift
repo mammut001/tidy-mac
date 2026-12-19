@@ -24,7 +24,7 @@ func makeTestOverview(home: URL, homeAccess: Bool, scanDownloads: @escaping @Mai
         access: access,
         mutator: FakeTrashMutator(trash: temp),
         logStore: DevCleanupLog(url: temp.appendingPathComponent("log.json")),
-        runningApps: { [] },
+        runningApps: { [] }, buildRunning: { false },
         requestAccess: { _ in false },
         requestHome: { false }
     )
@@ -172,7 +172,7 @@ struct CleanupOverviewModelTests {
             access: access,
             mutator: FakeTrashMutator(trash: store),
             logStore: DevCleanupLog(url: store.appendingPathComponent("log.json")),
-            runningApps: { [] },
+            runningApps: { [] }, buildRunning: { false },
             requestAccess: { _ in false },
             requestHome: { false }
         )
