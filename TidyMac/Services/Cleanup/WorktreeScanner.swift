@@ -227,7 +227,7 @@ enum WorktreeCleanupScript {
                 fetching: String(localized: "正在从远程更新分支信息…"),
                 offline: String(localized: "连不上远程，用本地已有的记录核对"),
                 inUse: String(localized: "跳过：可能正在使用（有程序在里面运行，或无法确认）"),
-                recent: String(localized: "跳过：一天内有文件改过，可能正在使用")
+                recent: String(localized: "跳过：一天内有文件改过，可能正在使用"),
                 hollowDone: String(localized: "已清掉失效的登记和空文件夹"),
                 hollowKept: String(localized: "已清掉失效的登记；文件夹里还有文件，没有删"),
                 hollowSkipped: String(localized: "跳过：git 没有把这个登记列为已失效"),
