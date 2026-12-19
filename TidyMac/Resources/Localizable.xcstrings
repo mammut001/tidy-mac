@@ -6413,42 +6413,42 @@
         }
       }
     },
-    "Xcode、包管理器和 AI 工具留下的缓存。只处理目录表里写明的位置，只移到废纸篓。": {
+    "Xcode、包管理器和 AI 工具留下的缓存。只处理目录表里写明的位置。可以移到废纸篓，也可以直接删除（直接删除不能恢复）；每次动手前都会先确认。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Caches left by Xcode, package managers and AI tools. Only locations in the catalog are handled, and only moved to the Trash."
+            "value": "Caches left by Xcode, package managers and AI tools. Only the locations listed in the directory table are touched. You can move them to the Trash or delete them right away (deletion cannot be undone); you are always asked to confirm first."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Caches laissés par Xcode, les gestionnaires de paquets et les outils d'IA. Seuls les emplacements du catalogue sont traités, et uniquement mis à la Corbeille."
+            "value": "Caches laissés par Xcode, les gestionnaires de paquets et les outils d’IA. Seuls les emplacements listés dans la table des dossiers sont traités. Vous pouvez les mettre à la corbeille ou les supprimer immédiatement (la suppression est irréversible) ; une confirmation vous est toujours demandée avant."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Xcode, पैकेज मैनेजर और AI टूल के छोड़े कैश। सिर्फ़ सूची में लिखी जगहें संभाली जाती हैं, और सिर्फ़ ट्रैश में ले जाई जाती हैं।"
+            "value": "Xcode, पैकेज मैनेजर और AI टूल के छोड़े हुए कैश। केवल डायरेक्टरी तालिका में लिखी जगहों को छुआ जाता है। आप इन्हें ट्रैश में भेज सकते हैं या तुरंत हटा सकते हैं (हटाया हुआ वापस नहीं आता); कुछ भी करने से पहले हमेशा पुष्टि माँगी जाती है।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Xcode、パッケージマネージャ、AI ツールが残したキャッシュです。カタログに載っている場所だけを扱い、ゴミ箱に移すだけです。"
+            "value": "Xcode、パッケージマネージャ、AI ツールが残したキャッシュです。ディレクトリ表に記載された場所だけを対象にします。ゴミ箱に移すことも、すぐに削除することもできます（削除は元に戻せません）。実行前に必ず確認します。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Xcode, 패키지 관리자, AI 도구가 남긴 캐시입니다. 목록에 적힌 위치만 다루며 휴지통으로만 옮깁니다."
+            "value": "Xcode, 패키지 관리자, AI 도구가 남긴 캐시입니다. 디렉터리 표에 적힌 위치만 처리합니다. 휴지통으로 옮기거나 바로 삭제할 수 있으며(삭제는 되돌릴 수 없습니다), 실행 전에 항상 확인합니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Xcode、包管理器和 AI 工具留下的缓存。只处理目录表里写明的位置，只移到废纸篓。"
+            "value": "Xcode、包管理器和 AI 工具留下的缓存。只处理目录表里写明的位置。可以移到废纸篓，也可以直接删除（直接删除不能恢复）；每次动手前都会先确认。"
           }
         }
       }
@@ -7943,42 +7943,42 @@
         }
       }
     },
-    "下载目录里重复的副本、已装好的安装包，以及开发工具和 App 会自己重建的缓存。确认后才移到废纸篓。": {
+    "下载目录里重复的副本、已装好的安装包，以及开发工具和 App 会自己重建的缓存。动手前都会先确认；下载目录的文件只移到废纸篓，开发缓存也可以选择直接删除（直接删除不能恢复）。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Duplicate copies and installed installers in your Downloads, plus caches that developer tools and apps rebuild on their own. Moved to the Trash only after you confirm."
+            "value": "Duplicate copies in Downloads, installers already set up, and caches that developer tools and apps rebuild on their own. You are asked to confirm before anything happens; files in Downloads only go to the Trash, while developer caches can also be deleted right away (deletion cannot be undone)."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copies en double et installeurs déjà installés dans vos Téléchargements, ainsi que les caches que les outils de développement et les apps reconstruisent d'eux-mêmes. Placés dans la Corbeille seulement après confirmation."
+            "value": "Doublons dans Téléchargements, installeurs déjà installés et caches que les outils de développement et les apps recréent d’eux-mêmes. Une confirmation vous est demandée avant toute action ; les fichiers de Téléchargements vont seulement à la corbeille, tandis que les caches de développement peuvent aussi être supprimés immédiatement (la suppression est irréversible)."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "डाउनलोड में डुप्लिकेट कॉपियाँ और पहले से इंस्टॉल हो चुके इंस्टॉलर, और वे कैश जिन्हें डेवलपर टूल और ऐप खुद दोबारा बना लेते हैं। आपकी पुष्टि के बाद ही ट्रैश में जाते हैं।"
+            "value": "डाउनलोड में दोहराई गई कॉपियाँ, पहले से इंस्टॉल हो चुके इंस्टॉलर, और वे कैश जिन्हें डेवलपर टूल और ऐप खुद दोबारा बना लेते हैं। कुछ भी करने से पहले पुष्टि माँगी जाती है; डाउनलोड की फ़ाइलें केवल ट्रैश में जाती हैं, जबकि डेवलपर कैश तुरंत भी हटाए जा सकते हैं (हटाया हुआ वापस नहीं आता)."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ダウンロード内の重複したコピーやインストール済みのインストーラ、そして開発ツールや App が自動で作り直すキャッシュです。確認後にだけゴミ箱に移します。"
+            "value": "ダウンロードフォルダ内の重複コピー、インストール済みのインストーラ、開発ツールや App が自動で作り直すキャッシュです。実行前に必ず確認します。ダウンロードフォルダのファイルはゴミ箱に移すだけですが、開発キャッシュはすぐに削除することもできます（削除は元に戻せません）。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "다운로드 폴더의 중복 사본과 이미 설치된 설치 파일, 그리고 개발 도구와 앱이 스스로 다시 만드는 캐시입니다. 확인한 뒤에만 휴지통으로 옮깁니다."
+            "value": "다운로드 폴더의 중복 사본, 이미 설치한 설치 파일, 개발 도구와 앱이 스스로 다시 만드는 캐시입니다. 실행 전에 항상 확인합니다. 다운로드 폴더의 파일은 휴지통으로만 옮기지만, 개발 캐시는 바로 삭제할 수도 있습니다(삭제는 되돌릴 수 없습니다)."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "下载目录里重复的副本、已装好的安装包，以及开发工具和 App 会自己重建的缓存。确认后才移到废纸篓。"
+            "value": "下载目录里重复的副本、已装好的安装包，以及开发工具和 App 会自己重建的缓存。动手前都会先确认；下载目录的文件只移到废纸篓，开发缓存也可以选择直接删除（直接删除不能恢复）。"
           }
         }
       }
