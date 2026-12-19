@@ -20,12 +20,18 @@ import Foundation
 //    一天内改过的算还在用；看不完的当作还在用、不能选（新改的可能正好在没看到的那部分）；
 //    系统重启时本来就会清掉，所以从不算建议项。
 // 7. 系统临时文件夹：沙盒里系统给的是「…/T/<本 App 的 bundle ID>」，要换成它的上一级「…/T」。
+// 8. 系统缓存文件夹（…/C，`.userCache`）：里面全是各 App 和系统自己的缓存，只认「clang/ModuleCache」
+//    下的一层哈希文件夹（命令行 clang / swiftc 的模块缓存，下次编译会自动重建），每个哈希文件夹一行；
+//    其余一律不列。整个文件夹里最新的改动要超过三天才能选、超过 14 天才算建议项；
+//    正在运行编译器（或查不出来）时，这些行全部不能选。
 
 enum TempRoot: String, CaseIterable, Codable, Sendable, Identifiable {
     /// /private/tmp
     case shared
     /// 系统给你的临时文件夹（/var/folders/…/T）。
     case user
+    /// 系统给你的缓存文件夹（/var/folders/…/C），只看里面的 clang/ModuleCache（规则 8）。
+    case userCache
 
     var id: String { rawValue }
 
@@ -35,12 +41,22 @@ enum TempRoot: String, CaseIterable, Codable, Sendable, Identifiable {
         case .shared:
             return URL(fileURLWithPath: "/private/tmp", isDirectory: true)
         case .user:
-            var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
-            let length = confstr(_CS_DARWIN_USER_TEMP_DIR, &buffer, buffer.count)
-            let path = length > 0 ? String(cString: buffer) : NSTemporaryDirectory()
-            return URL(fileURLWithPath: Self.userTempPath(path, bundleID: Bundle.main.bundleIdentifier), isDirectory: true)
-                .resolvingSymlinksInPath()
+            return Self.userFolder(_CS_DARWIN_USER_TEMP_DIR, fallback: NSTemporaryDirectory())
+        case .userCache:
+            return Self.userFolder(_CS_DARWIN_USER_CACHE_DIR, fallback: nil)
         }
+    }
+
+    /// confstr 给的用户文件夹，去掉沙盒加的 bundle ID 那一层。拿不到缓存文件夹时（没有备用路径）给一个不存在的路径，
+    /// 这样扫描什么也找不到，而不是退到别的文件夹。
+    private static func userFolder(_ name: Int32, fallback: String?) -> URL {
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+        let length = confstr(name, &buffer, buffer.count)
+        guard let path = length > 0 ? String(cString: buffer) : fallback else {
+            return URL(fileURLWithPath: "/private/var/empty/TidyMac-no-user-cache", isDirectory: true)
+        }
+        return URL(fileURLWithPath: userTempPath(path, bundleID: Bundle.main.bundleIdentifier), isDirectory: true)
+            .resolvingSymlinksInPath()
     }
 
     /// 规则 7：沙盒里 confstr 给的是「…/T/<bundle ID>」（只属于本 App），真正的临时文件夹是它的上一级。
@@ -56,6 +72,7 @@ enum TempRoot: String, CaseIterable, Codable, Sendable, Identifiable {
         switch self {
         case .shared: "/tmp"
         case .user: String(localized: "系统临时文件夹")
+        case .userCache: String(localized: "系统缓存文件夹")
         }
     }
 }
@@ -65,6 +82,8 @@ struct TempItem: Identifiable, Sendable, Equatable {
         case claudeScratch
         case appUpdate
         case buildCache
+        /// 命令行 clang / swiftc 的模块缓存（系统缓存文件夹里的 clang/ModuleCache/<哈希>，规则 8）。
+        case compilerModuleCache
         case other
     }
 
@@ -86,15 +105,17 @@ struct TempItem: Identifiable, Sendable, Equatable {
     var isTooLargeToCheck: Bool = false
     /// 里面有普通 git 仓库（.git 是文件夹）：没推送的提交只在本地。不算建议项，只能移到废纸篓（规则 5）。
     var hasGitRepository: Bool = false
+    /// 系统缓存文件夹里的模块缓存，而现在有编译器在运行（或查不出来）：可能正在读写，不能选（规则 8）。
+    var isCompilerRunning: Bool = false
 
     var name: String { (relativePath as NSString).lastPathComponent }
     /// 能不能勾选。
-    var isSelectable: Bool { !isRecent && !isGitWorktree && !isTooLargeToCheck }
+    var isSelectable: Bool { !isRecent && !isGitWorktree && !isTooLargeToCheck && !isCompilerRunning }
     /// 给人看的完整路径（「/tmp/claude-501/s/123」）。
     var displayPath: String {
         switch root {
         case .shared: "/tmp/" + relativePath
-        case .user: root.url.appendingPathComponent(relativePath).path
+        case .user, .userCache: root.url.appendingPathComponent(relativePath).path
         }
     }
 }
@@ -104,6 +125,8 @@ struct TempScanner: Sendable {
     static let preselectAge: TimeInterval = 7 * 86_400
     /// Claude Code 会话目录：一天内改过算还在用（规则 6）。
     static let sessionRecentWindow: TimeInterval = 86_400
+    /// 模块缓存：整个文件夹 14 天没写过才算建议项（规则 8；三天内的不能选，沿用 `recentWindow`）。
+    static let moduleCachePreselectAge: TimeInterval = 14 * 86_400
     /// 会话目录最多看这么多项来找最新的改动时间；看不完的当作还在用（规则 6）。
     static let deepScanLimit = 50_000
     /// 找 git 工作树最多看这么多个文件夹；找不完的当作可能有（规则 5）。
@@ -123,6 +146,8 @@ struct TempScanner: Sendable {
     /// 扫描和动之前核对用的上限（测试里调小）。
     var deepLimit: Int = Self.deepScanLimit
     var worktreeBudget: Int = Self.worktreeSearchBudget
+    /// 现在有没有编译器在运行；查不出来也当作有（规则 8）。测试里替换。
+    var compilerRunning: @Sendable () -> Bool = { TempScanner.isCompilerRunning() }
 
     /// 找 git 工作树的结果。
     enum WorktreeSearch: Sendable, Equatable {
@@ -146,6 +171,15 @@ struct TempScanner: Sendable {
     }
 
     // l10n:data-begin
+    /// 系统缓存文件夹里只看这一条路径（规则 8）。
+    static let moduleCachePath = ["clang", "ModuleCache"]
+    /// 算作编译器的进程名（内核只记前 16 个字符）：clang 和 clang-17 之类按前缀，其余要完全一样。
+    /// 不用「swift」前缀：Xcode 开着时 swift-plugin-server 之类会一直在，那样这一页永远选不了。
+    static let compilerProcessPrefix = "clang"
+    static let compilerProcessNames: Set<String> = [
+        "swift", "swiftc", "swift-frontend", "swift-driver", "swift-build", "swift-test", "swift-package",
+        "swift-autolink-e", "c++", "cc", "ld", "ld-prelink",
+    ]
     /// Claude Code 把每个会话的临时目录放在「claude-<uid>/s/<id>」。
     static let sessionsFolder = "s"
     /// 找 git 工作树时不往里钻的文件夹：依赖和构建输出，里面不会有工作树，却有成千上万个子文件夹。
@@ -173,8 +207,52 @@ struct TempScanner: Sendable {
         return lstat(url.path, &info) == 0 && info.st_uid == ownerID
     }
 
+    /// 系统缓存文件夹里的项：「clang/ModuleCache/<哈希>」，只列你自己的、真实的（非符号链接）、不隐藏的文件夹（规则 8）。
+    /// 路径上的每一层也必须是你自己的真实文件夹。
+    func moduleCacheEntries(in root: URL) -> [String] {
+        var directory = root
+        for component in Self.moduleCachePath {
+            directory = directory.appendingPathComponent(component, isDirectory: true)
+            guard (try? FileInspection.fileType(at: directory)) == .directory, isOwned(directory) else { return [] }
+        }
+        let prefix = Self.moduleCachePath.joined(separator: "/")
+        return listed(directory).compactMap { name in
+            let url = directory.appendingPathComponent(name)
+            guard (try? FileInspection.fileType(at: url)) == .directory, isOwned(url) else { return nil }
+            return prefix + "/" + name
+        }
+    }
+
+    /// 内核进程表里有没有编译器在运行。读不出来时返回 true（保守：当作有）。
+    static func isCompilerRunning() -> Bool {
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL]
+        var size = 0
+        guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return true }
+        // 查询和读取之间进程数会变，多留一些余量。
+        var capacity = size + size / 4 + MemoryLayout<kinfo_proc>.stride * 16
+        var buffer = [UInt8](repeating: 0, count: capacity)
+        guard sysctl(&mib, UInt32(mib.count), &buffer, &capacity, nil, 0) == 0 else { return true }
+        let count = capacity / MemoryLayout<kinfo_proc>.stride
+        guard count > 0 else { return true }
+        return buffer.withUnsafeBytes { raw -> Bool in
+            for index in 0..<count {
+                let info = raw.loadUnaligned(fromByteOffset: index * MemoryLayout<kinfo_proc>.stride, as: kinfo_proc.self)
+                let name = withUnsafePointer(to: info.kp_proc.p_comm) {
+                    $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXCOMLEN) + 1) { String(cString: $0) }
+                }
+                if isCompilerName(name) { return true }
+            }
+            return false
+        }
+    }
+
+    static func isCompilerName(_ name: String) -> Bool {
+        name.hasPrefix(compilerProcessPrefix) || compilerProcessNames.contains(name)
+    }
+
     /// 某个根下要列的项（相对路径）。
-    func entries(in root: URL) -> [String] {
+    func entries(in root: URL, kind: TempRoot? = nil) -> [String] {
+        if kind == .userCache { return moduleCacheEntries(in: root) }
         let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
         var result: [String] = []
         for name in names.sorted() where !Self.isExcluded(name) {
@@ -289,9 +367,11 @@ struct TempScanner: Sendable {
     func scan(roots: [TempRoot: URL], now: Date, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [TempItem] {
         var work: [(TempRoot, URL, String)] = []
         for (root, url) in roots {
-            for relative in entries(in: url) { work.append((root, url, relative)) }
+            for relative in entries(in: url, kind: root) { work.append((root, url, relative)) }
         }
         let jobs = work
+        // 规则 8：有模块缓存行时才去查编译器，整次扫描只查一次。
+        let compiling = jobs.contains { $0.0 == .userCache } && compilerRunning()
         let box = TempBox(count: jobs.count)
         let sizer = sizer
         let claude = claudeFolder
@@ -301,32 +381,42 @@ struct TempScanner: Sendable {
             let (root, base, relative) = jobs[index]
             let url = base.appendingPathComponent(relative)
             let session = scanner.isClaudeSession(relative)
-            // 规则 6：会话目录看不完时当作刚改过（还在用）。
-            let deep = session ? Self.deepLastModified(url, limit: scanner.deepLimit, isCancelled: isCancelled) : nil
-            let modified = session ? deep ?? now : Self.lastModified(url, isCancelled: isCancelled)
+            let moduleCache = root == .userCache
+            // 规则 6、8：会话目录和模块缓存看整个文件夹里最新的改动；看不完时当作刚改过（还在用）。
+            let deep = session || moduleCache
+                ? Self.deepLastModified(url, limit: scanner.deepLimit, isCancelled: isCancelled) : nil
+            let modified = session || moduleCache ? deep ?? now : Self.lastModified(url, isCancelled: isCancelled)
             let age = now.timeIntervalSince(modified)
             let size = sizer(url, isCancelled)
             guard size > 0 else { return }
             let search = Self.searchGitWorktree(url, budget: scanner.worktreeBudget, isCancelled: isCancelled)
             guard !isCancelled() else { return }   // 中途被取消：大小、最近改动、工作树结果都可能是截断的，不记
             let worktree = search == .found
-            let tooLarge = (session && deep == nil) || search == .unknown
+            let tooLarge = ((session || moduleCache) && deep == nil) || search == .unknown
             let recent = age < (session ? Self.sessionRecentWindow : Self.recentWindow)
-            let kind = Self.kind(of: (relative as NSString).lastPathComponent, inClaudeFolder: relative.hasPrefix(claude + "/"))
+            let kind = moduleCache
+                ? TempItem.Kind.compilerModuleCache
+                : Self.kind(of: (relative as NSString).lastPathComponent, inClaudeFolder: relative.hasPrefix(claude + "/"))
             // 规则 5、6：工作树、没查完的、会话目录从不算建议项。
             let repository = search == .repository
             // 普通 git 仓库里可能有只在本地的提交，同样不算建议项。
-            let preselect = !recent && !worktree && !tooLarge && !repository && !session && age >= Self.preselectAge
+            // 模块缓存要 14 天没写过；编译器在运行时一律不算。
+            let preselect = !recent && !worktree && !tooLarge && !repository && !session && !(moduleCache && compiling)
+                && age >= (moduleCache ? Self.moduleCachePreselectAge : Self.preselectAge)
             box.set(index, TempItem(root: root, relativePath: relative, kind: kind, size: size, lastModified: modified,
                                     isRecent: recent, isPreselected: preselect,
                                     isGitWorktree: worktree, isClaudeSession: session, isTooLargeToCheck: tooLarge,
-                                    hasGitRepository: repository))
+                                    hasGitRepository: repository, isCompilerRunning: moduleCache && compiling))
         }
         return box.values.compactMap { $0 }.sorted { $0.size > $1.size }
     }
 
     /// 动之前再核对用的「够旧」：会话目录看整个目录、一天（看不完算不够旧）；其他看两层、三天。
-    func isStillOld(_ url: URL, relativePath: String, now: Date) -> Bool {
+    func isStillOld(_ url: URL, relativePath: String, now: Date, root: TempRoot? = nil) -> Bool {
+        if root == .userCache {
+            guard let modified = Self.deepLastModified(url, limit: deepLimit) else { return false }
+            return now.timeIntervalSince(modified) >= Self.recentWindow
+        }
         guard isClaudeSession(relativePath) else {
             return now.timeIntervalSince(Self.lastModified(url)) >= Self.recentWindow
         }
@@ -339,12 +429,15 @@ struct TempScanner: Sendable {
                permanently: Bool = false) -> (moved: [TempRemoval], skipped: Int) {
         var moved: [TempRemoval] = []
         var skipped = 0
+        // 规则 8：动模块缓存之前再查一次编译器（扫描之后可能又开始编译了）；只在有这类项时才查。
+        let compiling = items.contains { $0.root == .userCache } && compilerRunning()
         for item in items {
             guard item.isSelectable, let base = roots[item.root],
-                  entries(in: base).contains(item.relativePath) else { skipped += 1; continue }
+                  !(item.root == .userCache && compiling),
+                  entries(in: base, kind: item.root).contains(item.relativePath) else { skipped += 1; continue }
             let url = base.appendingPathComponent(item.relativePath)
             guard DevCacheScanner.isRealDirectoryPath(url.deletingLastPathComponent(), under: base),
-                  isStillOld(url, relativePath: item.relativePath, now: now)
+                  isStillOld(url, relativePath: item.relativePath, now: now, root: item.root)
             else { skipped += 1; continue }
             // 再查一遍：工作树和没查完的不动；普通仓库只能移到废纸篓，不能直接删除（规则 5）。
             switch Self.searchGitWorktree(url, budget: worktreeBudget) {

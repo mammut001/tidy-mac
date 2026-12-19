@@ -675,6 +675,220 @@ struct TempCleanupTests {
     }
 }
 
+/// 系统缓存文件夹（…/C）里只认 clang/ModuleCache/<哈希>（规则 8）。
+@Suite("临时文件：系统缓存里的编译器模块缓存")
+struct ModuleCacheCleanupTests {
+    private static let cache = "clang/ModuleCache"
+
+    private func make(_ root: URL, _ path: String, daysAgo: Double, bytes: Int = 2_000) throws {
+        let url = root.appendingPathComponent(path)
+        let file = url.appendingPathComponent("data.pcm")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        try Data(count: bytes).write(to: file)
+        let date = Date().addingTimeInterval(-daysAgo * 86_400)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+    }
+
+    private func scanner(compiling: Bool = false) -> TempScanner {
+        var scanner = TempScanner()
+        scanner.compilerRunning = { compiling }
+        return scanner
+    }
+
+    @Test("沙盒里系统缓存文件夹是「…/C/<bundle ID>」时用上一级；根的名字和显示名都是缓存文件夹")
+    func rootResolution() {
+        let base = "/var/folders/hv/abc123/C"
+        #expect(TempRoot.userTempPath(base + "/com.mammut.TidyMac/", bundleID: "com.mammut.TidyMac") == base)
+        #expect(TempRoot.userTempPath(base + "/com.other.app", bundleID: "com.mammut.TidyMac") == base + "/com.other.app")
+        #expect(TempRoot.userCache.url.lastPathComponent == "C")
+        #expect(TempRoot.userCache.url != TempRoot.user.url)
+        #expect(TempRoot.userCache.displayPath == "系统缓存文件夹")
+        #expect(TempRoot.allCases.contains(.userCache))
+    }
+
+    @Test("只列 clang/ModuleCache 下的哈希文件夹；系统的、别的 App 的、隐藏的、文件、别的路径都不列")
+    func onlyModuleCacheHashFolders() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        try make(tmp.root, "\(Self.cache)/AAAAAAAAAAAAA", daysAgo: 20)
+        try make(tmp.root, "\(Self.cache)/BBBBBBBBBBBBB", daysAgo: 1)
+        try make(tmp.root, "\(Self.cache)/.hidden", daysAgo: 20)
+        try Data(count: 500).write(to: tmp.root.appendingPathComponent("\(Self.cache)/AVFAudio-X.swiftmodule"))
+        try Data(count: 500).write(to: tmp.root.appendingPathComponent("\(Self.cache)/modules.timestamp"))
+        try make(tmp.root, "clang/Other/ZZZZZZZZZZZZZ", daysAgo: 20)
+        try make(tmp.root, "com.apple.CoreSimulator.SimRenderingServices.SimMetalHost/x", daysAgo: 60)
+        try make(tmp.root, "com.apple.something", daysAgo: 60)
+        try make(tmp.root, "com.google.Chrome.helper", daysAgo: 60)
+        try make(tmp.root, "other-app", daysAgo: 60)
+
+        let scanner = scanner()
+        #expect(Set(scanner.entries(in: tmp.root, kind: .userCache))
+                == ["\(Self.cache)/AAAAAAAAAAAAA", "\(Self.cache)/BBBBBBBBBBBBB"])
+        let items = scanner.scan(roots: [.userCache: tmp.root], now: Date())
+        #expect(Set(items.map(\.relativePath)) == ["\(Self.cache)/AAAAAAAAAAAAA", "\(Self.cache)/BBBBBBBBBBBBB"])
+        #expect(items.allSatisfy { $0.kind == .compilerModuleCache && $0.root == .userCache })
+        // 别的根仍然按原来的规则：不会因为路径长得像就套用模块缓存的规则。
+        #expect(!scanner.entries(in: tmp.root).contains("\(Self.cache)/AAAAAAAAAAAAA"))
+    }
+
+    @Test("14 天没写过才是建议项；三天内不能选也不建议；中间的能选但不建议；看整个文件夹里最新的改动")
+    func ageRules() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        try make(tmp.root, "\(Self.cache)/OLD", daysAgo: 20)
+        try make(tmp.root, "\(Self.cache)/MID", daysAgo: 8)
+        try make(tmp.root, "\(Self.cache)/NEW", daysAgo: 1)
+        // 文件夹本身和一级文件都很旧，但深处有个新文件：算还在用。
+        try make(tmp.root, "\(Self.cache)/DEEP", daysAgo: 30)
+        let nested = tmp.root.appendingPathComponent("\(Self.cache)/DEEP/sub/deeper")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        try Data(count: 10).write(to: nested.appendingPathComponent("fresh.pcm"))
+
+        let items = scanner().scan(roots: [.userCache: tmp.root], now: Date())
+        let byName = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0) })
+        #expect(byName["OLD"]?.isSelectable == true && byName["OLD"]?.isPreselected == true)
+        #expect(byName["MID"]?.isSelectable == true && byName["MID"]?.isPreselected == false)
+        #expect(byName["NEW"]?.isSelectable == false && byName["NEW"]?.isRecent == true && byName["NEW"]?.isPreselected == false)
+        #expect(byName["DEEP"]?.isSelectable == false && byName["DEEP"]?.isPreselected == false)
+    }
+
+    @Test("符号链接、别人的文件、看不完的都不能选或不列")
+    func unsafeRows() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let outside = try TestDirectory(); defer { outside.cleanup() }
+        try make(tmp.root, "\(Self.cache)/REAL", daysAgo: 20)
+        try make(outside.root, "target", daysAgo: 20)
+        try FileManager.default.createSymbolicLink(
+            at: tmp.root.appendingPathComponent("\(Self.cache)/LINK"), withDestinationURL: outside.root.appendingPathComponent("target"))
+        #expect(scanner().entries(in: tmp.root, kind: .userCache) == ["\(Self.cache)/REAL"])
+
+        var others = scanner()
+        others.ownerID = getuid() &+ 1
+        #expect(others.scan(roots: [.userCache: tmp.root], now: Date()).isEmpty)
+
+        var tiny = scanner()
+        tiny.deepLimit = 0
+        let limited = try #require(tiny.scan(roots: [.userCache: tmp.root], now: Date()).first)
+        #expect(limited.isTooLargeToCheck && !limited.isSelectable && !limited.isPreselected)
+
+        // 整条路径被换成符号链接：什么也不列。
+        let swapped = try TestDirectory(); defer { swapped.cleanup() }
+        try FileManager.default.createSymbolicLink(
+            at: swapped.root.appendingPathComponent("clang"), withDestinationURL: tmp.root.appendingPathComponent("clang"))
+        #expect(scanner().entries(in: swapped.root, kind: .userCache).isEmpty)
+    }
+
+    @Test("有编译器在运行：整行不能选、不算建议项，也不会被移动")
+    func compilerRunningBlocksEverything() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try make(tmp.root, "\(Self.cache)/OLD", daysAgo: 20)
+
+        let busy = scanner(compiling: true)
+        let blocked = try #require(busy.scan(roots: [.userCache: tmp.root], now: Date()).first)
+        #expect(blocked.isCompilerRunning && !blocked.isSelectable && !blocked.isPreselected)
+
+        // 扫描时没在编译、移动前又开始了：不动。
+        let idle = scanner(compiling: false)
+        let offered = try #require(idle.scan(roots: [.userCache: tmp.root], now: Date()).first)
+        #expect(offered.isSelectable && offered.isPreselected)
+        var started = idle
+        started.compilerRunning = { true }
+        let refused = started.trash([offered], roots: [.userCache: tmp.root], now: Date(), mutator: FakeTrashMutator(trash: trash.root))
+        #expect(refused.moved.isEmpty && refused.skipped == 1)
+        #expect(tmp.exists("\(Self.cache)/OLD"))
+
+        // 没在编译：移到废纸篓。
+        let result = idle.trash([offered], roots: [.userCache: tmp.root], now: Date(), mutator: FakeTrashMutator(trash: trash.root))
+        #expect(result.moved.map(\.item.relativePath) == ["\(Self.cache)/OLD"])
+        #expect(!tmp.exists("\(Self.cache)/OLD"))
+        #expect(result.moved.allSatisfy { !$0.trashPath.isEmpty })
+    }
+
+    @Test("移动前再核对：扫描之后里面又写了东西的不动；只动选中的，别的行不受影响")
+    func trashRechecks() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try make(tmp.root, "\(Self.cache)/OLD1", daysAgo: 20)
+        try make(tmp.root, "\(Self.cache)/OLD2", daysAgo: 20)
+        try make(tmp.root, "\(Self.cache)/NEW", daysAgo: 1)
+        try make(tmp.root, "com.apple.something", daysAgo: 60)
+        let scanner = scanner()
+        let items = scanner.scan(roots: [.userCache: tmp.root], now: Date())
+        try Data(count: 10).write(to: tmp.root.appendingPathComponent("\(Self.cache)/OLD2/new.pcm"))
+        let result = scanner.trash(items, roots: [.userCache: tmp.root], now: Date(), mutator: FakeTrashMutator(trash: trash.root))
+        #expect(result.moved.map(\.item.name) == ["OLD1"])
+        #expect(result.skipped == 2, "新写过的和三天内的不动")
+        #expect(tmp.exists("\(Self.cache)/OLD2/new.pcm"))
+        #expect(tmp.exists("\(Self.cache)/NEW"))
+        #expect(tmp.exists("com.apple.something"), "系统缓存文件夹里别的东西不碰")
+    }
+
+    @Test("算作编译器的进程名")
+    func compilerNames() {
+        for name in ["clang", "clang-21", "swiftc", "swift-frontend", "swift-build", "c++", "ld"] {
+            #expect(TempScanner.isCompilerName(name), "\(name)")
+        }
+        for name in ["swift-plugin-server", "swiftlint", "Xcode", "cat", "bash"] {
+            #expect(!TempScanner.isCompilerName(name), "\(name)")
+        }
+    }
+
+    // MARK: 授权流程和别的根一样
+
+    final class FakeAccess: TempRootAccessing, @unchecked Sendable {
+        private let lock = NSLock()
+        private var granted: Set<TempRoot> = []
+        let folder: URL
+        init(folder: URL) { self.folder = folder }
+        func allow(_ root: TempRoot) { lock.withLock { _ = granted.insert(root) } }
+        func grantedRoots() -> Set<TempRoot> { lock.withLock { granted } }
+        func begin(_ root: TempRoot) -> (url: URL, end: @Sendable () -> Void)? {
+            lock.withLock { granted.contains(root) } && root == .userCache ? (folder, {}) : nil
+        }
+    }
+
+    @Test("授权系统缓存文件夹后才列；清理只动选中的模块缓存")
+    @MainActor
+    func grantFlow() async throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try make(tmp.root, "\(Self.cache)/OLD", daysAgo: 20)
+        try make(tmp.root, "\(Self.cache)/NEW", daysAgo: 1)
+        let access = FakeAccess(folder: tmp.root)
+        let model = TempFilesModel(
+            access: access, requestAccess: { root in access.allow(root); return true },
+            mutator: FakeTrashMutator(trash: trash.root), scanner: scanner(),
+            logStore: DevCleanupLog(url: trash.url("log.json")))
+        await model.scan()
+        #expect(model.items.isEmpty && model.grantedRoots.isEmpty, "没授权时什么也不扫")
+
+        await model.grant(.userCache)
+        #expect(model.grantedRoots == [.userCache])
+        #expect(Set(model.items.map(\.name)) == ["OLD", "NEW"])
+        #expect(model.preselectedIDs == ["userCache:\(Self.cache)/OLD"], "只有 14 天没写过的算建议项")
+        #expect(model.selectableIDs == ["userCache:\(Self.cache)/OLD"])
+
+        await model.trash(ids: model.selectableIDs.union(["userCache:\(Self.cache)/NEW"]))
+        #expect(!tmp.exists("\(Self.cache)/OLD"))
+        #expect(tmp.exists("\(Self.cache)/NEW"), "三天内的即使被硬塞进选择也不动")
+        #expect(model.log.count == 1)
+    }
+
+    @Test("详情和确认说明：写明在编译、不能选；删了会自动重建")
+    func detailText() {
+        let base = TempItem(root: .userCache, relativePath: "clang/ModuleCache/OLD", kind: .compilerModuleCache,
+                            size: 10, lastModified: Date(), isRecent: false, isPreselected: false)
+        #expect(TempFilesView.detail(base).contains("编译器模块缓存"))
+        var busy = base
+        busy.isCompilerRunning = true
+        #expect(TempFilesView.detail(busy).contains("编译器正在运行"))
+        var recent = base
+        recent = TempItem(root: .userCache, relativePath: base.relativePath, kind: .compilerModuleCache,
+                          size: 10, lastModified: Date(), isRecent: true, isPreselected: false)
+        #expect(TempFilesView.detail(recent).contains("三天内还在用"))
+    }
+}
+
 @Suite("AI 会话：更多助手")
 struct MoreAgentsTests {
     private func write(_ home: URL, _ path: String, _ text: String, daysAgo: Double = 30) throws {

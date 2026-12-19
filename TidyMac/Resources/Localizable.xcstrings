@@ -45834,6 +45834,246 @@
           }
         }
       }
+    },
+    "%@ · 编译器正在运行，不能选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · a compiler is running, can't be selected"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · un compilateur est en cours d'exécution, impossible à sélectionner"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · कंपाइलर चल रहा है, चुना नहीं जा सकता"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · コンパイラが実行中のため選択できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 컴파일러가 실행 중이라 선택할 수 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 编译器正在运行，不能选"
+          }
+        }
+      }
+    },
+    "授权系统缓存文件夹…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authorize the system cache folder…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriser le dossier de cache du système…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिस्टम कैश फ़ोल्डर को अनुमति दें…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システムのキャッシュフォルダを許可…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 캐시 폴더 허용…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权系统缓存文件夹…"
+          }
+        }
+      }
+    },
+    "系统缓存文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System cache folder"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dossier de cache du système"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिस्टम का कैश फ़ोल्डर"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システムのキャッシュフォルダ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 캐시 폴더"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统缓存文件夹"
+          }
+        }
+      }
+    },
+    "编译器模块缓存 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compiler module cache %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache de modules du compilateur %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कंपाइलर मॉड्यूल कैश %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンパイラのモジュールキャッシュ %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴파일러 모듈 캐시 %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编译器模块缓存 %@"
+          }
+        }
+      }
+    },
+    "编译器模块缓存（clang／swiftc）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compiler module cache (clang/swiftc)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache de modules du compilateur (clang/swiftc)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कंपाइलर मॉड्यूल कैश (clang/swiftc)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンパイラのモジュールキャッシュ（clang／swiftc）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴파일러 모듈 캐시(clang/swiftc)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编译器模块缓存（clang／swiftc）"
+          }
+        }
+      }
+    },
+    "选中的里面有编译器模块缓存：删掉不影响任何文件，下次编译会自动重建，只是第一次编译会慢一些。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selection includes compiler module caches. Removing them does not affect any of your files; the next compile rebuilds them automatically, only the first compile is slower."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La sélection contient des caches de modules du compilateur. Les supprimer n'affecte aucun de vos fichiers : la prochaine compilation les reconstruit automatiquement, seule la première compilation est plus lente."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "चुने गए में कंपाइलर मॉड्यूल कैश शामिल हैं। इन्हें हटाने से आपकी किसी फ़ाइल पर असर नहीं पड़ता; अगली बार कंपाइल करने पर ये अपने-आप दोबारा बन जाते हैं, बस पहली बार कंपाइल थोड़ा धीमा होगा।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択項目にコンパイラのモジュールキャッシュが含まれています。削除してもファイルには影響せず、次回のコンパイルで自動的に再生成されます（初回のコンパイルだけ少し遅くなります）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 항목에 컴파일러 모듈 캐시가 포함되어 있습니다. 삭제해도 파일에는 영향이 없으며 다음 컴파일 때 자동으로 다시 만들어집니다. 첫 컴파일만 조금 느려집니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选中的里面有编译器模块缓存：删掉不影响任何文件，下次编译会自动重建，只是第一次编译会慢一些。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
