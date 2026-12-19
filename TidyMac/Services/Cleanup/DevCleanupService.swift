@@ -187,12 +187,22 @@ struct DevCleanupLog: Sendable {
         return entries
     }
 
+    /// 清理在后台线程里逐项写记录，界面线程也会读写同一批文件：读改写要互斥。
+    private static let fileLock = NSLock()
+
+    /// 已经在记录里的 id 不会再写一遍：清理时每项先写一次，批量结束后整批再写一次，不会重复。
     func append(_ new: [DevCleanupLogEntry]) {
         guard !new.isEmpty else { return }
-        let entries = Array((new + load()).prefix(Self.limit))
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(entries) {
-            try? data.write(to: url, options: .atomic)
+        Self.fileLock.withLock {
+            let previous = load()
+            let known = Set(previous.map(\.id))
+            let fresh = new.filter { !known.contains($0.id) }
+            guard !fresh.isEmpty else { return }
+            let entries = Array((fresh + previous).prefix(Self.limit))
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if let data = try? JSONEncoder().encode(entries) {
+                try? data.write(to: url, options: .atomic)
+            }
         }
     }
 }
@@ -226,7 +236,8 @@ enum DevCleanupService {
         mutator: any FileSystemMutating,
         now: Date = Date(),
         scanner: DevCacheScanner = DevCacheScanner(),
-        catalog: [DevTarget] = DevTargetCatalog.all
+        catalog: [DevTarget] = DevTargetCatalog.all,
+        onItem: (@Sendable (DevCleanupLogEntry) -> Void)? = nil
     ) -> Result {
         var result = Result()
         for candidate in candidates {
@@ -265,8 +276,10 @@ enum DevCleanupService {
                 } else {
                     trashPath = try mutator.moveToTrash(url).path
                 }
-                result.moved.append(DevCleanupLogEntry(id: UUID(), at: now, homeRelativePath: candidate.homeRelativePath,
-                                                       size: candidate.size, trashPath: trashPath))
+                let entry = DevCleanupLogEntry(id: UUID(), at: now, homeRelativePath: candidate.homeRelativePath,
+                                               size: candidate.size, trashPath: trashPath)
+                result.moved.append(entry)
+                onItem?(entry)
             } catch {
                 result.skipped.append((candidate, .trashFailed))
             }

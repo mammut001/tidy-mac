@@ -425,9 +425,15 @@ struct TempScanner: Sendable {
     }
 
     /// 移动前再核对（规则 4），然后移到废纸篓（`permanently` 时直接删除）。返回动过的项。
+    /// `onItem` 在每一项移走（或删除）之后立刻调用，用来马上写进清理记录（中途退出或崩溃时不丢）。
     func trash(_ items: [TempItem], roots: [TempRoot: URL], now: Date, mutator: any FileSystemMutating,
-               permanently: Bool = false) -> (moved: [TempRemoval], skipped: Int) {
+               permanently: Bool = false, onItem: (@Sendable (TempRemoval) -> Void)? = nil)
+        -> (moved: [TempRemoval], skipped: Int) {
         var moved: [TempRemoval] = []
+        func record(_ removal: TempRemoval) {
+            moved.append(removal)
+            onItem?(removal)
+        }
         var skipped = 0
         // 规则 8：动模块缓存之前再查一次编译器（扫描之后可能又开始编译了）；只在有这类项时才查。
         let compiling = items.contains { $0.root == .userCache } && compilerRunning()
@@ -447,10 +453,10 @@ struct TempScanner: Sendable {
             }
             if permanently {
                 guard (try? mutator.removePermanently(url)) != nil else { skipped += 1; continue }
-                moved.append(TempRemoval(item: item, path: url.path, trashPath: ""))
+                record(TempRemoval(item: item, path: url.path, trashPath: ""))
             } else {
                 guard let destination = try? mutator.moveToTrash(url) else { skipped += 1; continue }
-                moved.append(TempRemoval(item: item, path: url.path, trashPath: destination.path))
+                record(TempRemoval(item: item, path: url.path, trashPath: destination.path))
             }
         }
         return (moved, skipped)
@@ -459,6 +465,8 @@ struct TempScanner: Sendable {
 
 /// 一项被动过的临时文件：原本在哪、去了哪里（直接删除时没有废纸篓位置）。
 struct TempRemoval: Sendable, Equatable {
+    /// 对应的清理记录条目的 id：逐项写入和批量结束时再写一次用同一个 id，不会重复。
+    let id = UUID()
     let item: TempItem
     /// 原来的绝对路径。
     let path: String

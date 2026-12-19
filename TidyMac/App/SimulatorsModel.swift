@@ -40,6 +40,7 @@ final class SimulatorsModel {
         self.isSimulatorAppRunning = isSimulatorAppRunning
         kept = keepList.load()
         log = logStore.load()
+        CleanupActivity.register(self) { $0.isCleaning }
     }
 
     var hasAccess: Bool { access.hasHomeAccess }

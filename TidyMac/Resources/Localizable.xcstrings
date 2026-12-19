@@ -46234,6 +46234,86 @@
           }
         }
       }
+    },
+    "清理还没结束": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleanup isn’t finished"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le nettoyage n’est pas terminé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सफ़ाई अभी पूरी नहीं हुई है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリーンアップはまだ終わっていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리가 아직 끝나지 않았습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理还没结束"
+          }
+        }
+      }
+    },
+    "请等清理结束后再退出 Tidy Mac。现在退出，正在处理的那一项可能只做了一半。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wait for the cleanup to finish before quitting Tidy Mac. Quitting now could leave the item being processed half done."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attendez la fin du nettoyage avant de quitter Tidy Mac. Quitter maintenant pourrait laisser l’élément en cours à moitié traité."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac बंद करने से पहले सफ़ाई पूरी होने का इंतज़ार करें। अभी बंद करने पर जिस आइटम पर काम चल रहा है, वह अधूरा रह सकता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリーンアップが終わってから Tidy Mac を終了してください。今終了すると、処理中の項目が途中までになるおそれがあります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리가 끝난 뒤에 Tidy Mac을 종료하세요. 지금 종료하면 처리 중인 항목이 절반만 처리될 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请等清理结束后再退出 Tidy Mac。现在退出，正在处理的那一项可能只做了一半。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -679,8 +679,11 @@ enum AgentSessionCleanupService {
     }
 
     /// 移动前逐项核对，然后移到废纸篓。调用方负责保持个人文件夹的访问权。
+    ///
+    /// `onEntry` 在每个文件移到废纸篓之后立刻调用，带着这个会话到目前为止的记录（同一个会话的 id 不变，后来的覆盖先前的）：
+    /// 批量清理要几分钟，中途退出或崩溃时，已经移走的东西也有「放回原处」的记录。
     static func trash(_ sessions: [AgentSession], home: URL, running: Set<String>, mutator: any FileSystemMutating,
-                      now: Date = Date()) -> Result {
+                      now: Date = Date(), onEntry: (@Sendable (AgentSessionLogEntry) -> Void)? = nil) -> Result {
         var result = Result()
         for session in sessions {
             guard session.allPaths.allSatisfy({ isAllowedPath($0, for: session) }),
@@ -694,6 +697,18 @@ enum AgentSessionCleanupService {
             var trashed: [String] = []
             var trashedItems: [AgentSessionTrashedItem] = []
             var movedSize: Int64 = 0
+            let entryID = UUID()
+            func makeEntry() -> AgentSessionLogEntry {
+                let unmovedPaths = Array(session.allPaths.dropFirst(trashed.count))
+                return AgentSessionLogEntry(
+                    id: entryID, at: now, agent: session.agent, sessionID: session.sessionID,
+                    title: session.displayTitle, project: session.projectName,
+                    prompts: session.stats.prompts, replies: session.stats.replies, tokens: session.stats.tokens,
+                    size: movedSize, trashPaths: trashed, countsKnown: session.stats.countsKnown,
+                    wasPartial: !unmovedPaths.isEmpty,
+                    unmovedPaths: unmovedPaths.isEmpty ? nil : unmovedPaths,
+                    trashedItems: trashedItems)
+            }
             for path in session.allPaths {
                 let url = home.appendingPathComponent(path)
                 guard let version = session.scannedVersions[path],
@@ -714,6 +729,7 @@ enum AgentSessionCleanupService {
                         version: version, isDirectory: isDirectory, bookmark: bookmark
                     ))
                     movedSize += size
+                    onEntry?(makeEntry())
                 } catch {
                     break
                 }
@@ -722,15 +738,7 @@ enum AgentSessionCleanupService {
                 result.skipped.append((session, .trashFailed))
                 continue
             }
-            let unmovedPaths = Array(session.allPaths.dropFirst(trashed.count))
-            result.moved.append(AgentSessionLogEntry(
-                id: UUID(), at: now, agent: session.agent, sessionID: session.sessionID,
-                title: session.displayTitle, project: session.projectName,
-                prompts: session.stats.prompts, replies: session.stats.replies, tokens: session.stats.tokens,
-                size: movedSize, trashPaths: trashed, countsKnown: session.stats.countsKnown,
-                wasPartial: !unmovedPaths.isEmpty,
-                unmovedPaths: unmovedPaths.isEmpty ? nil : unmovedPaths,
-                trashedItems: trashedItems))
+            result.moved.append(makeEntry())
         }
         return result
     }
@@ -807,13 +815,19 @@ struct AgentSessionLog: Sendable {
         }
     }
 
+    /// 清理在后台线程里逐项写记录，界面线程也会读写同一个文件：读改写要互斥。
+    private static let fileLock = NSLock()
+
+    /// 按条目 id 合并（同一个 id 以新的为准），所以同一条记录可以反复写入而不会重复。
     func append(_ new: [AgentSessionLogEntry]) throws -> [AgentSessionLogEntry] {
-        let previous = try load()
-        guard !new.isEmpty else { return previous }
-        let entries = Self.merging(new, into: previous)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(entries).write(to: url, options: .atomic)
-        return entries
+        try Self.fileLock.withLock {
+            let previous = try load()
+            guard !new.isEmpty else { return previous }
+            let entries = Self.merging(new, into: previous)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(entries).write(to: url, options: .atomic)
+            return entries
+        }
     }
 
     static func merging(_ updates: [AgentSessionLogEntry], into previous: [AgentSessionLogEntry]) -> [AgentSessionLogEntry] {
