@@ -31,6 +31,7 @@ final class AppModel {
                 || oldValue?.rootIdentity != grant?.rootIdentity {
                 cleanupScopeRevision += 1
                 cleanupReport = .empty
+                cleanupScanFailed = false
             }
         }
     }
@@ -2305,7 +2306,30 @@ final class AppModel {
     /// 最近一次清理扫描的结果。只是候选，任何文件都要用户勾选并确认后才会移到废纸篓。
     private(set) var cleanupReport: CleanupReport = .empty
     private(set) var isScanningCleanup = false
+    /// 最近一次检查没能读取目录（打不开授权）。此时空报告不代表「没有可清理的文件」。
+    private(set) var cleanupScanFailed = false
     @ObservationIgnored private var cleanupScopeRevision = 0
+
+    /// 清理范围的标识：授权目录、状态或根目录身份变了就变。清理页用它在换目录、重新授权后自动重新检查。
+    var cleanupScopeKey: String {
+        guard let grant else { return "none" }
+        return "\(grant.id.uuidString)|\(grant.status)|\(grant.rootIdentity.map { "\($0)" } ?? "-")"
+    }
+
+    /// 下载目录清理页该显示哪种状态。授权失效或检查失败时绝不能显示成「已经很干净」。
+    enum CleanupPageState: Equatable {
+        case noGrant, grantUnavailable, scanning, scanFailed, notScanned, clean, hasCandidates
+    }
+
+    var cleanupPageState: CleanupPageState {
+        guard let grant, grant.status != .removed else { return .noGrant }
+        guard grant.status == .active else { return .grantUnavailable }
+        if isScanningCleanup && cleanupReport.candidates.isEmpty { return .scanning }
+        if cleanupScanFailed { return .scanFailed }
+        // 授权刚换过、还没检查过：空报告不代表目录干净。
+        if cleanupReport.scannedAt == .distantPast { return .notScanned }
+        return cleanupReport.candidates.isEmpty ? .clean : .hasCandidates
+    }
 
     /// 菜单栏面板打开时调用：上次清理检查超过 `maxAge` 才重新检查（只读），
     /// 面板据此显示「可清理 N 个文件」。忙着扫描、整理或已暂停时不检查。
@@ -2330,6 +2354,7 @@ final class AppModel {
         defer { isScanningCleanup = false }
         guard let grantAccess = try? access.beginAccess(grant: grant) else {
             cleanupReport = .empty
+            cleanupScanFailed = true
             return
         }
         defer { grantAccess.end() }
@@ -2347,6 +2372,7 @@ final class AppModel {
         }.value
         // 扫描期间换了目录：结果作废。
         guard cleanupScopeRevision == scopeRevision, !grantTransitionInProgress else { return }
+        cleanupScanFailed = false
         cleanupReport = report
     }
 

@@ -32798,6 +32798,46 @@
         }
       }
     },
+    "没能检查目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't check the folder"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de vérifier le dossier"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ोल्डर की जाँच नहीं हो सकी"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダを確認できませんでした"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "폴더를 확인하지 못했습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能检查目录"
+          }
+        }
+      }
+    },
     "没能移除": {
       "localizations": {
         "en": {
@@ -33528,6 +33568,46 @@
         }
       }
     },
+    "清理列表已经变化，请重新检查后再选择。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The cleanup list has changed. Check again, then reselect."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La liste de nettoyage a changé. Relancez la vérification, puis sélectionnez à nouveau."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सफ़ाई की सूची बदल गई है। दोबारा जाँचें, फिर फिर से चुनें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理リストが変わりました。もう一度確認してから選択し直してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리 목록이 변경되었습니다. 다시 검사한 뒤 선택해 주세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理列表已经变化，请重新检查后再选择。"
+          }
+        }
+      }
+    },
     "清理范围": {
       "localizations": {
         "en": {
@@ -34044,6 +34124,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "源文件已不在原位"
+          }
+        }
+      }
+    },
+    "点「重新检查」，看看有哪些文件可以清理。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click “Check again” to see which files can be cleaned up."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cliquez sur « Revérifier » pour voir quels fichiers peuvent être nettoyés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कौन-सी फ़ाइलें साफ़ की जा सकती हैं, यह देखने के लिए “फिर से जाँचें” दबाएँ।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「再確認」をクリックすると、整理できるファイルが表示されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“다시 확인”을 눌러 정리할 수 있는 파일을 확인하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点「重新检查」，看看有哪些文件可以清理。"
           }
         }
       }
@@ -34927,6 +35047,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "目录授权不可用，需要重新授权"
+          }
+        }
+      }
+    },
+    "目录授权已失效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder access has expired"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'accès au dossier a expiré"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ोल्डर की अनुमति समाप्त हो गई है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダへのアクセス許可が無効になりました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "폴더 접근 권한이 만료되었습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目录授权已失效"
           }
         }
       }
@@ -39156,6 +39316,46 @@
         }
       }
     },
+    "读取不到这个目录，所以不知道有没有可以清理的文件。请确认目录仍然可以访问，再重新检查。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This folder can't be read, so it's unknown whether there are files to clean up. Make sure the folder is still accessible, then check again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce dossier est illisible : impossible de savoir s'il contient des fichiers à nettoyer. Vérifiez qu'il est toujours accessible, puis relancez la vérification."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह फ़ोल्डर पढ़ा नहीं जा सका, इसलिए पता नहीं कि साफ़ करने लायक़ फ़ाइलें हैं या नहीं। जाँचें कि फ़ोल्डर अभी भी उपलब्ध है, फिर दोबारा जाँचें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダを読み取れないため、整理できるファイルがあるかどうか分かりません。フォルダにアクセスできることを確認してから、もう一度確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 폴더를 읽을 수 없어 정리할 파일이 있는지 알 수 없습니다. 폴더에 계속 접근할 수 있는지 확인한 뒤 다시 검사해 주세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取不到这个目录，所以不知道有没有可以清理的文件。请确认目录仍然可以访问，再重新检查。"
+          }
+        }
+      }
+    },
     "调整列表排序方式": {
       "localizations": {
         "en": {
@@ -40240,6 +40440,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "还没有检查过"
+          }
+        }
+      }
+    },
+    "还没有检查这个目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This folder hasn't been checked yet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce dossier n'a pas encore été vérifié"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस फ़ोल्डर की अभी जाँच नहीं हुई है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダはまだ確認されていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 폴더는 아직 확인하지 않았습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有检查这个目录"
           }
         }
       }

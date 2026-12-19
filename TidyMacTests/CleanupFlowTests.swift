@@ -23,6 +23,20 @@ final class FakeTrashMutator: FileSystemMutating, @unchecked Sendable {
     }
 }
 
+/// 可以中途让「打开目录」失败的访问：模拟授权失效、外接盘拔掉。
+final class SwitchableDirectoryAccess: DirectoryAccessing, @unchecked Sendable {
+    private let lock = NSLock()
+    private var failing = false
+    var isFailing: Bool {
+        get { lock.withLock { failing } }
+        set { lock.withLock { failing = newValue } }
+    }
+    func beginAccess(grant: DirectoryGrant) throws -> GrantAccess {
+        if isFailing { throw DirectoryAccessError.denied }
+        return try TemporaryDirectoryAccess().beginAccess(grant: grant)
+    }
+}
+
 /// 清理的完整链路：扫描 → 勾选 → 再核对 → 执行器移到废纸篓 → 记录可恢复。
 @MainActor
 @Suite("清理：完整链路")
@@ -34,14 +48,16 @@ struct CleanupFlowTests {
                                               ofItemAtPath: url.path)
     }
 
-    private func makeModel(_ dir: TestDirectory, trash: TestDirectory) async -> (AppModel, FakeTrashMutator) {
+    private func makeModel(
+        _ dir: TestDirectory, trash: TestDirectory, access: any DirectoryAccessing = TemporaryDirectoryAccess()
+    ) async -> (AppModel, FakeTrashMutator) {
         var settings = AppSettings.default
         settings.autoSortEnabled = false
         let mutator = FakeTrashMutator(trash: trash.root)
         var thresholds = AppThresholds.default
         thresholds.stabilityObservationInterval = .milliseconds(1)
         let model = AppModel(
-            repository: InMemoryRepository(), access: TemporaryDirectoryAccess(), thresholds: thresholds,
+            repository: InMemoryRepository(), access: access, thresholds: thresholds,
             classifier: FakeClassifier(), extractor: FakeExtractor(),
             settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
             loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
@@ -228,5 +244,128 @@ struct CleanupFlowTests {
         #expect(help.contains("不能恢复"))
         // 下载目录页确实只移到废纸篓，文案保持原样。
         #expect(CleanupWindow.subtitle(for: .downloads).contains("只移到废纸篓"))
+    }
+
+    // MARK: 下载目录清理页：失败时不能显示「已经干净」
+
+    @Test("检查没能打开目录：页面状态是「没能检查」，不是「没有需要清理的文件」")
+    func scanFailureIsNotShownAsClean() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(dir, "a.txt", "", daysAgo: 3)
+        let access = SwitchableDirectoryAccess()
+        let (model, _) = await makeModel(dir, trash: trash, access: access)
+        await model.scanForCleanup()
+        #expect(model.cleanupPageState == .hasCandidates)
+
+        access.isFailing = true
+        await model.scanForCleanup()
+        #expect(model.grant?.status == .active)
+        #expect(model.cleanupReport.candidates.isEmpty)
+        #expect(model.cleanupScanFailed)
+        #expect(model.cleanupPageState == .scanFailed)
+
+        // 目录恢复后重新检查：回到正常状态。
+        access.isFailing = false
+        await model.scanForCleanup()
+        #expect(!model.cleanupScanFailed)
+        #expect(model.cleanupPageState == .hasCandidates)
+    }
+
+    @Test("目录真的没有可清理的文件时，才是「已经干净」")
+    func cleanDirectoryIsClean() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(dir, "笔记.txt", "内容", daysAgo: 3)
+        let (model, _) = await makeModel(dir, trash: trash)
+        await model.scanForCleanup()
+        #expect(model.cleanupPageState == .clean)
+    }
+
+    @Test("授权失效：页面状态是「授权已失效」，prepareCleanup 抛 unavailable")
+    func inactiveGrantIsNotShownAsClean() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(dir, "a.txt", "", daysAgo: 3)
+        let access = SwitchableDirectoryAccess()
+        let (model, _) = await makeModel(dir, trash: trash, access: access)
+        await model.scanForCleanup()
+        #expect(model.cleanupReport.candidates.count == 1)
+
+        // 扫描时打不开目录 → 授权被标记为失效，旧候选随之清空。
+        access.isFailing = true
+        model.startScan()
+        await model.waitUntilIdle()
+        #expect(model.grant?.status != .active)
+        #expect(model.cleanupPageState == .grantUnavailable)
+        #expect(model.cleanupReport.candidates.isEmpty)
+        #expect(throws: AppModel.CleanupPlanError.unavailable) {
+            try model.prepareCleanup(ids: ["a.txt"])
+        }
+        #expect(dir.exists("a.txt"))
+    }
+
+    @Test("授权失效后重新授权：还没检查过，不能显示「没有需要清理的文件」")
+    func reauthorizedGrantIsNotShownAsCleanBeforeScan() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(dir, "a.txt", "", daysAgo: 3)
+        let access = SwitchableDirectoryAccess()
+        let (model, _) = await makeModel(dir, trash: trash, access: access)
+        // 刚授权、还没检查过。
+        #expect(model.cleanupReport.scannedAt == .distantPast)
+        #expect(model.cleanupPageState == .notScanned)
+        let firstKey = model.cleanupScopeKey
+
+        await model.scanForCleanup()
+        #expect(model.cleanupPageState == .hasCandidates)
+
+        access.isFailing = true
+        model.startScan()
+        await model.waitUntilIdle()
+        #expect(model.cleanupPageState == .grantUnavailable)
+        let staleKey = model.cleanupScopeKey
+        #expect(staleKey != firstKey)
+
+        // 用户重新授权：授权恢复可用，但这个目录还没检查过。
+        access.isFailing = false
+        await model.authorize(url: dir.root)
+        #expect(model.grant?.status == .active)
+        #expect(model.cleanupScopeKey != staleKey)
+        #expect(model.cleanupPageState == .notScanned)
+
+        // 检查之后才有结论。
+        await model.scanForCleanup()
+        #expect(model.cleanupPageState == .hasCandidates)
+    }
+
+    @Test("检查过、确实没有可清理的文件：授权改动后重新检查才回到「已经干净」")
+    func emptyDirectoryBecomesCleanOnlyAfterScan() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let (model, _) = await makeModel(dir, trash: trash)
+        #expect(model.cleanupPageState == .notScanned)
+        await model.scanForCleanup()
+        #expect(model.cleanupPageState == .clean)
+    }
+
+    @Test("存储不可用：prepareCleanup 抛 unavailable，页面可以据此提示")
+    func storageIssueBlocksPrepare() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        var settings = AppSettings.default
+        settings.autoSortEnabled = false
+        let model = AppModel(
+            repository: InMemoryRepository(), access: TemporaryDirectoryAccess(),
+            classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            storageIssue: "状态文件无法读取", automaticallyBootstrap: false
+        )
+        await model.bootstrap()
+        await model.authorize(url: dir.root)
+        #expect(model.storageIssue != nil)
+        #expect(throws: AppModel.CleanupPlanError.unavailable) {
+            try model.prepareCleanup(ids: ["a.txt"])
+        }
     }
 }
