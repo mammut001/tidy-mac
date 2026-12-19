@@ -145,6 +145,11 @@ final class DevCleanupModel {
         await measureTask?.value
     }
 
+    /// 删除任务的优先级：直接删除是重 I/O，走 .utility；移到废纸篓只是改名。
+    nonisolated static func deletionPriority(permanently: Bool) -> TaskPriority {
+        permanently ? .utility : .userInitiated
+    }
+
     /// 把勾选的项移到废纸篓，或直接删除（移动前逐项再核对）。
     func trash(ids: Set<String>, permanently: Bool = false) async {
         guard !ids.isEmpty, !isCleaning, !isScanning else { return }
@@ -155,10 +160,12 @@ final class DevCleanupModel {
         let running = runningApps()
         let mutator = mutator
         let scanner = scanner
-        let result = await Task.detached(priority: .userInitiated) {
+        // 直接删除要逐个 unlink 几十万个文件，按 .utility 跑（同时压低磁盘 I/O 档位，别拖慢正在编译的机器）；
+        // 移到废纸篓只是改名，很快，保持 .userInitiated。
+        let result = await runDetached(priority: Self.deletionPriority(permanently: permanently)) {
             DevCleanupService.trash(selected, permanently: permanently, roots: roots, runningBundleIDs: running,
                                     mutator: mutator, scanner: scanner)
-        }.value
+        }
         session.end()
         logStore.append(result.moved)
         log = logStore.load()
