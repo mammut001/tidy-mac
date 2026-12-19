@@ -4653,46 +4653,6 @@
         }
       }
     },
-    "Codex 内置浏览器": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Codex built-in browser"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Navigateur intégré de Codex"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Codex का बिल्ट-इन ब्राउज़र"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Codex 内蔵ブラウザ"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Codex 내장 브라우저"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Codex 内置浏览器"
-          }
-        }
-      }
-    },
     "Codex 把这个会话压缩存档了（.jsonl.zst），Tidy Mac 读不出里面聊了什么。": {
       "localizations": {
         "en": {
@@ -4769,46 +4729,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Codex 日志"
-          }
-        }
-      }
-    },
-    "Codex 桌面版要运行的浏览器，放在缓存目录里但不是缓存。不会清理。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A browser the Codex desktop app runs. It lives in the cache folder but isn't a cache. Never cleaned."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Navigateur exécuté par l'app Codex. Il se trouve dans le dossier des caches mais n'en est pas un. Jamais nettoyé."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Codex डेस्कटॉप ऐप इसे चलाता है। यह कैश फ़ोल्डर में है पर कैश नहीं है। कभी साफ़ नहीं किया जाता।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Codex デスクトップ版が実行するブラウザです。キャッシュフォルダにありますがキャッシュではありません。整理しません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Codex 데스크톱 앱이 실행하는 브라우저로, 캐시 폴더에 있지만 캐시가 아닙니다. 정리하지 않습니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Codex 桌面版要运行的浏览器，放在缓存目录里但不是缓存。不会清理。"
           }
         }
       }
