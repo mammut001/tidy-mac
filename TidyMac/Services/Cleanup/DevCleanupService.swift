@@ -205,6 +205,8 @@ enum DevCleanupService {
         /// 已经不在目录表的范围里（被移走、换成了符号链接、或者成了最新的设备支持文件）。
         case noLongerEligible
         case appRunning(String)
+        /// 最近用过（Claude iOS 模拟器的构建缓存，规则 13）。
+        case recentlyUsed
         case trashFailed
     }
 
@@ -248,6 +250,11 @@ enum DevCleanupService {
             guard !inside.isEmpty, current.contains(url.standardizedFileURL.path),
                   DevCacheScanner.isRealDirectoryPath(url, under: root) else {
                 result.skipped.append((candidate, .noLongerEligible)); continue
+            }
+            // 规则 13：扫描之后可能又开始用了，移动前再看一遍。
+            if case let .cleanable(_, minimumAge) = target.handling,
+               DevCacheScanner.isRecentlyUsed(target: target, url: url, minimumAge: minimumAge, now: now) {
+                result.skipped.append((candidate, .recentlyUsed)); continue
             }
             do {
                 // 直接删除时不留废纸篓位置（记录里为空）。
