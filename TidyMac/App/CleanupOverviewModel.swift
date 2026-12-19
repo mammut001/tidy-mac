@@ -47,6 +47,7 @@ final class CleanupOverviewModel {
     @ObservationIgnored private let isSystemBusy: @Sendable () -> Bool
     @ObservationIgnored private let probeTrash: @Sendable (String) -> Bool?
     @ObservationIgnored private var measureTask: Task<Void, Never>?
+    @ObservationIgnored private let checkGate = ScanGate()
     @ObservationIgnored private var generation = 0
     /// 这次启动以来检查过没有：各页的检查结果不存盘。
     @ObservationIgnored private var hasCheckedThisLaunch = false
@@ -115,9 +116,14 @@ final class CleanupOverviewModel {
     /// 完整检查：容量、开发者空间、下载目录，必要时重新量空间分布。
     /// 扫描默认在 .utility 优先级跑（规则 7），不跟前台抢磁盘。
     func check(remeasure: Bool = false, priority: TaskPriority = .utility) async {
-        guard !isChecking else { return }
+        // 正在检查就等它：它是被取消（比如切走又切回概览页）而作废的，就由这次接着检查。
+        guard await checkGate.acquire() else { return }
+        var discarded = true
         isChecking = true
-        defer { isChecking = false }
+        defer {
+            isChecking = false
+            checkGate.finish(discarded: discarded)
+        }
         // 任何一次检查都算数：之前因为忙而推迟的定时检查不用再提示。
         scheduledCheckDeferred = false
         capacity = readCapacity()
@@ -128,6 +134,9 @@ final class CleanupOverviewModel {
         await tempFiles?.scan(priority: priority)
         await simulators?.scan()
         await artifacts?.scan()
+        // 检查中途被取消：各页保留上一次的结果，这次不算「检查过」。
+        guard !Task.isCancelled else { return }
+        discarded = false
         lastCheckedAt = now()
         hasCheckedThisLaunch = true
         defaults.set(lastCheckedAt, forKey: Self.lastCheckKey)
@@ -195,9 +204,9 @@ final class CleanupOverviewModel {
             Task { @MainActor in self?.receive(item, generation: current) }
         }
         measureTask = Task { [weak self] in
-            let result = await Task.detached(priority: priority) {
-                analyzer.measure(home: home.url, now: stamp, isCancelled: { Task.isCancelled }, progress: sink)
-            }.value
+            let result = await runCancellable(priority: priority) { isCancelled in
+                analyzer.measure(home: home.url, now: stamp, isCancelled: isCancelled, progress: sink)
+            }
             home.end()
             guard let self, self.generation == current else { return }
             if Task.isCancelled {
@@ -208,6 +217,11 @@ final class CleanupOverviewModel {
             }
             self.isMeasuring = false
         }
+    }
+
+    /// 取消正在进行的空间分布测量：磁盘遍历真的会停，界面恢复成上一次的结果。
+    func cancelBreakdown() {
+        measureTask?.cancel()
     }
 
     private func receive(_ item: SpaceItem, generation current: Int) {

@@ -39,7 +39,7 @@ struct Worktree: Identifiable, Sendable, Equatable {
 struct WorktreeScanner: Sendable {
     /// 找仓库时最多往下几层（~/Documents/GitHub/<仓库> 是第 3 层）。
     var maxDepth = 4
-    var sizer: @Sendable (URL) -> Int64 = DevCacheScanner.allocatedSize
+    var sizer: FolderSizer = { url, isCancelled in DevCacheScanner.allocatedSize(url, isCancelled: isCancelled) }
 
     // l10n:data-begin
     /// 找仓库时跳过的文件夹：依赖、构建产物、系统和应用数据。
@@ -127,9 +127,11 @@ struct WorktreeScanner: Sendable {
             let item = items[index]
             let url = URL(fileURLWithPath: item.path, isDirectory: true)
             let exists = (try? FileInspection.fileType(at: url)) == .directory
+            let size = exists ? sizer(url, isCancelled) : 0
+            guard !isCancelled() else { return }   // 量到一半被取消：大小是截断的，不记
             box.set(index, Worktree(
                 repository: item.repo, path: item.path, branch: item.branch, isLocked: item.locked,
-                isMissing: !exists, size: exists ? sizer(url) : 0,
+                isMissing: !exists, size: size,
                 lastModified: exists ? DevCacheScanner.latestModification(of: url) : .distantPast,
                 isPushed: Self.isPushed(branch: item.branch, repository: URL(fileURLWithPath: item.repo, isDirectory: true))))
         }

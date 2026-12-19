@@ -12,7 +12,7 @@ struct SpaceAnalyzer: Sendable {
     static let expandedPaths: Set<String> = ["Library", "Library/Developer", "Library/Application Support", "Library/Caches"]
     // l10n:data-end
 
-    var sizer: @Sendable (URL) -> Int64 = DevCacheScanner.allocatedSize
+    var sizer: FolderSizer = { url, isCancelled in DevCacheScanner.allocatedSize(url, isCancelled: isCancelled) }
     /// 最多同时量几个文件夹（规则 7）：电脑卡往往就是磁盘读写太多，不能再一下子全开。
     var maxParallel = 3
 
@@ -53,7 +53,9 @@ struct SpaceAnalyzer: Sendable {
         BoundedParallel.forEach(count: paths.count, maxConcurrent: maxParallel) { index in
             guard !isCancelled() else { return }
             let path = paths[index]
-            let size = sizer(home.appendingPathComponent(path, isDirectory: true))
+            let size = sizer(home.appendingPathComponent(path, isDirectory: true), isCancelled)
+            // 量到一半被取消：这个大小是截断的，不当成结果，也不回调。
+            guard !isCancelled() else { return }
             let item = SpaceItem(homeRelativePath: path, size: size)
             box.append(item)
             progress(item)

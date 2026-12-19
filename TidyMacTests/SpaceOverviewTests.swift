@@ -92,7 +92,7 @@ struct SpaceOverviewTests {
         let sizes: [String: Int64] = ["Documents": 81, "Library/Developer/CoreSimulator": 161, ".npm": 15]
         var analyzer = SpaceAnalyzer()
         let root = home.root.standardizedFileURL.path
-        analyzer.sizer = { url in
+        analyzer.sizer = { url, _ in
             let relative = String(url.standardizedFileURL.path.dropFirst(root.count + 1))
             return sizes[relative] ?? 1
         }
@@ -485,7 +485,7 @@ struct OverviewHonestyTests {
         }
         let probe = ConcurrencyProbe()
         var analyzer = SpaceAnalyzer()
-        analyzer.sizer = { _ in
+        analyzer.sizer = { _, _ in
             probe.enter()
             usleep(3_000)
             probe.leave(0)

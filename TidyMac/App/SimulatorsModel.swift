@@ -22,6 +22,7 @@ final class SimulatorsModel {
     @ObservationIgnored private let scanner: SimulatorScanner
     @ObservationIgnored private let keepList: SimulatorKeepList
     @ObservationIgnored private let logStore: DevCleanupLog
+    @ObservationIgnored private let scanGate = ScanGate()
     @ObservationIgnored private let mutator: any FileSystemMutating
     @ObservationIgnored private let isSimulatorAppRunning: @Sendable () -> Bool
 
@@ -73,14 +74,20 @@ final class SimulatorsModel {
     }
 
     func scan() async {
-        guard !isScanning, !isCleaning, let home = access.beginHome() else { return }
+        guard !isCleaning, await scanGate.acquire() else { return }
+        var discarded = true
+        defer { scanGate.finish(discarded: discarded) }
+        guard let home = access.beginHome() else { return }
         isScanning = true
         defer { isScanning = false }
         let scanner = scanner
-        let result = await Task.detached(priority: .utility) {
-            (scanner.scan(home: home.url), scanner.testClones(home: home.url))
-        }.value
+        let result = await runCancellable(priority: .utility) { isCancelled in
+            (scanner.scan(home: home.url, isCancelled: isCancelled), scanner.testClones(home: home.url, isCancelled: isCancelled))
+        }
         home.end()
+        // 被取消：结果不完整，保留上一次的。
+        guard !Task.isCancelled else { return }
+        discarded = false
         devices = result.0
         testClones = result.1
         scannedAt = Date()

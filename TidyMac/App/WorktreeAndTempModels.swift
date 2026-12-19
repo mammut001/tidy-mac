@@ -11,6 +11,7 @@ final class WorktreesModel {
 
     @ObservationIgnored private let access: any DevRootAccessing
     @ObservationIgnored private let scanner: WorktreeScanner
+    @ObservationIgnored private let scanGate = ScanGate()
 
     init(access: any DevRootAccessing, scanner: WorktreeScanner = WorktreeScanner()) {
         self.access = access
@@ -24,12 +25,21 @@ final class WorktreesModel {
 
     /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
     func scan(priority: TaskPriority = .utility) async {
-        guard !isScanning, let home = access.beginHome() else { return }
+        guard await scanGate.acquire() else { return }
+        var discarded = true
+        defer { scanGate.finish(discarded: discarded) }
+        guard let home = access.beginHome() else { return }
         isScanning = true
         defer { isScanning = false }
         let scanner = scanner
-        worktrees = await Task.detached(priority: priority) { scanner.scan(home: home.url) }.value
+        let found = await runCancellable(priority: priority) { isCancelled in
+            scanner.scan(home: home.url, isCancelled: isCancelled)
+        }
         home.end()
+        // 被取消：结果不完整，保留上一次的。
+        guard !Task.isCancelled else { return }
+        discarded = false
+        worktrees = found
         scannedAt = Date()
     }
 }
