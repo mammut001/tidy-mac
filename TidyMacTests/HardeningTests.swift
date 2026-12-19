@@ -453,8 +453,8 @@ struct ScannerHardeningTests {
         let elapsed = Date().timeIntervalSince(started)
 
         #expect(output.records.count == 40)
-        // 旧行为约 14 秒（40 × 350ms）。
-        #expect(elapsed < 2, "扫描 40 个旧文件用了 \(elapsed) 秒")
+        // 旧行为约 14 秒（40 × 350ms）。预算放宽到旧行为的一半以内：慢机器不会误报，退化到逐个等待仍会失败。
+        #expect(elapsed < 7, "扫描 40 个旧文件用了 \(elapsed) 秒")
     }
 
     @Test("刚刚修改过的文件仍然会做两次观察")
@@ -858,7 +858,7 @@ struct ScaleHardeningTests {
                            modifiedAt: date, statusChangedAt: date)
     }
 
-    @Test("整理窗口的列表合成不是 O(n²)：两万个文件也在 1 秒内")
+    @Test("整理窗口的列表合成不是 O(n²)：两万个文件在宽松预算内完成")
     func composeScalesWithFileCount() {
         let grant = UUID()
         let count = 20_000
@@ -888,8 +888,9 @@ struct ScaleHardeningTests {
 
         #expect(items.count == count)
         #expect(items.filter { $0.suppression == .ignore }.count == count / 40)
-        // 旧实现对每个文件线性扫描全部建议与决策：两万个文件要几十亿次比较。
-        #expect(elapsed < 1.0, "合成 \(count) 个文件用了 \(elapsed) 秒")
+        // 旧实现对每个文件线性扫描全部建议与决策：两万个文件要几十亿次比较（数十秒以上）。
+        // 预算给到线性实现（毫秒级）的几百倍：忙碌的机器不会误报，只拦住二次方退化。
+        #expect(elapsed < 8.0, "合成 \(count) 个文件用了 \(elapsed) 秒")
     }
 
     private final class CountingAccess: DirectoryAccessing, @unchecked Sendable {

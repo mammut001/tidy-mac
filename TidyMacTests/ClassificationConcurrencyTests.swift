@@ -14,7 +14,11 @@ struct ClassificationConcurrencyTests {
         private var inFlight = 0
         private(set) var peak = 0
         private(set) var callCount = 0
+        /// classify 已经返回（含被放行后退出）的次数：「worker 已退出」的确定性信号。
+        private(set) var exitCount = 0
 
+        /// 设置后每次调用停在闸门前，由测试放行（优先于 `delayPerCall`）。
+        var gate: ClassifierGate?
         var delayPerCall: TimeInterval = 0.2
         var ignoresCancellation = true
         var availabilityValue: SystemModelAvailability = .available
@@ -28,15 +32,18 @@ struct ClassificationConcurrencyTests {
             snippet: String,
             isCancelled: @Sendable () -> Bool
         ) async throws -> ModelClassification {
-            lock.withLock {
+            let callIndex = lock.withLock { () -> Int in
                 inFlight += 1
                 callCount += 1
                 peak = max(peak, inFlight)
+                return callCount
             }
-            defer { lock.withLock { inFlight -= 1 } }
+            defer { lock.withLock { inFlight -= 1; exitCount += 1 } }
 
             // 故意不理会 isCancelled：模拟不配合的模型。
-            if delayPerCall > 0 {
+            if let gate {
+                await gate.wait(forCall: callIndex)
+            } else if delayPerCall > 0 {
                 if ignoresCancellation {
                     // 连任务取消也不理会：被作废或超时后仍要跑满。
                     await uncancellableSleep(delayPerCall)
@@ -167,8 +174,10 @@ struct ClassificationConcurrencyTests {
     @Test("FM08 忙时新的一批排队等旧 worker 退出：不误报模型未就绪、不丢批次、不叠加推理")
     func fm08_newRunWaitsForBusyWorker() async throws {
         let classifier = ConcurrencyTrackingClassifier()
-        // 不理会取消：旧推理被作废后仍要跑满 0.3 秒。
-        classifier.delayPerCall = 0.3
+        // 不理会取消：旧推理被作废后仍占着 worker，直到测试放行。
+        let gate = ClassifierGate()
+        classifier.gate = gate
+        defer { gate.releaseAll() }
 
         let (directory, repository, grant, items, coordinator, _) = try await makeScenario(
             fileCount: 2,
@@ -188,12 +197,30 @@ struct ClassificationConcurrencyTests {
             )
         }
 
-        try await Task.sleep(for: .milliseconds(80))
+        // 等旧推理确实在途（停在闸门前），而不是睡一会儿去赌。
+        try await awaitCondition("第一次推理进入") { classifier.callCount >= 1 }
+        let generationBefore = await coordinator.currentGeneration
 
         // 第二次调用（例如扫描结束、偏好变更后重新排队）取代第一次：
         // 它等旧推理真正退出再跑，而不是被报成"模型尚未就绪"后丢掉。
         let recorder = OutcomeRecorder()
-        let second = await run(coordinator, items, grant, recorder: recorder)
+        let secondRun = Task {
+            await coordinator.analyze(
+                candidates: items,
+                grant: grant,
+                settingsRevision: 0,
+                preferenceRevision: 0,
+                onResult: { recorder.record($0) },
+                isCancelled: { false }
+            )
+        }
+        // 第二次调用一进来就作废代次（同步发生在排队之前）。看到代次前进，才放行旧推理，
+        // 保证旧批次一定是被"取代"而不是自然跑完。
+        try await awaitCondition("第二次调用已取代第一次") {
+            await coordinator.currentGeneration > generationBefore
+        }
+        gate.releaseAll()
+        let second = await secondRun.value
         let first = await firstRun.value
 
         #expect(second == .idle, "新的一批应在旧 worker 退出后照常跑完，实际为 \(second)")
@@ -217,7 +244,12 @@ struct ClassificationConcurrencyTests {
     @Test("超时：模型不理会取消时到点即回退并报超时，迟到结果不落库，worker 退出前不叠加推理")
     func timeoutFallsBackAtDeadlineWithoutWaitingForModel() async throws {
         let classifier = ConcurrencyTrackingClassifier()
-        classifier.delayPerCall = 1.0
+        // 模型停在闸门前不返回：只有"到点即回退"才能让这一批结束。
+        // 兜底放行只为让逻辑退化时测试失败（结果会是成功而非超时），而不是永远挂住。
+        let gate = ClassifierGate()
+        classifier.gate = gate
+        gate.releaseAll(after: 20)
+        defer { gate.releaseAll() }
         var thresholds = AppThresholds.default
         thresholds.inferenceTimeoutSeconds = 0.15
 
@@ -229,23 +261,37 @@ struct ClassificationConcurrencyTests {
         defer { directory.cleanup() }
 
         let recorder = OutcomeRecorder()
-        let start = Date()
         let state = await run(coordinator, items, grant, recorder: recorder)
-        let elapsed = Date().timeIntervalSince(start)
 
+        // 模型一直没返回（闸门未放行），这一批却结束了且报超时：说明到点就不再等模型。
         #expect(state == .idle)
         #expect(recorder.failures == [.timedOut], "实际为 \(recorder.failures)")
-        // 到截止时间就不再等，不是等模型 1 秒后返回。
-        #expect(elapsed < 0.7, "超时后仍在等模型：\(elapsed) 秒")
+        #expect(classifier.exitCount == 0, "模型此时应仍在途")
 
         // 模型还在跑：同一文件版本的下一次扫描排队等它退出，然后直接给出记住的超时，不再重跑推理。
-        let again = await run(coordinator, items, grant, recorder: recorder)
+        let generationBefore = await coordinator.currentGeneration
+        let againRun = Task {
+            await coordinator.analyze(
+                candidates: items,
+                grant: grant,
+                settingsRevision: 0,
+                preferenceRevision: 0,
+                onResult: { recorder.record($0) },
+                isCancelled: { false }
+            )
+        }
+        try await awaitCondition("第二次调用已排队") {
+            await coordinator.currentGeneration > generationBefore
+        }
+        gate.releaseAll()
+        let again = await againRun.value
         #expect(again == .idle)
         #expect(classifier.callCount == 1)
         #expect(classifier.peak == 1)
         #expect(recorder.failures == [.timedOut, .timedOut])
 
-        // 迟到结果不落库。
+        // 迟到结果不落库：等模型真正退出后再看。
+        try await awaitCondition("模型退出") { classifier.exitCount == 1 }
         let snapshot = await repository.snapshot()
         #expect(snapshot.suggestions.filter { $0.source == .model }.isEmpty)
     }
@@ -284,15 +330,14 @@ struct ClassificationConcurrencyTests {
             thresholds: thresholds
         )
         defer { directory.cleanup() }
-        extractor.busyDuration = 2
+        // 远长于超时：不是靠"跑得快"通过，而是提取必须被截止时间中断。
+        extractor.busyDuration = 30
 
         let recorder = OutcomeRecorder()
-        let start = Date()
         _ = await run(coordinator, items, grant, recorder: recorder)
-        let elapsed = Date().timeIntervalSince(start)
 
         #expect(recorder.failures == [.timedOut], "实际为 \(recorder.failures)")
-        #expect(elapsed < 1.0, "提取没有在截止时间停下：\(elapsed) 秒")
+        #expect(extractor.wasInterrupted, "提取没有被截止时间中断")
         #expect(classifier.callCount == 0)
     }
 
@@ -429,7 +474,9 @@ struct ClassificationConcurrencyTests {
     @Test("代次失效后结果不落库")
     func invalidateDiscardsResults() async throws {
         let classifier = ConcurrencyTrackingClassifier()
-        classifier.delayPerCall = 0.25
+        let gate = ClassifierGate()
+        classifier.gate = gate
+        defer { gate.releaseAll() }
 
         let (directory, repository, grant, items, coordinator, _) = try await makeScenario(
             fileCount: 2,
@@ -448,12 +495,15 @@ struct ClassificationConcurrencyTests {
             )
         }
 
-        try await Task.sleep(for: .milliseconds(70))
+        // 推理确实在途（停在闸门前）之后才作废，不再赌 70 毫秒偏移。
+        try await awaitCondition("第一次推理进入") { classifier.callCount >= 1 }
         // 模拟"新扫描/关开关"：作废代次。
         await coordinator.invalidate()
 
         _ = await run.value
-        try await Task.sleep(for: .milliseconds(400))
+        // 放行旧推理，让它"迟到"地返回；等它真正退出，再看库里有没有它的结果。
+        gate.releaseAll()
+        try await awaitCondition("旧推理退出") { classifier.exitCount >= 1 }
 
         // 没有任何模型建议落成活动建议。
         let snapshot = await repository.snapshot()

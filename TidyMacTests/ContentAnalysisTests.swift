@@ -3,6 +3,69 @@ import FoundationModels
 import Testing
 @testable import TidyMac
 
+// MARK: - 确定性同步原语
+
+/// 测试闸门：让第 N 次 `classify` 停在入口，直到测试明确放行。
+///
+/// 取代「睡一小会儿、指望推理正好在途」的时间窗口：测试先等调用进入，再做事，再放行。
+/// 进入信号就是分类器的 `callCount`（在 classify 入口处自增）。
+final class ClassifierGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var releasedThrough = 0
+    private var waiters: [(call: Int, continuation: CheckedContinuation<Void, Never>)] = []
+
+    /// 第 `call` 次调用（从 1 起）在这里等放行。
+    func wait(forCall call: Int) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let passNow = lock.withLock { () -> Bool in
+                if call <= releasedThrough { return true }
+                waiters.append((call, continuation))
+                return false
+            }
+            if passNow { continuation.resume() }
+        }
+    }
+
+    /// 放行第 1 ... `call` 次调用（含之后才进入的）。
+    func release(throughCall call: Int) {
+        let ready = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            releasedThrough = max(releasedThrough, call)
+            let ready = waiters.filter { $0.call <= releasedThrough }.map(\.continuation)
+            waiters.removeAll { $0.call <= releasedThrough }
+            return ready
+        }
+        for continuation in ready { continuation.resume() }
+    }
+
+    func releaseAll() { release(throughCall: Int.max) }
+
+    /// 兜底：就算被测逻辑退化成「一直等模型」，测试也只会失败而不会挂住。
+    func releaseAll(after seconds: TimeInterval) {
+        Task.detached { [self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            releaseAll()
+        }
+    }
+}
+
+struct ConditionTimeout: Error, CustomStringConvertible {
+    let what: String
+    var description: String { "等待超时：\(what)" }
+}
+
+/// 轮询到条件成立，超过期限则抛错。只用于等「事件」，不用于断言耗时。
+func awaitCondition(
+    _ what: String,
+    timeout: TimeInterval = 15,
+    _ condition: @Sendable () async -> Bool
+) async throws {
+    let deadline = Date().addingTimeInterval(timeout)
+    while !(await condition()) {
+        if Date() >= deadline { throw ConditionTimeout(what: what) }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+}
+
 // MARK: - 可控 fake
 
 /// 可配置的分类器。
@@ -27,6 +90,8 @@ final class FakeClassifier: DocumentClassifying, @unchecked Sendable {
     var delayPerCall: TimeInterval = 0
     /// 是否忽略取消（模拟不配合的模型）。
     var ignoresCancellation = false
+    /// 设置后每次调用都停在闸门前，由测试按序号放行（优先于 `delayPerCall`）。
+    var gate: ClassifierGate?
 
     func availability() async -> SystemModelAvailability {
         lock.withLock { availabilityValue }
@@ -51,13 +116,17 @@ final class FakeClassifier: DocumentClassifying, @unchecked Sendable {
                 errorToThrow,
                 categoryByFileName[fileName] ?? defaultCategory,
                 delayPerCall,
-                ignoresCancellation
+                ignoresCancellation,
+                gate,
+                classifyCallCount
             )
         }
 
-        let (error, category, delay, ignoreCancel) = snapshot
+        let (error, category, delay, ignoreCancel, gate, callIndex) = snapshot
 
-        if delay > 0 {
+        if let gate {
+            await gate.wait(forCall: callIndex)
+        } else if delay > 0 {
             try? await Task.sleep(for: .milliseconds(Int(delay * 1000)))
         }
         if !ignoreCancel, isCancelled() {
@@ -82,6 +151,9 @@ final class FakeExtractor: ContentExtracting, @unchecked Sendable {
     /// 模拟慢提取（如大 PDF 逐页解析）：期间每 10 ms 检查一次取消，与真实 PDF 循环一致。
     var busyDuration: TimeInterval = 0
     var supportedExtensions: Set<String> = ["txt", "md", "pdf"]
+    private var interrupted = false
+    /// 慢提取是否被取消检查中断过（截止时间 / 作废 / 取消）。
+    var wasInterrupted: Bool { lock.withLock { interrupted } }
 
     var callCount: Int { lock.withLock { extractCallCount } }
     var extractedNames: [String] { lock.withLock { extractedFileNames } }
@@ -106,7 +178,10 @@ final class FakeExtractor: ContentExtracting, @unchecked Sendable {
         if busyDuration > 0 {
             let end = Date().addingTimeInterval(busyDuration)
             while Date() < end {
-                if isCancelled() { throw ClassificationFailure.cancelled }
+                if isCancelled() {
+                    lock.withLock { interrupted = true }
+                    throw ClassificationFailure.cancelled
+                }
                 Thread.sleep(forTimeInterval: 0.01)
             }
         }
@@ -373,29 +448,39 @@ struct ContentAnalysisTests {
 
         let classifier = FakeClassifier()
         classifier.defaultCategory = .research
-        classifier.delayPerCall = 0.6
+        // 不配合取消：旧推理被作废后仍会"迟到"地返回一个结果，正是要验证它被丢弃。
+        classifier.ignoresCancellation = true
+        // 每次推理都停在闸门前，由测试放行：不靠睡眠去赌推理正好在途。
+        let gate = ClassifierGate()
+        classifier.gate = gate
+        defer { gate.releaseAll() }
         let extractor = FakeExtractor()
-        let model = makeModel(in: directory, classifier: classifier, extractor: extractor)
+        let repository = InMemoryRepository()
+        let model = makeModel(in: directory, classifier: classifier, extractor: extractor, repository: repository)
 
         await model.authorize(url: directory.root)
         try await seedScan(model)
 
-        // 开启分析，让它在推理中。
+        // 开启分析，等第一次推理确实进入（停在闸门前）。
         await model.setContentAnalysisEnabled(true)
-        try await Task.sleep(for: .milliseconds(120))
+        try await awaitCondition("第一次推理进入") { classifier.callCount >= 1 }
+        #expect(classifier.callCount == 1)
 
-        // 之后的新一轮分析要很慢：否则扫描现在很快，新一轮分析会在断言之前合法完成，
-        // 断言就分不清「旧结果被丢弃」与「新结果已生效」。第一次调用已经在途，不受影响。
-        classifier.delayPerCall = 5
-
-        // 立刻重新扫描，作废在途结果。
+        // 立刻重新扫描，作废在途结果（同步置位取消标记）。
         model.startScan()
-        try await Task.sleep(for: .milliseconds(900))
+        // 放行旧推理：它现在才返回一个已作废的结果。
+        gate.release(throughCall: 1)
 
-        // 该文件的建议不应来自模型（迟到结果被丢弃）。
-        if let item = model.reviewItems.first {
-            #expect(item.suggestion.source == .rule)
-        }
+        // 新扫描结束后的新一轮分析会发起第二次推理（停在闸门前，不会返回）。
+        // 它进入时，旧推理的结果必然已经被处理过（worker 串行）。
+        try await awaitCondition("新一轮分析的推理进入") { classifier.callCount >= 2 }
+        #expect(classifier.callCount == 2)
+
+        // 迟到结果被丢弃：展示的建议仍是规则建议，库里没有活动的模型建议。
+        let item = try #require(model.reviewItems.first)
+        #expect(item.suggestion.source == .rule)
+        let snapshot = await repository.snapshot()
+        #expect(snapshot.suggestions.filter { $0.source == .model && $0.status == .active }.isEmpty)
     }
 
     @Test("FM05 关闭开关后不显示模型建议，恢复规则建议")
