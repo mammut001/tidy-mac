@@ -157,8 +157,11 @@ struct CleanupCancellationTests {
         try await spin.waitUntilEntered()
         #expect(model.isMeasuringNotices)
         await model.scan()                  // 重新检查：要停掉上一次的遍历
-        #expect(spin.sawCancel.isSet)
         await model.waitForNoticeSizes()
+        // sizer 每毫秒才轮询一次取消，新扫描可能比它还快：最多等 5 秒让被取消的遍历自己看到。
+        let seenBy = Date().addingTimeInterval(5)
+        while !spin.sawCancel.isSet, Date() < seenBy { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(spin.sawCancel.isSet)
         #expect(!model.isMeasuringNotices)
         #expect(model.report.notices.first { $0.targetID == "huggingface.models" }?.size == 7,
                 "上一次被打断的大小(999)不能写进结果")

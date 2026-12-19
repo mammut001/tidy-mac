@@ -160,7 +160,7 @@ struct CleanupLogDurabilityTests {
         let mutator = LogProbeMutator(trash: trash.root) { store.load().count }
         let model = DevCleanupModel(
             access: FakeDevRootAccess(home: home.root, granted: Set(DevRoot.allCases)),
-            mutator: mutator, logStore: store, runningApps: { [] }, requestAccess: { _ in false }
+            mutator: mutator, logStore: store, runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false }
         )
         await model.scan()
         let ids = Set(model.report.candidates.filter { $0.blockedBy == nil }.map(\.id))
