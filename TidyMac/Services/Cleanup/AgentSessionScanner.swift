@@ -187,6 +187,27 @@ enum AgentSessionParser {
         return stats
     }
 
+    // MARK: Cursor
+
+    static let cursorMetaFileName = "meta.json"
+    static let cursorDatabaseFileName = "store.db"
+    private static let cursorMetaMaxBytes: Int64 = 1_048_576
+
+    /// Cursor 命令行助手的会话文件夹：只读「meta.json」（工作目录、开始时间）。
+    /// 「store.db」是 SQLite 数据库，从不打开，所以读不出提问和用量（countsKnown = false）。
+    static func cursor(_ folder: URL) -> AgentSessionStats {
+        var stats = AgentSessionStats()
+        stats.countsKnown = false
+        let meta = folder.appendingPathComponent(cursorMetaFileName)
+        guard (try? FileInspection.fileType(at: meta)) == .regular,
+              let size = (try? meta.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
+              Int64(size) <= cursorMetaMaxBytes,
+              let object = jsonObject(at: meta) else { return stats }
+        stats.workingDirectory = object["cwd"] as? String
+        if let created = object["createdAtMs"] as? NSNumber { stats.startedAt = date(created) }
+        return stats
+    }
+
     // MARK: Antigravity
 
     /// Antigravity 的会话存在数据库里，只读标题（「annotations/<ID>.pbtxt」里的 title:"…"）。
@@ -284,6 +305,7 @@ struct AgentSessionScanner: Sendable {
         case .codexRollouts: findCodex(home: home)
         case .grokFolders: findGrok(home: home)
         case let .antigravityDatabases(roots): roots.flatMap { findAntigravity(root: $0, home: home) }
+        case .cursorChats: findCursor(home: home)
         }
     }
 
@@ -361,6 +383,30 @@ struct AgentSessionScanner: Sendable {
                 let summary = folder + "/summary.json"
                 guard (try? FileInspection.fileType(at: home.appendingPathComponent(summary))) == .regular else { continue }
                 found.append(Found(agent: .grok, sessionID: id, main: folder, extras: [], version: summary))
+            }
+        }
+        return found
+    }
+
+    /// Cursor 命令行助手：「.cursor/chats/<哈希>/<会话 ID>/」，每一层都必须是真正的文件夹（不是符号链接），
+    /// 会话 ID 格式正确，且「meta.json」「store.db」都是普通文件才算（只有 meta.json 的不列）。整个文件夹一起移走。
+    func findCursor(home: URL) -> [Found] {
+        let base = home.appendingPathComponent(".cursor/chats", isDirectory: true)
+        guard DevCacheScanner.isRealDirectoryPath(base, under: home) else { return [] }
+        var found: [Found] = []
+        for group in SpaceAnalyzer.children(of: base) {
+            let groupURL = base.appendingPathComponent(group, isDirectory: true)
+            guard DevCacheScanner.isRealDirectoryPath(groupURL, under: home) else { continue }
+            for id in SpaceAnalyzer.children(of: groupURL) where Self.isSessionID(id) {
+                let folderURL = groupURL.appendingPathComponent(id, isDirectory: true)
+                guard DevCacheScanner.isRealDirectoryPath(folderURL, under: home) else { continue }
+                let folder = ".cursor/chats/\(group)/\(id)"
+                let database = folder + "/" + AgentSessionParser.cursorDatabaseFileName
+                let meta = folder + "/" + AgentSessionParser.cursorMetaFileName
+                guard (try? FileInspection.fileType(at: home.appendingPathComponent(meta))) == .regular,
+                      (try? FileInspection.fileType(at: home.appendingPathComponent(database))) == .regular
+                else { continue }
+                found.append(Found(agent: .cursor, sessionID: id, main: folder, extras: [], version: database))
             }
         }
         return found
@@ -469,6 +515,20 @@ struct AgentSessionScanner: Sendable {
                     versions[path] = version
                 }
             }
+            if item.agent == .cursor {
+                // 「meta.json」必须在；-wal/-shm 有就一起核对，并算进最近活动。
+                let metaPath = item.main + "/" + AgentSessionParser.cursorMetaFileName
+                guard let metaVersion = Self.version(of: metaPath, under: home),
+                      (try? FileInspection.fileType(at: home.appendingPathComponent(metaPath))) == .regular
+                else { return }
+                statisticsVersions[metaPath] = metaVersion
+                versions[metaPath] = metaVersion
+                for suffix in ["-wal", "-shm"] {
+                    let path = item.version + suffix
+                    guard (try? FileInspection.fileType(at: home.appendingPathComponent(path))) == .regular else { continue }
+                    versions[path] = Self.version(of: path, under: home)
+                }
+            }
             let annotationURL = item.annotation.flatMap { path -> URL? in
                 guard let version = Self.version(of: path, under: home) else { return nil }
                 statisticsVersions[path] = version
@@ -476,7 +536,7 @@ struct AgentSessionScanner: Sendable {
             }
             let activityPaths: [String] = switch item.agent {
             case .antigravity: [item.main] + extras
-            case .grok: Array(versions.keys)
+            case .grok, .cursor: Array(versions.keys)
             default: [item.main]
             }
             let lastActive = activityPaths.compactMap { versions[$0]?.modifiedAt }.max() ?? mainVersion.modifiedAt
@@ -489,6 +549,7 @@ struct AgentSessionScanner: Sendable {
                     stats = AgentSessionParser.codexCompressed(fileName: versionURL.lastPathComponent)
                 case .codex: stats = AgentSessionParser.codex(versionURL, isCancelled: isCancelled)
                 case .grok: stats = AgentSessionParser.grok(home.appendingPathComponent(item.main, isDirectory: true), isCancelled: isCancelled)
+                case .cursor: stats = AgentSessionParser.cursor(home.appendingPathComponent(item.main, isDirectory: true))
                 case .antigravity:
                     stats = AgentSessionParser.antigravity(annotation: annotationURL)
                 default: stats = AgentSessionParser.claudeCode(versionURL, isCancelled: isCancelled)
@@ -604,6 +665,8 @@ enum AgentSessionCleanupService {
                 && AgentSessionScanner.codexSuffixes.contains { parts.last == id + $0 }
         case .grokFolders:
             return parts.count == 4 && parts[0] == ".grok" && parts[1] == "sessions" && parts[3] == id
+        case .cursorChats:
+            return parts.count == 4 && parts[0] == ".cursor" && parts[1] == "chats" && parts[3] == id
         case let .antigravityDatabases(roots):
             return roots.contains { root in
                 let rootParts = root.split(separator: "/").map(String.init)

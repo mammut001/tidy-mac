@@ -9588,42 +9588,42 @@
         }
       }
     },
-    "会在 ~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder 里找对话记录。": {
+    "会在 ~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder、~/.cursor 里找对话记录。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Looks for conversation history in ~/.claude, ~/.codex, ~/.grok, ~/.gemini, ~/.workbuddy, ~/.codebuddy and ~/.qoder."
+            "value": "Looks for conversation history in ~/.claude, ~/.codex, ~/.grok, ~/.gemini, ~/.workbuddy, ~/.codebuddy, ~/.qoder and ~/.cursor."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recherche l'historique des conversations dans ~/.claude, ~/.codex, ~/.grok, ~/.gemini, ~/.workbuddy, ~/.codebuddy et ~/.qoder."
+            "value": "Recherche l'historique des conversations dans ~/.claude, ~/.codex, ~/.grok, ~/.gemini, ~/.workbuddy, ~/.codebuddy, ~/.qoder et ~/.cursor."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/.claude, ~/.codex, ~/.grok, ~/.gemini, ~/.workbuddy, ~/.codebuddy और ~/.qoder में बातचीत का इतिहास ढूँढता है।"
+            "value": "~/.claude, ~/.codex, ~/.grok, ~/.gemini, ~/.workbuddy, ~/.codebuddy, ~/.qoder और ~/.cursor में बातचीत का इतिहास ढूँढता है।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder から会話の履歴を探します。"
+            "value": "~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder、~/.cursor から会話の履歴を探します。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/.claude, ~/.codex, ~/.grok, ~/.gemini, ~/.workbuddy, ~/.codebuddy, ~/.qoder에서 대화 기록을 찾습니다."
+            "value": "~/.claude, ~/.codex, ~/.grok, ~/.gemini, ~/.workbuddy, ~/.codebuddy, ~/.qoder, ~/.cursor에서 대화 기록을 찾습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "会在 ~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder 里找对话记录。"
+            "value": "会在 ~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder、~/.cursor 里找对话记录。"
           }
         }
       }
