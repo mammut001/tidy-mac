@@ -294,6 +294,144 @@ struct CleanupScannerTests {
         #expect(copyOnly.dropped.isEmpty)
     }
 
+    // MARK: 核对（verify）：扫描之后世界变了，宁可不动
+
+    @Test("核对时：原件大小不变、内容变了，副本不再删（逐字节比较是最后一道防线）")
+    func verifyDropsCopyWhenKeeperBytesChangedButSizeSame() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        try write(dir, "照片.jpg", "pixels")
+        try write(dir, "照片 (1).jpg", "pixels")
+        let report = scan(dir)
+        let copy = try #require(candidate(report, "照片 (1).jpg"))
+        #expect(CleanupService.verify([copy], root: dir.root).kept.map(\.relativePath) == ["照片 (1).jpg"], "对照：没变时通过")
+
+        // 同样 6 个字节、不同内容，修改时间也还原成原来的。
+        let keeperURL = dir.root.appendingPathComponent("照片.jpg")
+        let oldDate = try #require(try FileManager.default.attributesOfItem(atPath: keeperURL.path)[.modificationDate] as? Date)
+        try Data("PIXELS".utf8).write(to: keeperURL)
+        try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: keeperURL.path)
+
+        let result = CleanupService.verify([copy], root: dir.root)
+        #expect(result.kept.isEmpty)
+        #expect(result.dropped.map(\.relativePath) == ["照片 (1).jpg"])
+        #expect(dir.exists("照片 (1).jpg") && dir.exists("照片.jpg"))
+    }
+
+    @Test("核对时：原件被换成文件夹或符号链接，副本不再删")
+    func verifyDropsCopyWhenKeeperReplacedByDirectoryOrSymlink() throws {
+        for useSymlink in [false, true] {
+            let dir = try TestDirectory(); defer { dir.cleanup() }
+            try write(dir, "照片.jpg", "pixels")
+            try write(dir, "照片 (1).jpg", "pixels")
+            let report = scan(dir)
+            let copy = try #require(candidate(report, "照片 (1).jpg"))
+
+            let keeperURL = dir.root.appendingPathComponent("照片.jpg")
+            let backup = dir.root.appendingPathComponent("别处的内容.bin")
+            if useSymlink {
+                // 符号链接指向一份内容相同的文件：跟随链接的话哈希会一样，所以必须按类型拒绝。
+                try Data("pixels".utf8).write(to: backup)
+                try FileManager.default.removeItem(at: keeperURL)
+                try FileManager.default.createSymbolicLink(at: keeperURL, withDestinationURL: backup)
+            } else {
+                try FileManager.default.removeItem(at: keeperURL)
+                try FileManager.default.createDirectory(at: keeperURL, withIntermediateDirectories: false)
+            }
+
+            let result = CleanupService.verify([copy], root: dir.root)
+            #expect(result.kept.isEmpty, "symlink=\(useSymlink)")
+            #expect(result.dropped.map(\.relativePath) == ["照片 (1).jpg"], "symlink=\(useSymlink)")
+            #expect(dir.exists("照片 (1).jpg"))
+        }
+    }
+
+    @Test("核对时：候选本身被换成符号链接或文件夹，不再移动")
+    func verifyDropsCandidateReplacedBySymlinkOrDirectory() throws {
+        for useSymlink in [false, true] {
+            let dir = try TestDirectory(); defer { dir.cleanup() }
+            try write(dir, "照片.jpg", "pixels")
+            try write(dir, "照片 (1).jpg", "pixels")
+            let report = scan(dir)
+            let copy = try #require(candidate(report, "照片 (1).jpg"))
+
+            let copyURL = dir.root.appendingPathComponent("照片 (1).jpg")
+            try FileManager.default.removeItem(at: copyURL)
+            if useSymlink {
+                try FileManager.default.createSymbolicLink(at: copyURL, withDestinationURL: dir.root.appendingPathComponent("照片.jpg"))
+            } else {
+                try FileManager.default.createDirectory(at: copyURL, withIntermediateDirectories: false)
+            }
+
+            let result = CleanupService.verify([copy], root: dir.root)
+            #expect(result.kept.isEmpty, "symlink=\(useSymlink)")
+            #expect(result.dropped.map(\.relativePath) == ["照片 (1).jpg"], "symlink=\(useSymlink)")
+            #expect(dir.exists("照片.jpg"), "原件不受影响")
+        }
+    }
+
+    @Test("核对时：已解压的文件夹少了文件或被截短，压缩包不再删（可能是唯一的一份）")
+    func verifyDropsZipWhenExtractedFolderBroken() throws {
+        func makeFixture() throws -> (TestDirectory, CleanupCandidate) {
+            let dir = try TestDirectory()
+            try write(dir, "资料.zip", TestZip.make([
+                ("资料/a.txt", Array("alpha".utf8)),
+                ("资料/sub/b.txt", Array("beta!".utf8)),
+            ]))
+            try write(dir, "资料/a.txt", "alpha")
+            try write(dir, "资料/sub/b.txt", "beta!")
+            let zip = try #require(candidate(scan(dir), "资料.zip"))
+            #expect(zip.reason == .extractedArchive(folder: "资料"))
+            return (dir, zip)
+        }
+
+        // 对照：文件夹完整时通过。
+        do {
+            let (dir, zip) = try makeFixture(); defer { dir.cleanup() }
+            let result = CleanupService.verify([zip], root: dir.root)
+            #expect(result.kept.map(\.relativePath) == ["资料.zip"])
+            #expect(result.dropped.isEmpty)
+        }
+        // 少了一个文件。
+        do {
+            let (dir, zip) = try makeFixture(); defer { dir.cleanup() }
+            try FileManager.default.removeItem(at: dir.root.appendingPathComponent("资料/sub/b.txt"))
+            let result = CleanupService.verify([zip], root: dir.root)
+            #expect(result.kept.isEmpty)
+            #expect(result.dropped.map(\.relativePath) == ["资料.zip"])
+            #expect(dir.exists("资料.zip"))
+        }
+        // 被截短（大小对不上）。
+        do {
+            let (dir, zip) = try makeFixture(); defer { dir.cleanup() }
+            try write(dir, "资料/a.txt", "alp")
+            let result = CleanupService.verify([zip], root: dir.root)
+            #expect(result.kept.isEmpty)
+            #expect(result.dropped.map(\.relativePath) == ["资料.zip"])
+            #expect(dir.exists("资料.zip"))
+        }
+        // 文件被换成符号链接（大小可能一样，但不是普通文件）。
+        do {
+            let (dir, zip) = try makeFixture(); defer { dir.cleanup() }
+            let fileURL = dir.root.appendingPathComponent("资料/a.txt")
+            let other = dir.root.appendingPathComponent("别处.txt")
+            try Data("alpha".utf8).write(to: other)
+            try FileManager.default.removeItem(at: fileURL)
+            try FileManager.default.createSymbolicLink(at: fileURL, withDestinationURL: other)
+            let result = CleanupService.verify([zip], root: dir.root)
+            #expect(result.kept.isEmpty)
+            #expect(result.dropped.map(\.relativePath) == ["资料.zip"])
+        }
+        // 整个文件夹没了。
+        do {
+            let (dir, zip) = try makeFixture(); defer { dir.cleanup() }
+            try FileManager.default.removeItem(at: dir.root.appendingPathComponent("资料"))
+            let result = CleanupService.verify([zip], root: dir.root)
+            #expect(result.kept.isEmpty)
+            #expect(result.dropped.map(\.relativePath) == ["资料.zip"])
+            #expect(dir.exists("资料.zip"))
+        }
+    }
+
     // MARK: 规则 1：只看顶层普通文件
 
     @Test("文件夹、符号链接、包、隐藏文件、子目录里的文件都不列出")

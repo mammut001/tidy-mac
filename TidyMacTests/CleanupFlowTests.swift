@@ -131,6 +131,53 @@ struct CleanupFlowTests {
         #expect(dir.exists("照片 (1).jpg"), "唯一剩下的那份绝不能被删")
     }
 
+    @Test("「保留的那份」大小不变但内容变了：副本不进计划，假废纸篓里什么都没有")
+    func duplicateWithSameSizeDifferentKeeperBytesIsNeverTrashed() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(dir, "照片.jpg", "pixels")
+        try write(dir, "照片 (1).jpg", "pixels")
+        let (model, mutator) = await makeModel(dir, trash: trash)
+        await model.scanForCleanup()
+        #expect(model.cleanupReport.preselectedIDs == ["照片 (1).jpg"])
+        let confirmation = try model.prepareCleanup(ids: ["照片 (1).jpg"])
+
+        let keeperURL = dir.root.appendingPathComponent("照片.jpg")
+        let oldDate = try #require(try FileManager.default.attributesOfItem(atPath: keeperURL.path)[.modificationDate] as? Date)
+        try Data("PIXELS".utf8).write(to: keeperURL)
+        try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: keeperURL.path)
+
+        await #expect(throws: AppModel.CleanupPlanError.nothingLeftAfterVerification) {
+            try await model.makeCleanupPlan(confirmation)
+        }
+        #expect(mutator.trashed.isEmpty)
+        #expect(dir.exists("照片 (1).jpg") && dir.exists("照片.jpg"))
+    }
+
+    @Test("压缩包旁边已解压的文件夹少了文件：压缩包不进计划，也不会被移走")
+    func zipWithBrokenExtractedFolderIsNeverTrashed() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try Data(TestZip.make([("资料/a.txt", Array("alpha".utf8)), ("资料/b.txt", Array("beta!".utf8))]))
+            .write(to: dir.root.appendingPathComponent("资料.zip"))
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-30 * 86_400)],
+                                              ofItemAtPath: dir.root.appendingPathComponent("资料.zip").path)
+        try FileManager.default.createDirectory(at: dir.root.appendingPathComponent("资料"), withIntermediateDirectories: false)
+        try write(dir, "资料/a.txt", "alpha")
+        try write(dir, "资料/b.txt", "beta!")
+        let (model, mutator) = await makeModel(dir, trash: trash)
+        await model.scanForCleanup()
+        #expect(model.cleanupReport.preselectedIDs == ["资料.zip"])
+        let confirmation = try model.prepareCleanup(ids: ["资料.zip"])
+
+        try FileManager.default.removeItem(at: dir.root.appendingPathComponent("资料/b.txt"))
+        await #expect(throws: AppModel.CleanupPlanError.nothingLeftAfterVerification) {
+            try await model.makeCleanupPlan(confirmation)
+        }
+        #expect(mutator.trashed.isEmpty)
+        #expect(dir.exists("资料.zip"), "压缩包可能是唯一的一份")
+    }
+
     @Test("重新扫描替换了同名候选，旧确认不能清理新文件")
     func confirmationRejectsReplacement() async throws {
         let dir = try TestDirectory(); defer { dir.cleanup() }
