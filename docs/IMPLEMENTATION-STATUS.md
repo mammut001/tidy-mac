@@ -1,6 +1,6 @@
 # 实施状态
 
-最后更新：2026-12-15（本次变更见下方「2026-12-15 批量归档支持混合类别…」；之前的记录保留作历史）
+最后更新：2026-12-18（本次变更见下方「2026-12-18 迭代（feat/iterate-1218）」；之前的记录保留作历史）
 
 ## 总体进度
 
@@ -86,6 +86,28 @@ APP=~/Library/Developer/Xcode/DerivedData/TidyMac-*/Build/Products/Debug/TidyMac
 [5] 跨重启访问废纸篓位置：通过
 [6] 废纸篓恢复端到端：通过
 ```
+
+## 2026-12-18 迭代（feat/iterate-1218）
+
+本轮在分支 `feat/iterate-1218` 上合并了下列修复；最后一次完整测试记录为 749 个（本节写作时未重跑）。分支尚未并入 main，也未发版。
+
+**已合并（按主题，括号内为发现项 id）**
+
+- 取消与并发：清理取消不再只是界面效果（`cleanup-cancellation-is-cosmetic`）；磁盘遍历统一限制最多 3 路并行（`unbounded-concurrentperform-disk-walks`）；临时文件与下载目录扫描支持取消（`temp-and-downloads-scans-still-uncancell`）；AI 会话扫描响应外层任务取消（`agent-session-scan-ignores-task-cancella`）；归档目录读取移出主线程（`main-actor-archive-walks-after-every-sca`）；同一批目录不再重复遍历两三次（`same-trees-walked-two-to-three-times-per`）；后台扫描和删除保持 utility 优先级（`detached-value-defeats-utility-priority`、`permanent-delete-runs-at-user-initiated-`）。
+- 不再误报「没有需要处理」：下载目录清理页（`downloads-cleanup-false-clean-and-silent`）、菜单栏面板（`menubar-false-clean-when-grant-invalid-o`）、整理窗口（`review-window-false-clean-empty-state`）在授权失效或扫描失败时不再显示干净；临时文件与构建产物结果写出没动的项目数（`temp-and-artifact-results-hide-skipped-c`）；开发者空间结果行不再误显示绿勾、跳过原因不再张冠李戴（`dev-cleanup-result-green-check-wrong-rea`）；开发者空间文案如实说明可以直接删除、不能恢复（`dev-page-says-trash-only-but-offers-perm`）；概览不再重复计算工作树里的构建产物（`overview-worktrees-double-counts-artifac`）。
+- 不删正在用或可能有价值的东西：含普通 git 仓库的临时文件行不预选、只能移到废纸篓（`temp-cleanup-deletes-git-clones-with-unp`）；工作树正在使用或一天内改动过不移除（`worktree-cleanup-removes-in-use-worktree`）；原件和副本同时入选时只移动原件（`downloads-cleanup-duplicate-keeper-also-`）；项目构建产物按项目活跃度与依赖清单判断建议项（`project-artifacts-active-project-venv-pr`）；DerivedData 用深层修改时间和构建进程判断是否在用（`derived-data-in-use-signal-shallow-mtime`）。
+- 工作树整理脚本：不再删除 main 等主分支（`worktree-script-deletes-main-branch`）；删除前记录分支末端、便于找回（`worktree-removal-leaves-no-restore-bread`）；「已推送」必须在从 origin 更新成功后确认（`worktree-pushed-check-trusts-stale-remot`）；识别并清理「空壳」登记，包括家目录之外的（`worktree-hollowed-registration-stuck`、`worktree-hollow-shells-outside-home-neve`）。
+- 新增或调整的清理项：Codex 的 Chromium 缓存不再整个受保护（`codex-chromium-cache-hidden-by-protected`）；模拟器照片和视频单独成一块（`simulator-photo-library-17gb-in-system-b`）；Claude iOS 模拟器构建缓存（`claude-ios-sim-build-caches-3gb`）；编译器模块缓存（`clang-module-cache-in-user-cache-dir`）；Cursor 代理 CLI 聊天记录（`cursor-agent-chats-4gb-not-in-ai-session`）；Codex 会话提示改为前往应用内「AI 会话」页（`dev-codex-sessions-sends-user-to-kanjo`）。
+- 其他：清理模拟器缓存时删除失败不再当成功（`simulator-clear-swallows-delete-failures`）；清理记录逐项即时写入，清理进行中拦下退出（`cleanup-logs-written-only-after-whole-ba`）。
+- 测试：补全清理核对的分支覆盖（`cleanup-verify-untested-destructive-bran`）；分类并发与超时测试改为确定性闸门（`classification-tests-wallclock-windows-a`）；执行器记账失败测试改为确定性（`executor-logging-failure-test-vacuous`）。
+
+**未合并（本轮没有拿到可信的完整测试结果）**
+
+- `worktree-regenerable-pattern-too-broad`、`make-release-preflight-and-postchecks`、`sim-poster-store-unclassified`、`worktree-regenerable-pattern-swallows-re`：四项的完整测试都没有跑完（没有通过的计数，不等于测试失败）。原因是从 `~/Documents` 下的工作树运行时，`LocalizationHarnessTests` 的源码扫描测试卡在读取文件上（疑似文件夹访问授权弹窗无人应答），且共享构建锁被另一个卡住的测试进程长期占用。其中最后一项的局部测试（`WorktreeTests` 8 项）通过，完整运行里另有 3 项失败（归档混合类别、字幕自动跟进、取消后 3 秒内启动）且未核对是否与本改动无关。四项都需要从 `~/Documents` 之外的副本重跑完整测试后再决定是否合并。
+
+**推迟（未处理，留待下一轮）**
+
+`worktree-remove-deletes-ignored-files-si`、`worktree-ignored-secrets-deleted`、`publish-release-script`、`update-install-busy-check-incomplete`、`pkg-caches-nuget-pnpm-store-pub`、`claude-electron-cache-symlink-miss`、`temp-in-use-check-only-looks-two-levels-`、`worktree-row-identity-detached`、`scheduled-check-background-priority-leak`、`directoryscanner-stability-tests-weak-an`、`content-analysis-routing-tests-wallclock`、`restore-promise-overstated`、`cleanup-rows-unlabeled-controls`、`archive-button-disabled-without-reason`、`update-silent-noop-outside-applications`、`ci-xcode-26-vs-release-xcode-27-gap`、`android-avd-snapshot-ram`、`updater-leftovers-bundlemigration-google`、`cursor-agent-old-versions`、`worktree-prune-removes-unselected-regist`、`codex-session-extras-visualizations`、`squash-merge-offline-patchid-fallback`、`codex-worktree-leftover-shell-folders`、`cleanup-log-wiped-on-unreadable-file`、`help-window-stale-trial-notice-and-missi`、`mixed-category-batch-accounting-untested`、`pause-event-test-is-vacuous`、`mid-run-interrupt-tests-depend-on-fixed-`、`agent-session-parse-cache-lost-on-cancel`、`overview-downloads-row-says-clean-when-u`、`cleanup-result-and-undo-log-vanish-when-`、`move-toast-ignores-reduce-motion-and-is-`、`staged-update-installs-after-auto-instal`、`release-dsym-not-archived`、`e5rt-bundle-cache-3-9gb-missing`、`worktree-cleanup-ignores-live-agent-in-w`、`remove-grant-no-confirmation-and-hides-h`、`trae-cn-updater-zips-960mb`、`permanent-delete-partial-failure-unaccou`、`ko-ja-collapse-cleanup-and-sort-into-one`、`ci-never-builds-shipping-config-or-check`、`update-config-invariants-untested`、`antigravity-scratch-deriveddata-invisibl`、`permanent-delete-partial-failure-misrepo`、`overview-worktree-numbers-ignore-recent-`、`build-local-trial-keeps-live-update-key`、`appcast-generation-hardcoded-minos-and-n`、`release-signing-key-vs-embedded-public-k`、`simulator-mobileasset-14gb-uncategorised`、`claude-desktop-own-data-4gb-invisible`、`antigravity-brain-per-session-left-after`、`menubar-open-hashes-downloads-userinitia`、`temp-trash-relists-whole-root-per-item`、`corsimulator-logs-orphan-folders`、`simulator-cache-clear-reports-success-wh`、`codex-thread-history-db-copy-unlisted`、`waituntilidle-silent-timeout-and-fixed-s`、`language-relaunch-button-ignores-busy-wo`、`manual-archive-trash-confirm-unbounded-a`、`ci-and-release-build-hygiene-no-timeout-`、`temp-git-search-depth-gap-allows-permane`、`apple-events-prompt-understates-terminal`、`help-window-has-no-cleanup-section`、`update-failures-invisible-and-staged-sta`、`claude-cowork-vm-bundle-6-8gb`、`disk-walk-bound-is-per-scanner-not-machi`、`android-studio-ide-caches-not-cataloged`、`worktree-relative-gitdir-registrations-d`、`remaining-wallclock-and-unbounded-test-w`、`cleanup-logs-capped-at-five-visible-no-f`、`repeated-row-buttons-no-item-context-voi`、`terminal-run-rescan-is-one-shot-not-on-c`、`sparkle-verify-before-extraction-and-sta`、`playwright-orphan-browser-revisions`、`review-toolbar-and-select-commands-act-o`、`downloads-cleanup-badge-overstates-freea`、`build-local-overwrites-shipped-install`、`state-file-from-newer-version-silently-d`、`worktree-prune-missing-detached-head-los`、`dev-cache-delete-skips-recheck-of-age-an`、`worktrees-outside-home-listed-as-0-bytes`、`repository-discovery-walk-uncancellable-`、`disk-walk-bound-not-proven-for-three-sca`、`first-run-copy-still-says-test-folder`、`fixed-width-label-columns-wrap-in-fr-hi`、`gitignore-misses-claude-worktrees`、`orca-codex-runtime-home-sessions-3-8gb`。
 
 ## 2026-12-18 Codex 的 Chromium 缓存不再整个受保护
 
