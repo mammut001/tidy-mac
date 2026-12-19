@@ -225,3 +225,56 @@ struct DevCleanupFlowTests {
         #expect(FileManager.default.fileExists(atPath: home.root.appendingPathComponent("\(base)/old").path))
     }
 }
+
+/// 开发者空间清理结果那一行：不能把「一项都没删」写成成功，也不能把失败原因都推给「App 正在运行」。
+@MainActor
+@Suite("开发者空间：清理结果文字")
+struct DevCleanupResultTextTests {
+    private func result(_ moved: Int, _ skipped: Int, permanently: Bool)
+        -> (moved: Int, freed: Int64, skipped: Int, permanently: Bool) {
+        (moved, moved == 0 ? 0 : 2_048, skipped, permanently)
+    }
+
+    @Test("全部移动了：没有「没有动」的提示，对勾；两种模式都一样")
+    func allMoved() {
+        for permanently in [false, true] {
+            let r = result(3, 0, permanently: permanently)
+            let text = DeveloperCleanupView.resultText(r)
+            #expect(text.contains("3 项"), "\(text)")
+            #expect(!text.contains("没有动") && !text.contains("没有移动任何") && !text.contains("没有删除任何"), "\(text)")
+            #expect(DeveloperCleanupView.resultSymbol(r) == "checkmark.circle")
+        }
+    }
+
+    @Test("部分没动：写出有几项没动，原因不只写「App 正在运行」，警告图标")
+    func partlySkipped() {
+        let trash = result(2, 1, permanently: false)
+        let trashText = DeveloperCleanupView.resultText(trash)
+        #expect(trashText.contains("已把 2 项") && trashText.contains("废纸篓"), "\(trashText)")
+        #expect(trashText.contains("有 1 项没有动") && trashText.contains("没能移动／删除"), "\(trashText)")
+        #expect(DeveloperCleanupView.resultSymbol(trash) == "exclamationmark.triangle")
+
+        let gone = result(2, 4, permanently: true)
+        let goneText = DeveloperCleanupView.resultText(gone)
+        #expect(goneText.contains("已删除 2 项") && goneText.contains("有 4 项没有动"), "\(goneText)")
+        #expect(DeveloperCleanupView.resultSymbol(gone) == "exclamationmark.triangle")
+    }
+
+    @Test("移到废纸篓一项都没成功：不能写「已把 0 项」，警告图标")
+    func noneMovedToTrash() {
+        let r = result(0, 3, permanently: false)
+        let text = DeveloperCleanupView.resultText(r)
+        #expect(text.contains("没有移动任何项目") && text.contains("有 3 项没有动"), "\(text)")
+        #expect(!text.contains("已把") && !text.contains("废纸篓，清空"), "\(text)")
+        #expect(DeveloperCleanupView.resultSymbol(r) == "exclamationmark.triangle")
+    }
+
+    @Test("直接删除一项都没成功：不能写「已删除 0 项」，警告图标")
+    func noneDeleted() {
+        let r = result(0, 3, permanently: true)
+        let text = DeveloperCleanupView.resultText(r)
+        #expect(text.contains("没有删除任何项目") && text.contains("有 3 项没有动"), "\(text)")
+        #expect(!text.contains("已删除"), "\(text)")
+        #expect(DeveloperCleanupView.resultSymbol(r) == "exclamationmark.triangle")
+    }
+}

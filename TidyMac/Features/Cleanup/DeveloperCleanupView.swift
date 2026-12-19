@@ -173,9 +173,10 @@ struct DeveloperCleanupView: View {
                     .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
             }
             if let result = dev.lastResult {
-                Label(resultText(result), systemImage: "checkmark.circle")
+                let warning = Self.resultSymbol(result) != "checkmark.circle"
+                Label(Self.resultText(result), systemImage: Self.resultSymbol(result))
                     .font(.callout)
-                    .foregroundStyle(.tint)
+                    .foregroundStyle(warning ? AnyShapeStyle(.orange) : AnyShapeStyle(.tint))
                     .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
             }
             // 对应 App 正在运行的项不能选：每个 App 只给一条「退出后重新检查」，不一行一行地列（规则 4）。
@@ -434,14 +435,28 @@ struct DeveloperCleanupView: View {
         }
     }
 
-    private func resultText(_ result: (moved: Int, freed: Int64, skipped: Int, permanently: Bool)) -> String {
-        var sentences = [result.permanently
-            ? String(localized: "已删除 \(result.moved) 项，腾出了 \(FileInspection.formatBytes(result.freed))。")
-            : String(localized: "已把 \(result.moved) 项（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。")]
+    /// 清理结果那一行。没动的项目要说出来：全部没动时写明「没有移动／删除任何项目」，不能只报 0 项；
+    /// 没动的原因不止「App 在运行」（还有移到废纸篓失败、没授权、最近用过），所以只写中性的几种可能。
+    static func resultText(_ result: (moved: Int, freed: Int64, skipped: Int, permanently: Bool)) -> String {
+        var sentences: [String]
+        if result.moved == 0 {
+            sentences = [result.permanently
+                ? String(localized: "没有删除任何项目。")
+                : String(localized: "没有移动任何项目。")]
+        } else {
+            sentences = [result.permanently
+                ? String(localized: "已删除 \(result.moved) 项，腾出了 \(FileInspection.formatBytes(result.freed))。")
+                : String(localized: "已把 \(result.moved) 项（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。")]
+        }
         if result.skipped > 0 {
-            sentences.append(String(localized: "\(result.skipped) 项没有移动：对应的 App 正在运行，或者在确认后发生了变化。"))
+            sentences.append(String(localized: "有 \(result.skipped) 项没有动：在确认后发生了变化、对应 App 还在运行，或没能移动／删除。"))
         }
         return LocalizedText.sentences(sentences)
+    }
+
+    /// 一项都没动、或有的没动：用警告图标，不显示成功的对勾。
+    static func resultSymbol(_ result: (moved: Int, freed: Int64, skipped: Int, permanently: Bool)) -> String {
+        result.moved == 0 || result.skipped > 0 ? "exclamationmark.triangle" : "checkmark.circle"
     }
 
     // MARK: 文案

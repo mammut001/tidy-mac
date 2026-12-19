@@ -3488,88 +3488,6 @@
         }
       }
     },
-    "%lld 项没有移动：对应的 App 正在运行，或者在确认后发生了变化。": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld item wasn't moved: its app is running, or it changed after you confirmed."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld items weren't moved: their app is running, or they changed after you confirmed."
-                }
-              }
-            }
-          }
-        },
-        "fr": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld élément n'a pas été déplacé : son app est ouverte, ou il a changé après votre confirmation."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld éléments n'ont pas été déplacés : leur app est ouverte, ou ils ont changé après votre confirmation."
-                }
-              }
-            }
-          }
-        },
-        "hi": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld आइटम नहीं ले जाया गया: उसका ऐप चल रहा है, या पुष्टि के बाद वह बदल गया।"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld आइटम नहीं ले जाए गए: उनका ऐप चल रहा है, या पुष्टि के बाद वे बदल गए।"
-                }
-              }
-            }
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 項目は移動しませんでした：対応するアプリが起動中か、確認後に変更されました。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld개 항목을 옮기지 않았습니다: 해당 앱이 실행 중이거나 확인 후 변경되었습니다."
-          }
-        },
-        "zh-Hans": {
-          "variations": {
-            "plural": {
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld 项没有移动：对应的 App 正在运行，或者在确认后发生了变化。"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     ".%@ 文件": {
       "comment": "file type: %@ is the extension, e.g. .PDF file",
       "localizations": {
@@ -11266,168 +11184,6 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "其中 %lld 个可能含敏感信息，请确认不再需要。"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "没有移动任何项目。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nothing was moved."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rien n'a été déplacé."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "कुछ भी नहीं ले जाया गया।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "移動した項目はありません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이동한 항목이 없습니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "没有移动任何项目。"
-          }
-        }
-      }
-    },
-    "没有删除任何项目。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nothing was deleted."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rien n'a été supprimé."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "कुछ भी नहीं हटाया गया।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "削除した項目はありません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "삭제한 항목이 없습니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "没有删除任何项目。"
-          }
-        }
-      }
-    },
-    "有 %lld 项没有动：在确认后发生了变化、还在使用，或没能移动／删除。": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld item was left untouched: it changed after you confirmed, is still in use, or couldn't be moved or deleted."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld items were left untouched: they changed after you confirmed, are still in use, or couldn't be moved or deleted."
-                }
-              }
-            }
-          }
-        },
-        "fr": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld élément n'a pas été touché : il a changé après votre confirmation, est encore utilisé, ou n'a pas pu être déplacé ou supprimé."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld éléments n'ont pas été touchés : ils ont changé après votre confirmation, sont encore utilisés, ou n'ont pas pu être déplacés ou supprimés."
-                }
-              }
-            }
-          }
-        },
-        "hi": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld आइटम को नहीं छुआ गया: पुष्टि के बाद वह बदल गया, अभी उपयोग में है, या उसे ले जाया या हटाया नहीं जा सका।"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld आइटम को नहीं छुआ गया: पुष्टि के बाद वे बदल गए, अभी उपयोग में हैं, या उन्हें ले जाया या हटाया नहीं जा सका।"
-                }
-              }
-            }
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 項目はそのままにしました。確認後に変更された、使用中、または移動／削除できなかったものです。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld개 항목은 그대로 두었습니다. 확인 후 변경되었거나, 사용 중이거나, 이동·삭제하지 못했습니다."
-          }
-        },
-        "zh-Hans": {
-          "variations": {
-            "plural": {
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "有 %lld 项没有动：在确认后发生了变化、还在使用，或没能移动／删除。"
                 }
               }
             }
@@ -19288,170 +19044,6 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "已清掉 %lld 台模拟器的缓存和日志，腾出了 %@。"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "有 %lld 台没清干净：部分文件删不掉（权限不够，或文件正在使用）。": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld device was not fully cleared: some files could not be deleted (not enough permission, or the files are in use)."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld devices were not fully cleared: some files could not be deleted (not enough permission, or the files are in use)."
-                }
-              }
-            }
-          }
-        },
-        "fr": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld appareil n’a pas été entièrement nettoyé : certains fichiers n’ont pas pu être supprimés (droits insuffisants ou fichiers en cours d’utilisation)."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld appareils n’ont pas été entièrement nettoyés : certains fichiers n’ont pas pu être supprimés (droits insuffisants ou fichiers en cours d’utilisation)."
-                }
-              }
-            }
-          }
-        },
-        "hi": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld डिवाइस पूरी तरह साफ़ नहीं हुआ: कुछ फ़ाइलें हटाई नहीं जा सकीं (अनुमति पर्याप्त नहीं, या फ़ाइलें उपयोग में हैं)।"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld डिवाइस पूरी तरह साफ़ नहीं हुए: कुछ फ़ाइलें हटाई नहीं जा सकीं (अनुमति पर्याप्त नहीं, या फ़ाइलें उपयोग में हैं)।"
-                }
-              }
-            }
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 台のデバイスは完全には消去できませんでした：一部のファイルを削除できません（権限が足りないか、ファイルが使用中です）。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "기기 %lld대가 완전히 정리되지 않았습니다: 일부 파일을 삭제할 수 없습니다(권한이 부족하거나 파일이 사용 중입니다)."
-          }
-        },
-        "zh-Hans": {
-          "variations": {
-            "plural": {
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "有 %lld 台没清干净：部分文件删不掉（权限不够，或文件正在使用）。"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "没能清掉缓存和日志：有 %lld 台设备的文件删不掉（权限不够，或文件正在使用）。": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Could not clear caches and logs: files on %lld device could not be deleted (not enough permission, or the files are in use)."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Could not clear caches and logs: files on %lld devices could not be deleted (not enough permission, or the files are in use)."
-                }
-              }
-            }
-          }
-        },
-        "fr": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Impossible de vider les caches et journaux : des fichiers de %lld appareil n’ont pas pu être supprimés (droits insuffisants ou fichiers en cours d’utilisation)."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Impossible de vider les caches et journaux : des fichiers de %lld appareils n’ont pas pu être supprimés (droits insuffisants ou fichiers en cours d’utilisation)."
-                }
-              }
-            }
-          }
-        },
-        "hi": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "कैश और लॉग साफ़ नहीं हो सके: %lld डिवाइस की फ़ाइलें हटाई नहीं जा सकीं (अनुमति पर्याप्त नहीं, या फ़ाइलें उपयोग में हैं)।"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "कैश और लॉग साफ़ नहीं हो सके: %lld डिवाइस की फ़ाइलें हटाई नहीं जा सकीं (अनुमति पर्याप्त नहीं, या फ़ाइलें उपयोग में हैं)।"
-                }
-              }
-            }
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "キャッシュとログを消去できませんでした：%lld 台のデバイスでファイルを削除できません（権限が足りないか、ファイルが使用中です）。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "캐시와 로그를 정리하지 못했습니다: 기기 %lld대의 파일을 삭제할 수 없습니다(권한이 부족하거나 파일이 사용 중입니다)."
-          }
-        },
-        "zh-Hans": {
-          "variations": {
-            "plural": {
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "没能清掉缓存和日志：有 %lld 台设备的文件删不掉（权限不够，或文件正在使用）。"
                 }
               }
             }
@@ -29080,6 +28672,88 @@
         }
       }
     },
+    "有 %lld 台没清干净：部分文件删不掉（权限不够，或文件正在使用）。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld device was not fully cleared: some files could not be deleted (not enough permission, or the files are in use)."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld devices were not fully cleared: some files could not be deleted (not enough permission, or the files are in use)."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld appareil n’a pas été entièrement nettoyé : certains fichiers n’ont pas pu être supprimés (droits insuffisants ou fichiers en cours d’utilisation)."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld appareils n’ont pas été entièrement nettoyés : certains fichiers n’ont pas pu être supprimés (droits insuffisants ou fichiers en cours d’utilisation)."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld डिवाइस पूरी तरह साफ़ नहीं हुआ: कुछ फ़ाइलें हटाई नहीं जा सकीं (अनुमति पर्याप्त नहीं, या फ़ाइलें उपयोग में हैं)।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld डिवाइस पूरी तरह साफ़ नहीं हुए: कुछ फ़ाइलें हटाई नहीं जा सकीं (अनुमति पर्याप्त नहीं, या फ़ाइलें उपयोग में हैं)।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 台のデバイスは完全には消去できませんでした：一部のファイルを削除できません（権限が足りないか、ファイルが使用中です）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기기 %lld대가 완전히 정리되지 않았습니다: 일부 파일을 삭제할 수 없습니다(권한이 부족하거나 파일이 사용 중입니다)."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "有 %lld 台没清干净：部分文件删不掉（权限不够，或文件正在使用）。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "有 %lld 台没清：设备开着，或者已经不在了。": {
       "localizations": {
         "en": {
@@ -29237,6 +28911,170 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "有 %lld 项上次未完成的操作需要核对，请查看记录。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "有 %lld 项没有动：在确认后发生了变化、对应 App 还在运行，或没能移动／删除。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item was left untouched: it changed after you confirmed, its app is still running, or it couldn't be moved or deleted."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld items were left untouched: they changed after you confirmed, their app is still running, or they couldn't be moved or deleted."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément n'a pas été touché : il a changé après votre confirmation, son app est encore ouverte, ou il n'a pas pu être déplacé ou supprimé."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments n'ont pas été touchés : ils ont changé après votre confirmation, leur app est encore ouverte, ou ils n'ont pas pu être déplacés ou supprimés."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम को नहीं छुआ गया: पुष्टि के बाद वह बदल गया, उसका ऐप अभी चल रहा है, या उसे ले जाया या हटाया नहीं जा सका।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम को नहीं छुआ गया: पुष्टि के बाद वे बदल गए, उनका ऐप अभी चल रहा है, या उन्हें ले जाया या हटाया नहीं जा सका।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 項目はそのままにしました。確認後に変更された、対応するアプリが起動中、または移動／削除できなかったものです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 항목은 그대로 두었습니다. 확인 후 변경되었거나, 해당 앱이 실행 중이거나, 이동·삭제하지 못했습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "有 %lld 项没有动：在确认后发生了变化、对应 App 还在运行，或没能移动／删除。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "有 %lld 项没有动：在确认后发生了变化、还在使用，或没能移动／删除。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item was left untouched: it changed after you confirmed, is still in use, or couldn't be moved or deleted."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld items were left untouched: they changed after you confirmed, are still in use, or couldn't be moved or deleted."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément n'a pas été touché : il a changé après votre confirmation, est encore utilisé, ou n'a pas pu être déplacé ou supprimé."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments n'ont pas été touchés : ils ont changé après votre confirmation, sont encore utilisés, ou n'ont pas pu être déplacés ou supprimés."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम को नहीं छुआ गया: पुष्टि के बाद वह बदल गया, अभी उपयोग में है, या उसे ले जाया या हटाया नहीं जा सका।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम को नहीं छुआ गया: पुष्टि के बाद वे बदल गए, अभी उपयोग में हैं, या उन्हें ले जाया या हटाया नहीं जा सका।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 項目はそのままにしました。確認後に変更された、使用中、または移動／削除できなかったものです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 항목은 그대로 두었습니다. 확인 후 변경되었거나, 사용 중이거나, 이동·삭제하지 못했습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "有 %lld 项没有动：在确认后发生了变化、还在使用，或没能移动／删除。"
                 }
               }
             }
@@ -32728,6 +32566,46 @@
         }
       }
     },
+    "没有删除任何项目。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was deleted."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien n'a été supprimé."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कुछ भी नहीं हटाया गया।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除した項目はありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제한 항목이 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有删除任何项目。"
+          }
+        }
+      }
+    },
     "没有匹配的记录": {
       "localizations": {
         "en": {
@@ -33364,6 +33242,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有找到没在用的系统版本，什么都没删。"
+          }
+        }
+      }
+    },
+    "没有移动任何项目。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was moved."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien n'a été déplacé."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कुछ भी नहीं ले जाया गया।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移動した項目はありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이동한 항목이 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有移动任何项目。"
           }
         }
       }
@@ -34044,6 +33962,88 @@
           "stringUnit": {
             "state": "translated",
             "value": "没能检查目录"
+          }
+        }
+      }
+    },
+    "没能清掉缓存和日志：有 %lld 台设备的文件删不掉（权限不够，或文件正在使用）。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Could not clear caches and logs: files on %lld device could not be deleted (not enough permission, or the files are in use)."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Could not clear caches and logs: files on %lld devices could not be deleted (not enough permission, or the files are in use)."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Impossible de vider les caches et journaux : des fichiers de %lld appareil n’ont pas pu être supprimés (droits insuffisants ou fichiers en cours d’utilisation)."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Impossible de vider les caches et journaux : des fichiers de %lld appareils n’ont pas pu être supprimés (droits insuffisants ou fichiers en cours d’utilisation)."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "कैश और लॉग साफ़ नहीं हो सके: %lld डिवाइस की फ़ाइलें हटाई नहीं जा सकीं (अनुमति पर्याप्त नहीं, या फ़ाइलें उपयोग में हैं)।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "कैश और लॉग साफ़ नहीं हो सके: %lld डिवाइस की फ़ाइलें हटाई नहीं जा सकीं (अनुमति पर्याप्त नहीं, या फ़ाइलें उपयोग में हैं)।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャッシュとログを消去できませんでした：%lld 台のデバイスでファイルを削除できません（権限が足りないか、ファイルが使用中です）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "캐시와 로그를 정리하지 못했습니다: 기기 %lld대의 파일을 삭제할 수 없습니다(권한이 부족하거나 파일이 사용 중입니다)."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "没能清掉缓存和日志：有 %lld 台设备的文件删不掉（权限不够，或文件正在使用）。"
+                }
+              }
+            }
           }
         }
       }
