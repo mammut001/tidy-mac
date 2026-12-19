@@ -34128,6 +34128,46 @@
         }
       }
     },
+    "点「重新检查」，看看有哪些文件可以清理。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click “Check again” to see which files can be cleaned up."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cliquez sur « Revérifier » pour voir quels fichiers peuvent être nettoyés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कौन-सी फ़ाइलें साफ़ की जा सकती हैं, यह देखने के लिए “फिर से जाँचें” दबाएँ।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「再確認」をクリックすると、整理できるファイルが表示されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“다시 확인”을 눌러 정리할 수 있는 파일을 확인하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点「重新检查」，看看有哪些文件可以清理。"
+          }
+        }
+      }
+    },
     "点一下授权这个位置": {
       "localizations": {
         "en": {
@@ -40400,6 +40440,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "还没有检查过"
+          }
+        }
+      }
+    },
+    "还没有检查这个目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This folder hasn't been checked yet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce dossier n'a pas encore été vérifié"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस फ़ोल्डर की अभी जाँच नहीं हुई है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダはまだ確認されていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 폴더는 아직 확인하지 않았습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有检查这个目录"
           }
         }
       }

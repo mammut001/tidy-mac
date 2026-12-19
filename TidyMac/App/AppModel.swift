@@ -2310,9 +2310,15 @@ final class AppModel {
     private(set) var cleanupScanFailed = false
     @ObservationIgnored private var cleanupScopeRevision = 0
 
+    /// 清理范围的标识：授权目录、状态或根目录身份变了就变。清理页用它在换目录、重新授权后自动重新检查。
+    var cleanupScopeKey: String {
+        guard let grant else { return "none" }
+        return "\(grant.id.uuidString)|\(grant.status)|\(grant.rootIdentity.map { "\($0)" } ?? "-")"
+    }
+
     /// 下载目录清理页该显示哪种状态。授权失效或检查失败时绝不能显示成「已经很干净」。
     enum CleanupPageState: Equatable {
-        case noGrant, grantUnavailable, scanning, scanFailed, clean, hasCandidates
+        case noGrant, grantUnavailable, scanning, scanFailed, notScanned, clean, hasCandidates
     }
 
     var cleanupPageState: CleanupPageState {
@@ -2320,6 +2326,8 @@ final class AppModel {
         guard grant.status == .active else { return .grantUnavailable }
         if isScanningCleanup && cleanupReport.candidates.isEmpty { return .scanning }
         if cleanupScanFailed { return .scanFailed }
+        // 授权刚换过、还没检查过：空报告不代表目录干净。
+        if cleanupReport.scannedAt == .distantPast { return .notScanned }
         return cleanupReport.candidates.isEmpty ? .clean : .hasCandidates
     }
 

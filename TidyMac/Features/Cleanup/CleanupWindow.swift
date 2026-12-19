@@ -153,7 +153,7 @@ struct CleanupWindow: View {
                     .transition(.opacity)
             case .downloads:
                 downloadsBody
-                    .task { await rescan() }
+                    .task(id: model.cleanupScopeKey) { await rescan() }
                     .transition(.opacity)
             }
         }
@@ -224,6 +224,16 @@ struct CleanupWindow: View {
                 Label(String(localized: "没能检查目录"), systemImage: "exclamationmark.triangle")
             } description: {
                 Text("读取不到这个目录，所以不知道有没有可以清理的文件。请确认目录仍然可以访问，再重新检查。")
+            } actions: {
+                Button(String(localized: "重新检查")) { Task { await rescan() } }
+                    .disabled(model.isScanningCleanup || model.isExecuting)
+            }
+            .frame(maxHeight: .infinity)
+        case .notScanned:
+            ContentUnavailableView {
+                Label(String(localized: "还没有检查这个目录"), systemImage: "magnifyingglass")
+            } description: {
+                Text("点「重新检查」，看看有哪些文件可以清理。")
             } actions: {
                 Button(String(localized: "重新检查")) { Task { await rescan() } }
                     .disabled(model.isScanningCleanup || model.isExecuting)

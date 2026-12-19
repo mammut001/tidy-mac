@@ -292,6 +292,50 @@ struct CleanupFlowTests {
         #expect(dir.exists("a.txt"))
     }
 
+    @Test("授权失效后重新授权：还没检查过，不能显示「没有需要清理的文件」")
+    func reauthorizedGrantIsNotShownAsCleanBeforeScan() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(dir, "a.txt", "", daysAgo: 3)
+        let access = SwitchableDirectoryAccess()
+        let (model, _) = await makeModel(dir, trash: trash, access: access)
+        // 刚授权、还没检查过。
+        #expect(model.cleanupReport.scannedAt == .distantPast)
+        #expect(model.cleanupPageState == .notScanned)
+        let firstKey = model.cleanupScopeKey
+
+        await model.scanForCleanup()
+        #expect(model.cleanupPageState == .hasCandidates)
+
+        access.isFailing = true
+        model.startScan()
+        await model.waitUntilIdle()
+        #expect(model.cleanupPageState == .grantUnavailable)
+        let staleKey = model.cleanupScopeKey
+        #expect(staleKey != firstKey)
+
+        // 用户重新授权：授权恢复可用，但这个目录还没检查过。
+        access.isFailing = false
+        await model.authorize(url: dir.root)
+        #expect(model.grant?.status == .active)
+        #expect(model.cleanupScopeKey != staleKey)
+        #expect(model.cleanupPageState == .notScanned)
+
+        // 检查之后才有结论。
+        await model.scanForCleanup()
+        #expect(model.cleanupPageState == .hasCandidates)
+    }
+
+    @Test("检查过、确实没有可清理的文件：授权改动后重新检查才回到「已经干净」")
+    func emptyDirectoryBecomesCleanOnlyAfterScan() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let (model, _) = await makeModel(dir, trash: trash)
+        #expect(model.cleanupPageState == .notScanned)
+        await model.scanForCleanup()
+        #expect(model.cleanupPageState == .clean)
+    }
+
     @Test("存储不可用：prepareCleanup 抛 unavailable，页面可以据此提示")
     func storageIssueBlocksPrepare() async throws {
         let dir = try TestDirectory(); defer { dir.cleanup() }
