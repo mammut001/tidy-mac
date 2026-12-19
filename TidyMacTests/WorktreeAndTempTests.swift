@@ -691,6 +691,63 @@ struct WorktreeTests {
         #expect(FileManager.default.fileExists(atPath: path + "/sub"))
     }
 
+    /// 沙盒里的应用读不到授权文件夹外的路径（/private/tmp 等），scan 认不出那里的空壳，行会是 isHollow=false。
+    private func unflagged(_ tree: Worktree) -> Worktree {
+        Worktree(repository: tree.repository, path: tree.path, branch: tree.branch, isLocked: false,
+                 isMissing: false, size: 0, lastModified: .now, isHollow: false)
+    }
+
+    @Test("应用没认出的空壳（isHollow=false）：脚本自己分流，prune 失效登记并删空目录树，分支保留")
+    func scriptCleansUnflaggedHollowShell() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (home, repo) = try hollowSetup(dir)
+        // 去掉另一个失效登记（keeps），仓库里只剩 hollow 这一个。
+        try shell("rm -rf .git/worktrees/keeps ../../../wts/keeps", in: repo)
+        let found = WorktreeScanner().scan(home: home)
+        let hollow = unflagged(try #require(found.first { $0.name == "hollow" }))
+        let alive = try #require(found.first { $0.name == "alive" })
+        #expect(!hollow.isHollow && !hollow.isMissing)
+        let wts = dir.root.appendingPathComponent("wts").resolvingSymlinksInPath().path
+        let output = try runScript(dir, [hollow, alive])
+        #expect(output.contains("wts/hollow: HOLLOW_DONE"), "\(output)")
+        #expect(!output.contains("wts/hollow: FAILED"), "\(output)")
+        #expect(!FileManager.default.fileExists(atPath: wts + "/hollow"))
+        let list = try shell("git worktree list --porcelain", in: repo).output
+        #expect(!list.contains("wts/hollow") && list.contains("wts/alive"))
+        #expect(try shell("git branch --format='%(refname:short)'", in: repo).output.contains("hollow"))
+        #expect(FileManager.default.fileExists(atPath: wts + "/alive/.git"))
+    }
+
+    @Test("应用没认出的空壳：文件夹里还有文件时不动登记也不动文件")
+    func unflaggedShellWithLeftoverFileIsKept() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (home, repo) = try hollowSetup(dir)
+        let keeps = unflagged(try #require(WorktreeScanner().scan(home: home).first { $0.name == "keeps" }))
+        let wts = dir.root.appendingPathComponent("wts").resolvingSymlinksInPath().path
+        let output = try runScript(dir, [keeps])
+        #expect(output.contains("wts/keeps: HAS_FILES"), "\(output)")
+        #expect(!output.contains("wts/keeps: FAILED"), "\(output)")
+        #expect(FileManager.default.fileExists(atPath: wts + "/keeps/deep/er/f.txt"))
+        #expect(FileManager.default.fileExists(atPath: repo.path + "/.git/worktrees/keeps/HEAD"))
+        #expect(FileManager.default.fileExists(atPath: wts + "/hollow/deep/er"))
+    }
+
+    @Test("应用没认出的空壳：git 没把它列为失效登记时 SKIPPED，不 prune、不删文件夹")
+    func unflaggedNonPrunableFolderIsSkipped() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let repo = dir.root.appendingPathComponent("repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dir.root.appendingPathComponent("stranger/sub"), withIntermediateDirectories: true)
+        try shell("git init -q -b main && echo a > a.txt && git add . && git commit -qm one", in: repo)
+        let path = dir.root.appendingPathComponent("stranger").resolvingSymlinksInPath().path
+        let tree = Worktree(repository: repo.resolvingSymlinksInPath().path, path: path, branch: nil, isLocked: false,
+                            isMissing: false, size: 0, lastModified: .now, isHollow: false)
+        let output = try runScript(dir, [tree])
+        #expect(output.contains("stranger: HOLLOW_SKIPPED"), "\(output)")
+        #expect(!output.contains("stranger: FAILED"), "\(output)")
+        #expect(FileManager.default.fileExists(atPath: path + "/sub"))
+    }
+
     /// 仓库 + 三个空壳：det-lost（游离 HEAD，有只在登记目录里的提交）、det-safe（游离 HEAD，提交在 main 上）、
     /// onbranch（停在分支上）。
     private func detachedSetup(_ dir: TestDirectory) throws -> (home: URL, repo: URL) {

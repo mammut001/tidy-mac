@@ -375,6 +375,9 @@ enum WorktreeCleanupScript {
             #"}"#,
             "tidy_clean() {",
             "  local repo=\"$1\" wt=\"$2\" branch=\"$3\"",
+            // 沙盒里的应用读不到授权文件夹以外的路径（/private/tmp 等），认不出那里的空壳；脚本自己再认一次：
+            // 文件夹在、没有 .git（连链接也没有）就走空壳的核对，不运行 status（空文件夹里 git -C 会往上读到别的仓库）。
+            "  if [ -d \"$wt\" ] && [ ! -e \"$wt/.git\" ] && [ ! -L \"$wt/.git\" ]; then tidy_hollow_mark \"$repo\" \"$wt\"; return; fi",
             "  local status; status=$(git -C \"$wt\" status --porcelain 2>/dev/null) || { echo \"– $wt: $M_FAILED\"; return; }",
             // 去掉依赖、构建产物之后还有东西：是真的改动，跳过。
             "  if [ -n \"$(printf '%s\\n' \"$status\" | grep -vE \"$REGENERABLE\" | grep -v '^$')\" ]; then echo \"– $wt: $M_DIRTY\"; return; fi",
@@ -501,6 +504,8 @@ enum WorktreeCleanupScript {
                 hollow.append(worktree)
                 lines.append("tidy_hollow_mark \(quote(worktree.repository)) \(quote(worktree.path))")
             } else {
+                // 应用没认出空壳也可能是空壳（读不到的路径）：tidy_clean 会自己分流，收尾（prune、清空目录）也要排上。
+                hollow.append(worktree)
                 lines.append("tidy_clean \(quote(worktree.repository)) \(quote(worktree.path)) \(quote(worktree.branch ?? ""))")
             }
         }
