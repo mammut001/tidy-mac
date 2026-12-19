@@ -23,6 +23,32 @@ struct ProjectArtifactTests {
         try "x".write(to: url, atomically: true, encoding: .utf8)
     }
 
+    /// 一个 git 项目：.git 里有 index、HEAD、logs/HEAD，项目顶层有 package.json 和 requirements.txt；
+    /// 所有东西的修改时间都设成 40 天前（没人在动）。返回项目。
+    private func makeProject(_ home: URL, _ name: String = "proj") throws -> URL {
+        let repo = home.appendingPathComponent("Documents/GitHub/\(name)")
+        for file in [".git/index", ".git/HEAD", ".git/logs/HEAD", "package.json", "requirements.txt"] { try touch(repo, file) }
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/worktrees"), withIntermediateDirectories: true)
+        return repo
+    }
+
+    /// 把项目的 git 活动文件和顶层文件、文件夹（依赖和输出文件夹除外）的修改时间设成几天前。
+    private func calm(_ project: URL, daysAgo: Double = 40, gitDir: URL? = nil) {
+        let git = gitDir ?? project.appendingPathComponent(".git")
+        for name in ProjectArtifactScanner.gitActivityFiles {
+            RustFixture.setTimes(git.appendingPathComponent(name), modified: daysAgo)
+        }
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: project.path)) ?? []
+        where !ProjectArtifactScanner.skipped.contains(name) {
+            RustFixture.setTimes(project.appendingPathComponent(name), modified: daysAgo)
+        }
+    }
+
+    private func scanArtifacts(_ home: URL) -> [String: ProjectArtifact] {
+        Dictionary(uniqueKeysWithValues: ProjectArtifactScanner().scan(home: home, now: Self.now)
+            .map { ($0.relativePath, $0) })
+    }
+
     private func setup(_ home: URL) throws -> URL {
         let repo = home.appendingPathComponent("Documents/GitHub/app")
         try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/worktrees"), withIntermediateDirectories: true)
@@ -56,6 +82,10 @@ struct ProjectArtifactTests {
         try FileManager.default.createDirectory(at: admin, withIntermediateDirectories: true)
         try (worktree.path + "/.git\n").write(to: admin.appendingPathComponent("gitdir"), atomically: true, encoding: .utf8)
         try "ref: refs/heads/feature\n".write(to: admin.appendingPathComponent("HEAD"), atomically: true, encoding: .utf8)
+        // .venv 旁边有依赖清单；项目本身没人在动（顶层文件和 git 文件都是很久以前的）。
+        try touch(repo, "requirements.txt")
+        calm(repo)
+        calm(worktree, gitDir: admin)
         return repo
     }
 
@@ -103,6 +133,189 @@ struct ProjectArtifactTests {
         #expect(FileManager.default.fileExists(atPath: worktree.appendingPathComponent("target").path))
         #expect(FileManager.default.fileExists(atPath: home.root.appendingPathComponent("shared/node_modules/sub/blob.bin").path))
         #expect(FileManager.default.fileExists(atPath: repo.appendingPathComponent("dist").path))
+    }
+
+    @MainActor
+    @Test("项目今天有动静（.git/index 刚更新）：产物很旧也不算建议项，仍可手动选，行里说明可能正在用")
+    func activeProjectIsNotSuggested() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = try makeProject(home.root)
+        try make(repo, "node_modules", daysAgo: 30)
+        try make(repo, ".venv", daysAgo: 30)
+        try touch(repo, ".venv/pyvenv.cfg")
+        RustFixture.setTimes(repo.appendingPathComponent(".venv/pyvenv.cfg"), modified: 30)
+        RustFixture.setTimes(repo.appendingPathComponent(".venv"), modified: 30)
+        calm(repo)
+        // 对照：项目安静时，两个都是建议项。
+        var found = scanArtifacts(home.root)
+        #expect(found["node_modules"]?.isPreselected == true)
+        #expect(found[".venv"]?.isPreselected == true)
+        #expect(found["node_modules"]?.isProjectActive == false)
+        // 一次提交或 git status 刷新了 index。
+        try "x".write(to: repo.appendingPathComponent(".git/index"), atomically: true, encoding: .utf8)
+        found = scanArtifacts(home.root)
+        for key in ["node_modules", ".venv"] {
+            let item = try #require(found[key])
+            #expect(item.isProjectActive, Comment(rawValue: key))
+            #expect(!item.isPreselected, Comment(rawValue: key))
+            #expect(item.isSelectable, Comment(rawValue: "\(key) 仍可手动选"))
+            #expect(item.isRecent == false)
+            #expect(ProjectArtifactsView.detail(item).contains("可能正在用"), Comment(rawValue: ProjectArtifactsView.detail(item)))
+            #expect(ProjectArtifactsView.isWarning(item))
+        }
+    }
+
+    @Test("项目顶层文件刚改过（没有提交）也算有动静；依赖文件夹自己的改动不算")
+    func topLevelEditsCount() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = try makeProject(home.root)
+        try make(repo, "node_modules", daysAgo: 30)
+        try touch(repo, "src/main.js")
+        calm(repo)
+        #expect(scanArtifacts(home.root)["node_modules"]?.isPreselected == true)
+        // 项目里的文件夹 src 里加了文件：src 文件夹的修改时间变新。
+        try touch(repo, "src/new.js")
+        #expect(scanArtifacts(home.root)["node_modules"]?.isPreselected == false)
+        calm(repo)
+        // 只有依赖文件夹自己变新（安装依赖）：不算项目有动静。
+        try "x".write(to: repo.appendingPathComponent("node_modules/extra"), atomically: true, encoding: .utf8)
+        RustFixture.setTimes(repo.appendingPathComponent("node_modules/extra"), modified: 30)
+        #expect(scanArtifacts(home.root)["node_modules"]?.isProjectActive == false)
+    }
+
+    @Test("很久没动的项目：旧产物照旧是建议项")
+    func quietProjectStaysSuggested() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = try makeProject(home.root)
+        try make(repo, "node_modules", daysAgo: 60)
+        calm(repo, daysAgo: 20)
+        let item = try #require(scanArtifacts(home.root)["node_modules"])
+        #expect(item.isPreselected)
+        #expect(!item.isProjectActive)
+        #expect(item.projectActivity < Self.now.addingTimeInterval(-19 * 86_400))
+    }
+
+    @Test("linked 工作树：读 .git 文件指向的 git 目录里的 index")
+    func worktreeActivityUsesGitFile() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = try makeProject(home.root, "main")
+        let worktree = home.root.appendingPathComponent("Documents/GitHub/main-wt/feature")
+        try touch(worktree, "package.json")
+        try make(worktree, "node_modules", daysAgo: 30)
+        let admin = repo.appendingPathComponent(".git/worktrees/feature")
+        for file in ["gitdir", "HEAD", "index", "logs/HEAD"] { try touch(admin, file) }
+        try (worktree.path + "/.git\n").write(to: admin.appendingPathComponent("gitdir"), atomically: true, encoding: .utf8)
+        try "gitdir: \(admin.path)\n".write(to: worktree.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
+        calm(repo)
+        calm(worktree, gitDir: admin)
+        #expect(ProjectArtifactScanner.gitDirectory(of: worktree)?.standardizedFileURL.path == admin.standardizedFileURL.path)
+        func item() throws -> ProjectArtifact {
+            try #require(ProjectArtifactScanner().scan(home: home.root, now: Self.now)
+                .first { $0.projectName == "feature" })
+        }
+        let quiet = try item()
+        #expect(quiet.isPreselected)
+        try "x".write(to: admin.appendingPathComponent("index"), atomically: true, encoding: .utf8)
+        let busy = try item()
+        #expect(busy.isProjectActive)
+        #expect(!busy.isPreselected)
+    }
+
+    @MainActor
+    @Test("Python 虚拟环境：旁边没有依赖清单不算建议项；requirements*.txt、pyproject.toml 和各种锁文件都算有")
+    func venvNeedsManifestToBeSuggested() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = try makeProject(home.root)
+        try FileManager.default.removeItem(at: repo.appendingPathComponent("requirements.txt"))
+        func addVenv() throws {
+            try make(repo, ".venv", daysAgo: 30)
+            try touch(repo, ".venv/pyvenv.cfg")
+            RustFixture.setTimes(repo.appendingPathComponent(".venv/pyvenv.cfg"), modified: 30)
+            RustFixture.setTimes(repo.appendingPathComponent(".venv"), modified: 30)
+            calm(repo)
+        }
+        try addVenv()
+        var item = try #require(scanArtifacts(home.root)[".venv"])
+        #expect(item.lacksDependencyManifest)
+        #expect(!item.isPreselected)
+        #expect(item.isSelectable)
+        #expect(ProjectArtifactsView.detail(item).contains("requirements.txt"), Comment(rawValue: ProjectArtifactsView.detail(item)))
+        #expect(ProjectArtifactsView.removeMessage([item]).contains("requirements.txt"))
+        for manifest in ["requirements-dev.txt", "pyproject.toml", "Pipfile.lock", "poetry.lock", "uv.lock"] {
+            try touch(repo, manifest)
+            calm(repo)
+            item = try #require(scanArtifacts(home.root)[".venv"])
+            #expect(!item.lacksDependencyManifest, Comment(rawValue: manifest))
+            #expect(item.isPreselected, Comment(rawValue: manifest))
+            try FileManager.default.removeItem(at: repo.appendingPathComponent(manifest))
+        }
+        // 名字像但不是：requirements 没有 .txt、Pipfile（不是 Pipfile.lock）。
+        for fake in ["requirements", "Pipfile", "notes.txt"] { try touch(repo, fake) }
+        calm(repo)
+        let fakes = try #require(scanArtifacts(home.root)[".venv"])
+        #expect(fakes.lacksDependencyManifest)
+    }
+
+    @Test("删之前再核对：扫描之后项目又有动静就跳过；没动静照删；自己删东西不算动静")
+    func removeSkipsWhenProjectBecameActive() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = try makeProject(home.root)
+        try make(repo, "web/node_modules", daysAgo: 30)
+        try touch(repo, "web/package.json")
+        try make(repo, "web/.venv", daysAgo: 30)
+        try touch(repo, "web/.venv/pyvenv.cfg")
+        try touch(repo, "web/requirements.txt")
+        for path in ["web/.venv/pyvenv.cfg", "web/.venv", "web/node_modules"] {
+            RustFixture.setTimes(repo.appendingPathComponent(path), modified: 30)
+        }
+        calm(repo)
+        let scanner = ProjectArtifactScanner()
+        let found = scanner.scan(home: home.root, now: Self.now)
+        #expect(found.count == 2)
+        #expect(found.allSatisfy { $0.isPreselected }, Comment(rawValue: "\(found.map { ($0.relativePath, $0.isPreselected) })"))
+
+        // 项目又有人提交了：全部跳过，文件夹原样在。
+        try "x".write(to: repo.appendingPathComponent(".git/index"), atomically: true, encoding: .utf8)
+        let skippedAll = scanner.remove(found, home: home.root, now: Self.now, mutator: POSIXFileSystemMutator(),
+                                        permanently: true)
+        #expect(skippedAll.removed.isEmpty)
+        #expect(skippedAll.skipped == 2)
+        #expect(FileManager.default.fileExists(atPath: repo.appendingPathComponent("web/node_modules").path))
+
+        // 安静下来重新扫描：两项都删掉（第一项删掉会改动 web 文件夹的修改时间，不能挡住第二项）。
+        calm(repo)
+        let again = scanner.scan(home: home.root, now: Self.now)
+        let done = scanner.remove(again, home: home.root, now: Self.now, mutator: POSIXFileSystemMutator(),
+                                  permanently: true)
+        #expect(done.removed.count == 2, Comment(rawValue: "\(done.removed.map { $0.item.relativePath }) skipped \(done.skipped)"))
+        #expect(done.skipped == 0)
+        #expect(!FileManager.default.fileExists(atPath: repo.appendingPathComponent("web/node_modules").path))
+        #expect(!FileManager.default.fileExists(atPath: repo.appendingPathComponent("web/.venv").path))
+    }
+
+    @Test("扫描时项目已经有动静、用户手动选了：没有新动静就照删（用户看到了「可能正在用」）")
+    func removeAllowsChosenActiveItemWhenUnchanged() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = try makeProject(home.root)
+        try make(repo, "node_modules", daysAgo: 30)
+        calm(repo)
+        try "x".write(to: repo.appendingPathComponent(".git/index"), atomically: true, encoding: .utf8)
+        let scanner = ProjectArtifactScanner()
+        let found = scanner.scan(home: home.root, now: Self.now)
+        #expect(found.first?.isProjectActive == true)
+        let done = scanner.remove(found, home: home.root, now: Self.now, mutator: POSIXFileSystemMutator(), permanently: true)
+        #expect(done.removed.count == 1)
+        // 扫描后又有新动静：index 的时间比扫描时记下的新。
+        try make(repo, "node_modules", daysAgo: 30)
+        calm(repo)
+        try "x".write(to: repo.appendingPathComponent(".git/index"), atomically: true, encoding: .utf8)
+        let rescanned = scanner.scan(home: home.root, now: Self.now)
+        try FileManager.default.setAttributes([.modificationDate: Self.now.addingTimeInterval(60)],
+                                              ofItemAtPath: repo.appendingPathComponent(".git/HEAD").path)
+        let later = scanner.remove(rescanned, home: home.root, now: Self.now.addingTimeInterval(120),
+                                   mutator: POSIXFileSystemMutator(), permanently: true)
+        #expect(later.removed.isEmpty)
+        #expect(later.skipped == 1)
     }
 
     @Test("默认移到废纸篓：记下废纸篓位置，文件还在（可以放回原处）")

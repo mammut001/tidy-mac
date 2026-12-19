@@ -49,7 +49,7 @@ struct ProjectArtifactsView: View {
                             .font(.callout).foregroundStyle(.tint)
                     }
                     Section {
-                        Text("都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时会重新生成。两周没构建过的是建议项；三天内构建过的可能正在用，不能选。Rust 的 target 例外：只要 cargo 没在编译就能选，也可以只「精简」，保留当前构建。指向别处的链接不会列出。")
+                        Text("都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时一般会重新生成（Python 虚拟环境要靠 requirements.txt、pyproject.toml 或锁文件才装得回来）。两周没构建过、项目三天内也没有改动的是建议项；没有依赖清单的虚拟环境不算建议项。三天内构建过的可能正在用，不能选。Rust 的 target 例外：只要 cargo 没在编译就能选，也可以只「精简」，保留当前构建。指向别处的链接不会列出。")
                             .listNote()
                         ForEach(items) { row($0) }
                     }
@@ -201,6 +201,7 @@ struct ProjectArtifactsView: View {
     /// 橙色：不能选的，以及两周内构建过、整个删掉要全量重编的 Rust target。
     static func isWarning(_ item: ProjectArtifact) -> Bool {
         !item.isSelectable || (item.kind == .rustTarget && !item.isPreselected)
+            || item.isProjectActive || item.lacksDependencyManifest
     }
 
     static func detail(_ item: ProjectArtifact) -> String {
@@ -208,6 +209,13 @@ struct ProjectArtifactsView: View {
         if item.isBuilding { return String(localized: "\(kind) · 正在编译，编完才能删或精简") }
         if !item.isSelectable { return String(localized: "\(kind) · 三天内构建过，可能正在用") }
         let when = item.lastBuilt.formatted(.relative(presentation: .named))
+        if item.isProjectActive, item.lacksDependencyManifest {
+            return String(localized: "\(kind) · 上次构建 \(when) · 这个项目三天内有改动，可能正在用；旁边也没有依赖清单，删掉可能装不回来")
+        }
+        if item.isProjectActive { return String(localized: "\(kind) · 上次构建 \(when) · 这个项目三天内有改动，可能正在用") }
+        if item.lacksDependencyManifest {
+            return String(localized: "\(kind) · 上次构建 \(when) · 旁边没有 requirements.txt、pyproject.toml 或锁文件，删掉可能装不回来")
+        }
         if item.kind == .rustTarget, !item.isPreselected {
             return String(localized: "\(kind) · 上次构建 \(when) · 整个删掉下次要全量重编，磁盘读写很重，别和别的编译同时进行")
         }
@@ -244,9 +252,15 @@ struct ProjectArtifactsView: View {
     /// 删除确认里的说明：会再核对什么、能不能恢复；选了 Rust target 或 Xcode 构建数据时多说一句代价。
     static func removeMessage(_ selected: [ProjectArtifact], diskLow: Bool = false) -> String {
         var parts = diskLow ? [CleanupOverviewView.lowDiskWarning] : []
-        parts += [String(localized: "都是依赖和编译输出，下次构建或安装依赖时会重新生成。动之前会再核对一遍：还是真的文件夹、还认得出是构建产物；Rust 的 target 不能正在编译，其他的三天内没有构建过。直接删除会马上腾出空间，不能恢复；移到废纸篓的话，清空废纸篓之前可以「放回原处」，但清空之前腾不出空间。")]
+        parts += [String(localized: "都是依赖和编译输出，下次构建或安装依赖时会重新生成。动之前会再核对一遍：还是真的文件夹、还认得出是构建产物；Rust 的 target 不能正在编译，其他的三天内没有构建过、扫描之后项目也没有新的改动。直接删除会马上腾出空间，不能恢复；移到废纸篓的话，清空废纸篓之前可以「放回原处」，但清空之前腾不出空间。")]
         if selected.contains(where: { $0.kind == .rustTarget }) {
             parts.append(String(localized: "选中的 Rust target 整个删掉后，下次 cargo build 要全量重编，磁盘读写很重，别和别的编译同时进行；想保留当前构建，用那一行的「精简」。"))
+        }
+        if selected.contains(where: \.isProjectActive) {
+            parts.append(String(localized: "选中的有些项目三天内有改动，可能正在用：正在跑的开发服务器或 Python 进程会找不到依赖。确定它们没在用再删。"))
+        }
+        if selected.contains(where: \.lacksDependencyManifest) {
+            parts.append(String(localized: "选中的 Python 虚拟环境旁边没有 requirements.txt、pyproject.toml 或锁文件，删掉后可能装不回原来的包。"))
         }
         if selected.contains(where: { $0.kind == .xcodeDerivedData }) {
             parts.append(String(localized: "Xcode 构建数据里编好的 App 也会一起删，下次 xcodebuild 会重新编。"))
