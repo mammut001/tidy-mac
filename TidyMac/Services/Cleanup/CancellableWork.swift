@@ -31,6 +31,19 @@ func runCancellable<T: Sendable>(
     }
 }
 
+/// 在分离任务里按 `priority` 跑一段重 I/O 工作，等它结束。
+///
+/// 不用 `await Task.detached { }.value`：从高优先级任务（主线程、用户发起）等一个低优先级任务时，
+/// 运行时会把被等的任务「提级」，`.utility` 就白设了，磁盘 I/O 档位也跟着升回去。
+/// 这里改成让分离任务自己恢复一个 continuation，等待方没有在等任务本身，就不会触发提级。
+func runDetached<T: Sendable>(priority: TaskPriority, _ body: @escaping @Sendable () -> T) async -> T {
+    await withCheckedContinuation { continuation in
+        Task.detached(priority: priority) {
+            continuation.resume(returning: body())
+        }
+    }
+}
+
 /// 量一个文件夹大小的函数：第二个参数是取消检查，遍历中途要查，取消后尽快返回（返回值此时不能当最终大小）。
 typealias FolderSizer = @Sendable (URL, @Sendable () -> Bool) -> Int64
 /// 一次遍历同时量出整个文件夹和里面几个子文件夹（相对路径）的大小。

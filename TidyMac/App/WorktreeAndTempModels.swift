@@ -136,9 +136,10 @@ final class TempFilesModel {
         let roots = session.roots
         let scanner = scanner
         let mutator = mutator
-        let result = await Task.detached(priority: .userInitiated) {
+        // 直接删除是重 I/O，按 .utility 跑；移到废纸篓只是改名，保持 .userInitiated。
+        let result = await runDetached(priority: DevCleanupModel.deletionPriority(permanently: permanently)) {
             scanner.trash(selected, roots: roots, now: Date(), mutator: mutator, permanently: permanently)
-        }.value
+        }
         session.end()
         let now = Date()
         logStore.append(result.moved.map { removal in

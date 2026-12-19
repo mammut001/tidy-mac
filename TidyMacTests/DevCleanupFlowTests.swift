@@ -21,6 +21,34 @@ final class RunningAppsBox: @unchecked Sendable {
     var ids: Set<String> = []
 }
 
+/// 记下删除动作是在哪个优先级的任务里执行的（真的删，但只删测试自己的临时目录）。
+final class PriorityRecordingMutator: FileSystemMutating, @unchecked Sendable {
+    let trash: URL
+    private let base = POSIXFileSystemMutator()
+    private let lock = NSLock()
+    private var permanent: [TaskPriority] = []
+    private var trashed: [TaskPriority] = []
+    var permanentPriorities: [TaskPriority] { lock.withLock { permanent } }
+    var trashPriorities: [TaskPriority] { lock.withLock { trashed } }
+
+    init(trash: URL) { self.trash = trash }
+
+    func moveWithoutOverwrite(from: URL, to: URL) throws { try base.moveWithoutOverwrite(from: from, to: to) }
+    func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+
+    func moveToTrash(_ url: URL) throws -> URL {
+        lock.withLock { trashed.append(Task.currentPriority) }
+        let target = trash.appendingPathComponent(UUID().uuidString + "-" + url.lastPathComponent)
+        try FileManager.default.moveItem(at: url, to: target)
+        return target
+    }
+
+    func removePermanently(_ url: URL) throws {
+        lock.withLock { permanent.append(Task.currentPriority) }
+        try FileManager.default.removeItem(at: url)
+    }
+}
+
 /// 开发者空间清理的完整链路：扫描 → 勾选 → 再核对 → 移到（假的）废纸篓 → 记录。
 @MainActor
 @Suite("开发者空间：完整链路")
@@ -66,6 +94,32 @@ struct DevCleanupFlowTests {
         #expect(model.lastResult?.moved == 1)
         #expect(model.lastResult?.permanently == true)
         #expect(model.log.first?.trashPath == "")
+    }
+
+    @Test("直接删除按低优先级跑（不拖慢正在编译的机器）；移到废纸篓只是改名，保持用户发起的优先级")
+    func deletionPriority() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try folder(home.root, "Library/Developer/Xcode/DerivedData/Old-abc", daysAgo: 30)
+        try folder(home.root, "Library/Developer/Xcode/DerivedData/Old-def", daysAgo: 30)
+        let mutator = PriorityRecordingMutator(trash: trash.root)
+        let model = DevCleanupModel(
+            access: FakeDevRootAccess(home: home.root, granted: Set(DevRoot.allCases)),
+            mutator: mutator,
+            logStore: DevCleanupLog(url: trash.root.appendingPathComponent("log.json")),
+            runningApps: { [] }, requestAccess: { _ in false })
+
+        await model.scan()
+        let ids = model.report.preselectedIDs.sorted()
+        try #require(ids.count == 2)
+        await model.trash(ids: [ids[0]], permanently: true)
+        #expect(mutator.permanentPriorities.count == 1)
+        #expect(mutator.permanentPriorities.allSatisfy { $0 <= .utility }, "直接删除要在 .utility 或更低")
+        #expect(mutator.trashPriorities.isEmpty)
+
+        await model.trash(ids: [ids[1]], permanently: false)
+        #expect(mutator.trashPriorities.count == 1)
+        #expect(mutator.trashPriorities.allSatisfy { $0 == .userInitiated })
     }
 
     @Test("勾选的缓存移到废纸篓并记录；受保护与只给建议的位置一样不动")

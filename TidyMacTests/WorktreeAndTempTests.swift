@@ -1460,3 +1460,40 @@ struct CleanupResultLineTests {
         #expect(ProjectArtifactsView.resultSymbol(result) == "exclamationmark.triangle")
     }
 }
+
+@MainActor
+@Suite("临时文件：删除的优先级")
+struct TempDeletionPriorityTests {
+    private func make(_ root: URL, _ name: String) throws {
+        let dir = root.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data(count: 2_000).write(to: dir.appendingPathComponent("data.bin"))
+        let date = Date().addingTimeInterval(-10 * 86_400)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: dir.appendingPathComponent("data.bin").path)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: dir.path)
+    }
+
+    @Test("直接删除按低优先级跑；移到废纸篓只是改名，保持用户发起的优先级")
+    func deletionPriority() async throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try make(tmp.root, "old-build.abc")
+        try make(tmp.root, "old-build.def")
+        let mutator = PriorityRecordingMutator(trash: trash.root)
+        let model = TempFilesModel(access: CleanupCancellationTests.FakeTempAccess(shared: tmp.root),
+                                   requestAccess: { _ in false }, mutator: mutator,
+                                   logStore: DevCleanupLog(url: trash.root.appendingPathComponent("temp-log.json")))
+        await model.scan()
+        let ids = model.items.filter(\.isSelectable).map(\.id).sorted()
+        try #require(ids.count == 2)
+
+        await model.trash(ids: [ids[0]], permanently: true)
+        #expect(mutator.permanentPriorities.count == 1)
+        #expect(mutator.permanentPriorities.allSatisfy { $0 <= .utility }, "直接删除要在 .utility 或更低")
+        #expect(mutator.trashPriorities.isEmpty)
+
+        await model.trash(ids: [ids[1]], permanently: false)
+        #expect(mutator.trashPriorities.count == 1)
+        #expect(mutator.trashPriorities.allSatisfy { $0 == .userInitiated })
+    }
+}
