@@ -10,6 +10,7 @@ final class AgentSessionsModel {
     private(set) var scanProgress: AgentSessionScanProgress?
     private(set) var isCancellingScan = false
     @ObservationIgnored private var scanStop: StopFlag?
+    @ObservationIgnored private let scanGate = ScanGate()
     private(set) var isCleaning = false
     private var savedHistory: [AgentSessionLogEntry] = []
     private var unsavedHistory: [AgentSessionLogEntry] = []
@@ -70,7 +71,12 @@ final class AgentSessionsModel {
     /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
     func scan(priority: TaskPriority = .utility) async {
         // 调用它的任务已经被取消（比如页面已离开）：不要再开一次整盘解析。
-        guard !Task.isCancelled, !isScanning, !isCleaning, let home = access.beginHome() else { return }
+        guard !Task.isCancelled, !isCleaning, await scanGate.acquire() else { return }
+        // 被取消的那次结果会丢掉：这一次要让后来排队的请求自己重扫，不然新打开的页面一直是空的（见 ScanGate）。
+        var discarded = true
+        defer { scanGate.finish(discarded: discarded) }
+        // 排队等待期间可能开始了清理或授权没了：这时不扫。
+        guard !isScanning, !isCleaning, let home = access.beginHome() else { return }
         isScanning = true
         let stop = StopFlag()
         scanStop = stop
@@ -101,7 +107,10 @@ final class AgentSessionsModel {
             )
         }
         // 取消后的结果不完整，丢掉，保留上一次的完整结果。
-        guard !stop.isSet, !Task.isCancelled else { return }
+        // 只有外层任务取消才算「丢掉」让排队者重扫；用户按了「取消」按钮则不重扫（那是他的意思）。
+        guard !Task.isCancelled else { return }
+        discarded = false
+        guard !stop.isSet else { return }
         report = scanned
     }
 
