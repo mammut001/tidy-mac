@@ -13,7 +13,9 @@ import Foundation
 //    你另外选了「已推送的也清理」时：没进主分支、但提交都在远程分支上的，也移除工作树并删本地分支
 //    （远程分支不动）；有还没推送的提交的，跳过。不满足的跳过并说明原因。
 //    开始前先 `git fetch --prune origin`，连不上就用本地已有的远程记录。
-// 3. 锁住的工作树（git worktree lock）不能选；一天内还在改的不算建议项。
+// 3. 锁住的工作树（git worktree lock）不能选；一天内改动过的也不能选（可能有 AI 助手、编辑器正在里面干活）。
+//    脚本自己在移除前再核对一次：有终端或程序的当前目录在工作树里（lsof），或者最新的文件改动不到一天
+//    （已跟踪的和没被忽略的未跟踪文件），就跳过；查不出来（没有 lsof、读不到修改时间）同样跳过——拿不准就不删。
 // 4. 工作树文件夹已经不在的登记，用 `git worktree prune` 清掉。
 
 struct Worktree: Identifiable, Sendable, Equatable {
@@ -161,6 +163,8 @@ enum WorktreeCleanupScript {
         var unpushed = ""
         var fetching = ""
         var offline = ""
+        var inUse = ""
+        var recent = ""
 
         static var localized: Messages {
             Messages(
@@ -173,7 +177,9 @@ enum WorktreeCleanupScript {
                 removedPushed: String(localized: "已移除（还没进主分支，改动留在远程分支上）"),
                 unpushed: String(localized: "跳过：有还没推送到远程的提交"),
                 fetching: String(localized: "正在从远程更新分支信息…"),
-                offline: String(localized: "连不上远程，用本地已有的记录核对")
+                offline: String(localized: "连不上远程，用本地已有的记录核对"),
+                inUse: String(localized: "跳过：可能正在使用（有程序在里面运行，或无法确认）"),
+                recent: String(localized: "跳过：一天内有文件改过，可能正在使用")
             )
         }
     }
@@ -190,11 +196,16 @@ enum WorktreeCleanupScript {
         return "^\\?\\? (.*/)?(\(names))(/|$)"
     }
 
+    /// 工作树里最新的文件改动要比这个更早，才会被移除（秒）。和界面里「一天内改动过的不能选」一致。
+    static let recentWindow: TimeInterval = 86_400
+
     static func quote(_ text: String) -> String {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    static func make(_ worktrees: [Worktree], includePushed: Bool = false, messages: Messages = .localized) -> String {
+    /// - Parameter recentWindow: 最新的文件改动距今不到这么久就跳过；0 表示不看新旧（只给测试用，是否有程序在用照样核对）。
+    static func make(_ worktrees: [Worktree], includePushed: Bool = false, messages: Messages = .localized,
+                     recentWindow: TimeInterval = WorktreeCleanupScript.recentWindow) -> String {
         var lines = [
             "#!/bin/bash",
             "set -u",
@@ -210,11 +221,31 @@ enum WorktreeCleanupScript {
             "M_REMOVED_PUSHED=\(quote(messages.removedPushed))",
             "M_UNPUSHED=\(quote(messages.unpushed))",
             "M_OFFLINE=\(quote(messages.offline))",
+            "M_INUSE=\(quote(messages.inUse))",
+            "M_RECENT=\(quote(messages.recent))",
+            "RECENT_SECONDS=\(Int(max(0, recentWindow)))",
             "tidy_fetch() {",
             "  git -C \"$1\" remote get-url origin >/dev/null 2>&1 || return 0",
             "  git -C \"$1\" fetch --quiet --prune origin >/dev/null 2>&1 || echo \"– $(basename \"$1\"): $M_OFFLINE\"",
             "}",
             "REGENERABLE=\(quote(regenerablePattern))",
+            // 有进程的当前目录在工作树里（终端、AI 助手、编辑器的终端）：返回 0。没有 lsof 或没读到任何输出，
+            // 说明查不出来，也返回 0（当作在用）。路径走环境变量，不被 awk 当转义或正则解释；同时比对原路径和真实路径。
+            #"tidy_in_use() {"#,
+            #"  local lsof out phys; lsof=$(command -v lsof || echo /usr/sbin/lsof); [ -x "$lsof" ] || return 0"#,
+            #"  phys=$(cd "$1" 2>/dev/null && pwd -P) || return 0"#,
+            #"  out=$("$lsof" -a -d cwd -Fn 2>/dev/null); [ -n "$out" ] || return 0"#,
+            #"  printf '%s\n' "$out" | WT="$1" PHYS="$phys" awk 'BEGIN { w = ENVIRON["WT"]; p = ENVIRON["PHYS"]; r = 1 } /^n/ { d = substr($0, 2); if (d == w || d == p || index(d, w "/") == 1 || index(d, p "/") == 1) r = 0 } END { exit r }'"#,
+            #"}"#,
+            // 最新的文件改动时间（秒）：已跟踪的和没被忽略的未跟踪文件，加上工作树文件夹本身（新建的工作树靠它）。查不出来返回 1。
+            #"tidy_newest() {"#,
+            #"  local list newest; list=$(mktemp) || return 1"#,
+            #"  if ! git -C "$1" ls-files -z --cached --others --exclude-standard >"$list" 2>/dev/null; then rm -f "$list"; return 1; fi"#,
+            #"  newest=$({ stat -f %m "$1"; (cd "$1" && xargs -0 stat -f %m -- <"$list" 2>/dev/null); } 2>/dev/null | sort -n | tail -n1)"#,
+            #"  rm -f "$list""#,
+            #"  [ -n "$newest" ] || return 1"#,
+            #"  printf '%s\n' "$newest""#,
+            #"}"#,
             "tidy_clean() {",
             "  local repo=\"$1\" wt=\"$2\" branch=\"$3\"",
             "  local status; status=$(git -C \"$wt\" status --porcelain 2>/dev/null) || { echo \"– $wt: $M_FAILED\"; return; }",
@@ -234,6 +265,13 @@ enum WorktreeCleanupScript {
             // 提交都在某个远程分支上：删本地的不会丢东西。
             "    if [ -z \"$(git -C \"$repo\" branch -r --contains \"$head\" 2>/dev/null)\" ]; then echo \"– $wt: $M_UNPUSHED\"; return; fi",
             "    merged=pushed",
+            "  fi",
+            // 移除前最后一道关：有程序在里面、或一天内还有文件改动，都不删；查不出来也不删。
+            "  if tidy_in_use \"$wt\"; then echo \"– $wt: $M_INUSE\"; return; fi",
+            "  if [ \"$RECENT_SECONDS\" -gt 0 ]; then",
+            "    local newest; newest=$(tidy_newest \"$wt\") || { echo \"– $wt: $M_INUSE\"; return; }",
+            "    case \"$newest\" in ''|*[!0-9]*) echo \"– $wt: $M_INUSE\"; return;; esac",
+            "    if [ $(( $(date +%s) - newest )) -lt \"$RECENT_SECONDS\" ]; then echo \"– $wt: $M_RECENT\"; return; fi",
             "  fi",
             "  if git -C \"$repo\" worktree remove $force \"$wt\"; then",
             "    if [ \"$merged\" = pushed ]; then echo \"✓ $wt: $M_REMOVED_PUSHED\"; else echo \"✓ $wt: $M_REMOVED\"; fi",

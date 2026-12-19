@@ -15,10 +15,20 @@ struct WorktreesView: View {
     /// 从概览「去处理」过来的那一个：高亮、勾上（是你点的）。
     @State private var focusedID: String?
 
-    /// 一天内还在改的不默认勾选。
-    static let recentWindow: TimeInterval = 86_400
+    /// 一天内改动过的不能选：AI 助手、编辑器可能正在里面干活（清理脚本移除前还会再核对一次）。
+    static let recentWindow: TimeInterval = WorktreeCleanupScript.recentWindow
 
-    private var selectable: [Worktree] { model.worktrees.filter { !$0.isLocked } }
+    /// 能不能选：锁住的不能；一天内改动过的不能（文件夹已经不在的只剩登记，不受影响）。
+    static func isSelectable(_ worktree: Worktree, now: Date = Date()) -> Bool {
+        if worktree.isLocked { return false }
+        return worktree.isMissing || !isRecent(worktree, now: now)
+    }
+
+    static func isRecent(_ worktree: Worktree, now: Date = Date()) -> Bool {
+        !worktree.isMissing && now.timeIntervalSince(worktree.lastModified) < recentWindow
+    }
+
+    private var selectable: [Worktree] { model.worktrees.filter { Self.isSelectable($0) } }
     private var effective: [Worktree] { selectable.filter { selection.contains($0.id) } }
 
     var body: some View {
@@ -71,8 +81,7 @@ struct WorktreesView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button(String(localized: "勾选一天没改过的")) {
-                    let now = Date()
-                    selection.formUnion(selectable.filter { now.timeIntervalSince($0.lastModified) >= Self.recentWindow }.map(\.id))
+                    selection.formUnion(selectable.map(\.id))
                 }
                 .buttonStyle(.borderless)
                 Button(String(localized: "重新检查")) { Task { await model.scan() } }
@@ -97,9 +106,10 @@ struct WorktreesView: View {
             Button(String(localized: "在终端中运行")) { run() }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
-            Text(includePushed
-                 ? String(localized: "git 会逐个核对：有没提交的改动、或者有还没推送的提交的，一律跳过。已进主分支的、以及提交都在远程分支上的，工作树会被移除（不经过废纸篓），本地分支也删掉；远程分支不动。")
-                 : String(localized: "git 会逐个核对：有没提交的改动、或者还没进主分支的，一律跳过。通过核对的工作树会被移除（不经过废纸篓），本地分支也删掉。"))
+            let rules = includePushed
+                ? String(localized: "git 会逐个核对：有没提交的改动、或者有还没推送的提交的，一律跳过。已进主分支的、以及提交都在远程分支上的，工作树会被移除（不经过废纸篓），本地分支也删掉；远程分支不动。")
+                : String(localized: "git 会逐个核对：有没提交的改动、或者还没进主分支的，一律跳过。通过核对的工作树会被移除（不经过废纸篓），本地分支也删掉。")
+            Text(rules + "\n" + String(localized: "一天内有文件改过、或者有终端和程序正在里面运行的，也会跳过。移除后不能撤销。"))
         }
     }
 
@@ -111,7 +121,7 @@ struct WorktreesView: View {
             )) { EmptyView() }
             .toggleStyle(.checkbox)
             .labelsHidden()
-            .disabled(worktree.isLocked)
+            .disabled(!Self.isSelectable(worktree))
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(verbatim: worktree.name).font(.callout.weight(.medium))
@@ -130,7 +140,7 @@ struct WorktreesView: View {
                 }
                 Text(Self.detail(worktree))
                     .font(.caption)
-                    .foregroundStyle(worktree.isLocked || worktree.isMissing ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(worktree.isLocked || worktree.isMissing || Self.isRecent(worktree) ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -146,15 +156,18 @@ struct WorktreesView: View {
             .help(String(localized: "在 Finder 中显示"))
         }
         .padding(.vertical, 3)
-        .opacity(worktree.isLocked ? 0.6 : 1)
+        .opacity(Self.isSelectable(worktree) ? 1 : 0.6)
         .background(RoundedRectangle(cornerRadius: 6)
             .fill(focusedID == worktree.id ? TidyPalette.accent.opacity(0.12) : Color.clear))
     }
 
-    static func detail(_ worktree: Worktree) -> String {
+    static func detail(_ worktree: Worktree, now: Date = Date()) -> String {
         if worktree.isLocked { return String(localized: "\(worktree.repositoryName) · 已锁定，不能选") }
         if worktree.isMissing { return String(localized: "\(worktree.repositoryName) · 文件夹已经不在，只剩登记") }
         let when = worktree.lastModified.formatted(.relative(presentation: .named))
+        if isRecent(worktree, now: now) {
+            return String(localized: "\(worktree.repositoryName) · 最后改动 \(when) · 一天内改动过，可能正在使用，不能选")
+        }
         return String(localized: "\(worktree.repositoryName) · 最后改动 \(when) · \(worktree.path)")
     }
 
