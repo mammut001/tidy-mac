@@ -107,6 +107,8 @@ final class AppModel {
     private let dueChecker: DueChecker
     private let digestThrottle: DigestThrottle
     private let autoSorter: AutoSorter
+    /// 读取已归档文件的文件系统入口：代价与归档文件数成正比，只在后台线程调用。
+    private let archiveReader: FiledArchiveReader
 
     /// 待处理的到期事项（稍后提醒到期、保留期结束）。
     private(set) var dueItems: [DueItem] = []
@@ -235,8 +237,11 @@ final class AppModel {
         startupNotice: String? = nil,
         automaticallyBootstrap: Bool = true,
         mutator: (any FileSystemMutating)? = nil,
-        cleanupScan: CleanupScanRun? = nil
+        cleanupScan: CleanupScanRun? = nil,
+        archiveReader: FiledArchiveReader? = nil
     ) {
+        // archiveReader 只给测试注入（确认归档目录的读取不在主线程、没变化时不重复做）。
+        self.archiveReader = archiveReader ?? .live()
         self.storageIssue = storageIssue
         self.startupNotice = startupNotice
         self.bootstrapsAutomatically = automaticallyBootstrap
@@ -1228,6 +1233,7 @@ final class AppModel {
         guard !files.isEmpty else { return }
         let filesByID = Dictionary(files.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
+        let mediaStems = await archivedMediaStems(for: grant)
         let decisions = autoSorter.evaluate(
             files: files,
             decisions: snapshot.decisions,
@@ -1236,7 +1242,7 @@ final class AppModel {
             // 等待时间来自设置。以前 AutoSorter 读的是另一份默认值，设置里改了也不生效。
             delayMinutes: settings.autoSortDelayMinutes,
             backlogCutoff: backlogCutoff(for: grant),
-            sortedMediaStems: FiledFileIndex.mediaStems(inFolder: accessibleRootURL ?? URL(fileURLWithPath: grant.displayPath)),
+            sortedMediaStems: mediaStems,
             topLevelFolders: topLevelFolderNames,
             ignoreDelay: ignoreDelay
         )
@@ -1397,7 +1403,10 @@ final class AppModel {
         guard let grant else { return false }
         guard let grantAccess = try? access.beginAccess(grant: grant) else { return false }
         defer { grantAccess.end() }
-        return FiledFileIndex.hasMisplacedSensitiveName(root: grantAccess.rootURL)
+        let root = grantAccess.rootURL
+        let reader = archiveReader
+        // 列目录、逐个文件名过检测器，代价与归档文件数成正比：放到后台线程，别卡住主线程。
+        return await runDetached(priority: .utility) { reader.hasMisplacedSensitiveName(root) }
     }
 
     /// 纠正已归档文件里的明确错误分类（当前只处理"敏感文件放错位置"）。
@@ -1440,7 +1449,8 @@ final class AppModel {
         let root = grantAccess.rootURL
         let snapshot = await repository.snapshot()
         let records = snapshot.records.filter { $0.grantID == grant.id }
-        let filed = FiledFileIndex.collect(root: root, records: records)
+        let reader = archiveReader
+        let filed = await runDetached(priority: .utility) { reader.collect(root, records) }
         guard !filed.isEmpty else { return }
 
         // 用户表达过意图的文件（忽略、保留、恢复过、自己挪过位置的）不再纠正。
@@ -1627,12 +1637,16 @@ final class AppModel {
 
     /// 计算当前的自动整理预览：开启后会立刻移动什么、什么在等时间、最早何时。
     /// 只读，不改任何文件。开启前给用户看，开启后在菜单栏显示状态。
-    func computeAutoSortPreview() async -> AutoSortPreview {
+    ///
+    /// `includeMediaStems` 决定要不要列「音视频」目录来判断落单字幕：这要读整个目录，
+    /// 自动整理没开时，扫描后的例行刷新没人会看到这一项，传 false 跳过；开启前的预览要如实，保持默认。
+    func computeAutoSortPreview(includeMediaStems: Bool = true) async -> AutoSortPreview {
         guard let grant else { return .empty }
         let snapshot = await repository.snapshot()
         let files = snapshot.files.filter {
             $0.grantID == grant.id && $0.isPresentAtSource && !$0.isArchived
         }
+        let mediaStems = includeMediaStems ? await archivedMediaStems(for: grant) : []
         let decisions = autoSorter.evaluate(
             files: files,
             decisions: snapshot.decisions,
@@ -1640,15 +1654,24 @@ final class AppModel {
             autoSortEnabled: true,
             delayMinutes: settings.autoSortDelayMinutes,
             backlogCutoff: backlogCutoff(for: grant),
-            sortedMediaStems: FiledFileIndex.mediaStems(inFolder: accessibleRootURL ?? URL(fileURLWithPath: grant.displayPath)),
+            sortedMediaStems: mediaStems,
             topLevelFolders: topLevelFolderNames
         )
 
         return AutoSortPreview(decisions: decisions)
     }
 
-    func refreshAutoSortPreview() async {
-        autoSortPreview = await computeAutoSortPreview()
+    /// - Parameter forEnableDecision: 为「开启前的预览」刷新。自动整理没开时，例行刷新跳过列「音视频」目录。
+    func refreshAutoSortPreview(forEnableDecision: Bool = false) async {
+        let includeMediaStems = forEnableDecision || isAutoSortActive
+        autoSortPreview = await computeAutoSortPreview(includeMediaStems: includeMediaStems)
+    }
+
+    /// 「音视频」目录里已有媒体的主干名，在后台线程读取。
+    private func archivedMediaStems(for grant: DirectoryGrant) async -> Set<String> {
+        let root = accessibleRootURL ?? URL(fileURLWithPath: grant.displayPath)
+        let reader = archiveReader
+        return await runDetached(priority: .utility) { reader.mediaStems(root) }
     }
 
     typealias AutoSortPreviewReadiness = TidyMac.AutoSortPreviewReadiness
@@ -1677,7 +1700,7 @@ final class AppModel {
         guard lastCompletedScanGrantID == finalGrant.id else {
             return .scanIncomplete
         }
-        await refreshAutoSortPreview()
+        await refreshAutoSortPreview(forEnableDecision: true)
         return .ready
     }
 
@@ -2287,7 +2310,9 @@ final class AppModel {
                 let grantRecords = snapshot.records.filter { $0.grantID == grant.id }
                 var filed: [FiledFile] = []
                 if grant.status != .removed, let grantAccess = try? access.beginAccess(grant: grant) {
-                    filed = FiledFileIndex.collect(root: grantAccess.rootURL, records: grantRecords)
+                    let root = grantAccess.rootURL
+                    let reader = archiveReader
+                    filed = await runDetached(priority: .utility) { reader.collect(root, grantRecords) }
                     grantAccess.end()
                 }
                 for item in filed {

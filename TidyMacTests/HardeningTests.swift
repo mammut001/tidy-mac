@@ -1547,3 +1547,194 @@ struct SensitiveContentAndKeyNameHardeningTests {
         }
     }
 }
+
+// MARK: - 归档目录的读取不占主线程
+
+/// 记录归档目录读取的调用：在哪个线程、调了几次。
+private final class ArchiveReadLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var mainThreadCalls: [String] = []
+    private var counts: [String: Int] = [:]
+
+    func note(_ name: String) {
+        lock.withLock {
+            counts[name, default: 0] += 1
+            if Thread.isMainThread { mainThreadCalls.append(name) }
+        }
+    }
+
+    func count(_ name: String) -> Int { lock.withLock { counts[name] ?? 0 } }
+    var onMainThread: [String] { lock.withLock { mainThreadCalls } }
+
+    /// 包一层真实实现，只多记一笔。
+    func recording(_ live: FiledArchiveReader = .live()) -> FiledArchiveReader {
+        FiledArchiveReader(
+            mediaStems: { url in self.note("mediaStems"); return live.mediaStems(url) },
+            hasMisplacedSensitiveName: { url in self.note("probe"); return live.hasMisplacedSensitiveName(url) },
+            collect: { url, records in self.note("collect"); return live.collect(url, records) }
+        )
+    }
+}
+
+@MainActor
+@Suite("每次扫描后的归档目录读取不在主线程")
+struct ArchiveReadOffMainActorTests {
+    private func makeModel(settings: AppSettings, reader: FiledArchiveReader) -> AppModel {
+        AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: UnavailableClassifier(),
+            extractor: DocumentTextExtractor(),
+            settingsStore: InMemorySettingsStore(settings),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false,
+            archiveReader: reader
+        )
+    }
+
+    private func activeSettings(_ directory: TestDirectory, enabled: Bool = true) -> AppSettings {
+        var value = AppSettings.default
+        value.autoSortEnabled = enabled
+        value.autoSortDecided = true
+        value.autoSortConsentPath = directory.root.path
+        return value
+    }
+
+    @Test("扫描后的探针、枚举、媒体主干名读取都不在主线程，且结果与以前一致：放错的密码导出被移进安全箱")
+    func archiveReadsRunOffMainThread() async throws {
+        let directory = try TestDirectory(name: "offmain-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        let fm = FileManager.default
+        let docs = directory.root.appendingPathComponent(FileKind.documents.directoryName, isDirectory: true)
+        try fm.createDirectory(at: docs, withIntermediateDirectories: true)
+        // 旧版本误归进「文档」的密码导出。
+        try "x".write(to: docs.appendingPathComponent("firefox-passwords-temporary.csv"), atomically: true, encoding: .utf8)
+        try directory.writeFile("report.pdf", daysAgo: 30)
+
+        let log = ArchiveReadLog()
+        let model = makeModel(settings: activeSettings(directory), reader: log.recording())
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await model.waitUntilIdle(timeout: 20)
+
+        // 行为不变：新文件归位，放错的密码导出被纠正到安全箱。
+        #expect(directory.exists("文档/report.pdf"))
+        #expect(directory.exists("安全箱/firefox-passwords-temporary.csv"))
+        #expect(!directory.exists("文档/firefox-passwords-temporary.csv"))
+
+        #expect(log.count("mediaStems") > 0)
+        #expect(log.count("probe") > 0)
+        #expect(log.count("collect") > 0)
+        #expect(log.onMainThread.isEmpty, "这些读取不该在主线程：\(log.onMainThread)")
+    }
+
+    @Test("清除操作记录时枚举归档文件也不在主线程")
+    func clearHistoryEnumeratesOffMainThread() async throws {
+        let directory = try TestDirectory(name: "offmain-clear-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("report.pdf", daysAgo: 30)
+
+        let log = ArchiveReadLog()
+        let model = makeModel(settings: activeSettings(directory), reader: log.recording())
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await model.waitUntilIdle(timeout: 20)
+        let before = log.count("collect")
+
+        await model.clearOperationHistory()
+        #expect(log.count("collect") > before)
+        #expect(log.onMainThread.isEmpty, "这些读取不该在主线程：\(log.onMainThread)")
+    }
+
+    @Test("自动整理没开时，扫描后的预览刷新不去列「音视频」目录；开启前的预览仍然读")
+    func previewSkipsMediaListingWhenAutoSortIsOff() async throws {
+        let directory = try TestDirectory(name: "preview-skip-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("report.pdf", daysAgo: 30)
+
+        let log = ArchiveReadLog()
+        let model = makeModel(settings: activeSettings(directory, enabled: false), reader: log.recording())
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await model.waitUntilIdle(timeout: 20)
+        #expect(log.count("mediaStems") == 0)
+        #expect(log.count("probe") == 0)   // 没开自动整理，也不做重评估探针
+
+        // 开启前的预览要如实，仍然读取。
+        let readiness = await model.prepareAutoSortPreview()
+        #expect(readiness == .ready)
+        #expect(log.count("mediaStems") > 0)
+        #expect(log.onMainThread.isEmpty)
+    }
+}
+
+@Suite("放错位置的敏感文件名探针：没变化的归档目录不重复检查")
+struct MisplacedProbeCacheTests {
+    private func backdate(_ url: URL) throws {
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-3600)],
+            ofItemAtPath: url.path
+        )
+    }
+
+    @Test("目录签名没变：第二次不再列目录；目录有变化：重新检查")
+    func unchangedFoldersAreNotRelisted() throws {
+        let dir = try TestDirectory()
+        defer { dir.cleanup() }
+        let fm = FileManager.default
+        let docs = dir.root.appendingPathComponent(FileKind.documents.directoryName, isDirectory: true)
+        try fm.createDirectory(at: docs, withIntermediateDirectories: true)
+        try "x".write(to: docs.appendingPathComponent("报告.pdf"), atomically: true, encoding: .utf8)
+        try backdate(docs)
+
+        let cache = MisplacedSensitiveProbeCache()
+        #expect(FiledFileIndex.hasMisplacedSensitiveName(root: dir.root, cache: cache) == false)
+        let afterFirst = cache.listingCount
+        #expect(afterFirst > 0)
+
+        // 没变化：一次 stat 就够，不再列目录。
+        #expect(FiledFileIndex.hasMisplacedSensitiveName(root: dir.root, cache: cache) == false)
+        #expect(cache.listingCount == afterFirst)
+
+        // 放进一个放错的密码导出：目录修改时间变了，必须重新检查并发现它。
+        try "x".write(to: docs.appendingPathComponent("chrome-passwords.csv"), atomically: true, encoding: .utf8)
+        #expect(FiledFileIndex.hasMisplacedSensitiveName(root: dir.root, cache: cache))
+        #expect(cache.listingCount > afterFirst)
+    }
+
+    @Test("发现可疑文件名的结果不缓存：处理前每次都照实报告")
+    func positiveResultIsNeverCached() throws {
+        let dir = try TestDirectory()
+        defer { dir.cleanup() }
+        let docs = dir.root.appendingPathComponent(FileKind.documents.directoryName, isDirectory: true)
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        try "x".write(to: docs.appendingPathComponent("id_rsa"), atomically: true, encoding: .utf8)
+        try backdate(docs)
+
+        let cache = MisplacedSensitiveProbeCache()
+        #expect(FiledFileIndex.hasMisplacedSensitiveName(root: dir.root, cache: cache))
+        let first = cache.listingCount
+        #expect(FiledFileIndex.hasMisplacedSensitiveName(root: dir.root, cache: cache))
+        #expect(cache.listingCount > first)
+        // 与不带缓存的结果一致。
+        #expect(FiledFileIndex.hasMisplacedSensitiveName(root: dir.root) == true)
+    }
+
+    @Test("刚刚改过的目录不缓存：时间戳精度之内的后续变动不会被漏掉")
+    func freshlyModifiedFolderIsNotCached() throws {
+        let dir = try TestDirectory()
+        defer { dir.cleanup() }
+        let docs = dir.root.appendingPathComponent(FileKind.documents.directoryName, isDirectory: true)
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        try "x".write(to: docs.appendingPathComponent("报告.pdf"), atomically: true, encoding: .utf8)
+
+        let cache = MisplacedSensitiveProbeCache()
+        _ = FiledFileIndex.hasMisplacedSensitiveName(root: dir.root, cache: cache)
+        let first = cache.listingCount
+        _ = FiledFileIndex.hasMisplacedSensitiveName(root: dir.root, cache: cache)
+        #expect(cache.listingCount > first)
+    }
+}
