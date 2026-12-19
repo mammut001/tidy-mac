@@ -400,6 +400,158 @@ struct AgentSessionTests {
         #expect(entry.tokens == 1_136)
         #expect(entry.trashPaths.count == 3)
     }
+
+    // MARK: Cursor 命令行助手
+
+    private static let cursorMeta = #"{"schemaVersion":1,"createdAtMs":1760000000000,"updatedAtMs":1760000100000,"hasConversation":true,"cwd":"/Users/me/Projects/Dogether"}"#
+
+    /// 写一个 Cursor 会话文件夹：meta.json + store.db（可选）+ -wal（可选）。
+    private func writeCursor(_ home: URL, group: String = "0123456789abcdef0123456789abcdef", id: String = idA,
+                             store: Bool = true, wal: Bool = false, daysAgo: Double = 40) throws -> String {
+        let folder = ".cursor/chats/\(group)/\(id)"
+        try write(home, folder + "/meta.json", [Self.cursorMeta], daysAgo: daysAgo)
+        if store { try write(home, folder + "/store.db", ["SQLite format 3"], daysAgo: daysAgo) }
+        if wal { try write(home, folder + "/store.db-wal", ["wal"], daysAgo: daysAgo) }
+        let date = Date().addingTimeInterval(-daysAgo * 86_400)
+        try FileManager.default.setAttributes([.modificationDate: date],
+                                              ofItemAtPath: home.appendingPathComponent(folder).path)
+        return folder
+    }
+
+    @Test("Cursor：一个文件夹一个会话，读 meta.json，不打开 store.db，默认一个都不勾选")
+    func cursorFolderIsListedAndNotPreselected() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let folder = try writeCursor(home.root, wal: true)
+        let report = AgentSessionScanner(agents: [.cursor]).scan(home: home.root, now: Date(), running: [])
+        let session = try #require(report.sessions.first)
+
+        #expect(report.sessions.count == 1)
+        #expect(session.agent == .cursor)
+        #expect(session.agent.displayName == "Cursor")
+        #expect(session.sessionID == Self.idA)
+        #expect(session.mainPath == folder)
+        #expect(session.extraPaths.isEmpty)
+        #expect(session.versionPath == folder + "/store.db")
+        #expect(session.projectName == "Dogether")
+        #expect(session.stats.workingDirectory == "/Users/me/Projects/Dogether")
+        #expect(session.stats.startedAt == Date(timeIntervalSince1970: 1_760_000_000))
+        #expect(!session.stats.countsKnown)
+        #expect(session.size > 0)
+        #expect(!session.isActive)
+        // 记录在案的版本含 meta.json、store.db 和 -wal，核对时一并检查。
+        #expect(session.scannedVersions[folder + "/meta.json"] != nil)
+        #expect(session.scannedVersions[folder + "/store.db"] != nil)
+        #expect(session.scannedVersions[folder + "/store.db-wal"] != nil)
+        // 默认什么都不勾选：可选集合只是「能选」，选中集合由用户决定。
+        #expect(report.selectableIDs(for: .cursor) == [session.id])
+        #expect(AgentSessionTrashSelection(report: report, selectedIDs: [], agent: .cursor).ids.isEmpty)
+    }
+
+    @Test("Cursor：只有 meta.json 没有 store.db、会话 ID 不对、符号链接，都不列")
+    func cursorIgnoresIncompleteFolders() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        _ = try writeCursor(home.root, id: Self.idA, store: false)
+        _ = try writeCursor(home.root, id: "not-a-session-id")
+        // 只有 store.db，没有 meta.json。
+        try write(home.root, ".cursor/chats/0123456789abcdef0123456789abcdef/\(Self.idB)/store.db", ["SQLite format 3"])
+        // 会话文件夹本身是符号链接。
+        let outside = try TestDirectory(); defer { outside.cleanup() }
+        try write(outside.root, "meta.json", [Self.cursorMeta])
+        try write(outside.root, "store.db", ["SQLite format 3"])
+        let linkParent = home.url(".cursor/chats/ffffffffffffffffffffffffffffffff")
+        try FileManager.default.createDirectory(at: linkParent, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: linkParent.appendingPathComponent("99999999-2222-3333-4444-555555555555"), withDestinationURL: outside.root)
+
+        let report = AgentSessionScanner(agents: [.cursor]).scan(home: home.root, now: Date(), running: [])
+        #expect(report.sessions.isEmpty)
+    }
+
+    @Test("Cursor：刚写过的会话（一小时内）不能选，也不能清理")
+    func cursorFreshSessionIsActiveAndBlocked() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let folder = try writeCursor(home.root, daysAgo: 0)
+        let scanner = AgentSessionScanner(agents: [.cursor])
+        let report = scanner.scan(home: home.root, now: Date(), running: [])
+        let session = try #require(report.sessions.first)
+        #expect(session.isActive)
+        #expect(report.selectableIDs(for: .cursor).isEmpty)
+
+        let mutator = FakeTrashMutator(trash: trash.root)
+        let result = AgentSessionCleanupService.trash([session], home: home.root, running: [], mutator: mutator)
+        #expect(result.skipped.first?.reason == .active)
+        #expect(mutator.trashed.isEmpty)
+        #expect(home.exists(folder))
+    }
+
+    @Test("Cursor：旧会话只有 -wal 刚更新，也算正在使用")
+    func cursorRecentWalMakesSessionActive() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let folder = try writeCursor(home.root)
+        try write(home.root, folder + "/store.db-wal", ["wal"], daysAgo: 0)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-40 * 86_400)],
+                                              ofItemAtPath: home.url(folder).path)
+        let session = try #require(AgentSessionScanner(agents: [.cursor])
+            .scan(home: home.root, now: Date(), running: []).sessions.first)
+        #expect(session.isActive)
+    }
+
+    @Test("Cursor：扫描后 store.db 被改过就不移动；没改过才整个文件夹移到废纸篓并记入清理记录")
+    func cursorChangedStoreIsNotMovedAndUnchangedIsTrashed() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let folder = try writeCursor(home.root)
+        let scanner = AgentSessionScanner(agents: [.cursor])
+        let session = try #require(scanner.scan(home: home.root, now: Date(), running: []).sessions.first)
+        #expect(!session.isActive)
+        #expect(AgentSessionCleanupService.isAllowedPath(folder, for: session))
+        #expect(!AgentSessionCleanupService.isAllowedPath(".cursor/chats", for: session))
+        #expect(!AgentSessionCleanupService.isAllowedPath(".cursor/chats/0123456789abcdef0123456789abcdef", for: session))
+        #expect(!AgentSessionCleanupService.isAllowedPath(folder + "/store.db", for: session))
+        #expect(!AgentSessionCleanupService.isAllowedPath(".cursor/chats/0123456789abcdef0123456789abcdef/\(Self.idB)", for: session))
+
+        // 在原处追加内容（大小和修改时间都变），模拟会话又被写入。
+        let store = home.url(folder + "/store.db")
+        let handle = try FileHandle(forWritingTo: store)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("more".utf8))
+        try handle.close()
+        let mutator = FakeTrashMutator(trash: trash.root)
+        let blocked = AgentSessionCleanupService.trash([session], home: home.root, running: [], mutator: mutator)
+        #expect(blocked.skipped.first?.reason == .changed)
+        #expect(mutator.trashed.isEmpty)
+        #expect(home.exists(folder + "/store.db"))
+
+        // 重新扫描后没有变化：整个文件夹一起移走。
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-40 * 86_400)],
+                                              ofItemAtPath: store.path)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-40 * 86_400)],
+                                              ofItemAtPath: home.url(folder).path)
+        let fresh = try #require(scanner.scan(home: home.root, now: Date(), running: []).sessions.first)
+        let moved = AgentSessionCleanupService.trash([fresh], home: home.root, running: [], mutator: mutator)
+        #expect(moved.skipped.isEmpty)
+        #expect(moved.moved.count == 1)
+        #expect(moved.moved.first?.agent == .cursor)
+        #expect(moved.moved.first?.project == "Dogether")
+        #expect(moved.moved.first?.countsKnown == false)
+        #expect(mutator.trashed.count == 1)
+        #expect(!home.exists(folder))
+    }
+
+    @Test("Cursor：扫描后文件夹里新出现 -wal（会话又开始写）也不移动")
+    func cursorNewWalAfterScanBlocksTrash() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let folder = try writeCursor(home.root)
+        let session = try #require(AgentSessionScanner(agents: [.cursor])
+            .scan(home: home.root, now: Date(), running: []).sessions.first)
+        try "wal".write(to: home.url(folder + "/store.db-wal"), atomically: true, encoding: .utf8)
+        let mutator = FakeTrashMutator(trash: trash.root)
+        let result = AgentSessionCleanupService.trash([session], home: home.root, running: [], mutator: mutator)
+        #expect(result.skipped.first?.reason == .changed)
+        #expect(mutator.trashed.isEmpty)
+    }
 }
 
 extension AgentSessionTests {

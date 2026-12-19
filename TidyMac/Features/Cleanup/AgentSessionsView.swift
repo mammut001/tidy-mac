@@ -90,7 +90,7 @@ struct AgentSessionsView: View {
                         .frame(maxHeight: .infinity)
                 } else if report.sessions.isEmpty && report.databases.isEmpty {
                     ContentUnavailableView(String(localized: "没有找到 AI 会话记录"), systemImage: "bubble.left.and.bubble.right",
-                                           description: Text("会在 ~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder 里找对话记录。"))
+                                           description: Text("会在 ~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder、~/.cursor 里找对话记录。"))
                         .frame(maxHeight: .infinity)
                 } else if visible.isEmpty && !searchQuery.isEmpty {
                     ContentUnavailableView {

@@ -1,6 +1,6 @@
 import Foundation
 
-// 「AI 会话」清理：Claude Code、Codex、Grok、Antigravity、WorkBuddy、CodeBuddy、Qoder 留在本机的对话记录。
+// 「AI 会话」清理：Claude Code、Codex、Grok、Antigravity、WorkBuddy、CodeBuddy、Qoder、Cursor 留在本机的对话记录。
 // 读法与 Kanjo 一致；用一个数据库存很多会话的（MiniMax、OpenCode、ZCode……）只列出不动。
 //
 // 规矩（每条都有测试，见 AgentSessionTests）：
@@ -12,9 +12,11 @@ import Foundation
 // 5. 只移到废纸篓；移走之前把标题和用量记进清理记录。
 // 6. 压缩存档的会话（Codex 的 .jsonl.zst）读不出内容：照样列出大小和日期，写明「已压缩，看不到内容」，
 //    同样默认不勾选、只移到废纸篓。同一个会话既有 .jsonl 又有 .jsonl.zst 时只列 .jsonl。
+// 7. Cursor 的会话是一个文件夹（meta.json + store.db）：只读 meta.json，store.db 是 SQLite，从不打开；
+//    只有 meta.json 和 store.db 都是普通文件的文件夹才列出；meta.json、store.db 及其 -wal/-shm 的修改时间算作最近活动。
 
 enum AgentKind: String, Codable, Sendable, CaseIterable, Identifiable {
-    case claudeCode, codex, grok, antigravity, workBuddy, codeBuddy, qoder
+    case claudeCode, codex, grok, antigravity, workBuddy, codeBuddy, qoder, cursor
 
     var id: String { rawValue }
 
@@ -27,6 +29,7 @@ enum AgentKind: String, Codable, Sendable, CaseIterable, Identifiable {
         case .workBuddy: "WorkBuddy"
         case .codeBuddy: "CodeBuddy"
         case .qoder: "Qoder"
+        case .cursor: "Cursor"
         }
     }
 
@@ -40,6 +43,8 @@ enum AgentKind: String, Codable, Sendable, CaseIterable, Identifiable {
         case grokFolders
         /// Antigravity：「<根>/conversations/<会话 ID>.db」，一个数据库一个会话。
         case antigravityDatabases(roots: [String])
+        /// Cursor 命令行助手：「.cursor/chats/<哈希>/<会话 ID>/」，一个文件夹一个会话（meta.json + store.db）。
+        case cursorChats
     }
 
     // l10n:data-begin
@@ -53,6 +58,7 @@ enum AgentKind: String, Codable, Sendable, CaseIterable, Identifiable {
         case .workBuddy: .projectFiles(roots: [".workbuddy", ".workbuddy-ai"])
         case .codeBuddy: .projectFiles(roots: [".codebuddy"])
         case .qoder: .projectFiles(roots: [".qoder", ".qoder-cn"])
+        case .cursor: .cursorChats
         }
     }
     // l10n:data-end
