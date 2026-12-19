@@ -8,7 +8,7 @@ import Testing
 struct ClaudeIOSSimCacheTests {
     private let builds = "Library/Application Support/Claude/simulator-builds"
     private let cache = "Library/Application Support/Claude/simulator-build-cache"
-    private let helper = DevTargetCatalog.claudeIOSSimBundleID
+    private let helper = "com.anthropic.claude.ios-sim"
 
     private struct Home {
         let dir: TestDirectory
@@ -64,7 +64,7 @@ struct ClaudeIOSSimCacheTests {
 
     // MARK: 目录表
 
-    @Test("目录表：两项都是 Claude 的、按子文件夹列、不预勾、守 iOS 模拟器小程序而不是 Claude 主程序")
+    @Test("目录表：两项都是 Claude 的、按子文件夹列、不预勾、不拿 Claude 主程序和 iOS 模拟器小程序守卫")
     func catalogEntries() throws {
         for (id, path) in [("claude.iosSim.builds", "Application Support/Claude/simulator-builds"),
                            ("claude.iosSim.cache", "Application Support/Claude/simulator-build-cache")] {
@@ -74,8 +74,7 @@ struct ClaudeIOSSimCacheTests {
             #expect(target.layout == .eachChild)
             #expect(target.owner == .claude)
             #expect(target.childActivityFile == ".last-used")
-            #expect(target.runningAppBundleIDs == ["com.anthropic.claude.ios-sim"])
-            #expect(!target.runningAppBundleIDs.contains(DevTargetCatalog.claudeBundleID), "Claude 主程序一直开着，拿它守卫就永远选不了")
+            #expect(target.runningAppBundleIDs.isEmpty, "Claude 主程序和它的 iOS 模拟器小程序整个会话常驻，拿它们守卫就永远选不了")
             guard case let .cleanable(preselect, minimumAge) = target.handling else { Issue.record("应该是可清理"); continue }
             #expect(!preselect)
             #expect(minimumAge == 3 * 86_400)
@@ -156,15 +155,15 @@ struct ClaudeIOSSimCacheTests {
 
     // MARK: 在用的 App
 
-    @Test("iOS 模拟器小程序在运行：整批不能选；Claude 主程序在运行：不影响这两项")
-    func helperGuardsButMainAppDoesNot() throws {
+    @Test("iOS 模拟器小程序或 Claude 主程序在运行：都不影响这两项（小程序整个会话常驻）")
+    func residentAppsDoNotBlock() throws {
         let home = try Home(); defer { home.dir.cleanup() }
         try home.child("\(builds)/old", folderDaysAgo: 30, lastUsedDaysAgo: 30)
         try home.child("\(cache)/cache-all-1", folderDaysAgo: 30, lastUsedDaysAgo: 30)
-        let helperRunning = scan(home, running: [helper])
+        let helperRunning = scan(home, running: [helper, DevTargetCatalog.claudeBundleID])
         #expect(helperRunning.candidates.count == 2)
-        #expect(helperRunning.candidates.allSatisfy { $0.blockedBy == helper && !$0.isPreselected })
-        #expect(helperRunning.blockedApps.map(\.bundleID) == [helper])
+        #expect(helperRunning.candidates.allSatisfy { $0.blockedBy == nil && !$0.isPreselected })
+        #expect(helperRunning.blockedApps.isEmpty)
 
         let mainRunning = scan(home, running: [DevTargetCatalog.claudeBundleID])
         #expect(mainRunning.candidates.count == 2)
@@ -301,11 +300,11 @@ struct ClaudeIOSSimCacheTests {
         let result = DevCleanupService.trash([item], roots: home.roots(), runningBundleIDs: [], mutator: mutator)
         #expect(result.moved.count == 1)
         #expect(!FileManager.default.fileExists(atPath: url.path))
-        // 小程序在运行时同样拒绝。
+        // 小程序在运行时照样能清理（它整个会话常驻，只看 .last-used）。
         let url2 = try home.child("\(builds)/efgh", folderDaysAgo: 30, lastUsedDaysAgo: 30)
         let item2 = try #require(candidate(scan(home), "\(builds)/efgh"))
-        let blocked = DevCleanupService.trash([item2], roots: home.roots(), runningBundleIDs: [helper], mutator: mutator)
-        #expect(blocked.moved.isEmpty)
-        #expect(FileManager.default.fileExists(atPath: url2.path))
+        let ok = DevCleanupService.trash([item2], roots: home.roots(), runningBundleIDs: [helper], mutator: mutator)
+        #expect(ok.moved.count == 1)
+        #expect(!FileManager.default.fileExists(atPath: url2.path))
     }
 }

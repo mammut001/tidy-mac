@@ -26,9 +26,10 @@ import Foundation
 //     改看工具自己记录使用的文件（Cargo 的 ~/.cargo/.global-cache），它最近改过就不算建议项；
 //     这个文件不存在（老版本 Cargo）就看不出来，也不算建议项。只影响建议项，照样能手动选。
 // 13. Claude 桌面版的 iOS 模拟器构建缓存（Application Support/Claude/simulator-builds、simulator-build-cache）：
-//     每个子文件夹是一个项目的构建输出，下次构建会重新生成。Claude 桌面版一直开着，不能拿它守卫（会永远选不了），
-//     所以：只守它的 iOS 模拟器小程序（com.anthropic.claude.ios-sim）；再看每个子文件夹自己的 `.last-used`
-//     （内容是毫秒时间戳，读不出就用文件夹的修改时间），三天内用过的不能选。不预勾；
+//     每个子文件夹是一个项目的构建输出，下次构建会重新生成。Claude 桌面版一直开着，它的 iOS 模拟器小程序
+//     （com.anthropic.claude.ios-sim，没有图标和界面的后台程序）也会跟着常驻整个会话，所以两者都不能拿来守卫
+//     （会永远选不了，而且用户也没法单独退出小程序）。只看每个子文件夹自己的 `.last-used`
+//     （内容是毫秒时间戳，读不出就用文件夹的修改时间），三天内用过的不能选；清理前服务层会再查一次。不预勾；
 //     只有 `.project` 里记的源项目已经不存在（明确是 ENOENT）、又三天没用的，才算建议项。
 
 /// 需要你单独授权的位置（沙盒应用只能访问你在弹窗里选过的文件夹）。
@@ -272,8 +273,6 @@ enum DevTargetCatalog {
     /// 「Lark.app」（飞书国际版），数据在 Application Support/LarkShell。
     static let larkBundleID = "com.electron.lark"
     static let codexBundleID = "com.openai.codex"
-    /// Claude 桌面版里的 iOS 模拟器小程序（「Claude iOS Sim.app」，2026-12 从它的 Info.plist 核对过）。它跟 Claude 主程序是两个进程。
-    static let claudeIOSSimBundleID = "com.anthropic.claude.ios-sim"
 
     /// 一个 Electron／Chromium App 的磁盘缓存（规则 7）。`folder` 是 Application Support 下的文件夹名。
     /// `path` 默认是 Application Support 下的 `folder`；Codex 的缓存在 Caches 里，要写明路径。
@@ -379,14 +378,14 @@ enum DevTargetCatalog {
         electronApp(id: "manus.electronCache", folder: "Manus", owner: .manus, bundleID: manusBundleID),
         electronApp(id: "grok.electronCache", folder: "Grok Bot", owner: .grok, bundleID: grokBundleID),
         // Claude 桌面版 iOS 模拟器的构建输出（规则 13）：DerivedData、共享编译缓存，下次模拟器构建会重新生成（第一次会慢一些）。
-        // 文件夹名是项目哈希，每个子文件夹一项。不拿 Claude 主程序守卫（它一直开着）：守它的 iOS 模拟器小程序，
-        // 再看每个子文件夹的 `.last-used`，三天内用过的不能选。
+        // 文件夹名是项目哈希，每个子文件夹一项。不拿 Claude 主程序和它的 iOS 模拟器小程序守卫（都是整个会话常驻，
+        // 会让这两项永远选不了）：看每个子文件夹的 `.last-used`，三天内用过的不能选。
         DevTarget(id: "claude.iosSim.builds", root: .library, path: "Application Support/Claude/simulator-builds",
                   layout: .eachChild, owner: .claude, handling: .cleanable(preselect: false, minimumAge: 3 * 86_400),
-                  runningAppBundleIDs: [claudeIOSSimBundleID], childActivityFile: ".last-used", orphanProjectFile: ".project"),
+                  childActivityFile: ".last-used", orphanProjectFile: ".project"),
         DevTarget(id: "claude.iosSim.cache", root: .library, path: "Application Support/Claude/simulator-build-cache",
                   layout: .eachChild, owner: .claude, handling: .cleanable(preselect: false, minimumAge: 3 * 86_400),
-                  runningAppBundleIDs: [claudeIOSSimBundleID], childActivityFile: ".last-used"),
+                  childActivityFile: ".last-used"),
         // Cursor 每个版本留一份编译好的代码缓存，只有最新的那个在用（规则 8）。旧版本的跟 Cursor 运行与否无关。
         DevTarget(id: "cursor.cachedData", root: .library, path: "Application Support/Cursor/CachedData",
                   layout: .eachChildExceptNewest, owner: .cursor, handling: .cleanable(preselect: true, minimumAge: 86_400)),
