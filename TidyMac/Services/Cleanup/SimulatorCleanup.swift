@@ -295,6 +295,8 @@ enum SimulatorCacheCleaner {
         case booted
         /// 已经不是一台能清的设备（文件夹没了、成了残留或符号链接）。
         case notEligible
+        /// 有文件删不掉（权限不够、文件被锁定或正在使用）；其余已删掉的不受影响。
+        case removalFailed
     }
 
     struct Result: Sendable {
@@ -331,6 +333,7 @@ enum SimulatorCacheCleaner {
             guard !device.isBooted else { result.skipped.append((udid, .booted)); continue }
             guard !isSimulatorAppRunning() else { result.skipped.append((udid, .simulatorAppRunning)); continue }
             var cleaned = false
+            var deviceFailed = false
             for relative in SimulatorScanner.cachePaths {
                 let directory = folder.appendingPathComponent(relative, isDirectory: true)
                 // 每一级都必须是真的文件夹：路径上有符号链接就不碰。
@@ -338,11 +341,25 @@ enum SimulatorCacheCleaner {
                 let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
                 guard !names.isEmpty else { continue }
                 let before = sizer(directory)
+                var removedAny = false
+                var failedAny = false
                 for name in names {
+                    let item = directory.appendingPathComponent(name)
                     // 符号链接只删链接本身（removeItem 不跟随链接）。
-                    try? mutator.removePermanently(directory.appendingPathComponent(name))
+                    do {
+                        try mutator.removePermanently(item)
+                        removedAny = true
+                    } catch {
+                        // 删的时候它已经不在了（别的进程先清掉了）不算失败，也不算我们删的。
+                        if (try? FileInspection.fileType(at: item)) == nil { continue }
+                        failedAny = true
+                    }
                 }
-                let freed = max(0, before - sizer(directory))
+                if failedAny { deviceFailed = true }
+                // 一样都没删掉就不记，也不报「腾出了」。
+                guard removedAny else { continue }
+                // 全删掉了就不用再走一遍文件夹量大小（Caches 可能有好几个 G）。
+                let freed = failedAny ? max(0, before - sizer(directory)) : before
                 cleaned = true
                 result.removed.append(DevCleanupLogEntry(
                     id: UUID(), at: now,
@@ -350,6 +367,7 @@ enum SimulatorCacheCleaner {
                     size: freed, trashPath: ""))
             }
             if cleaned { result.cleanedDevices += 1 }
+            if deviceFailed { result.skipped.append((udid, .removalFailed)) }
         }
         return result
     }

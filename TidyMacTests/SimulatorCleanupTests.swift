@@ -342,6 +342,82 @@ struct SimulatorCleanupTests {
         #expect((try? FileInspection.fileType(at: b.appendingPathComponent("data/Library/Caches"))) == .symlink, "是链接的 Caches 不碰")
     }
 
+    /// 对指定名字的文件抛错（权限不够、被锁定），其余照常删。
+    private final class FailingMutator: FileSystemMutating, @unchecked Sendable {
+        let failing: Set<String>
+        private let base = POSIXFileSystemMutator()
+        init(failing: Set<String>) { self.failing = failing }
+        func moveWithoutOverwrite(from: URL, to: URL) throws { try base.moveWithoutOverwrite(from: from, to: to) }
+        func moveToTrash(_ url: URL) throws -> URL { try base.moveToTrash(url) }
+        func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+        func removePermanently(_ url: URL) throws {
+            if failing.contains(url.lastPathComponent) { throw POSIXError(.EACCES) }
+            try base.removePermanently(url)
+        }
+    }
+
+    @Test("清缓存和日志：全都删不掉时不记录、不算清掉，设备记为「没清干净」")
+    func clearFailureIsNotReportedAsCleaned() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let folder = try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1,
+                                caches: 300_000, diagnostics: 200_000)
+        let mutator = FailingMutator(failing: ["com.apple.coresymbolicationd", "Persist"])
+        let result = SimulatorCacheCleaner.clear([Self.ids[0]], home: home.root, isSimulatorAppRunning: { false },
+                                                 mutator: mutator, now: Self.now)
+        #expect(result.cleanedDevices == 0)
+        #expect(result.removed.isEmpty)
+        #expect(result.freedSize == 0)
+        #expect(result.skipped.map(\.udid) == [Self.ids[0]])
+        #expect(result.skipped.map(\.reason) == [.removalFailed])
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("data/Library/Caches/com.apple.coresymbolicationd/blob").path))
+    }
+
+    @Test("清缓存和日志：一部分删不掉时只记删掉的那部分，并报告没清干净")
+    func clearPartialFailureLogsOnlyWhatWasRemoved() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let folder = try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1,
+                                caches: 300_000, diagnostics: 200_000)
+        // 日志那条路径完全删不掉；Caches 里一个删得掉、一个删不掉。
+        let caches = folder.appendingPathComponent("data/Library/Caches")
+        try Data(count: 100_000).write(to: caches.appendingPathComponent("locked"))
+        let mutator = FailingMutator(failing: ["Persist", "locked"])
+        let result = SimulatorCacheCleaner.clear([Self.ids[0]], home: home.root, isSimulatorAppRunning: { false },
+                                                 mutator: mutator, now: Self.now)
+        #expect(result.cleanedDevices == 1)
+        #expect(result.removed.count == 1, "只记真的删掉了东西的那条路径")
+        #expect(result.removed.first?.homeRelativePath.hasSuffix("data/Library/Caches") == true)
+        // 腾出的只算删掉的 300_000，不含删不掉的 locked。
+        let freed = result.freedSize
+        #expect(freed >= 300_000 && freed < 400_000)
+        #expect(result.skipped.map(\.reason) == [.removalFailed])
+        #expect(!FileManager.default.fileExists(atPath: caches.appendingPathComponent("com.apple.coresymbolicationd").path))
+        #expect(FileManager.default.fileExists(atPath: caches.appendingPathComponent("locked").path))
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("data/var/db/diagnostics/Persist/blob").path))
+    }
+
+    @Test("模型：清缓存全部失败时不报成功、不写记录")
+    @MainActor
+    func modelDoesNotClaimSuccessOnFailure() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1, caches: 50_000)
+        let suite = "TidyMacTests.simulators.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = SimulatorsModel(access: FakeHomeAccess(home: home.root), defaults: defaults,
+                                    logStore: DevCleanupLog(url: home.root.appendingPathComponent("log.json")),
+                                    mutator: FailingMutator(failing: ["com.apple.coresymbolicationd"]),
+                                    isSimulatorAppRunning: { false })
+        await model.scan()
+        await model.clearCaches(udids: [Self.ids[0]])
+        let result = try #require(model.lastCacheResult)
+        #expect(result.devices == 0)
+        #expect(result.freed == 0)
+        #expect(result.failed == 1)
+        #expect(result.skipped == 0)
+        #expect(model.log.isEmpty)
+        #expect((model.devices.first?.breakdown.cachesAndLogs ?? 0) > 0, "东西还在")
+    }
+
     @Test("模型：保留的设备不是建议项；清缓存后写记录并重新检查")
     @MainActor
     func modelKeepAndClear() async throws {

@@ -14,7 +14,7 @@ final class SimulatorsModel {
     /// 标了「保留」的设备（UDID）。
     private(set) var kept: Set<String> = []
     /// 上一次清缓存和日志的结果。
-    private(set) var lastCacheResult: (devices: Int, freed: Int64, skipped: Int, simulatorAppRunning: Bool)?
+    private(set) var lastCacheResult: (devices: Int, freed: Int64, skipped: Int, simulatorAppRunning: Bool, failed: Int)?
     /// 清掉过的缓存和日志（直接删除，不能恢复）。
     private(set) var log: [DevCleanupLogEntry] = []
 
@@ -106,8 +106,11 @@ final class SimulatorsModel {
         home.end()
         logStore.append(result.removed)
         log = logStore.load()
-        lastCacheResult = (result.cleanedDevices, result.freedSize, result.skipped.count,
-                           result.skipped.contains { $0.reason == .simulatorAppRunning })
+        // skipped 只数没动手的设备；动了手但有文件删不掉的单独算 failed。
+        lastCacheResult = (result.cleanedDevices, result.freedSize,
+                           result.skipped.filter { $0.reason != .removalFailed }.count,
+                           result.skipped.contains { $0.reason == .simulatorAppRunning },
+                           result.skipped.filter { $0.reason == .removalFailed }.count)
         isCleaning = false
         await scan()
     }
