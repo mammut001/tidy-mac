@@ -14,6 +14,8 @@ import Foundation
 // 5. 里面有 git 工作树（往下几层有「.git」文件）的一行永远不能选，请到「Git 工作树」里清理：
 //    直接扔掉工作树会丢掉没合并的改动，git 的登记也会错乱。文件夹太多、没找完就停下的，
 //    当作可能有：同样不能选，也不算建议项。
+//    里面有普通 git 仓库（「.git」是文件夹）的，没推送的提交和暂存只在本地：永远不算建议项，
+//    也不能直接删除，只能移到废纸篓（可以「放回原处」）；确认框和这一行都会说明。
 // 6. Claude Code 的会话目录（claude-<uid>/s/<id>）看整个目录里最新的改动（最多看 5 万项），
 //    一天内改过的算还在用；看不完的当作还在用、不能选（新改的可能正好在没看到的那部分）；
 //    系统重启时本来就会清掉，所以从不算建议项。
@@ -82,6 +84,8 @@ struct TempItem: Identifiable, Sendable, Equatable {
     var isClaudeSession: Bool = false
     /// 东西太多，没查完是否还在用、有没有 git 工作树：当作可能在用，不能选（规则 5、6）。
     var isTooLargeToCheck: Bool = false
+    /// 里面有普通 git 仓库（.git 是文件夹）：没推送的提交只在本地。不算建议项，只能移到废纸篓（规则 5）。
+    var hasGitRepository: Bool = false
 
     var name: String { (relativePath as NSString).lastPathComponent }
     /// 能不能勾选。
@@ -125,6 +129,8 @@ struct TempScanner: Sendable {
         case none
         /// 有。
         case found
+        /// 没有工作树，但有普通 git 仓库（.git 是文件夹）：只能移到废纸篓，不算建议项。
+        case repository
         /// 文件夹太多，没找完：当作可能有。
         case unknown
     }
@@ -227,16 +233,19 @@ struct TempScanner: Sendable {
     /// 规则 5：有没有工作树，或者没找完（这两种都不能动）。
     static func containsGitWorktree(_ url: URL, depth: Int = worktreeSearchDepth,
                                     budget: Int = worktreeSearchBudget) -> Bool {
-        searchGitWorktree(url, depth: depth, budget: budget) != .none
+        let result = searchGitWorktree(url, depth: depth, budget: budget)
+        return result == .found || result == .unknown
     }
 
-    /// 规则 5：往下 `depth` 层里有没有「.git」文件（git 工作树、子模块的标志）。
+    /// 规则 5：往下 `depth` 层里有没有「.git」文件（git 工作树、子模块的标志，`.found`），
+    /// 或「.git」文件夹（普通仓库，`.repository`；工作树和没找完的优先）。
     /// 不跟随符号链接，不进依赖和构建输出；最多看 `budget` 个文件夹，超过就是 `.unknown`。
     static func searchGitWorktree(_ url: URL, depth: Int = worktreeSearchDepth,
                                   budget: Int = worktreeSearchBudget) -> WorktreeSearch {
         guard (try? FileInspection.fileType(at: url)) == .directory else { return .none }
         var level: [URL] = [url]
         var visited = 0
+        var sawRepository = false
         for current in 0...depth {
             var next: [URL] = []
             for directory in level {
@@ -247,6 +256,7 @@ struct TempScanner: Sendable {
                     let child = directory.appendingPathComponent(name)
                     let type = try? FileInspection.fileType(at: child)
                     if name == ".git", type == .regular { return .found }
+                    if name == ".git", type == .directory { sawRepository = true }
                     if current < depth, type == .directory, !worktreeSearchSkipped.contains(name) {
                         next.append(child)
                     }
@@ -255,7 +265,7 @@ struct TempScanner: Sendable {
             level = next
             if level.isEmpty { break }
         }
-        return .none
+        return sawRepository ? .repository : .none
     }
 
     /// 最近修改时间：文件本身；文件夹看自身和往下两层里最新的（正在用的临时目录里总有新文件）。
@@ -295,10 +305,13 @@ struct TempScanner: Sendable {
             let recent = age < (session ? Self.sessionRecentWindow : Self.recentWindow)
             let kind = Self.kind(of: (relative as NSString).lastPathComponent, inClaudeFolder: relative.hasPrefix(claude + "/"))
             // 规则 5、6：工作树、没查完的、会话目录从不算建议项。
-            let preselect = !recent && !worktree && !tooLarge && !session && age >= Self.preselectAge
+            let repository = search == .repository
+            // 普通 git 仓库里可能有只在本地的提交，同样不算建议项。
+            let preselect = !recent && !worktree && !tooLarge && !repository && !session && age >= Self.preselectAge
             box.set(index, TempItem(root: root, relativePath: relative, kind: kind, size: size, lastModified: modified,
                                     isRecent: recent, isPreselected: preselect,
-                                    isGitWorktree: worktree, isClaudeSession: session, isTooLargeToCheck: tooLarge))
+                                    isGitWorktree: worktree, isClaudeSession: session, isTooLargeToCheck: tooLarge,
+                                    hasGitRepository: repository))
         }
         return box.values.compactMap { $0 }.sorted { $0.size > $1.size }
     }
@@ -322,9 +335,14 @@ struct TempScanner: Sendable {
                   entries(in: base).contains(item.relativePath) else { skipped += 1; continue }
             let url = base.appendingPathComponent(item.relativePath)
             guard DevCacheScanner.isRealDirectoryPath(url.deletingLastPathComponent(), under: base),
-                  isStillOld(url, relativePath: item.relativePath, now: now),
-                  Self.searchGitWorktree(url, budget: worktreeBudget) == .none
+                  isStillOld(url, relativePath: item.relativePath, now: now)
             else { skipped += 1; continue }
+            // 再查一遍：工作树和没查完的不动；普通仓库只能移到废纸篓，不能直接删除（规则 5）。
+            switch Self.searchGitWorktree(url, budget: worktreeBudget) {
+            case .none: break
+            case .repository where !permanently: break
+            default: skipped += 1; continue
+            }
             if permanently {
                 guard (try? mutator.removePermanently(url)) != nil else { skipped += 1; continue }
                 moved.append(TempRemoval(item: item, path: url.path, trashPath: ""))
