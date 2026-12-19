@@ -244,6 +244,7 @@ enum WorktreeCleanupScript {
         var hollowUnreachable = ""
         var hollowOthers = ""
         var pruneHeld = ""
+        var branchKept = ""
 
         static var localized: Messages {
             Messages(
@@ -265,7 +266,8 @@ enum WorktreeCleanupScript {
                 hollowHasFiles: String(localized: "跳过：文件夹里还有文件，不是空壳"),
                 hollowUnreachable: String(localized: "跳过：它的提交不在任何分支、远程或标签上，清掉登记会让这些提交找不回来"),
                 hollowOthers: String(localized: "跳过：这个仓库里还有别的、没选中的失效登记，prune 会一起清掉"),
-                pruneHeld: String(localized: "跳过：同一个仓库里有没通过核对的空壳，prune 会连它一起清掉")
+                pruneHeld: String(localized: "跳过：同一个仓库里有没通过核对的空壳，prune 会连它一起清掉"),
+                branchKept: String(localized: "工作树已移除；这是主分支，分支保留没删")
             )
         }
     }
@@ -317,6 +319,13 @@ enum WorktreeCleanupScript {
             "M_HOLLOW_UNREACHABLE=\(quote(messages.hollowUnreachable))",
             "M_HOLLOW_OTHERS=\(quote(messages.hollowOthers))",
             "M_PRUNE_HELD=\(quote(messages.pruneHeld))",
+            "M_BRANCH_KEPT=\(quote(messages.branchKept))",
+            // 主干分支（origin/HEAD 指向的、main、master、develop、dev、trunk、release/*）：移除工作树后也不删分支。
+            #"tidy_is_trunk() {"#,
+            #"  local b="$2" h; case "$b" in main|master|develop|dev|trunk|release/*) return 0;; esac"#,
+            #"  h=$(git -C "$1" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) && [ "${h#origin/}" = "$b" ] && return 0"#,
+            #"  return 1"#,
+            #"}"#,
             "tidy_fetch() {",
             "  git -C \"$1\" remote get-url origin >/dev/null 2>&1 || return 0",
             "  git -C \"$1\" fetch --quiet --prune origin >/dev/null 2>&1 || echo \"– $(basename \"$1\"): $M_OFFLINE\"",
@@ -368,7 +377,8 @@ enum WorktreeCleanupScript {
             "  fi",
             "  if git -C \"$repo\" worktree remove $force \"$wt\"; then",
             "    if [ \"$merged\" = pushed ]; then echo \"✓ $wt: $M_REMOVED_PUSHED\"; else echo \"✓ $wt: $M_REMOVED\"; fi",
-            "    if [ -n \"$branch\" ]; then",
+            "    if [ -n \"$branch\" ] && tidy_is_trunk \"$repo\" \"$branch\"; then echo \"  $branch: $M_BRANCH_KEPT\"",
+            "    elif [ -n \"$branch\" ]; then",
             "      if [ \"$merged\" = yes ]; then git -C \"$repo\" branch -d \"$branch\" >/dev/null 2>&1",
             // 分支就停在核对过的提交上，才强制删（git 认不出 squash 合并）。
             "      elif [ \"$(git -C \"$repo\" rev-parse --verify --quiet \"refs/heads/$branch\")\" = \"$head\" ]; then git -C \"$repo\" branch -D \"$branch\" >/dev/null 2>&1; fi",

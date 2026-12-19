@@ -45834,6 +45834,46 @@
           }
         }
       }
+    },
+    "工作树已移除；这是主分支，分支保留没删": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree removed; this is a main branch, so the branch was kept"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arbre de travail supprimé ; c'est une branche principale, la branche a été conservée"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "वर्कट्री हटा दी गई; यह मुख्य ब्रांच है, इसलिए ब्रांच रखी गई"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークツリーを削除しました。メインブランチなのでブランチは残しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "워크트리를 삭제했습니다. 메인 브랜치라서 브랜치는 남겨 두었습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作树已移除；这是主分支，分支保留没删"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

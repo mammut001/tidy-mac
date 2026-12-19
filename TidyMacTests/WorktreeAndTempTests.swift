@@ -121,6 +121,65 @@ struct WorktreeTests {
         #expect(!branches.contains("merged"))
         #expect(branches.contains("dirty") && branches.contains("ahead"))
     }
+    @Test("真的跑一遍：工作树停在主分支上，移除工作树但不删主分支；功能分支照样删")
+    func scriptKeepsTrunkBranch() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let repo = dir.root.appendingPathComponent("repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        let setup = try shell("""
+        git init -q -b main && echo a > a.txt && git add . && git commit -qm one &&
+        git checkout -q -b feat && git worktree add -q ../wt-main main &&
+        git worktree add -q -b topic ../wt-topic && git worktree add -q -b release/1.0 ../wt-release
+        """, in: repo)
+        #expect(setup.status == 0, "\(setup.output)")
+        let real = { (name: String) in dir.root.appendingPathComponent(name).resolvingSymlinksInPath().path }
+        let trees = [("main", "wt-main"), ("topic", "wt-topic"), ("release/1.0", "wt-release")].map { (branch: String, folder: String) in
+            Worktree(repository: repo.resolvingSymlinksInPath().path, path: real(folder), branch: branch,
+                     isLocked: false, isMissing: false, size: 1, lastModified: .now)
+        }
+        let scriptURL = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make(trees, messages: .init(removed: "REMOVED", dirty: "DIRTY", unmerged: "UNMERGED",
+                                                             failed: "FAILED", pruned: "P", done: "DONE", branchKept: "KEPT"),
+                                     recentWindow: 0)
+            .write(to: scriptURL, atomically: true, encoding: .utf8)
+        let result = try shell("bash '\(scriptURL.path)'", in: dir.root)
+        #expect(result.output.contains("wt-main: REMOVED"), "\(result.output)")
+        #expect(result.output.contains("main: KEPT") && result.output.contains("release/1.0: KEPT"))
+        #expect(!result.output.contains("topic: KEPT"))
+        for folder in ["wt-main", "wt-topic", "wt-release"] {
+            #expect(!FileManager.default.fileExists(atPath: real(folder)), "\(folder)")
+        }
+        #expect(try shell("git rev-parse --verify --quiet refs/heads/main", in: repo).status == 0)
+        #expect(try shell("git rev-parse --verify --quiet refs/heads/release/1.0", in: repo).status == 0)
+        #expect(try shell("git rev-parse --verify --quiet refs/heads/topic", in: repo).status != 0)
+    }
+
+    @Test("真的跑一遍：origin/HEAD 指向的自定义主分支名也保留")
+    func scriptKeepsOriginHeadBranch() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let repo = dir.root.appendingPathComponent("repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        let setup = try shell("""
+        git init -q --bare ../origin.git && git init -q -b prod && git remote add origin ../origin.git &&
+        echo a > a.txt && git add . && git commit -qm one && git push -q origin prod &&
+        git remote set-head origin prod && git checkout -q -b feat && git worktree add -q ../wt-prod prod
+        """, in: repo)
+        #expect(setup.status == 0, "\(setup.output)")
+        let path = dir.root.appendingPathComponent("wt-prod").resolvingSymlinksInPath().path
+        let trees = [Worktree(repository: repo.resolvingSymlinksInPath().path, path: path, branch: "prod",
+                              isLocked: false, isMissing: false, size: 1, lastModified: .now)]
+        let scriptURL = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make(trees, messages: .init(removed: "REMOVED", dirty: "DIRTY", unmerged: "UNMERGED",
+                                                             failed: "FAILED", pruned: "P", done: "DONE", branchKept: "KEPT"),
+                                     recentWindow: 0)
+            .write(to: scriptURL, atomically: true, encoding: .utf8)
+        let result = try shell("bash '\(scriptURL.path)'", in: dir.root)
+        #expect(result.output.contains("wt-prod: REMOVED"), "\(result.output)")
+        #expect(result.output.contains("prod: KEPT"))
+        #expect(!FileManager.default.fileExists(atPath: path))
+        #expect(try shell("git rev-parse --verify --quiet refs/heads/prod", in: repo).status == 0)
+    }
+
     private static let testMessages = WorktreeCleanupScript.Messages(
         removed: "REMOVED", dirty: "DIRTY", unmerged: "UNMERGED", failed: "FAILED", pruned: "P", done: "DONE",
         removedPushed: "REMOVED_PUSHED", unpushed: "UNPUSHED", fetching: "FETCHING", offline: "OFFLINE",
