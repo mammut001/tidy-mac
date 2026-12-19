@@ -289,6 +289,12 @@ struct SimulatorsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                    if device.breakdown.showsMediaHint {
+                        Text(Self.mediaHintText(device.breakdown))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             Spacer(minLength: 8)
@@ -348,7 +354,15 @@ struct SimulatorsView: View {
     }
 
     static func breakdownText(_ breakdown: SimulatorSizeBreakdown) -> String {
-        String(localized: "缓存和日志 \(FileInspection.formatBytes(breakdown.cachesAndLogs)) · App 数据 \(FileInspection.formatBytes(breakdown.appData)) · 系统资源 \(FileInspection.formatBytes(breakdown.system))")
+        if breakdown.mediaLibrary > 0 {
+            return String(localized: "缓存和日志 \(FileInspection.formatBytes(breakdown.cachesAndLogs)) · App 数据 \(FileInspection.formatBytes(breakdown.appData)) · 照片和视频 \(FileInspection.formatBytes(breakdown.mediaLibrary)) · 系统资源 \(FileInspection.formatBytes(breakdown.system))")
+        }
+        return String(localized: "缓存和日志 \(FileInspection.formatBytes(breakdown.cachesAndLogs)) · App 数据 \(FileInspection.formatBytes(breakdown.appData)) · 系统资源 \(FileInspection.formatBytes(breakdown.system))")
+    }
+
+    /// 照片和视频很大时的说明：不是缓存，重建不了，只有抹掉内容能清。
+    static func mediaHintText(_ breakdown: SimulatorSizeBreakdown) -> String {
+        String(localized: "照片和视频 \(FileInspection.formatBytes(breakdown.mediaLibrary))：添加到这台模拟器里的照片和视频，不是缓存，删掉后重建不了；只有「抹掉内容」能清掉，设备里装的 App 和数据也会一起重置。")
     }
 
     static func title(_ action: PendingAction) -> String {
