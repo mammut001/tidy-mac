@@ -1146,6 +1146,46 @@
         }
       }
     },
+    "%@ · 编译器正在运行，不能选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · a compiler is running, can't be selected"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · un compilateur est en cours d'exécution, impossible à sélectionner"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · कंपाइलर चल रहा है, चुना नहीं जा सकता"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · コンパイラが実行中のため選択できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 컴파일러가 실행 중이라 선택할 수 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 编译器正在运行，不能选"
+          }
+        }
+      }
+    },
     "%@ · 里面有 git 仓库，没推送的提交只在本地，只能移到废纸篓": {
       "localizations": {
         "en": {
@@ -6891,6 +6931,46 @@
         }
       }
     },
+    "~/%@ · 共享编译缓存，下次构建会重新生成（第一次构建会慢一些）。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Shared compile cache. The next build regenerates it (the first build will be slower). Moved to the Trash it can be put back; permanently deleted it cannot, but nothing is lost."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Cache de compilation partagé. La prochaine compilation le régénère (la première sera plus lente). Mis à la corbeille, il peut être remis en place ; supprimé définitivement, il ne peut pas être récupéré, mais rien n'est perdu."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · साझा कंपाइल कैश। अगला बिल्ड इसे फिर से बना देगा (पहला बिल्ड धीमा होगा)। ट्रैश में भेजने पर इसे वापस रखा जा सकता है; स्थायी रूप से हटाने पर वापस नहीं आता, पर कुछ भी खोता नहीं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 共有のコンパイルキャッシュです。次回のビルドで再生成されます（最初のビルドは遅くなります）。ゴミ箱に移した場合は元に戻せます。完全に削除した場合は戻せませんが、失われるものはありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 공유 컴파일 캐시입니다. 다음 빌드 때 다시 생성됩니다(첫 빌드는 더 느려집니다). 휴지통으로 옮기면 되돌릴 수 있고, 완전히 삭제하면 되돌릴 수 없지만 잃는 것은 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 共享编译缓存，下次构建会重新生成（第一次构建会慢一些）。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西"
+          }
+        }
+      }
+    },
     "~/%@ · 最后改动于 %@": {
       "localizations": {
         "en": {
@@ -9746,42 +9826,42 @@
         }
       }
     },
-    "会话记录里有用量数据。请在 Kanjo 里清理：它会先记下用量，再移到废纸篓。": {
+    "会话记录在「AI 会话」页处理：在那里看清每个会话，确认后移到废纸篓（可以从废纸篓放回），并记下用量。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sessions contain usage data. Clean them in Kanjo: it records the usage first, then moves them to the Trash."
+            "value": "Sessions are handled on the “AI Sessions” page: review each one there, then move them to the Trash after you confirm (you can put them back from the Trash). Usage is recorded first."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les sessions contiennent des données d'utilisation. Nettoyez-les dans Kanjo : il enregistre d'abord l'utilisation, puis les met à la Corbeille."
+            "value": "Les sessions se gèrent dans la page « Sessions IA » : examinez chacune, puis déplacez-les à la Corbeille après confirmation (vous pouvez les remettre depuis la Corbeille). L’utilisation est d’abord enregistrée."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "सेशन में इस्तेमाल का डेटा होता है। इन्हें Kanjo में साफ़ करें: वह पहले इस्तेमाल दर्ज करता है, फिर ट्रैश में ले जाता है।"
+            "value": "सेशन “AI सेशन” पेज पर संभाले जाते हैं: वहाँ हर सेशन देखें, पुष्टि के बाद उन्हें ट्रैश में भेजें (ट्रैश से वापस रख सकते हैं)। पहले इस्तेमाल दर्ज किया जाता है।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "セッションには使用量のデータが含まれます。Kanjo で整理してください。使用量を記録してからゴミ箱に移します。"
+            "value": "セッションは「AI セッション」ページで扱います。そこで内容を確認し、確認後にゴミ箱へ移します（ゴミ箱から戻せます）。使用量は先に記録されます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "세션에는 사용량 데이터가 들어 있습니다. Kanjo에서 정리하세요. 사용량을 먼저 기록한 뒤 휴지통으로 옮깁니다."
+            "value": "세션은 「AI 세션」 페이지에서 처리합니다. 거기서 각 세션을 확인하고, 확인 후 휴지통으로 옮기세요(휴지통에서 되돌릴 수 있습니다). 사용량은 먼저 기록됩니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "会话记录里有用量数据。请在 Kanjo 里清理：它会先记下用量，再移到废纸篓。"
+            "value": "会话记录在「AI 会话」页处理：在那里看清每个会话，确认后移到废纸篓（可以从废纸篓放回），并记下用量。"
           }
         }
       }
@@ -11025,6 +11105,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "共 %@"
+          }
+        }
+      }
+    },
+    "共享编译缓存：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared compile cache: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache de compilation partagé : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "साझा कंपाइल कैश: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有コンパイルキャッシュ：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "공유 컴파일 캐시: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共享编译缓存：%@"
           }
         }
       }
@@ -12351,6 +12471,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "刷新"
+          }
+        }
+      }
+    },
+    "前往「AI 会话」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go to AI Sessions"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aller à Sessions IA"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI सेशन पर जाएँ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI セッションを開く"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 세션으로 이동"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往「AI 会话」"
           }
         }
       }
@@ -17386,6 +17546,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "工作文档"
+          }
+        }
+      }
+    },
+    "工作树已移除；这是主分支，分支保留没删": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree removed; this is a main branch, so the branch was kept"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arbre de travail supprimé ; c'est une branche principale, la branche a été conservée"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "वर्कट्री हटा दी गई; यह मुख्य ब्रांच है, इसलिए ब्रांच रखी गई"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークツリーを削除しました。メインブランチなのでブランチは残しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "워크트리를 삭제했습니다. 메인 브랜치라서 브랜치는 남겨 두었습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作树已移除；这是主分支，分支保留没删"
           }
         }
       }
@@ -24004,6 +24204,46 @@
         }
       }
     },
+    "授权系统缓存文件夹…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authorize the system cache folder…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriser le dossier de cache du système…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिस्टम कैश फ़ोल्डर को अनुमति दें…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システムのキャッシュフォルダを許可…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 캐시 폴더 허용…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权系统缓存文件夹…"
+          }
+        }
+      }
+    },
     "排序": {
       "localizations": {
         "en": {
@@ -30243,166 +30483,6 @@
         }
       }
     },
-    "共享编译缓存：%@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shared compile cache: %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cache de compilation partagé : %@"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "साझा कंपाइल कैश: %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "共有コンパイルキャッシュ：%@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "공유 컴파일 캐시: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "共享编译缓存：%@"
-          }
-        }
-      }
-    },
-    "正在构建（有编译器或 xcodebuild 在运行）：构建结束后再清理": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Building (a compiler or xcodebuild is running): clean it up after the build finishes"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compilation en cours (un compilateur ou xcodebuild est actif) : à nettoyer une fois la compilation terminée"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "बिल्ड चल रहा है (कंपाइलर या xcodebuild चल रहा है): बिल्ड खत्म होने के बाद साफ़ करें"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ビルド中（コンパイラまたは xcodebuild が実行中）：ビルドが終わってから整理してください"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "빌드 중(컴파일러 또는 xcodebuild가 실행 중): 빌드가 끝난 뒤에 정리하세요"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在构建（有编译器或 xcodebuild 在运行）：构建结束后再清理"
-          }
-        }
-      }
-    },
-    "里面最近有改动，或文件太多没查完，当作正在用：过几天再清理": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Changed recently inside, or too many files to check fully, so treated as in use: clean it up in a few days"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Modifié récemment à l'intérieur, ou trop de fichiers pour tout vérifier, donc considéré comme en cours d'utilisation : à nettoyer dans quelques jours"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "अंदर हाल ही में बदलाव हुआ है, या फ़ाइलें इतनी ज़्यादा हैं कि पूरी जाँच नहीं हो सकी, इसलिए इसे उपयोग में माना गया है: कुछ दिन बाद साफ़ करें"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "内部が最近変更された、またはファイルが多すぎて確認しきれないため、使用中として扱います：数日後に整理してください"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "내부가 최근에 변경되었거나 파일이 너무 많아 다 확인하지 못해 사용 중으로 처리합니다: 며칠 뒤에 정리하세요"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "里面最近有改动，或文件太多没查完，当作正在用：过几天再清理"
-          }
-        }
-      }
-    },
-    "~/%@ · 共享编译缓存，下次构建会重新生成（第一次构建会慢一些）。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "~/%@ · Shared compile cache. The next build regenerates it (the first build will be slower). Moved to the Trash it can be put back; permanently deleted it cannot, but nothing is lost."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "~/%@ · Cache de compilation partagé. La prochaine compilation le régénère (la première sera plus lente). Mis à la corbeille, il peut être remis en place ; supprimé définitivement, il ne peut pas être récupéré, mais rien n'est perdu."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "~/%@ · साझा कंपाइल कैश। अगला बिल्ड इसे फिर से बना देगा (पहला बिल्ड धीमा होगा)। ट्रैश में भेजने पर इसे वापस रखा जा सकता है; स्थायी रूप से हटाने पर वापस नहीं आता, पर कुछ भी खोता नहीं।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "~/%@ · 共有のコンパイルキャッシュです。次回のビルドで再生成されます（最初のビルドは遅くなります）。ゴミ箱に移した場合は元に戻せます。完全に削除した場合は戻せませんが、失われるものはありません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "~/%@ · 공유 컴파일 캐시입니다. 다음 빌드 때 다시 생성됩니다(첫 빌드는 더 느려집니다). 휴지통으로 옮기면 되돌릴 수 있고, 완전히 삭제하면 되돌릴 수 없지만 잃는 것은 없습니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "~/%@ · 共享编译缓存，下次构建会重新生成（第一次构建会慢一些）。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西"
-          }
-        }
-      }
-    },
     "构建缓存：%@": {
       "localizations": {
         "en": {
@@ -31762,6 +31842,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在整理文件，请等这一批完成后再操作。"
+          }
+        }
+      }
+    },
+    "正在构建（有编译器或 xcodebuild 在运行）：构建结束后再清理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Building (a compiler or xcodebuild is running): clean it up after the build finishes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilation en cours (un compilateur ou xcodebuild est actif) : à nettoyer une fois la compilation terminée"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बिल्ड चल रहा है (कंपाइलर या xcodebuild चल रहा है): बिल्ड खत्म होने के बाद साफ़ करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビルド中（コンパイラまたは xcodebuild が実行中）：ビルドが終わってから整理してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빌드 중(컴파일러 또는 xcodebuild가 실행 중): 빌드가 끝난 뒤에 정리하세요"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在构建（有编译器或 xcodebuild 在运行）：构建结束后再清理"
           }
         }
       }
@@ -33162,46 +33282,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有可移动的选中文件夹。"
-          }
-        }
-      }
-    },
-    "没有安装 Kanjo。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kanjo isn't installed."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kanjo n'est pas installé."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kanjo इंस्टॉल नहीं है।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kanjo はインストールされていません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kanjo가 설치되어 있지 않습니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "没有安装 Kanjo。"
           }
         }
       }
@@ -35134,6 +35214,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "清理记录"
+          }
+        }
+      }
+    },
+    "清理还没结束": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleanup isn’t finished"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le nettoyage n’est pas terminé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सफ़ाई अभी पूरी नहीं हुई है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリーンアップはまだ終わっていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리가 아직 끝나지 않았습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理还没结束"
           }
         }
       }
@@ -39200,6 +39320,46 @@
         }
       }
     },
+    "系统缓存文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System cache folder"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dossier de cache du système"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिस्टम का कैश फ़ोल्डर"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システムのキャッシュフォルダ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 캐시 폴더"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统缓存文件夹"
+          }
+        }
+      }
+    },
     "终端会列出没有任何模拟器在用的系统版本和各自的大小，逐个问你要不要删，直接回车就是不删。删掉的系统版本以后要测，得在 Xcode › 设置 › 组件 里重新下载（每个几 GB）。Tidy Mac 不会下载任何东西。": {
       "localizations": {
         "en": {
@@ -39356,6 +39516,86 @@
           "stringUnit": {
             "state": "new",
             "value": "缓存和日志 %1$@ · App 数据 %2$@ · 系统资源 %3$@"
+          }
+        }
+      }
+    },
+    "编译器模块缓存 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compiler module cache %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache de modules du compilateur %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कंपाइलर मॉड्यूल कैश %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンパイラのモジュールキャッシュ %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴파일러 모듈 캐시 %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编译器模块缓存 %@"
+          }
+        }
+      }
+    },
+    "编译器模块缓存（clang／swiftc）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compiler module cache (clang/swiftc)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache de modules du compilateur (clang/swiftc)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कंपाइलर मॉड्यूल कैश (clang/swiftc)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンパイラのモジュールキャッシュ（clang／swiftc）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴파일러 모듈 캐시(clang/swiftc)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编译器模块缓存（clang／swiftc）"
           }
         }
       }
@@ -40846,6 +41086,46 @@
         }
       }
     },
+    "请等清理结束后再退出 Tidy Mac。现在退出，正在处理的那一项可能只做了一半。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wait for the cleanup to finish before quitting Tidy Mac. Quitting now could leave the item being processed half done."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attendez la fin du nettoyage avant de quitter Tidy Mac. Quitter maintenant pourrait laisser l’élément en cours à moitié traité."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac बंद करने से पहले सफ़ाई पूरी होने का इंतज़ार करें। अभी बंद करने पर जिस आइटम पर काम चल रहा है, वह अधूरा रह सकता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリーンアップが終わってから Tidy Mac を終了してください。今終了すると、処理中の項目が途中までになるおそれがあります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리가 끝난 뒤에 Tidy Mac을 종료하세요. 지금 종료하면 처리 중인 항목이 절반만 처리될 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请等清理结束后再退出 Tidy Mac。现在退出，正在处理的那一项可能只做了一半。"
+          }
+        }
+      }
+    },
     "读不到磁盘容量。": {
       "localizations": {
         "en": {
@@ -41607,46 +41887,6 @@
         }
       }
     },
-    "跳过：没能确认提交已经在 origin 远程上（连不上远程，或没有 origin）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "skipped: couldn't confirm the commits are on the origin remote (can't reach it, or there is no origin)"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ignoré : impossible de confirmer que les commits sont sur le dépôt distant origin (inaccessible, ou pas d'origin)"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "छोड़ा: पुष्टि नहीं हो सकी कि कमिट रिमोट origin पर हैं (रिमोट से जुड़ नहीं सका, या origin है ही नहीं)"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スキップ：コミットがリモート origin にあることを確認できませんでした（接続できないか、origin がありません）"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "건너뜀: 커밋이 원격 origin에 있는지 확인하지 못함 (연결할 수 없거나 origin이 없음)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "跳过：没能确认提交已经在 origin 远程上（连不上远程，或没有 origin）"
-          }
-        }
-      }
-    },
     "跳过：模拟器服务里没有这台设备": {
       "localizations": {
         "en": {
@@ -41723,6 +41963,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "跳过：正开着"
+          }
+        }
+      }
+    },
+    "跳过：没能确认提交已经在 origin 远程上（连不上远程，或没有 origin）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "skipped: couldn't confirm the commits are on the origin remote (can't reach it, or there is no origin)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ignoré : impossible de confirmer que les commits sont sur le dépôt distant origin (inaccessible, ou pas d'origin)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा: पुष्टि नहीं हो सकी कि कमिट रिमोट origin पर हैं (रिमोट से जुड़ नहीं सका, या origin है ही नहीं)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：コミットがリモート origin にあることを確認できませんでした（接続できないか、origin がありません）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: 커밋이 원격 origin에 있는지 확인하지 못함 (연결할 수 없거나 origin이 없음)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：没能确认提交已经在 origin 远程上（连不上远程，或没有 origin）"
           }
         }
       }
@@ -43617,6 +43897,46 @@
         }
       }
     },
+    "选中的里面有编译器模块缓存：删掉不影响任何文件，下次编译会自动重建，只是第一次编译会慢一些。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selection includes compiler module caches. Removing them does not affect any of your files; the next compile rebuilds them automatically, only the first compile is slower."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La sélection contient des caches de modules du compilateur. Les supprimer n'affecte aucun de vos fichiers : la prochaine compilation les reconstruit automatiquement, seule la première compilation est plus lente."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "चुने गए में कंपाइलर मॉड्यूल कैश शामिल हैं। इन्हें हटाने से आपकी किसी फ़ाइल पर असर नहीं पड़ता; अगली बार कंपाइल करने पर ये अपने-आप दोबारा बन जाते हैं, बस पहली बार कंपाइल थोड़ा धीमा होगा।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択項目にコンパイラのモジュールキャッシュが含まれています。削除してもファイルには影響せず、次回のコンパイルで自動的に再生成されます（初回のコンパイルだけ少し遅くなります）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 항목에 컴파일러 모듈 캐시가 포함되어 있습니다. 삭제해도 파일에는 영향이 없으며 다음 컴파일 때 자동으로 다시 만들어집니다. 첫 컴파일만 조금 느려집니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选中的里面有编译器模块缓存：删掉不影响任何文件，下次编译会自动重建，只是第一次编译会慢一些。"
+          }
+        }
+      }
+    },
     "选择": {
       "localizations": {
         "en": {
@@ -44574,6 +44894,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "都是最近没动过的临时文件（Claude Code 会话目录一天、其他三天），动之前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。"
+          }
+        }
+      }
+    },
+    "里面最近有改动，或文件太多没查完，当作正在用：过几天再清理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changed recently inside, or too many files to check fully, so treated as in use: clean it up in a few days"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifié récemment à l'intérieur, ou trop de fichiers pour tout vérifier, donc considéré comme en cours d'utilisation : à nettoyer dans quelques jours"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अंदर हाल ही में बदलाव हुआ है, या फ़ाइलें इतनी ज़्यादा हैं कि पूरी जाँच नहीं हो सकी, इसलिए इसे उपयोग में माना गया है: कुछ दिन बाद साफ़ करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内部が最近変更された、またはファイルが多すぎて確認しきれないため、使用中として扱います：数日後に整理してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내부가 최근에 변경되었거나 파일이 너무 많아 다 확인하지 못해 사용 중으로 처리합니다: 며칠 뒤에 정리하세요"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "里面最近有改动，或文件太多没查完，当作正在用：过几天再清理"
           }
         }
       }
@@ -46151,366 +46511,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "，"
-          }
-        }
-      }
-    },
-    "%@ · 编译器正在运行，不能选": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · a compiler is running, can't be selected"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · un compilateur est en cours d'exécution, impossible à sélectionner"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · कंपाइलर चल रहा है, चुना नहीं जा सकता"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · コンパイラが実行中のため選択できません"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · 컴파일러가 실행 중이라 선택할 수 없음"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · 编译器正在运行，不能选"
-          }
-        }
-      }
-    },
-    "授权系统缓存文件夹…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Authorize the system cache folder…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Autoriser le dossier de cache du système…"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "सिस्टम कैश फ़ोल्डर को अनुमति दें…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "システムのキャッシュフォルダを許可…"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "시스템 캐시 폴더 허용…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "授权系统缓存文件夹…"
-          }
-        }
-      }
-    },
-    "系统缓存文件夹": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System cache folder"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dossier de cache du système"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "सिस्टम का कैश फ़ोल्डर"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "システムのキャッシュフォルダ"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "시스템 캐시 폴더"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "系统缓存文件夹"
-          }
-        }
-      }
-    },
-    "编译器模块缓存 %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compiler module cache %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cache de modules du compilateur %@"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "कंपाइलर मॉड्यूल कैश %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "コンパイラのモジュールキャッシュ %@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "컴파일러 모듈 캐시 %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "编译器模块缓存 %@"
-          }
-        }
-      }
-    },
-    "编译器模块缓存（clang／swiftc）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compiler module cache (clang/swiftc)"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cache de modules du compilateur (clang/swiftc)"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "कंपाइलर मॉड्यूल कैश (clang/swiftc)"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "コンパイラのモジュールキャッシュ（clang／swiftc）"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "컴파일러 모듈 캐시(clang/swiftc)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "编译器模块缓存（clang／swiftc）"
-          }
-        }
-      }
-    },
-    "选中的里面有编译器模块缓存：删掉不影响任何文件，下次编译会自动重建，只是第一次编译会慢一些。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The selection includes compiler module caches. Removing them does not affect any of your files; the next compile rebuilds them automatically, only the first compile is slower."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La sélection contient des caches de modules du compilateur. Les supprimer n'affecte aucun de vos fichiers : la prochaine compilation les reconstruit automatiquement, seule la première compilation est plus lente."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "चुने गए में कंपाइलर मॉड्यूल कैश शामिल हैं। इन्हें हटाने से आपकी किसी फ़ाइल पर असर नहीं पड़ता; अगली बार कंपाइल करने पर ये अपने-आप दोबारा बन जाते हैं, बस पहली बार कंपाइल थोड़ा धीमा होगा।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "選択項目にコンパイラのモジュールキャッシュが含まれています。削除してもファイルには影響せず、次回のコンパイルで自動的に再生成されます（初回のコンパイルだけ少し遅くなります）。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "선택한 항목에 컴파일러 모듈 캐시가 포함되어 있습니다. 삭제해도 파일에는 영향이 없으며 다음 컴파일 때 자동으로 다시 만들어집니다. 첫 컴파일만 조금 느려집니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "选中的里面有编译器模块缓存：删掉不影响任何文件，下次编译会自动重建，只是第一次编译会慢一些。"
-          }
-        }
-      }
-    },
-    "工作树已移除；这是主分支，分支保留没删": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Worktree removed; this is a main branch, so the branch was kept"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arbre de travail supprimé ; c'est une branche principale, la branche a été conservée"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "वर्कट्री हटा दी गई; यह मुख्य ब्रांच है, इसलिए ब्रांच रखी गई"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ワークツリーを削除しました。メインブランチなのでブランチは残しました"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "워크트리를 삭제했습니다. 메인 브랜치라서 브랜치는 남겨 두었습니다"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "工作树已移除；这是主分支，分支保留没删"
-          }
-        }
-      }
-    },
-    "清理还没结束": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cleanup isn’t finished"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le nettoyage n’est pas terminé"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "सफ़ाई अभी पूरी नहीं हुई है"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "クリーンアップはまだ終わっていません"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "정리가 아직 끝나지 않았습니다"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "清理还没结束"
-          }
-        }
-      }
-    },
-    "请等清理结束后再退出 Tidy Mac。现在退出，正在处理的那一项可能只做了一半。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wait for the cleanup to finish before quitting Tidy Mac. Quitting now could leave the item being processed half done."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Attendez la fin du nettoyage avant de quitter Tidy Mac. Quitter maintenant pourrait laisser l’élément en cours à moitié traité."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tidy Mac बंद करने से पहले सफ़ाई पूरी होने का इंतज़ार करें। अभी बंद करने पर जिस आइटम पर काम चल रहा है, वह अधूरा रह सकता है।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "クリーンアップが終わってから Tidy Mac を終了してください。今終了すると、処理中の項目が途中までになるおそれがあります。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "정리가 끝난 뒤에 Tidy Mac을 종료하세요. 지금 종료하면 처리 중인 항목이 절반만 처리될 수 있습니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请等清理结束后再退出 Tidy Mac。现在退出，正在处理的那一项可能只做了一半。"
           }
         }
       }

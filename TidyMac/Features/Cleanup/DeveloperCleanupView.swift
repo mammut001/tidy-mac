@@ -7,6 +7,8 @@ struct DeveloperCleanupView: View {
     /// 概览（可选：单独显示这一页时没有，例如测试里）。
     @Environment(CleanupOverviewModel.self) private var overview: CleanupOverviewModel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 切到清理窗口的另一页（单独显示这一页时没有，例如测试里：不显示跳转按钮）。
+    var openScope: ((CleanupWindow.CleanupScope) -> Void)? = nil
     @State private var chosen: Set<String>?
     @State private var confirming = false
     @State private var copiedCommand: String?
@@ -363,18 +365,11 @@ struct DeveloperCleanupView: View {
                         .font(.caption)
                     }
                 }
-                if let app = notice.appBundleID {
-                    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app) {
-                        Button(String(localized: "打开 \(Self.appName(app))")) {
-                            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
-                        }
+                // 这一项在本 App 的另一页处理：给一个按钮直接过去，不指给别的 App。
+                if let scope = Self.noticeRoute(notice.targetID), let openScope {
+                    Button(String(localized: "前往「AI 会话」")) { openScope(scope) }
                         .controlSize(.small)
                         .buttonStyle(.bordered)
-                    } else {
-                        Text("没有安装 Kanjo。")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                    }
                 }
             }
         }
@@ -604,6 +599,11 @@ struct DeveloperCleanupView: View {
         }
     }
 
+    /// 只给建议的项里，由本 App 另一页处理的：Codex 会话记录在「AI 会话」页列出、确认后移到废纸篓。
+    static func noticeRoute(_ targetID: String) -> CleanupWindow.CleanupScope? {
+        targetID == "codex.sessions" ? .aiSessions : nil
+    }
+
     static func noticeExplanation(_ targetID: String) -> String {
         switch targetID {
         case "simulator.devices":
@@ -613,7 +613,7 @@ struct DeveloperCleanupView: View {
         case "simulator.testDevices":
             String(localized: "跑测试时 Xcode 临时复制的模拟器，通常可以全部删除。由模拟器服务管理，请在终端运行：")
         case "codex.sessions":
-            String(localized: "会话记录里有用量数据。请在 Kanjo 里清理：它会先记下用量，再移到废纸篓。")
+            String(localized: "会话记录在「AI 会话」页处理：在那里看清每个会话，确认后移到废纸篓（可以从废纸篓放回），并记下用量。")
         case "huggingface.models":
             String(localized: "下载的模型文件，删了要重新下载很久。不会清理。")
         case "playwright.browsers":
