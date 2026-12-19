@@ -101,4 +101,25 @@ struct CleanupReport: Equatable, Sendable {
     func totalSize(of ids: Set<String>) -> Int64 {
         candidates.filter { ids.contains($0.id) }.reduce(0) { $0 + $1.size }
     }
+
+    /// 选中这些项、点「移到废纸篓」之后真正会移动的数量和大小：副本和它的原件同时选中时只动原件，副本留下，不计入。
+    func moveSummary(of ids: Set<String>) -> CleanupMoveSummary {
+        CleanupMoveSummary(candidates: candidates.filter { ids.contains($0.id) })
+    }
+}
+
+/// 一批选中的清理候选里真正会移动的部分（副本和它的原件同时在批里时，副本不动）。
+struct CleanupMoveSummary: Equatable, Sendable {
+    let movingCount: Int
+    let movingSize: Int64
+    /// 因原件也在批里而留下不动的副本数。
+    let pairedCopyCount: Int
+
+    init(candidates: [CleanupCandidate]) {
+        let paired = CleanupCandidate.copiesWithKeeperAlsoIn(candidates)
+        let moving = candidates.filter { !paired.contains($0.id) }
+        movingCount = moving.count
+        movingSize = moving.reduce(0) { $0 + $1.size }
+        pairedCopyCount = paired.count
+    }
 }

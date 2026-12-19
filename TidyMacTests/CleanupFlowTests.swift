@@ -49,7 +49,8 @@ struct CleanupFlowTests {
     }
 
     private func makeModel(
-        _ dir: TestDirectory, trash: TestDirectory, access: any DirectoryAccessing = TemporaryDirectoryAccess()
+        _ dir: TestDirectory, trash: TestDirectory, access: any DirectoryAccessing = TemporaryDirectoryAccess(),
+        cleanupScan: CleanupScanRun? = nil
     ) async -> (AppModel, FakeTrashMutator) {
         var settings = AppSettings.default
         settings.autoSortEnabled = false
@@ -61,7 +62,7 @@ struct CleanupFlowTests {
             classifier: FakeClassifier(), extractor: FakeExtractor(),
             settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
             loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
-            automaticallyBootstrap: false, mutator: mutator
+            automaticallyBootstrap: false, mutator: mutator, cleanupScan: cleanupScan
         )
         await model.bootstrap()
         await model.authorize(url: dir.root)
@@ -94,6 +95,58 @@ struct CleanupFlowTests {
         #expect(!dir.exists("报告 (1).pdf"))
         // 记录里有这两次「移到废纸篓」，可以从记录恢复。
         #expect(model.records.filter { $0.action == .trash && $0.status == .succeeded }.count == 2)
+    }
+
+    @Test("副本和原件同时选中：确认框的数量、大小只算会移动的原件，并带出留下的副本数")
+    func confirmationCountsOnlyWhatWillMove() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(dir, "Foo.dmg", "installer bytes", daysAgo: 3)
+        try write(dir, "Foo (1).dmg", "installer bytes", daysAgo: 3)
+        let scan: CleanupScanRun = { root, grantID, snapshot, now, isCancelled in
+            CleanupService.scan(root: root, grantID: grantID, snapshot: snapshot, now: now,
+                                installedAppNames: ["Foo"], isCancelled: isCancelled)
+        }
+        let (model, mutator) = await makeModel(dir, trash: trash, cleanupScan: scan)
+        await model.scanForCleanup()
+        let ids: Set<String> = ["Foo.dmg", "Foo (1).dmg"]
+        #expect(Set(model.cleanupReport.candidates.map(\.id)).isSuperset(of: ids))
+
+        let confirmation = try model.prepareCleanup(ids: ids)
+        let size = Int64("installer bytes".utf8.count)
+        #expect(confirmation.count == 1)
+        #expect(confirmation.size == size, "两份都选中也只有原件会移动，大小不能翻倍")
+        #expect(confirmation.pairedCopyCount == 1)
+
+        // 页脚和确认框用同一套算法。
+        let summary = model.cleanupReport.moveSummary(of: ids)
+        #expect(summary == confirmation.summary)
+        #expect(summary.movingCount == 1 && summary.movingSize == size && summary.pairedCopyCount == 1)
+
+        // 实际移动的正是确认框说的那一个。
+        let (plan, dropped) = try await model.makeCleanupPlan(confirmation)
+        #expect(plan.items.count == confirmation.count)
+        #expect(dropped.map(\.relativePath) == ["Foo (1).dmg"])
+        _ = await model.execute(plan)
+        #expect(mutator.trashed == ["Foo.dmg"])
+        #expect(dir.exists("Foo (1).dmg"))
+    }
+
+    @Test("只选副本、或副本的原件不在批里：没有被留下的副本，数量照实算")
+    func confirmationWithoutPairedCopies() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(dir, "Foo.dmg", "installer bytes", daysAgo: 3)
+        try write(dir, "Foo (1).dmg", "installer bytes", daysAgo: 3)
+        let scan: CleanupScanRun = { root, grantID, snapshot, now, isCancelled in
+            CleanupService.scan(root: root, grantID: grantID, snapshot: snapshot, now: now,
+                                installedAppNames: ["Foo"], isCancelled: isCancelled)
+        }
+        let (model, _) = await makeModel(dir, trash: trash, cleanupScan: scan)
+        await model.scanForCleanup()
+        let copyOnly = try model.prepareCleanup(ids: ["Foo (1).dmg"])
+        #expect(copyOnly.count == 1 && copyOnly.pairedCopyCount == 0)
+        #expect(copyOnly.size == Int64("installer bytes".utf8.count))
     }
 
     @Test("扫描之后被改过的文件不移动")

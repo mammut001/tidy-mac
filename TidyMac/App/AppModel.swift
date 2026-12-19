@@ -2443,9 +2443,17 @@ final class AppModel {
         fileprivate let candidates: [CleanupCandidate]
         fileprivate let ids: Set<String>
 
-        var count: Int { candidates.count }
-        var size: Int64 { candidates.reduce(0) { $0 + $1.size } }
-        var sensitiveCount: Int { candidates.filter(\.isSensitive).count }
+        /// 真正会移动的数量和大小：副本和它的原件同时选中时只动原件，副本留下，不计入。
+        var summary: CleanupMoveSummary { CleanupMoveSummary(candidates: candidates) }
+        var count: Int { summary.movingCount }
+        var size: Int64 { summary.movingSize }
+        /// 留下不动的副本数（原件也在这一批里）。
+        var pairedCopyCount: Int { summary.pairedCopyCount }
+        /// 只算会移动的：留下的副本不会被动，也就不用为它警告。
+        var sensitiveCount: Int {
+            let paired = pairedCopyIDs
+            return candidates.filter { $0.isSensitive && !paired.contains($0.id) }.count
+        }
         /// 副本和它的原件同时选中时的副本（核对时只动原件，副本留下）。
         var pairedCopyIDs: Set<String> { CleanupCandidate.copiesWithKeeperAlsoIn(candidates) }
     }

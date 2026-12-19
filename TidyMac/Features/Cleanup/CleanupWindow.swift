@@ -105,7 +105,7 @@ struct CleanupWindow: View {
         get { chosen ?? [] }
         nonmutating set { chosen = newValue }
     }
-    private var selectedSize: Int64 { report.totalSize(of: selection) }
+    private var selectionSummary: CleanupMoveSummary { report.moveSummary(of: selection) }
     var body: some View {
         VStack(spacing: 0) {
             TidyPageHeader(
@@ -172,7 +172,7 @@ struct CleanupWindow: View {
             Button(String(localized: "移到废纸篓"), role: .destructive) { runCleanup(batch) }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: { batch in
-            Text(confirmMessage(sensitiveCount: batch.sensitiveCount))
+            Text(confirmMessage(sensitiveCount: batch.sensitiveCount, pairedCopyCount: batch.pairedCopyCount))
         }
     }
 
@@ -331,11 +331,14 @@ struct CleanupWindow: View {
                 Text(candidate.displayName)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(Self.detail(for: candidate, keeperIsAlsoListed: report.keeperIsAlsoListed(candidate)))
+                let detail = Self.detail(for: candidate, keeperIsAlsoListed: report.keeperIsAlsoListed(candidate))
+                Text(detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(3)
                     .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(detail)
             }
             .layoutPriority(1)
             Spacer(minLength: 8)
@@ -368,10 +371,15 @@ struct CleanupWindow: View {
             }
             Text(selection.isEmpty
                  ? String(localized: "未选择文件")
-                 : String(localized: "已选择 \(selection.count) 个 · \(FileInspection.formatBytes(selectedSize))"))
+                 : String(localized: "已选择 \(selectionSummary.movingCount) 个 · \(FileInspection.formatBytes(selectionSummary.movingSize))"))
                 .font(.callout)
                 .foregroundStyle(.secondary)
-                .tidyNumeric(selection.count)
+                .tidyNumeric(selectionSummary.movingCount)
+            if selectionSummary.pairedCopyCount > 0 {
+                Text(String(localized: "另有 \(selectionSummary.pairedCopyCount) 个副本不会移动（原件已选中）"))
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+            }
             Spacer()
             Button(String(localized: "全选建议项")) { selection = report.preselectedIDs }
                 .disabled(model.isScanningCleanup || model.isExecuting || report.preselectedIDs.isEmpty)
@@ -393,8 +401,11 @@ struct CleanupWindow: View {
         String(localized: "把 \(pendingCleanup?.count ?? 0) 个文件（\(FileInspection.formatBytes(pendingCleanup?.size ?? 0))）移到废纸篓？")
     }
 
-    private func confirmMessage(sensitiveCount: Int) -> String {
+    private func confirmMessage(sensitiveCount: Int, pairedCopyCount: Int) -> String {
         var sentences = [String(localized: "移动前会再核对一遍，期间被改过的文件不会移动。可以在「整理记录」里恢复。")]
+        if pairedCopyCount > 0 {
+            sentences.append(String(localized: "其中 \(pairedCopyCount) 个副本和它的原件同时被选中，只会移动原件，副本留在原处。"))
+        }
         if sensitiveCount > 0 {
             sentences.append(String(localized: "其中 \(sensitiveCount) 个可能含敏感信息，请确认不再需要。"))
         }

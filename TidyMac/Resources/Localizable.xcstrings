@@ -11269,6 +11269,88 @@
         }
       }
     },
+    "其中 %lld 个副本和它的原件同时被选中，只会移动原件，副本留在原处。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copy was selected together with its original. Only the original will be moved; the copy stays in place."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copies were selected together with their originals. Only the originals will be moved; the copies stay in place."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copie est sélectionnée avec son original. Seul l’original sera déplacé ; la copie reste en place."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copies sont sélectionnées avec leurs originaux. Seuls les originaux seront déplacés ; les copies restent en place."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld प्रति अपनी मूल फ़ाइल के साथ चुनी गई है। केवल मूल फ़ाइल ले जाई जाएगी; प्रति अपनी जगह पर रहेगी।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld प्रतियाँ अपनी मूल फ़ाइलों के साथ चुनी गई हैं। केवल मूल फ़ाइलें ले जाई जाएँगी; प्रतियाँ अपनी जगह पर रहेंगी।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個のコピーが元のファイルと一緒に選択されています。元のファイルだけを移動し、コピーはそのまま残します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "복사본 %lld개가 원본과 함께 선택되었습니다. 원본만 옮기고 복사본은 그대로 둡니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "其中 %lld 个副本和它的原件同时被选中，只会移动原件，副本留在原处。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "其中 %lld 个可能含敏感信息，请确认不再需要。": {
       "localizations": {
         "en": {
@@ -14000,6 +14082,88 @@
           "stringUnit": {
             "state": "translated",
             "value": "另有 %@ 需要你确认"
+          }
+        }
+      }
+    },
+    "另有 %lld 个副本不会移动（原件已选中）": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copy won’t be moved (its original is selected)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copies won’t be moved (their originals are selected)"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copie ne sera pas déplacée (son original est sélectionné)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld copies ne seront pas déplacées (leurs originaux sont sélectionnés)"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld प्रति नहीं ले जाई जाएगी (मूल फ़ाइल चुनी गई है)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld प्रतियाँ नहीं ले जाई जाएँगी (मूल फ़ाइलें चुनी गई हैं)"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個のコピーは移動しません（元のファイルを選択済み）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "복사본 %lld개는 옮기지 않습니다(원본이 선택됨)"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "另有 %lld 个副本不会移动（原件已选中）"
+                }
+              }
+            }
           }
         }
       }
