@@ -757,6 +757,114 @@ struct AgentSessionsModelTests {
         #expect(calls.count == 2 * once, "只有第三次（串行）才会再扫一轮")
     }
 
+    @Test("外层任务被取消（页面切走）时，会话解析真的停下，保留上次结果与缓存；任务一开始就是取消的则不开始解析")
+    func cancellingCallingTaskStopsScanAndKeepsReport() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let file = home.url(".codex/sessions/rollout-task-cancel-test.jsonl")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: file)
+        try Data("{}\n".utf8).write(to: home.url(".codex/sessions/rollout-fast-test.jsonl"))
+        let spin = SpinningSizer()
+        var scanner = AgentSessionScanner()
+        scanner.sizer = { url, isCancelled in
+            if url.lastPathComponent == file.lastPathComponent, spin.spinIfArmed(isCancelled) { return 999 }
+            return 1
+        }
+        let cache = AgentSessionCache(url: home.url("cache.json"))
+        let model = AgentSessionsModel(
+            access: FakeHomeAccess(home: home.root),
+            logStore: AgentSessionLog(url: home.url("log.json")), cache: cache, scanner: scanner
+        )
+        await model.scan()
+        let previousReport = model.report
+        let savedCache = try Data(contentsOf: cache.url)
+        #expect(previousReport.sessions.count == 2)
+
+        spin.armed.set()
+        let rescan = Task { await model.scan() }
+        try await spin.waitUntilEntered()
+        rescan.cancel()                       // 不走 model.cancelScan()，只取消调用它的任务
+        await rescan.value
+
+        #expect(spin.sawCancel.isSet, "外层任务的取消要传到会话解析里")
+        #expect(!model.isScanning)
+        #expect(model.scanProgress == nil)
+        #expect(model.report == previousReport)
+        #expect(try Data(contentsOf: cache.url) == savedCache)
+
+        // 调用任务一开始就是取消的：连解析都不该开始。
+        let fresh = StopFlag()
+        var scanner2 = AgentSessionScanner()
+        scanner2.sizer = { _, _ in fresh.set(); return 1 }
+        let model2 = AgentSessionsModel(
+            access: FakeHomeAccess(home: home.root),
+            logStore: AgentSessionLog(url: home.url("log2.json")), cache: nil, scanner: scanner2
+        )
+        let pre = Task { () -> Void in
+            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
+            await model2.scan()
+        }
+        pre.cancel()
+        await pre.value
+        #expect(!fresh.isSet)
+        #expect(!model2.isScanning)
+        #expect(model2.report == .empty)
+    }
+
+    @Test("被取消的会话扫描还在收尾时，新页面再调 scan：等它收尾后自己重扫，不会留下空页面")
+    func rescanDuringCancelledScanWindDownPublishes() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let file = home.url(".codex/sessions/rollout-wind-down-test.jsonl")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: file)
+        try Data("{}\n".utf8).write(to: home.url(".codex/sessions/rollout-wind-down-other.jsonl"))
+        let spin = SpinningSizer()
+        spin.armed.set()                      // 只卡第一次
+        var scanner = AgentSessionScanner()
+        scanner.sizer = { url, isCancelled in
+            if url.lastPathComponent == file.lastPathComponent, spin.spinIfArmed(isCancelled) { return 999 }
+            return 1
+        }
+        let model = AgentSessionsModel(
+            access: FakeHomeAccess(home: home.root),
+            logStore: AgentSessionLog(url: home.url("log.json")), cache: nil, scanner: scanner
+        )
+        let first = Task { await model.scan() }
+        try await spin.waitUntilEntered()
+        #expect(model.isScanning)
+        first.cancel()                        // 页面切走：解析还在收尾，isScanning 仍是 true
+        let second = Task { await model.scan() }   // 马上又切回来
+        await first.value
+        await second.value
+
+        #expect(spin.sawCancel.isSet)
+        #expect(!model.isScanning)
+        #expect(model.report.scannedAt != .distantPast, "被取消的那次丢掉了结果，第二次必须自己重扫并发布")
+        #expect(model.report.sessions.count == 2)
+    }
+
+    @Test("用户按「取消」按钮停掉的扫描：排队的请求不会替他重扫")
+    func cancelButtonScanDoesNotTriggerQueuedRescan() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let file = home.url(".codex/sessions/rollout-button-cancel.jsonl")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: file)
+        let spin = SpinningSizer()
+        spin.armed.set()
+        var scanner = AgentSessionScanner()
+        scanner.sizer = { _, isCancelled in spin.spinIfArmed(isCancelled) ? 999 : 1 }
+        let model = AgentSessionsModel(
+            access: FakeHomeAccess(home: home.root),
+            logStore: AgentSessionLog(url: home.url("log.json")), cache: nil, scanner: scanner
+        )
+        let first = Task { await model.scan() }
+        try await spin.waitUntilEntered()
+        model.cancelScan()
+        await first.value
+        #expect(!model.isScanning)
+        #expect(model.report == .empty)
+    }
+
     @Test("扫描、移走、记录、重新扫描；没授权个人文件夹时什么都不做")
     func modelFlow() async throws {
         let home = try TestDirectory(); defer { home.cleanup() }

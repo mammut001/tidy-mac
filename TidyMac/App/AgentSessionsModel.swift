@@ -77,10 +77,12 @@ final class AgentSessionsModel {
     func scan(priority: TaskPriority = .utility) async {
         // 切页会取消上一页的 .task；被取消的扫描还在收尾时，新页面的 scan() 要排在它后面，
         // 它的结果被丢掉了就轮到自己扫（见 ScanGate），不能因为「正在扫」就白白返回。
-        guard await scanGate.acquire() else { return }
+        // 调用它的任务已经被取消（比如页面已离开）：不要再开一次整盘解析。
+        guard !Task.isCancelled, !isCleaning, await scanGate.acquire() else { return }
         var discarded = true
         defer { scanGate.finish(discarded: discarded) }
-        guard !isCleaning, let home = access.beginHome() else { return }
+        // 排队等待期间可能开始了清理或授权没了：这时不扫。
+        guard !isScanning, !isCleaning, let home = access.beginHome() else { return }
         isScanning = true
         let stop = StopFlag()
         scanStop = stop
