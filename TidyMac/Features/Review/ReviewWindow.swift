@@ -241,16 +241,6 @@ struct ReviewWindow: View {
             focusedFolderID = nil
             refreshPreview()
         }
-        .onChange(of: cleanupScope) { old, current in
-            if old == nil, current != nil {
-                selection.removeAll()
-                selectedFolderIDs.removeAll()
-                categoryOverrides.removeAll()
-                focusedItemID = nil
-                focusedFolderID = nil
-                refreshPreview()
-            }
-        }
     }
 
     // MARK: 侧边栏

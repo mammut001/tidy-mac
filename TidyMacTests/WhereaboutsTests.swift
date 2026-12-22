@@ -255,13 +255,17 @@ struct WhereaboutsTests {
         ) == .translocated)
         #expect(UpdateGate.installLocationIssue(
             bundleURL: URL(fileURLWithPath: "/Volumes/Tidy Mac/Tidy Mac.app"),
-            resolveSymlinks: { $0 }
+            resolveSymlinks: { $0 }, isReadOnly: { _ in true }
         ) == .mountedVolume)
+        #expect(UpdateGate.installLocationIssue(
+            bundleURL: URL(fileURLWithPath: "/Volumes/外接硬盘/Tidy Mac.app"),
+            resolveSymlinks: { $0 }, isReadOnly: { _ in false }
+        ) == nil, "可写的外接硬盘照常能更新")
         #expect(UpdateGate.installLocationIssue(
             bundleURL: URL(fileURLWithPath: "/Volumes/Macintosh HD/Applications/Tidy Mac.app"),
             resolveSymlinks: { url in
                 url.path == "/Volumes/Macintosh HD" ? URL(fileURLWithPath: "/", isDirectory: true) : url
-            }
+            }, isReadOnly: { _ in true }
         ) == nil)
     }
 

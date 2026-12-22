@@ -37,13 +37,14 @@ enum UpdateGate {
     enum InstallLocationIssue: Equatable, Sendable {
         /// 从下载的压缩包直接打开，被系统隔离开关放在 AppTranslocation 随机目录里。
         case translocated
-        /// 从挂载的磁盘映像或其他只读卷里直接运行。
+        /// 从只读的卷（通常是磁盘映像）里直接运行。
         case mountedVolume
     }
 
     static func installLocationIssue(
         bundleURL: URL?,
-        resolveSymlinks: (URL) -> URL = { $0.resolvingSymlinksInPath() }
+        resolveSymlinks: (URL) -> URL = { $0.resolvingSymlinksInPath() },
+        isReadOnly: (URL) -> Bool = { (try? $0.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly ?? false }
     ) -> InstallLocationIssue? {
         guard let url = bundleURL else { return nil }
         let path = url.standardizedFileURL.path
@@ -58,7 +59,8 @@ enum UpdateGate {
                     return nil
                 }
             }
-            return .mountedVolume
+            // 外接硬盘是可写的，更新照常能装；只有只读的（磁盘映像）才装不上。
+            return isReadOnly(url) ? .mountedVolume : nil
         }
         return nil
     }
