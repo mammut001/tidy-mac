@@ -9826,6 +9826,46 @@
         }
       }
     },
+    "会清空这台设备里渲染过的壁纸数据（PRBPosterExtensionDataStore）：模拟器的锁屏和主屏壁纸恢复成默认，下次开机时重新生成。直接删除，不经过废纸篓，不能撤销；App、App 数据和照片都不动。删之前再核对：设备开着、或者「模拟器」App 正在运行，就先不删。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empties the rendered wallpaper data on this device (PRBPosterExtensionDataStore): the simulator's Lock Screen and Home Screen wallpapers return to the default and are regenerated the next time it boots. Deleted permanently, not via the Trash, and can't be undone; apps, app data and photos are left untouched. The device is checked again before deleting: if it is running, or the Simulator app is running, nothing is deleted for now."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vide les données de fond d'écran générées sur cet appareil (PRBPosterExtensionDataStore) : les fonds d'écran de l'écran verrouillé et de l'écran d'accueil du simulateur reviennent à celui par défaut et sont régénérés au prochain démarrage. Suppression définitive, sans passer par la Corbeille, irréversible ; les apps, leurs données et les photos ne sont pas touchées. L'appareil est revérifié avant la suppression : s'il est allumé ou si l'app Simulator est ouverte, rien n'est supprimé pour l'instant."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस डिवाइस में बना वॉलपेपर डेटा (PRBPosterExtensionDataStore) खाली कर दिया जाएगा: सिम्युलेटर का लॉक स्क्रीन और होम स्क्रीन वॉलपेपर डिफ़ॉल्ट पर लौट आएगा और अगली बार बूट होने पर फिर बन जाएगा। यह सीधे हटाया जाता है, ट्रैश से होकर नहीं, और पूर्ववत नहीं किया जा सकता; ऐप, ऐप डेटा और फ़ोटो को छुआ नहीं जाता। हटाने से पहले डिवाइस फिर जाँचा जाता है: अगर वह चालू है या Simulator ऐप चल रहा है, तो अभी कुछ नहीं हटाया जाएगा।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このデバイスで生成済みの壁紙データ（PRBPosterExtensionDataStore）を空にします。シミュレータのロック画面とホーム画面の壁紙は初期状態に戻り、次回の起動時に再生成されます。ゴミ箱を経由せずに直接削除するため、取り消すことはできません。App、App のデータ、写真には手を付けません。削除前にもう一度確認し、デバイスが起動中の場合や「Simulator」App が動作中の場合は削除しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기기에서 생성된 배경화면 데이터(PRBPosterExtensionDataStore)를 비웁니다. 시뮬레이터의 잠금 화면과 홈 화면 배경화면은 기본값으로 돌아가며 다음에 부팅할 때 다시 생성됩니다. 휴지통을 거치지 않고 바로 삭제하므로 실행 취소할 수 없습니다. 앱, 앱 데이터, 사진은 그대로 유지됩니다. 삭제 전에 한 번 더 확인하며, 기기가 켜져 있거나 ‘Simulator’ 앱이 실행 중이면 삭제하지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会清空这台设备里渲染过的壁纸数据（PRBPosterExtensionDataStore）：模拟器的锁屏和主屏壁纸恢复成默认，下次开机时重新生成。直接删除，不经过废纸篓，不能撤销；App、App 数据和照片都不动。删之前再核对：设备开着、或者「模拟器」App 正在运行，就先不删。"
+          }
+        }
+      }
+    },
     "会话记录在「AI 会话」页处理：在那里看清每个会话，确认后移到废纸篓（可以从废纸篓放回），并记下用量。": {
       "localizations": {
         "en": {
@@ -14370,42 +14410,42 @@
         }
       }
     },
-    "只剩空文件夹的（空壳）只会清掉失效的登记和空文件夹，不能撤销，分支保留。它的提交不在任何分支、远程或标签上、文件夹里还有文件、或者仓库里还有别的没选中的失效登记时，会跳过。": {
+    "只剩空文件夹的（空壳）只会清掉失效的登记和空文件夹，不能撤销，分支保留。它的提交不在任何分支、远程或标签上，或者文件夹里还有文件时，会跳过。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hollow worktrees (only empty folders left) only have their stale record and empty folders cleared. This cannot be undone; branches are kept. They are skipped if their commits are not on any branch, remote or tag, if the folder still contains files, or if the repository has other stale records that were not selected."
+            "value": "Hollow worktrees (only empty folders left) only have their stale record and empty folders cleared. This cannot be undone; branches are kept. They are skipped if their commits are not on any branch, remote or tag, or if the folder still contains files."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pour les worktrees vides (il ne reste que des dossiers vides), seuls l'entrée périmée et les dossiers vides sont supprimés. Action irréversible ; les branches sont conservées. Ils sont ignorés si leurs commits ne sont sur aucune branche, aucun dépôt distant ni aucune étiquette, si le dossier contient encore des fichiers, ou si le dépôt contient d'autres entrées périmées non sélectionnées."
+            "value": "Pour les worktrees vides (il ne reste que des dossiers vides), seuls l'entrée périmée et les dossiers vides sont supprimés. Action irréversible ; les branches sont conservées. Ils sont ignorés si leurs commits ne sont sur aucune branche, aucun dépôt distant ni aucune étiquette, ou si le dossier contient encore des fichiers."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "सिर्फ़ खाली फ़ोल्डर बचे वर्कट्री (खाली खोल) में केवल अमान्य रिकॉर्ड और खाली फ़ोल्डर साफ़ होते हैं। इसे पहले जैसा नहीं किया जा सकता; ब्रांच बनी रहती हैं। अगर इनके कमिट किसी ब्रांच, रिमोट या टैग पर नहीं हैं, फ़ोल्डर में अभी फ़ाइलें हैं, या रिपॉज़िटरी में कुछ और चुने न गए अमान्य रिकॉर्ड हैं, तो इन्हें छोड़ दिया जाता है।"
+            "value": "सिर्फ़ खाली फ़ोल्डर बचे वर्कट्री (खाली खोल) में केवल अमान्य रिकॉर्ड और खाली फ़ोल्डर साफ़ होते हैं। इसे पहले जैसा नहीं किया जा सकता; ब्रांच बनी रहती हैं। अगर इनके कमिट किसी ब्रांच, रिमोट या टैग पर नहीं हैं, या फ़ोल्डर में अभी फ़ाइलें हैं, तो इन्हें छोड़ दिया जाता है।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "空のフォルダだけが残っているもの（空の殻）は、無効な登録と空のフォルダだけを消します。元に戻せません。ブランチは残します。コミットがどのブランチ・リモート・タグにもない場合、フォルダにファイルが残っている場合、またはリポジトリに選択されていない無効な登録が他にある場合はスキップします。"
+            "value": "空のフォルダだけが残っているもの（空の殻）は、無効な登録と空のフォルダだけを消します。元に戻せません。ブランチは残します。コミットがどのブランチ・リモート・タグにもない場合、またはフォルダにファイルが残っている場合はスキップします。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "빈 폴더만 남은 항목(빈 껍데기)은 무효 등록과 빈 폴더만 정리합니다. 되돌릴 수 없으며 브랜치는 유지됩니다. 커밋이 어떤 브랜치, 원격, 태그에도 없거나, 폴더에 파일이 남아 있거나, 저장소에 선택하지 않은 무효 등록이 더 있으면 건너뜁니다."
+            "value": "빈 폴더만 남은 항목(빈 껍데기)은 무효 등록과 빈 폴더만 정리합니다. 되돌릴 수 없으며 브랜치는 유지됩니다. 커밋이 어떤 브랜치, 원격, 태그에도 없거나, 폴더에 파일이 남아 있으면 건너뜁니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "只剩空文件夹的（空壳）只会清掉失效的登记和空文件夹，不能撤销，分支保留。它的提交不在任何分支、远程或标签上、文件夹里还有文件、或者仓库里还有别的没选中的失效登记时，会跳过。"
+            "value": "只剩空文件夹的（空壳）只会清掉失效的登记和空文件夹，不能撤销，分支保留。它的提交不在任何分支、远程或标签上，或者文件夹里还有文件时，会跳过。"
           }
         }
       }
@@ -16541,6 +16581,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "在设置的数据与隐私中开启。系统模型未就绪时继续使用规则和手动分类；应用不会自动切换云端。可以稍后重新检查。"
+          }
+        }
+      }
+    },
+    "壁纸数据 %@：可以在这台设备的菜单里单独重置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wallpaper data %@: can be reset on its own from this device's menu"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Données de fond d'écran %@ : réinitialisables séparément depuis le menu de cet appareil"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "वॉलपेपर डेटा %@: इस डिवाइस के मेन्यू से अलग से रीसेट किया जा सकता है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "壁紙データ %@：このデバイスのメニューから単独でリセットできます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "배경화면 데이터 %@: 이 기기의 메뉴에서 따로 초기화할 수 있습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "壁纸数据 %@：可以在这台设备的菜单里单独重置"
           }
         }
       }
@@ -19575,46 +19655,6 @@
         }
       }
     },
-    "已清掉失效的登记；文件夹里还有文件，没有删": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cleared the stale record; the folder still contains files, so it was kept"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Entrée périmée supprimée ; le dossier contient encore des fichiers, il a été conservé"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "अमान्य रिकॉर्ड साफ़ किया गया; फ़ोल्डर में अब भी फ़ाइलें हैं, इसलिए उसे रखा गया"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "無効な登録は消しました。フォルダにはまだファイルがあるため残しています"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "무효가 된 등록은 정리했지만, 폴더에 파일이 남아 있어 그대로 두었습니다"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已清掉失效的登记；文件夹里还有文件，没有删"
-          }
-        }
-      }
-    },
     "已清除建议缓存。你的保留／忽略选择和操作记录仍然保留。": {
       "localizations": {
         "en": {
@@ -20741,6 +20781,88 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "已选择 %lld 项（共 %@）"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "已重置 %lld 台模拟器的壁纸数据，腾出了 %@。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Reset wallpaper data on %lld simulator, freeing %@."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Reset wallpaper data on %lld simulators, freeing %@."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Données de fond d'écran de %lld simulateur réinitialisées ; %@ libérés."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Données de fond d'écran de %lld simulateurs réinitialisées ; %@ libérés."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सिम्युलेटर का वॉलपेपर डेटा रीसेट किया, %@ खाली हुआ।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सिम्युलेटर का वॉलपेपर डेटा रीसेट किया, %@ खाली हुआ।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 台のシミュレータの壁紙データをリセットし、%@ を空けました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시뮬레이터 %lld대의 배경화면 데이터를 초기화해 %@를 확보했습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已重置 %lld 台模拟器的壁纸数据，腾出了 %@。"
                 }
               }
             }
@@ -28585,42 +28707,42 @@
         }
       }
     },
-    "最近清掉的模拟器缓存和日志（直接删除，不能恢复；模拟器下次启动时会重建）": {
+    "最近清掉的模拟器缓存、日志和壁纸数据（直接删除，不能恢复；模拟器下次启动时会重建）": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recently cleared simulator caches and logs (deleted permanently, can't be recovered; simulators rebuild them the next time they start)"
+            "value": "Recently cleared simulator caches, logs and wallpaper data (deleted permanently, can't be recovered; simulators rebuild them the next time they start)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Caches et journaux de simulateurs récemment vidés (supprimés définitivement, irrécupérables ; recréés au prochain démarrage du simulateur)"
+            "value": "Caches, journaux et données de fond d'écran de simulateurs récemment vidés (supprimés définitivement, irrécupérables ; recréés au prochain démarrage du simulateur)"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "हाल में साफ़ किए गए सिम्युलेटर कैश और लॉग (सीधे हटाए गए, वापस नहीं आ सकते; सिम्युलेटर अगली बार शुरू होने पर इन्हें फिर बना लेता है)"
+            "value": "हाल में साफ़ किए गए सिम्युलेटर कैश, लॉग और वॉलपेपर डेटा (सीधे हटाए गए, वापस नहीं आ सकते; सिम्युलेटर अगली बार शुरू होने पर इन्हें फिर बना लेता है)"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近消去したシミュレータのキャッシュとログ（直接削除したため復元できません。シミュレータの次回起動時に再作成されます）"
+            "value": "最近消去したシミュレータのキャッシュ、ログ、壁紙データ（直接削除したため復元できません。シミュレータの次回起動時に再作成されます）"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "최근 정리한 시뮬레이터 캐시와 로그(바로 삭제했으므로 복구할 수 없습니다. 시뮬레이터를 다음에 시작할 때 다시 만들어집니다)"
+            "value": "최근 정리한 시뮬레이터 캐시, 로그, 배경화면 데이터(바로 삭제했으므로 복구할 수 없습니다. 시뮬레이터를 다음에 시작할 때 다시 만들어집니다)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近清掉的模拟器缓存和日志（直接删除，不能恢复；模拟器下次启动时会重建）"
+            "value": "最近清掉的模拟器缓存、日志和壁纸数据（直接删除，不能恢复；模拟器下次启动时会重建）"
           }
         }
       }
@@ -29320,6 +29442,88 @@
         }
       }
     },
+    "有 %lld 台没重置：设备开着，或者已经不在了。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld device wasn't reset: it's running or no longer exists."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld devices weren't reset: they're running or no longer exist."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld appareil non réinitialisé : il est allumé ou n'existe plus."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld appareils non réinitialisés : ils sont allumés ou n'existent plus."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld डिवाइस रीसेट नहीं हुआ: वह चालू है या अब मौजूद नहीं है।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld डिवाइस रीसेट नहीं हुए: वे चालू हैं या अब मौजूद नहीं हैं।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 台はリセットしませんでした：デバイスが起動中か、すでに存在しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld대는 초기화하지 않았습니다: 기기가 켜져 있거나 더 이상 존재하지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "有 %lld 台没重置：设备开着，或者已经不在了。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "有 %lld 项上次未完成的操作需要核对，请查看记录。": {
       "localizations": {
         "en": {
@@ -29602,6 +29806,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "有设备没清：「模拟器」App 正在运行。退出它之后再试。"
+          }
+        }
+      }
+    },
+    "有设备没重置：「模拟器」App 正在运行。退出它之后再试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some devices weren't reset: the Simulator app is running. Quit it and try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Des appareils n'ont pas été réinitialisés : l'app Simulator est ouverte. Quittez-la, puis réessayez."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कुछ डिवाइस रीसेट नहीं हुए: Simulator ऐप चल रहा है। उसे बंद करके फिर कोशिश करें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リセットしていないデバイスがあります：「Simulator」App が動作中です。終了してからもう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "초기화하지 않은 기기가 있습니다: ‘Simulator’ 앱이 실행 중입니다. 앱을 종료한 뒤 다시 시도하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有设备没重置：「模拟器」App 正在运行。退出它之后再试。"
           }
         }
       }
@@ -33970,6 +34214,46 @@
         }
       }
     },
+    "没有重置任何壁纸数据。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No wallpaper data was reset."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune donnée de fond d'écran n'a été réinitialisée."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कोई वॉलपेपर डेटा रीसेट नहीं हुआ।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "壁紙データはリセットされませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "초기화한 배경화면 데이터가 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有重置任何壁纸数据。"
+          }
+        }
+      }
+    },
     "没有需要清理的文件": {
       "localizations": {
         "en": {
@@ -36982,6 +37266,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "直接删除"
+          }
+        }
+      }
+    },
+    "直接删除壁纸数据": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Wallpaper Data Permanently"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer définitivement les données de fond d'écran"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "वॉलपेपर डेटा सीधे हटाएँ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "壁紙データを直接削除"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "배경화면 데이터 바로 삭제"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接删除壁纸数据"
           }
         }
       }
@@ -41811,46 +42135,6 @@
         }
       }
     },
-    "跳过：同一个仓库里有没通过核对的空壳，prune 会连它一起清掉": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skipped: this repository has a hollow worktree that failed the checks, and prune would clear it too"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ignoré : ce dépôt contient une coquille vide qui n'a pas passé les vérifications, que prune supprimerait aussi"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "छोड़ा गया: इसी रिपॉज़िटरी में एक खाली खोल जाँच में पास नहीं हुआ, और prune उसे भी साफ़ कर देगा"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スキップ：同じリポジトリに確認を通らなかった空の殻があり、prune で一緒に消えてしまいます"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "건너뜀: 같은 저장소에 점검을 통과하지 못한 빈 껍데기가 있고, prune이 함께 지웁니다"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "跳过：同一个仓库里有没通过核对的空壳，prune 会连它一起清掉"
-          }
-        }
-      }
-    },
     "跳过：它的提交不在任何分支、远程或标签上，清掉登记会让这些提交找不回来": {
       "localizations": {
         "en": {
@@ -42007,6 +42291,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "跳过：有没提交的改动"
+          }
+        }
+      }
+    },
+    "跳过：有被 git 忽略、只在这里有的文件（例如 {path}）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "skipped: has git-ignored files that exist only here (such as {path})"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ignoré : contient des fichiers ignorés par git qui n'existent qu'ici (par exemple {path})"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा: git द्वारा अनदेखी की गई और सिर्फ़ यहीं मौजूद फ़ाइलें हैं (जैसे {path})"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：git が無視していて、ここにしかないファイルがあります（例：{path}）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: git이 무시하지만 여기에만 있는 파일이 있습니다(예: {path})"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：有被 git 忽略、只在这里有的文件（例如 {path}）"
           }
         }
       }
@@ -42247,46 +42571,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "跳过：还没合并进主分支"
-          }
-        }
-      }
-    },
-    "跳过：这个仓库里还有别的、没选中的失效登记，prune 会一起清掉": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skipped: this repository has other stale records that were not selected, and prune would clear them too"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ignoré : ce dépôt contient d'autres entrées périmées non sélectionnées, que prune supprimerait aussi"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "छोड़ा गया: इस रिपॉज़िटरी में कुछ और अमान्य रिकॉर्ड हैं जो चुने नहीं गए, और prune उन्हें भी साफ़ कर देगा"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スキップ：このリポジトリには選択されていない無効な登録が他にあり、prune で一緒に消えてしまいます"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "건너뜀: 이 저장소에 선택하지 않은 무효 등록이 더 있고, prune이 함께 지웁니다"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "跳过：这个仓库里还有别的、没选中的失效登记，prune 会一起清掉"
           }
         }
       }
@@ -45102,6 +45386,46 @@
         }
       }
     },
+    "里面有被 git 忽略、只在这里有的文件（例如 .env、本地数据库）的，也会跳过；依赖和构建产物会随工作树一起删掉。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktrees with git-ignored files that exist only there (such as .env or a local database) are skipped too. Dependencies and build output are deleted with the worktree."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les worktrees contenant des fichiers ignorés par git qui n'existent que là (par exemple .env ou une base de données locale) sont aussi ignorés. Les dépendances et les produits de compilation sont supprimés avec le worktree."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जिन वर्कट्री में git द्वारा अनदेखी की गई और सिर्फ़ वहीं मौजूद फ़ाइलें हैं (जैसे .env या लोकल डेटाबेस), उन्हें भी छोड़ दिया जाता है। डिपेंडेंसी और बिल्ड आउटपुट वर्कट्री के साथ हट जाते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git が無視していて、そこにしかないファイル（.env やローカルのデータベースなど）があるものもスキップします。依存ファイルとビルド生成物はワークツリーと一緒に削除されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git이 무시하지만 그곳에만 있는 파일(.env, 로컬 데이터베이스 등)이 있는 항목도 건너뜁니다. 의존성과 빌드 결과물은 워크트리와 함께 삭제됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "里面有被 git 忽略、只在这里有的文件（例如 .env、本地数据库）的，也会跳过；依赖和构建产物会随工作树一起删掉。"
+          }
+        }
+      }
+    },
     "重名文件会被跳过，不会覆盖。": {
       "localizations": {
         "en": {
@@ -45458,6 +45782,128 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新检查"
+          }
+        }
+      }
+    },
+    "重置 %lld 台模拟器的壁纸数据，腾出约 %@？": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Reset wallpaper data on %lld simulator, freeing about %@?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Reset wallpaper data on %lld simulators, freeing about %@?"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Réinitialiser les données de fond d'écran de %lld simulateur et libérer environ %@ ?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Réinitialiser les données de fond d'écran de %lld simulateurs et libérer environ %@ ?"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सिम्युलेटर का वॉलपेपर डेटा रीसेट करके लगभग %@ खाली करें?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सिम्युलेटर का वॉलपेपर डेटा रीसेट करके लगभग %@ खाली करें?"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 台のシミュレータの壁紙データをリセットして、約 %@ を空けますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시뮬레이터 %lld대의 배경화면 데이터를 초기화해 약 %@를 확보할까요?"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "重置 %lld 台模拟器的壁纸数据，腾出约 %@？"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "重置壁纸数据…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset Wallpaper Data…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réinitialiser les données de fond d'écran…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "वॉलपेपर डेटा रीसेट करें…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "壁紙データをリセット…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "배경화면 데이터 초기화…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置壁纸数据…"
           }
         }
       }

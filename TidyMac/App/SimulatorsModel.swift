@@ -15,7 +15,9 @@ final class SimulatorsModel {
     private(set) var kept: Set<String> = []
     /// 上一次清缓存和日志的结果。
     private(set) var lastCacheResult: (devices: Int, freed: Int64, skipped: Int, simulatorAppRunning: Bool, failed: Int)?
-    /// 清掉过的缓存和日志（直接删除，不能恢复）。
+    /// 上一次重置壁纸数据的结果。
+    private(set) var lastPosterResult: (devices: Int, freed: Int64, skipped: Int, simulatorAppRunning: Bool, failed: Int)?
+    /// 清掉过的缓存、日志和壁纸数据（直接删除，不能恢复）。
     private(set) var log: [DevCleanupLogEntry] = []
 
     @ObservationIgnored private let access: any DevRootAccessing
@@ -96,22 +98,36 @@ final class SimulatorsModel {
 
     /// 清掉选中设备的缓存和日志（规则 7）：逐台再核对，开着的、「模拟器」App 在运行时跳过。
     func clearCaches(udids: Set<String>) async {
+        await clean(udids: udids, posterData: false)
+    }
+
+    /// 重置选中设备的壁纸数据（规则 7b）：守卫和清缓存一样；永远是单独的操作，不是建议项。
+    func resetPosterData(udids: Set<String>) async {
+        await clean(udids: udids, posterData: true)
+    }
+
+    private func clean(udids: Set<String>, posterData: Bool) async {
         let targets = devices.filter { udids.contains($0.udid) && !$0.isRemnant && !$0.isBooted }.map(\.udid)
         guard !targets.isEmpty, !isCleaning, !isScanning, let home = access.beginHome() else { return }
         isCleaning = true
         let mutator = mutator
         let isRunning = isSimulatorAppRunning
         let result = await runDetached(priority: .utility) {
-            SimulatorCacheCleaner.clear(targets, home: home.url, isSimulatorAppRunning: isRunning, mutator: mutator)
+            posterData
+                ? SimulatorCacheCleaner.resetPosterData(targets, home: home.url, isSimulatorAppRunning: isRunning, mutator: mutator)
+                : SimulatorCacheCleaner.clear(targets, home: home.url, isSimulatorAppRunning: isRunning, mutator: mutator)
         }
         home.end()
         logStore.append(result.removed)
         log = logStore.load()
         // skipped 只数没动手的设备；动了手但有文件删不掉的单独算 failed。
-        lastCacheResult = (result.cleanedDevices, result.freedSize,
-                           result.skipped.filter { $0.reason != .removalFailed }.count,
-                           result.skipped.contains { $0.reason == .simulatorAppRunning },
-                           result.skipped.filter { $0.reason == .removalFailed }.count)
+        let summary = (result.cleanedDevices, result.freedSize,
+                       result.skipped.filter { $0.reason != .removalFailed }.count,
+                       result.skipped.contains { $0.reason == .simulatorAppRunning },
+                       result.skipped.filter { $0.reason == .removalFailed }.count)
+        // 只显示最近一次操作的结果。
+        lastPosterResult = posterData ? summary : nil
+        lastCacheResult = posterData ? nil : summary
         isCleaning = false
         await scan()
     }
