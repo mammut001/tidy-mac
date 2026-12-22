@@ -45,7 +45,7 @@ struct SettingsWindow: View {
     @State private var newExtension = ""
     @State private var newCategoryID = FileKind.documents.categoryID
     @State private var showingClearCacheConfirmation = false
-    @State private var removeGrantPrompt = GrantRemovalPrompt()
+    @State private var showingRemoveGrantConfirmation = false
 
     init(initialTab: Tab = .general) {
         _selectedTab = State(initialValue: initialTab)
@@ -201,7 +201,7 @@ struct SettingsWindow: View {
                         }
                     }
                     Button("移除这个目录的授权…", role: .destructive) {
-                        removeGrantPrompt.request()
+                        showingRemoveGrantConfirmation = true
                     }
                     .disabled(model.isExecuting)
                 } else {
@@ -256,16 +256,13 @@ struct SettingsWindow: View {
         .formStyle(.grouped)
         .confirmationDialog(
             String(localized: "移除「\(model.rootDisplayName)」的授权？"),
-            isPresented: $removeGrantPrompt.isPresented,
+            isPresented: $showingRemoveGrantConfirmation,
             titleVisibility: .visible
         ) {
             Button("移除授权", role: .destructive) {
-                guard removeGrantPrompt.confirm() else { return }
                 Task { await model.removeGrant() }
             }
-            Button("取消", role: .cancel) {
-                removeGrantPrompt.cancel()
-            }
+            Button("取消", role: .cancel) {}
         } message: {
             Text("扫描、监视和自动整理都会停止（下次授权时会重新询问）；如果正在执行整理，会先停下。你的文件不会被移动或删除。整理记录和恢复入口会先隐藏，但不会丢失；重新选择同一个目录后会再次显示。")
         }
@@ -573,24 +570,5 @@ private struct InterfaceLanguageSection: View {
                     .foregroundStyle(.secondary)
             }
         }
-    }
-}
-
-/// 移除目录授权前的确认状态：只有经过确认后才允许真正调用 removeGrant。
-struct GrantRemovalPrompt: Equatable, Sendable {
-    var isPresented = false
-
-    mutating func request() {
-        isPresented = true
-    }
-
-    mutating func cancel() {
-        isPresented = false
-    }
-
-    mutating func confirm() -> Bool {
-        guard isPresented else { return false }
-        isPresented = false
-        return true
     }
 }

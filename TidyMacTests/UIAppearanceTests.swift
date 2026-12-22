@@ -195,7 +195,7 @@ struct UIAppearanceTests {
                 }
             }
         }
-        #expect(problems.isEmpty, problems.joined(separator: "\n"))
+        #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
     }
 
     @Test("概览、AI 会话和开发者空间的行内重复按钮无障碍标签带项目名或 App 名")

@@ -119,24 +119,6 @@ struct UserIntentTests {
         #expect(directory.exists("keep-me.pdf"))
     }
 
-    @Test("移除授权确认状态：未确认前不触发，取消后不会误触发")
-    func removeGrantRequiresConfirmation() {
-        var prompt = GrantRemovalPrompt()
-        #expect(!prompt.isPresented)
-        #expect(!prompt.confirm())
-
-        prompt.request()
-        #expect(prompt.isPresented)
-        prompt.cancel()
-        #expect(!prompt.isPresented)
-        #expect(!prompt.confirm())
-
-        prompt.request()
-        #expect(prompt.confirm())
-        #expect(!prompt.isPresented)
-        #expect(!prompt.confirm())
-    }
-
     @Test("还没选目录就打开开关：等授权了具体目录再问，不会直接整理")
     func toggleBeforeAuthorizingDoesNotConsent() async throws {
         let directory = try TestDirectory(name: "early-toggle-\(UUID().uuidString)")
