@@ -86,6 +86,10 @@ enum OperationIssue: String, Sendable, Codable, CaseIterable {
     case symbolicLinkChain
     case grantUnavailable
     case permissionDenied
+    /// 文件被锁定（Finder「已锁定」，UF_IMMUTABLE／SF_IMMUTABLE）或系统拒绝改名（EPERM）。
+    case fileLocked
+    /// 这个卷不支持不覆盖的原子改名（ENOTSUP，例如 exFAT）。
+    case volumeUnsupported
     case userStopped
     case unknown
 
@@ -101,6 +105,8 @@ enum OperationIssue: String, Sendable, Codable, CaseIterable {
         case .symbolicLinkChain: String(localized: "路径中包含符号链接")
         case .grantUnavailable: String(localized: "目录授权不可用，请重新授权")
         case .permissionDenied: String(localized: "没有写入权限")
+        case .fileLocked: String(localized: "文件已锁定，系统不允许移动", comment: "Operation issue: the file has the Finder \"Locked\" flag or the system refused the rename")
+        case .volumeUnsupported: String(localized: "这个磁盘不支持安全的移动方式", comment: "Operation issue: the volume does not support RENAME_EXCL, e.g. exFAT")
         case .userStopped: String(localized: "已按你的要求停止")
         case .unknown: String(localized: "未知错误")
         }

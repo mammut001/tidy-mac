@@ -40,6 +40,8 @@ enum FiledFileIndex {
     /// - 恢复过的文件（不管恢复时自动整理开没开）；
     /// - 本应用放到某处、之后被用户自己挪到别处的文件：用户把它从安全箱拖回「文档」，
     ///   就是在说「放这儿」。以前下一次扫描就又把它搬回安全箱，恢复也一样，来回拉锯。
+    /// - 用户在整理窗口里亲手选了类别并确认归档的文件（记录来源是手动）：那是明确的意图，
+    ///   不能因为文件名看起来敏感，下一次扫描就被「纠正」进安全箱。
     static func identitiesUserPlaced(
         filed: [FiledFile],
         records: [OperationRecord],
@@ -51,8 +53,8 @@ enum FiledFileIndex {
         for decision in decisions where decision.kind != .ignore && decision.kind != .noAutoSort && decision.isActive(at: now) {
             result.insert(decision.fileVersion.identity)
         }
-        // 每个文件身份最近一次被本应用移动后所在的位置。
-        var lastPlacement: [FileIdentity: (at: Date, path: String?)] = [:]
+        // 每个文件身份最近一次被本应用移动后所在的位置与发起方式。
+        var lastPlacement: [FileIdentity: (at: Date, path: String?, origin: PlanOrigin)] = [:]
         for record in records where record.status == .succeeded {
             let identity = (record.versionAfter ?? record.versionBefore).identity
             if record.action.isRestore {
@@ -60,7 +62,12 @@ enum FiledFileIndex {
                 continue
             }
             if let current = lastPlacement[identity], current.at > record.recordedAt { continue }
-            lastPlacement[identity] = (record.recordedAt, record.resultingRelativePath)
+            lastPlacement[identity] = (record.recordedAt, record.resultingRelativePath, record.origin)
+        }
+        // 用户在整理窗口里亲手选了类别并确认归档（来源是手动）：文件还在那里就是用户的意图。
+        for (identity, placement) in lastPlacement
+        where placement.origin == .manual && placement.path != nil {
+            result.insert(identity)
         }
         for file in filed {
             guard let placement = lastPlacement[file.version.identity],

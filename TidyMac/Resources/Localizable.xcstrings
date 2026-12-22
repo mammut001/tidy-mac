@@ -14369,6 +14369,89 @@
         }
       }
     },
+    "分类文件夹里另有 %lld 个文件名看起来像私钥、证件或密码导出，开启后会立刻移入「安全箱」。": {
+      "comment": "Files already in category folders that will be moved to Safe Box as soon as auto-sort is turned on",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more file in your category folders looks like a private key, ID or password export and will move to the Safe Box as soon as you turn this on."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more files in your category folders look like private keys, IDs or password exports and will move to the Safe Box as soon as you turn this on."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld autre fichier dans vos dossiers de classement ressemble à une clé privée, une pièce d’identité ou un export de mots de passe et sera déplacé dans le Coffre-fort dès l’activation."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld autres fichiers dans vos dossiers de classement ressemblent à des clés privées, des pièces d’identité ou des exports de mots de passe et seront déplacés dans le Coffre-fort dès l’activation."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "आपके श्रेणी फ़ोल्डरों में %lld और फ़ाइल निजी कुंजी, पहचान पत्र या पासवर्ड निर्यात जैसी दिखती है और चालू करते ही सुरक्षित बॉक्स में चली जाएगी।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "आपके श्रेणी फ़ोल्डरों में %lld और फ़ाइलें निजी कुंजी, पहचान पत्र या पासवर्ड निर्यात जैसी दिखती हैं और चालू करते ही सुरक्षित बॉक्स में चली जाएँगी।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分類フォルダー内に、秘密鍵・身分証明書・パスワードのエクスポートに見えるファイルが他に %lld 個あり、オンにするとすぐに「セーフボックス」へ移動します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "분류 폴더에 개인 키, 신분증 또는 비밀번호 내보내기로 보이는 파일이 %lld개 더 있으며, 켜면 바로 보안 보관함으로 이동합니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "分类文件夹里另有 %lld 个文件名看起来像私钥、证件或密码导出，开启后会立刻移入「安全箱」。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "切换当前文件勾选": {
       "localizations": {
         "en": {
@@ -14566,6 +14649,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "刚发现，仍在缓冲期内"
+          }
+        }
+      }
+    },
+    "刚才没能移动它，等文件变化或重新打开应用后再试": {
+      "comment": "Auto-sort reason: the last attempt failed and the file has not changed",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The last attempt could not move it; Tidy Mac will try again after the file changes or the app restarts"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La dernière tentative n’a pas pu le déplacer ; Tidy Mac réessaiera après une modification du fichier ou un redémarrage de l’app"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पिछली बार इसे नहीं हटाया जा सका; फ़ाइल बदलने या ऐप दोबारा खुलने पर फिर कोशिश होगी"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先ほど移動できませんでした。ファイルが変わったとき、またはアプリを起動し直したときに再試行します"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "방금 이동하지 못했습니다. 파일이 바뀌거나 앱을 다시 열면 다시 시도합니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刚才没能移动它，等文件变化或重新打开应用后再试"
           }
         }
       }
@@ -29883,6 +30007,88 @@
           "stringUnit": {
             "state": "translated",
             "value": "文件已经不在 Tidy Mac 放的位置了，可能被你移走、改名或删除了。已打开%@。"
+          }
+        }
+      }
+    },
+    "文件已锁定，不会自动整理": {
+      "comment": "Auto-sort reason: the file has the Finder \"Locked\" flag",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file is locked, so it will not be auto-sorted"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le fichier est verrouillé, le tri automatique ne le déplacera pas"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ाइल लॉक है, इसलिए ऑटो-सॉर्ट नहीं होगी"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルがロックされているため、自動整理しません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일이 잠겨 있어 자동 정리하지 않습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件已锁定，不会自动整理"
+          }
+        }
+      }
+    },
+    "文件已锁定，系统不允许移动": {
+      "comment": "Operation issue: the file has the Finder \"Locked\" flag or the system refused the rename",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file is locked, so the system will not move it"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le fichier est verrouillé, le système refuse de le déplacer"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ाइल लॉक है, इसलिए सिस्टम इसे नहीं हटाएगा"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルがロックされているため、システムが移動を許可しません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일이 잠겨 있어 시스템이 이동을 허용하지 않습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件已锁定，系统不允许移动"
           }
         }
       }
@@ -48578,6 +48784,88 @@
         }
       }
     },
+    "这个磁盘不支持安全的移动方式": {
+      "comment": "Operation issue: the volume does not support RENAME_EXCL, e.g. exFAT",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This disk does not support safe moves"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce disque ne prend pas en charge les déplacements sûrs"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह डिस्क सुरक्षित रूप से ले जाने का समर्थन नहीं करती"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このディスクは安全な移動に対応していません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 디스크는 안전한 이동을 지원하지 않습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个磁盘不支持安全的移动方式"
+          }
+        }
+      }
+    },
+    "这个磁盘不支持安全的移动方式，自动整理已停止。你的文件没有被改动。": {
+      "comment": "Auto-sort stopped because the volume does not support RENAME_EXCL, e.g. exFAT",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This disk does not support safe moves, so auto-sort has stopped. Your files have not been changed."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce disque ne prend pas en charge les déplacements sûrs ; le tri automatique est arrêté. Vos fichiers n’ont pas été modifiés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह डिस्क सुरक्षित रूप से ले जाने का समर्थन नहीं करती, इसलिए ऑटो-सॉर्ट रुक गया है। आपकी फ़ाइलें बदली नहीं गई हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このディスクは安全な移動に対応していないため、自動整理を停止しました。ファイルは変更されていません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 디스크는 안전한 이동을 지원하지 않아 자동 정리가 중지되었습니다. 파일은 변경되지 않았습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个磁盘不支持安全的移动方式，自动整理已停止。你的文件没有被改动。"
+          }
+        }
+      }
+    },
     "这些助手把所有会话放在一个数据库里，没法只删其中几个；整个删掉会丢掉全部记录。请在各自的 App 里删除。": {
       "localizations": {
         "en": {
@@ -52154,7 +52442,7 @@
         }
       }
     },
-    "顶层的 %lld 个文件夹不会被移动：自动整理只处理顶层文件。": {
+    "顶层的 %lld 个文件夹不会被移动：自动整理不处理文件夹。": {
       "localizations": {
         "en": {
           "variations": {
@@ -52162,13 +52450,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "The %lld folder at the top level won't be moved: auto-sort only handles top-level files."
+                  "value": "The %lld folder at the top level will not be moved: auto-sort does not handle folders."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "The %lld folders at the top level won't be moved: auto-sort only handles top-level files."
+                  "value": "The %lld folders at the top level will not be moved: auto-sort does not handle folders."
                 }
               }
             }
@@ -52180,13 +52468,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld dossier de premier niveau ne sera pas déplacé : le tri automatique ne traite que les fichiers de premier niveau."
+                  "value": "Le %lld dossier à la racine ne sera pas déplacé : le tri automatique ne traite pas les dossiers."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Les %lld dossiers de premier niveau ne seront pas déplacés : le tri automatique ne traite que les fichiers de premier niveau."
+                  "value": "Les %lld dossiers à la racine ne seront pas déplacés : le tri automatique ne traite pas les dossiers."
                 }
               }
             }
@@ -52198,13 +52486,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "शीर्ष स्तर का %lld फ़ोल्डर नहीं ले जाया जाएगा: ऑटो-सॉर्ट केवल शीर्ष-स्तर की फ़ाइलें संभालता है।"
+                  "value": "शीर्ष स्तर का %lld फ़ोल्डर नहीं हटाया जाएगा: ऑटो-सॉर्ट फ़ोल्डर नहीं संभालता।"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "शीर्ष स्तर के %lld फ़ोल्डर नहीं ले जाए जाएँगे: ऑटो-सॉर्ट केवल शीर्ष-स्तर की फ़ाइलें संभालता है।"
+                  "value": "शीर्ष स्तर के %lld फ़ोल्डर नहीं हटाए जाएँगे: ऑटो-सॉर्ट फ़ोल्डर नहीं संभालता।"
                 }
               }
             }
@@ -52213,13 +52501,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "最上位の %lld 個のフォルダは移動されません：自動整理は最上位のファイルのみを処理します。"
+            "value": "最上位の %lld 個のフォルダーは移動しません。自動整理はフォルダーを扱いません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "최상위 폴더 %lld개는 이동하지 않습니다. 자동 정리는 최상위 파일만 처리합니다."
+            "value": "최상위의 폴더 %lld개는 이동하지 않습니다. 자동 정리는 폴더를 처리하지 않습니다."
           }
         },
         "zh-Hans": {
@@ -52228,7 +52516,7 @@
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "顶层的 %lld 个文件夹不会被移动：自动整理只处理顶层文件。"
+                  "value": "顶层的 %lld 个文件夹不会被移动：自动整理不处理文件夹。"
                 }
               }
             }

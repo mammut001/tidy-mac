@@ -378,6 +378,10 @@ actor OperationExecutor {
         guard let current = try? FileInspection.version(at: sourceURL) else {
             return .invalid(.identityUnavailable)
         }
+        // 锁定的文件改名一定失败（EPERM）。在动文件之前就说清楚原因，别把它记成「未知错误」。
+        if FileInspection.isLocked(at: sourceURL) {
+            return .invalid(.fileLocked)
+        }
         // 身份必须一致；版本变化说明文件已被修改或替换，旧计划失效。
         guard current.identity == item.expectedVersion.identity else {
             return .invalid(.sourceChanged)
@@ -428,6 +432,25 @@ actor OperationExecutor {
         case failed(OperationIssue)
         /// 操作已下发但结果不确定（例如记账前崩溃、系统未返回位置）。
         case indeterminate
+    }
+
+    /// 底层改名被拒绝时，给出能说明原因的具体结论，而不是笼统的「未知错误」。
+    ///
+    /// - EPERM：文件带 UF_IMMUTABLE／SF_IMMUTABLE（Finder「已锁定」），或系统拒绝这次改名。
+    /// - ENOTSUP：这个卷不支持 RENAME_EXCL（例如 exFAT）。绝不退回会覆盖的改名方式。
+    /// - EACCES：没有写入权限。
+    static func issue(forRejectedCode code: Int32) -> OperationIssue {
+        switch code {
+        case EPERM: .fileLocked
+        case ENOTSUP: .volumeUnsupported
+        case EACCES: .permissionDenied
+        default: .unknown
+        }
+    }
+
+    /// 条目里是否出现了「这个卷不支持安全移动」的失败。
+    static func containsUnsupportedVolume(_ plan: OperationPlan) -> Bool {
+        plan.items.contains { $0.status == .failed && $0.issue == .volumeUnsupported }
     }
 
     private func perform(
@@ -521,7 +544,9 @@ actor OperationExecutor {
 
         var finalFileName = fileName
         do {
-            try mutator.moveWithoutOverwrite(from: sourceURL, to: targetURL)
+            // 目标文件名按原样字节传给系统（见 `moveWithoutOverwrite(from:toParent:leafName:)`），
+            // 否则 NFC 的文件名会被改写成 NFD。
+            try mutator.moveWithoutOverwrite(from: sourceURL, toParent: targetDirectory, leafName: fileName)
         } catch FileSystemMutationError.targetExists {
             // 手动整理：同名跳过，让用户自己处理。
             guard policy == .appendSuffix else { return .skipped(.targetExists) }
@@ -533,15 +558,14 @@ actor OperationExecutor {
             var placed: String?
             for number in 2...99 {
                 let candidate = ext.isEmpty ? "\(stem) (\(number))" : "\(stem) (\(number)).\(ext)"
-                let candidateURL = targetDirectory.appendingPathComponent(candidate, isDirectory: false)
                 do {
-                    try mutator.moveWithoutOverwrite(from: sourceURL, to: candidateURL)
+                    try mutator.moveWithoutOverwrite(from: sourceURL, toParent: targetDirectory, leafName: candidate)
                     placed = candidate
                     break
                 } catch FileSystemMutationError.targetExists {
                     continue
                 } catch let FileSystemMutationError.operationRejected(code) {
-                    return .failed(code == EACCES ? .permissionDenied : .unknown)
+                    return .failed(Self.issue(forRejectedCode: code))
                 } catch {
                     return .failed(.unknown)
                 }
@@ -549,7 +573,7 @@ actor OperationExecutor {
             guard let placed else { return .skipped(.targetExists) }
             finalFileName = placed
         } catch let FileSystemMutationError.operationRejected(code) {
-            return .failed(code == EACCES ? .permissionDenied : .unknown)
+            return .failed(Self.issue(forRejectedCode: code))
         } catch {
             return .failed(.unknown)
         }
@@ -604,11 +628,17 @@ actor OperationExecutor {
         }
 
         do {
-            try mutator.moveWithoutOverwrite(from: sourceURL, to: targetURL)
+            // 恢复也要把原文件名按原样字节写回：否则归档时没改的名字，恢复时反倒被改成 NFD。
+            // 名字取自记录里的相对路径（扫描时列出来的原样字符串），不从 URL 取：URL 会分解它。
+            try mutator.moveWithoutOverwrite(
+                from: sourceURL,
+                toParent: targetURL.deletingLastPathComponent(),
+                leafName: (targetRelative as NSString).lastPathComponent
+            )
         } catch FileSystemMutationError.targetExists {
             return .skipped(.targetExists)
-        } catch FileSystemMutationError.operationRejected {
-            return .failed(.unknown)
+        } catch let FileSystemMutationError.operationRejected(code) {
+            return .failed(Self.issue(forRejectedCode: code))
         } catch {
             return .failed(.unknown)
         }
@@ -671,9 +701,16 @@ actor OperationExecutor {
         }
 
         do {
-            try mutator.moveWithoutOverwrite(from: trashURL, to: targetURL)
+            // 从废纸篓恢复也要保留原来的名字写法（取自记录，不从 URL 取：URL 会分解它）。
+            try mutator.moveWithoutOverwrite(
+                from: trashURL,
+                toParent: targetURL.deletingLastPathComponent(),
+                leafName: (targetRelative as NSString).lastPathComponent
+            )
         } catch FileSystemMutationError.targetExists {
             return .skipped(.targetExists)
+        } catch let FileSystemMutationError.operationRejected(code) {
+            return .failed(Self.issue(forRejectedCode: code))
         } catch {
             return .failed(.permissionDenied)
         }

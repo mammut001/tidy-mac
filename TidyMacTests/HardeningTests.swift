@@ -65,6 +65,32 @@ struct SensitiveDetectorHardeningTests {
         #expect(!routed("notes.txt", content: "just some ordinary meeting notes"))
     }
 
+    @Test("「第 2 周」和显卡型号不会被当成税务表格或支付记录", arguments: [
+        "CS101_Lecture_W2.pdf", "NVIDIA T4 datasheet.pdf", "Week 2 slides.pdf",
+        "CS101 2024 Lecture W2.pdf", "T4 GPU benchmark.pdf", "week_w_2.pdf",
+        "Homework W2 solutions.pdf", "datasheet T4.pdf",
+    ])
+    func courseAndHardwareNamesAreNotFinancial(_ name: String) {
+        let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+        #expect(!detection.signals.contains(.financialRecord), "\(name) 不该被判成银行或支付记录")
+
+        let file = FileRecord(
+            id: UUID(), grantID: UUID(), relativePath: name, displayName: name,
+            version: FileVersion(
+                identity: FileIdentity(deviceID: 1, fileID: 1), size: 10,
+                modifiedAt: Date(timeIntervalSince1970: 1_800_000_000 - 30 * 86_400),
+                statusChangedAt: Date(timeIntervalSince1970: 1_800_000_000)
+            ),
+            contentTypeIdentifier: nil, byteCount: 10,
+            firstSeenAt: Date(timeIntervalSince1970: 1_800_000_000 - 30 * 86_400),
+            lastSeenAt: Date(timeIntervalSince1970: 1_800_000_000),
+            archivedRelativePath: nil, isPresentAtSource: true
+        )
+        let decision = AutoSorter(clock: MutableDateProvider(Date(timeIntervalSince1970: 1_800_000_000)))
+            .evaluate(files: [file], decisions: [], preferenceRules: [], autoSortEnabled: true)[0]
+        #expect(decision.kind != .safeBox, "\(name) 不该进安全箱")
+    }
+
     @Test(".key 可能是 Keynote 也可能是私钥：都不自动移动")
     func dotKeyIsNotAutoMoved() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -1155,23 +1181,33 @@ struct ScaleHardeningTests {
         #expect(access.openCount == 1)
     }
 
-    @Test("清理只删「完全成功且早已结束」的计划，历史记录一条不动")
-    func compactionOnlyDropsOldFullySuccessfulPlans() {
+    @Test("清理只删早已结束、且没有待核对条目的计划，历史记录一条不动")
+    func compactionOnlyDropsOldResolvedPlans() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let old = now.addingTimeInterval(-60 * 86_400)
         let recent = now.addingTimeInterval(-86_400)
-        func plan(_ status: PlanStatus, finished: Date?) -> OperationPlan {
-            OperationPlan(grantID: UUID(), action: .archive, targetCategoryID: "documents", items: [],
+        let v = FileVersion(identity: FileIdentity(deviceID: 1, fileID: 1), size: 1, modifiedAt: old, statusChangedAt: old)
+        func item(_ status: ItemStatus) -> OperationItem {
+            OperationItem(fileID: UUID(), sourceRelativePath: "a.pdf", targetRelativePath: "文档/a.pdf",
+                          expectedVersion: v, status: status)
+        }
+        func plan(_ status: PlanStatus, finished: Date?, items: [OperationItem] = []) -> OperationPlan {
+            OperationPlan(grantID: UUID(), action: .archive, targetCategoryID: "documents", items: items,
                           status: status, createdAt: old, confirmedAt: old, finishedAt: finished)
         }
         var snapshot = RepositorySnapshot()
         let keepers = [
-            plan(.completed, finished: recent),            // 最近完成：保留
-            plan(.completedWithIssues, finished: old),     // 带问题结束：保留（核对提示依赖它）
-            plan(.running, finished: nil),                 // 仍在运行：保留
+            plan(.completed, finished: recent),                        // 最近完成：保留
+            plan(.completedWithIssues, finished: old,                  // 有待核对条目：保留（核对提示依赖它）
+                 items: [item(.needsReconciliation)]),
+            plan(.running, finished: nil),                             // 仍在运行：保留
+            // 带问题结束、但每一项都已有结果：删（以前这类计划永不清理，一个锁定的文件
+            // 每次扫描都会留下一条，状态文件无限变大）。
         ]
-        snapshot.plans = [plan(.completed, finished: old)] + keepers
-        let v = FileVersion(identity: FileIdentity(deviceID: 1, fileID: 1), size: 1, modifiedAt: old, statusChangedAt: old)
+        snapshot.plans = [
+            plan(.completed, finished: old),
+            plan(.completedWithIssues, finished: old, items: [item(.skipped), item(.failed)]),
+        ] + keepers
         snapshot.records = [OperationRecord(
             planID: snapshot.plans[0].id, itemID: UUID(), fileID: UUID(), grantID: UUID(), action: .archive,
             originalRelativePath: "a.pdf", originalDisplayName: "a.pdf", resultingRelativePath: "文档/a.pdf",

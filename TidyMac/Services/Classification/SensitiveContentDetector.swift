@@ -151,9 +151,21 @@ enum SensitiveContentDetector {
     ]
     // l10n:data-end
 
-    private static let financialTokens: Set<String> = ["w2", "t4", "payslip", "paystub"]
+    /// 只有在文件名里另有税务线索时才采信的短词：`w2`、`t4` 单独出现多半是「第 2 周」
+    /// （`CS101_Lecture_W2.pdf`）或显卡型号（`NVIDIA T4 datasheet.pdf`），
+    /// 光凭它就把普通课件或硬件文档送进安全箱，用户会找不到文件。
+    private static let financialAmbiguousTokens: Set<String> = ["w2", "t4"]
+    private static let financialAmbiguousPhrases: [[String]] = [["w", "2"]]
+    /// 让上面的短词变成「财务材料」的佐证。
+    private static let financialSupportTokens: Set<String> = [
+        "tax", "form", "wage", "wages", "slip", "irs", "cra", "employer", "income", "salary",
+    ]
+    private static let financialTokens: Set<String> = ["payslip", "paystub"]
     private static let financialPhrases: [[String]] = [
-        ["w", "2"], ["bank", "statement"], ["tax", "return"], ["payment", "record"],
+        ["bank", "statement"], ["tax", "return"], ["payment", "record"],
+    ]
+    private static let courseOrHardwareTokens: Set<String> = [
+        "lecture", "week", "class", "homework", "slides", "datasheet", "gpu", "nvidia",
     ]
     private static let financialSubstrings: [String] = ["对账单", "银行流水", "支付交易", "工资单", "报税"] // l10n:data
 
@@ -256,6 +268,10 @@ enum SensitiveContentDetector {
             if hit(words, lowerName, tokens: financialTokens, phrases: financialPhrases, substrings: financialSubstrings) {
                 add(.financialRecord, 5)
             }
+            // w2／t4 这类短词要另有税务线索才算；课程与硬件资料一律不算。
+            if isAmbiguousFinancialHit(words: words) {
+                add(.financialRecord, 5)
+            }
             if hit(words, lowerName, tokens: [], phrases: medicalPhrases, substrings: medicalSubstrings) {
                 add(.medicalRecord, 5)
             }
@@ -349,6 +365,21 @@ enum SensitiveContentDetector {
             return true
         }
         return false
+    }
+
+    /// `w2`／`t4`／「w 2」这类短词是否算财务材料。
+    ///
+    /// 必须同时满足：文件名里有税务线索（tax、form、wage、slip…）或四位年份，且没有课程／硬件用词。
+    /// 只看年份不够：`CS101 2024 Lecture W2.pdf` 也有年份。
+    private static func isAmbiguousFinancialHit(words: [String]) -> Bool {
+        let hasAmbiguous = !financialAmbiguousTokens.isDisjoint(with: words)
+            || financialAmbiguousPhrases.contains { hasPhrase(words, $0) }
+        guard hasAmbiguous else { return false }
+        guard courseOrHardwareTokens.isDisjoint(with: words) else { return false }
+        if !financialSupportTokens.isDisjoint(with: words) { return true }
+        return words.contains { word in
+            word.count == 4 && word.allSatisfy(\.isNumber)
+        }
     }
 
     private static func hit(

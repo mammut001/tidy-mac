@@ -167,8 +167,71 @@ struct MaintenanceTests {
         ).isEmpty)
     }
 
-    // MARK: 摘要节流
+    @Test("A14 到期后用户又选了「始终忽略」：不再说这个文件回到了列表")
+    func expiredKeepIsNotReportedAfterIgnore() {
+        let clock = MutableDateProvider(start)
+        let checker = DueChecker(clock: clock)
+        let grantID = UUID()
+        let version = makeVersion()
+        let file = makeFile(version: version, grantID: grantID)
 
+        let keep = UserDecision(
+            fileID: file.id,
+            fileVersion: version,
+            kind: .keep,
+            expiresAt: start.addingTimeInterval(7 * 86_400),
+            createdAt: start
+        )
+        // 保留期过完之后，用户对这个文件选择了「始终忽略」。
+        let ignore = UserDecision(
+            fileID: file.id,
+            fileVersion: version,
+            kind: .ignore,
+            expiresAt: nil,
+            createdAt: start.addingTimeInterval(8 * 86_400)
+        )
+
+        clock.advance(by: 9 * 86_400)
+        // 过期的保留还在，但文件已被「始终忽略」挡住，根本不在列表里。
+        #expect(checker.dueItems(files: [file], decisions: [keep, ignore], grantID: grantID).isEmpty)
+        #expect(!checker.shouldReappear(file: file, decisions: [keep, ignore]))
+    }
+
+    @Test("A14 到期后用户又选了「稍后提醒」或「这次保留」：不再报告旧的到期项")
+    func expiredDecisionIsNotReportedWhenANewerDecisionSuppressesTheFile() {
+        let clock = MutableDateProvider(start)
+        let checker = DueChecker(clock: clock)
+        let grantID = UUID()
+        let version = makeVersion()
+        let file = makeFile(version: version, grantID: grantID)
+
+        let expiredKeep = UserDecision(
+            fileID: file.id,
+            fileVersion: version,
+            kind: .keep,
+            expiresAt: start.addingTimeInterval(7 * 86_400),
+            createdAt: start
+        )
+        let newerSnooze = UserDecision(
+            fileID: file.id,
+            fileVersion: version,
+            kind: .snooze,
+            expiresAt: start.addingTimeInterval(30 * 86_400),
+            createdAt: start.addingTimeInterval(8 * 86_400)
+        )
+
+        clock.advance(by: 9 * 86_400)
+        // 稍后提醒仍然有效：文件在「已忽略或稍后」里，没有回到列表。
+        #expect(checker.dueItems(files: [file], decisions: [expiredKeep, newerSnooze], grantID: grantID).isEmpty)
+
+        // 稍后提醒也到期了：两条都过期，但只算一项。
+        clock.advance(by: 22 * 86_400)
+        let due = checker.dueItems(files: [file], decisions: [expiredKeep, newerSnooze], grantID: grantID)
+        #expect(due.count == 1)
+        #expect(due.first?.fileID == file.id)
+    }
+
+    // MARK: 摘要节流
     @Test("摘要最多每周一次")
     func digestIsThrottledWeekly() {
         let clock = MutableDateProvider(start)
@@ -409,7 +472,52 @@ struct MaintenanceRoutingTests {
         #expect(!model.settings.notificationsEnabled)
     }
 
-    // MARK: 设置兼容
+    // MARK: 到期条与列表一致
+
+    @Test("保留期到期后：提示条说的文件确实回到了列表，再选「始终忽略」提示条立刻消失")
+    func dueBarMatchesTheList() async throws {
+        let directory = try TestDirectory(name: "due-bar-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("report.pdf", daysAgo: 30)
+        // 用真实时间的时钟：`applyDecision`、列表与到期检查都按同一个时钟算，避免注入固定时钟的测试互相干扰。
+        let clock = MutableDateProvider(Date())
+        let model = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(Self.autoSortOff(.default)),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            clock: clock,
+            automaticallyBootstrap: false
+        )
+
+        await model.authorize(url: directory.root)
+        await model.waitUntilIdle()
+        model.startScan()
+        await model.waitUntilIdle()
+
+        let item = try #require(model.reviewItems.first { $0.file.displayName == "report.pdf" })
+        await model.applyDecision(.keep, to: item)
+        #expect(model.reviewItems.first?.suppression == .keep)
+        #expect(model.dueItems.isEmpty)
+
+        // 保留期过了：到期条出现，列表里的抑制也要一起解除，否则条说「回到了列表」、
+        // 文件却还灰在「已忽略或稍后」下面。
+        clock.advance(by: 8 * 86_400)
+        await model.checkDuePrompts()
+        #expect(model.dueItems.count == 1)
+        #expect(model.reviewItems.first?.suppression == nil)
+
+        // 用户改选「始终忽略」：过期的保留还在，但文件已被忽略，提示条不该继续说它回来了。
+        let refreshed = try #require(model.reviewItems.first)
+        await model.applyDecision(.ignore, to: refreshed)
+        #expect(model.dueItems.isEmpty)
+        #expect(model.reviewItems.first?.suppression == .ignore)
+    }
 
     @Test("旧版本设置缺少新字段时仍可解码")
     func legacySettingsDecode() throws {

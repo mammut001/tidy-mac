@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import Testing
 @testable import TidyMac
 
@@ -888,5 +889,197 @@ struct OperationExecutorTests {
         let legacyItemData = try JSONSerialization.data(withJSONObject: itemDict)
         let decodedItem = try JSONDecoder().decode(OperationItem.self, from: legacyItemData)
         #expect(decodedItem.isDirectory == false)
+    }
+
+    // MARK: 锁定、卷不支持、文件名原样
+
+    /// 改名一律被拒绝，用来确认「锁定的文件不会退回任何会覆盖的改名方式」。
+    private struct RejectingMutator: FileSystemMutating {
+        let code: Int32
+        let base = POSIXFileSystemMutator()
+        func moveWithoutOverwrite(from: URL, to: URL) throws { throw FileSystemMutationError.operationRejected(code) }
+        func moveWithoutOverwrite(from: URL, toParent parent: URL, leafName: String) throws {
+            throw FileSystemMutationError.operationRejected(code)
+        }
+        func moveToTrash(_ url: URL) throws -> URL { try base.moveToTrash(url) }
+        func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+    }
+
+    @Test("锁定的文件（Finder「已锁定」）不改名：明确说「已锁定」，不是「未知错误」")
+    func lockedFileIsReportedAsLocked() async throws {
+        let directory = try TestDirectory(name: "locked-\(UUID().uuidString)")
+        defer {
+            // 解锁再清理：锁定的文件删不掉。
+            try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: directory.url("locked.pdf").path)
+            directory.cleanup()
+        }
+        let name = try directory.writeFile("locked.pdf", contents: "keep")
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: directory.url(name).path)
+        #expect(FileInspection.isLocked(at: directory.url(name)))
+
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let item = try makeItem(for: name, in: directory, target: "已归档/票据/\(name)")
+        let outcome = try await executor.execute(
+            plan: makePlan(directory: directory, items: [item]),
+            grant: makeGrant(for: directory)
+        )
+
+        #expect(directory.contents(of: name) == "keep")
+        #expect(!directory.exists("已归档"))
+        #expect(outcome.plan.items[0].status == .skipped)
+        #expect(outcome.plan.items[0].issue == .fileLocked)
+        let record = await repository.snapshot().records.first
+        #expect(record?.issue == .fileLocked)
+    }
+
+    @Test("系统拒绝改名（EPERM）时说「已锁定」，ENOTSUP 时说「这个磁盘不支持安全的移动方式」")
+    func rejectedRenameExplainsWhy() async throws {
+        let directory = try TestDirectory(name: "eperm-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("report.pdf")
+        let grant = makeGrant(for: directory)
+
+        for (code, expected) in [(EPERM, OperationIssue.fileLocked), (ENOTSUP, .volumeUnsupported)] {
+            let repository = InMemoryRepository()
+            let executor = OperationExecutor(
+                repository: repository,
+                mutator: RejectingMutator(code: code),
+                access: TemporaryDirectoryAccess()
+            )
+            let outcome = try await executor.execute(
+                plan: makePlan(directory: directory, items: [try makeItem(for: name, in: directory)]),
+                grant: grant
+            )
+            #expect(outcome.plan.items[0].status == .failed, "errno \(code) 应记成失败")
+            #expect(outcome.plan.items[0].issue == expected, "errno \(code) 的原因应说清楚")
+            // 绝不退回会覆盖的改名方式：文件还在原处。
+            #expect(directory.exists(name))
+        }
+    }
+
+    @Test("恢复时系统拒绝改名（EPERM）也给出具体原因，不是「未知错误」")
+    func restoreRejectionExplainsWhy() async throws {
+        let directory = try TestDirectory(name: "restore-eperm-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
+        try directory.writeFile("文档/report.pdf")
+
+        let repository = InMemoryRepository()
+        let grant = makeGrant(for: directory)
+        let executor = OperationExecutor(
+            repository: repository,
+            mutator: RejectingMutator(code: EPERM),
+            access: TemporaryDirectoryAccess()
+        )
+        let item = OperationItem(
+            fileID: UUID(),
+            sourceRelativePath: "文档/report.pdf",
+            targetRelativePath: "report.pdf",
+            expectedVersion: try FileInspection.version(at: directory.url("文档/report.pdf"))
+        )
+        let plan = OperationPlan(
+            grantID: grant.id,
+            action: .restore,
+            targetCategoryID: nil,
+            items: [item],
+            status: .confirmed,
+            createdAt: Date(),
+            confirmedAt: Date()
+        )
+        let outcome = try await executor.execute(plan: plan, grant: grant)
+
+        #expect(outcome.plan.items[0].status == .failed)
+        #expect(outcome.plan.items[0].issue == .fileLocked)
+        #expect(directory.exists("文档/report.pdf"))
+        #expect(!directory.exists("report.pdf"))
+    }
+
+    /// 磁盘上的原始字节（readdir 直接读，不经过 Foundation 的规范化）。
+    private func rawNames(in directory: URL) throws -> [Data] {
+        var result: [Data] = []
+        let fd = directory.withUnsafeFileSystemRepresentation { path -> Int32 in
+            guard let path else { return -1 }
+            return open(path, O_RDONLY | O_DIRECTORY)
+        }
+        guard fd >= 0 else { throw POSIXError(.EIO) }
+        guard let dir = fdopendir(fd) else {
+            close(fd)
+            throw POSIXError(.EIO)
+        }
+        // closedir 会一并关掉 fd，这里不能再 close 一次。
+        defer { closedir(dir) }
+        while let entry = readdir(dir) {
+            var name = entry.pointee.d_name
+            let bytes = withUnsafeBytes(of: &name) { Data($0.prefix { $0 != 0 }) }
+            if bytes == Data([0x2e]) || bytes == Data([0x2e, 0x2e]) { continue }   // . 与 ..
+            result.append(bytes)
+        }
+        return result.sorted { $0.lexicographicallyPrecedes($1) }
+    }
+
+    @Test("归档与恢复都保留文件名在磁盘上的原始写法（NFC 不被改成 NFD）")
+    func composedFileNameSurvivesArchiveAndRestore() async throws {
+        let directory = try TestDirectory(name: "nfc-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        // 用 POSIX 调用按原样字节建文件：APFS 会照用户给的字节存，Foundation 则会把它分解。
+        let name = "한\u{E9}.pdf"
+        let path = directory.root.path + "/" + name
+        var bytes = Array(path.utf8) + [0]
+        let created = bytes.withUnsafeBufferPointer { buffer -> Int32 in
+            let fd = creat(buffer.baseAddress!, 0o644)
+            guard fd >= 0 else { return -1 }
+            close(fd)
+            return 0
+        }
+        #expect(created == 0)
+        let expected = Data(name.utf8)
+        #expect(try rawNames(in: directory.root) == [expected])
+
+        let repository = InMemoryRepository()
+        let grant = makeGrant(for: directory)
+        try await repository.upsertGrant(grant)
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+
+        let item = OperationItem(
+            fileID: UUID(),
+            sourceRelativePath: name,
+            targetRelativePath: "文档/\(name)",
+            expectedVersion: try FileInspection.version(at: directory.url(name))
+        )
+        let plan = OperationPlan(
+            grantID: grant.id,
+            action: .archive,
+            targetCategoryID: FileKind.documents.categoryID,
+            items: [item],
+            status: .confirmed,
+            createdAt: Date(),
+            confirmedAt: Date()
+        )
+        let archived = try await executor.execute(plan: plan, grant: grant)
+        #expect(archived.plan.succeededCount == 1)
+        // 归档后：磁盘上的名字仍是原来的字节。
+        #expect(try rawNames(in: directory.url("文档")) == [expected])
+
+        let record = try #require(await repository.snapshot().records.first)
+        let restorePlan = OperationPlan(
+            grantID: grant.id,
+            action: .restore,
+            targetCategoryID: nil,
+            restoresRecordID: record.id,
+            items: [OperationItem(
+                fileID: record.fileID,
+                sourceRelativePath: try #require(record.resultingRelativePath),
+                targetRelativePath: record.originalRelativePath,
+                expectedVersion: try #require(record.versionAfter)
+            )],
+            status: .confirmed,
+            createdAt: Date(),
+            confirmedAt: Date()
+        )
+        let restored = try await executor.execute(plan: restorePlan, grant: grant)
+        #expect(restored.plan.succeededCount == 1)
+        // 恢复后：仍是原来的字节，没有被分解。
+        #expect(try rawNames(in: directory.root).filter { $0 != Data("文档".utf8) } == [expected])
     }
 }

@@ -993,6 +993,41 @@ struct AppModelFlowTests {
         // 一个文件都没动。
         #expect(directory.exists("report.pdf"))
     }
+
+    @Test("一次忽略一批文件只写一次状态文件，列表也只重建一次")
+    func batchDecisionWritesStateOnce() async throws {
+        let directory = try TestDirectory(name: "batch-decision-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        for index in 1...5 {
+            try directory.writeFile("note\(index).pdf", daysAgo: 30)
+        }
+        let repository = InMemoryRepository()
+        let model = AppModel(
+            repository: repository,
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(Self.autoSortOff()),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+        let targets = model.reviewItems
+        #expect(targets.count == 5)
+
+        let before = repository.writeCount
+        await model.applyDecision(.ignore, to: targets)
+        // 一批只提交一次状态（旧代码逐条保存：5 个文件就是 5 次以上整文件重写）。
+        #expect(repository.writeCount - before <= 2, "一次忽略一批文件不该每个文件重写一次状态文件")
+        #expect(model.reviewItems.allSatisfy { $0.suppression == .ignore })
+        let stored = await repository.snapshot().decisions
+        #expect(stored.filter { $0.kind == .ignore }.count == 5)
+    }
 }
 
 /// 授权还在、但目录已经进不去（外接盘拔掉）：用来验证「请重新授权」这条路径。

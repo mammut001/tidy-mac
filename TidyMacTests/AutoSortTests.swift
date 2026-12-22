@@ -1043,4 +1043,165 @@ struct AutoSortIntegrationTests {
         #expect(model.preferenceRules.first?.targetCategoryID == FileKind.archives.categoryID)
         #expect(model.reviewItems.first?.suggestion.kind == .archive(categoryID: FileKind.archives.categoryID))
     }
+
+    // MARK: 锁定、失败记忆、卷不支持
+
+    /// 把文件标成 Finder「已锁定」，并在清理前解锁（锁定的文件删不掉）。
+    private func lock(_ directory: TestDirectory, _ name: String) throws {
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: directory.url(name).path)
+    }
+
+    @Test("锁定的文件不进计划：多次扫描也不会为它记一堆失败，解锁后下一次扫描正常移动")
+    func lockedFileIsHeldBackUntilUnlocked() async throws {
+        let directory = try TestDirectory(name: "locked-autosort-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.setAttributes(
+                [.immutable: false], ofItemAtPath: directory.url("locked.pdf").path
+            )
+            directory.cleanup()
+        }
+        try directory.writeFile("locked.pdf", daysAgo: 30)
+        try directory.writeFile("normal.pdf", daysAgo: 30)
+        try lock(directory, "locked.pdf")
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+
+        let model = makeModel(in: directory, settings: settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+        // 连扫三次：锁定的文件一直留在原处，但没有为它记任何失败，也没有重复提交。
+        model.startScan()
+        try await waitForScan(model)
+        model.startScan()
+        try await waitForScan(model)
+
+        #expect(directory.exists("locked.pdf"))
+        #expect(directory.exists("文档/normal.pdf"))
+        #expect(model.records.filter { $0.originalRelativePath == "locked.pdf" }.isEmpty)
+        // 预览里如实说明「已锁定」，不说「马上会移入」。
+        await model.refreshAutoSortPreview()
+        let lockedID = try #require(model.reviewItems.first { $0.file.displayName == "locked.pdf" }?.file.id)
+        let status = try #require(model.autoSortPreview.fileStatus[lockedID])
+        guard case let .heldBack(reason) = status else {
+            Issue.record("锁定的文件应显示为不会移动，实际 \(status)")
+            return
+        }
+        #expect(reason.contains("锁定"))
+
+        // 解锁后下一次扫描就能移动它。
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: directory.url("locked.pdf").path)
+        model.startScan()
+        try await waitForScan(model)
+        #expect(directory.exists("文档/locked.pdf"))
+    }
+
+    @Test("自动整理失败一次后不再每次扫描重试；用户点「现在整理」时照常再试")
+    func failedFileIsNotRetriedOnEveryScanButSortNowRetries() async throws {
+        let directory = try TestDirectory(name: "retry-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("report.pdf", daysAgo: 30)
+
+        // 每次改名都被系统拒绝（模拟 EPERM），但文件本身在、版本也没变。
+        let mutator = FlakyMutator()
+        mutator.failAtCall = 1
+        let model = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore({
+                var settings = AppSettings.default
+                settings.autoSortEnabled = true
+                settings.autoSortDecided = true
+                settings.autoSortConsentPath = directory.root.path
+                return settings
+            }()),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            mutator: mutator
+        )
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+        #expect(mutator.moveCount == 1)
+        #expect(model.records.filter { $0.originalRelativePath == "report.pdf" }.count == 1)
+
+        // 再扫两次：不再重试，记录也不再增加。
+        model.startScan()
+        try await waitForScan(model)
+        model.startScan()
+        try await waitForScan(model)
+        #expect(mutator.moveCount == 1, "版本没变的失败文件不该每次扫描都再试一遍")
+        #expect(model.records.filter { $0.originalRelativePath == "report.pdf" }.count == 1)
+
+        // 用户自己点「现在整理」：照常再试一次。
+        await model.sortNowSkippingDelay()
+        await requireIdle(model, timeout: 10)
+        #expect(mutator.moveCount == 2)
+    }
+
+    @Test("卷不支持安全的移动方式（ENOTSUP）：整轮停下并只提示一次，不每个文件记一条失败")
+    func unsupportedVolumeStopsAfterFirstBatch() async throws {
+        let directory = try TestDirectory(name: "notsup-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        for index in 1...4 {
+            try directory.writeFile("doc\(index).pdf", daysAgo: 30)
+        }
+
+        struct UnsupportedVolumeMutator: FileSystemMutating {
+            let base = POSIXFileSystemMutator()
+            func moveWithoutOverwrite(from: URL, to: URL) throws {
+                throw FileSystemMutationError.operationRejected(ENOTSUP)
+            }
+            func moveToTrash(_ url: URL) throws -> URL { try base.moveToTrash(url) }
+            func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+        }
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+        let model = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            mutator: UnsupportedVolumeMutator()
+        )
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        // 第一批里每个文件都会失败（执行器已经提交了），但只提交这一批，不再继续。
+        #expect(model.records.count <= 4)
+        #expect(model.records.allSatisfy { $0.issue == .volumeUnsupported })
+        #expect(model.banner?.text.contains("这个磁盘不支持安全的移动方式") == true)
+        for index in 1...4 {
+            #expect(directory.exists("doc\(index).pdf"))
+        }
+        let afterFirstScan = model.records.count
+
+        // 之后的扫描直接跳过：不再新增记录，预览也不再承诺会移动。
+        model.startScan()
+        try await waitForScan(model)
+        #expect(model.records.count == afterFirstScan)
+        await model.refreshAutoSortPreview()
+        let doc1 = try #require(model.reviewItems.first { $0.file.displayName == "doc1.pdf" })
+        if case let .heldBack(reason) = try #require(model.autoSortPreview.fileStatus[doc1.file.id]) {
+            #expect(reason.contains("不支持安全的移动方式"))
+        } else {
+            Issue.record("卷不支持时预览仍说会移动")
+        }
+    }
 }

@@ -1485,9 +1485,8 @@ struct ReviewWindow: View {
         let targets = selectedItems.filter { $0.suppression == nil }
         guard !targets.isEmpty else { return }
         Task {
-            for item in targets {
-                await model.applyDecision(kind, to: item, snoozeDays: snoozeDays)
-            }
+            // 一次提交整批：逐条保存会把整份状态重写上千次，列表也要重建上千次。
+            await model.applyDecision(kind, to: targets, snoozeDays: snoozeDays)
             selection.removeAll()
         }
     }
