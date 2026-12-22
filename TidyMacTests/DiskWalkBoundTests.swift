@@ -5,7 +5,7 @@ import Testing
 /// 所有走磁盘的扫描器，同时量的位置都不能超过 `DiskWalk.maxParallel`（机器可能已经被磁盘 I/O 拖慢，
 /// 不能一次把几十个位置都打开）。每个测试放 24 项、注入会记并发数的 sizer，
 /// 断言：最多同时 3 个，每一项都量到，且只量一次。
-@Suite("磁盘遍历：并行上限")
+@Suite("磁盘遍历：并行上限", .serialized)
 struct DiskWalkBoundTests {
     private static let count = 24
 
@@ -233,5 +233,137 @@ struct DiskWalkBoundTests {
         #expect(simulators.devices.count == udids.count)
         #expect(simulators.devices.allSatisfy { $0.breakdown.mediaLibrary >= 100 })
         #expect(simulators.testClones.count == udids.count && simulators.testClones.size >= 200)
+    }
+
+    // MARK: 全进程共用的并行上限
+
+    private final class AtomicCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+        func next() -> Int {
+            lock.withLock {
+                value += 1
+                return value
+            }
+        }
+    }
+
+    private final class ThreeWayBarrier: @unchecked Sendable {
+        private let condition = NSCondition()
+        private let target: Int
+        private var arrived = 0
+        private(set) var reached = false
+
+        init(target: Int) { self.target = target }
+
+        func wait(timeout: TimeInterval) -> Bool {
+            condition.lock()
+            defer { condition.unlock() }
+            arrived += 1
+            if arrived >= target {
+                reached = true
+                condition.broadcast()
+                return true
+            }
+            let deadline = Date(timeIntervalSinceNow: timeout)
+            while !reached {
+                if !condition.wait(until: deadline) { return false }
+            }
+            return true
+        }
+    }
+
+    @Test("多个扫描器同时跑：全进程加起来不超过上限，且每项都只量一次")
+    func multipleScannersShareMachineWideBound() throws {
+        let simHome = try TestDirectory(); defer { simHome.cleanup() }
+        let spaceHome = try TestDirectory(); defer { spaceHome.cleanup() }
+        try makeDeviceFolders(simHome, base: SimulatorScanner.devicesPath)
+        for index in 0..<Self.count {
+            try FileManager.default.createDirectory(
+                at: spaceHome.root.appendingPathComponent(String(format: "s%02d", index), isDirectory: true),
+                withIntermediateDirectories: true
+            )
+        }
+        let library = URL(fileURLWithPath: "/nonexistent-tidymac-test/Library", isDirectory: true)
+        let notices = (0..<Self.count).map { index in
+            DevNotice(targetID: "bound.notice", homeRelativePath: String(format: "Library/Caches/n%02d", index),
+                      owner: .yarn, size: nil, isProtected: false, command: nil)
+        }
+        let probe = ConcurrencyProbe()
+        var devScanner = DevCacheScanner()
+        devScanner.sizer = { url, _ in Self.measure(probe, Self.number(in: url)) }
+        var simScanner = SimulatorScanner()
+        simScanner.deviceSizer = { url, prefixes, _ in
+            (Self.measure(probe, Self.count + Self.deviceNumber(url)), Array(repeating: 0, count: prefixes.count))
+        }
+        var analyzer = SpaceAnalyzer()
+        analyzer.sizer = { url, _ in Self.measure(probe, Self.count * 2 + Self.number(in: url)) }
+
+        let group = DispatchGroup()
+        let queue = DispatchQueue.global(qos: .utility)
+        let devCopy = devScanner
+        let simCopy = simScanner
+        let analyzerCopy = analyzer
+        let simRoot = simHome.root
+        let spaceRoot = spaceHome.root
+        queue.async(group: group) { _ = devCopy.measureNotices(notices, home: [.library: library]) }
+        queue.async(group: group) { _ = simCopy.scan(home: simRoot) }
+        queue.async(group: group) { _ = analyzerCopy.measure(home: spaceRoot, now: Date()) }
+        #expect(group.wait(timeout: .now() + 15) == .success)
+
+        #expect(probe.peak >= 1)
+        #expect(probe.peak <= DiskWalk.maxParallel)
+        #expect(probe.seen.sorted() == Array(0..<(Self.count * 3)))
+    }
+
+    @Test("并行遍历被取消时不占名额：取消的调用尽快返回，后续调用能拿满全部名额")
+    func cancellationReleasesPermits() {
+        let limit = DiskWalk.maxParallel
+        let entered = AtomicCounter()
+        let allHeld = DispatchSemaphore(value: 0)
+        let releaseBlocker = DispatchSemaphore(value: 0)
+        let blockerGroup = DispatchGroup()
+
+        DispatchQueue.global(qos: .utility).async(group: blockerGroup) {
+            BoundedParallel.forEach(count: limit, maxConcurrent: limit) { _ in
+                if entered.next() == limit { allHeld.signal() }
+                _ = releaseBlocker.wait(timeout: .now() + 10)
+            }
+        }
+        #expect(allHeld.wait(timeout: .now() + 5) == .success)
+
+        // 所有名额都被占着时，发起一次可取消的调用，在等待名额时取消它。
+        let cancelFlag = CancelFlag()
+        let cancelChecks = AtomicCounter()
+        let polled = DispatchSemaphore(value: 0)
+        let cancelledBodyRan = StopFlag()
+        let cancelledDone = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .utility).async {
+            BoundedParallel.forEach(
+                count: limit,
+                maxConcurrent: limit,
+                isCancelled: {
+                    if cancelChecks.next() == 2 { polled.signal() }
+                    return cancelFlag.isSet
+                }
+            ) { _ in
+                cancelledBodyRan.set()
+            }
+            cancelledDone.signal()
+        }
+        #expect(polled.wait(timeout: .now() + 5) == .success)
+        cancelFlag.set()
+        #expect(cancelledDone.wait(timeout: .now() + 5) == .success)
+        #expect(!cancelledBodyRan.isSet)
+
+        for _ in 0..<limit { releaseBlocker.signal() }
+        #expect(blockerGroup.wait(timeout: .now() + 5) == .success)
+
+        // 之后的新调用必须能同时拿到全部 `limit` 个名额。
+        let barrier = ThreeWayBarrier(target: limit)
+        BoundedParallel.forEach(count: limit, maxConcurrent: limit) { _ in
+            _ = barrier.wait(timeout: 3)
+        }
+        #expect(barrier.reached)
     }
 }

@@ -50,7 +50,8 @@ struct CleanupFlowTests {
 
     private func makeModel(
         _ dir: TestDirectory, trash: TestDirectory, access: any DirectoryAccessing = TemporaryDirectoryAccess(),
-        cleanupScan: CleanupScanRun? = nil
+        cleanupScan: CleanupScanRun? = nil,
+        isSystemBusy: @escaping @Sendable () -> Bool = { false }
     ) async -> (AppModel, FakeTrashMutator) {
         var settings = AppSettings.default
         settings.autoSortEnabled = false
@@ -62,7 +63,8 @@ struct CleanupFlowTests {
             classifier: FakeClassifier(), extractor: FakeExtractor(),
             settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
             loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
-            automaticallyBootstrap: false, mutator: mutator, cleanupScan: cleanupScan
+            automaticallyBootstrap: false, mutator: mutator, cleanupScan: cleanupScan,
+            isSystemBusy: isSystemBusy
         )
         await model.bootstrap()
         await model.authorize(url: dir.root)
@@ -467,5 +469,33 @@ struct CleanupFlowTests {
         #expect(throws: AppModel.CleanupPlanError.unavailable) {
             try model.prepareCleanup(ids: ["a.txt"])
         }
+    }
+
+    @Test("菜单栏面板自动刷新：用 utility 优先级运行，系统忙时跳过")
+    func menuBarRefreshUsesUtilityPriorityAndSkipsWhenBusy() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let priorities = PriorityLog()
+        let busy = StopFlag()
+        let scan: CleanupScanRun = { _, _, _, now, _ in
+            priorities.add(Task.currentPriority)
+            return CleanupReport(candidates: [], scannedAt: now)
+        }
+        let (model, _) = await makeModel(dir, trash: trash, cleanupScan: scan, isSystemBusy: { busy.isSet })
+
+        // 系统忙时跳过。
+        busy.set()
+        await Task(priority: .userInitiated) { @MainActor in
+            await model.refreshCleanupSummaryIfStale()
+        }.value
+        #expect(priorities.values.isEmpty)
+
+        // 不忙时以 .utility 或更低优先级运行，不会被主线程调用方提级。
+        busy.reset()
+        await Task(priority: .userInitiated) { @MainActor in
+            await model.refreshCleanupSummaryIfStale()
+        }.value
+        #expect(priorities.values.count == 1)
+        #expect(priorities.values[0].rawValue <= TaskPriority.utility.rawValue, "\(priorities.values)")
     }
 }

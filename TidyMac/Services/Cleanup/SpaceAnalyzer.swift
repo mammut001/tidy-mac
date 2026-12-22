@@ -50,7 +50,7 @@ struct SpaceAnalyzer: Sendable {
         let (paths, unmeasured) = plan(home: home)
         let box = SpaceItemsBox()
         let sizer = sizer
-        BoundedParallel.forEach(count: paths.count, maxConcurrent: maxParallel) { index in
+        BoundedParallel.forEach(count: paths.count, maxConcurrent: maxParallel, isCancelled: isCancelled) { index in
             guard !isCancelled() else { return }
             let path = paths[index]
             let size = sizer(home.appendingPathComponent(path, isDirectory: true), isCancelled)
@@ -104,19 +104,70 @@ private final class SpaceItemsBox: @unchecked Sendable {
 
 /// 磁盘遍历的并行上限（全项目唯一一处）。机器可能已经被磁盘 I/O 拖慢，
 /// 不要一次把所有位置都打开；新的扫描器一律走 `BoundedParallel`，不要直接用 `concurrentPerform`。
+/// 内部用全进程共用的计数信号量限制「所有扫描器加起来」的同时遍历数，按单项取还，避免死锁。
 enum DiskWalk {
     static let maxParallel = 3
+    private static let limiter = PermitLimiter(limit: maxParallel)
+
+    /// 占用一个全进程共用的名额执行 `body`；结束或提前返回时一定归还。
+    /// 等待期间若已取消则直接返回 `false`，不拿名额也不阻塞。
+    @discardableResult
+    static func withPermit(isCancelled: () -> Bool = { false }, _ body: () -> Void) -> Bool {
+        guard limiter.acquire(isCancelled: isCancelled) else { return false }
+        defer { limiter.release() }
+        body()
+        return true
+    }
 }
 
-/// 最多同时跑 `maxConcurrent` 个的并行循环（各自从同一个计数器里取下一项）。
+/// 全进程共用的计数信号量（NSCondition）：同时最多允许 `limit` 项磁盘遍历。
+private final class PermitLimiter: @unchecked Sendable {
+    private let condition = NSCondition()
+    private var available: Int
+
+    init(limit: Int) {
+        available = max(1, limit)
+    }
+
+    func acquire(isCancelled: () -> Bool) -> Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        while available == 0 {
+            if isCancelled() { return false }
+            _ = condition.wait(until: Date(timeIntervalSinceNow: 0.02))
+        }
+        if isCancelled() { return false }
+        available -= 1
+        return true
+    }
+
+    func release() {
+        condition.lock()
+        available += 1
+        condition.broadcast()
+        condition.unlock()
+    }
+}
+
+/// 最多同时跑 `maxConcurrent` 个的并行循环（各自从同一个计数器里取下一项），
+/// 并受 `DiskWalk` 全进程上限约束。
 /// 跑在调用者的优先级上：在 .utility／.background 里调用，读磁盘也跟着降级。
 enum BoundedParallel {
-    static func forEach(count: Int, maxConcurrent: Int, _ body: @Sendable (Int) -> Void) {
-        guard count > 0 else { return }
+    static func forEach(
+        count: Int,
+        maxConcurrent: Int,
+        isCancelled: @Sendable () -> Bool = { false },
+        _ body: @Sendable (Int) -> Void
+    ) {
+        guard count > 0, !isCancelled() else { return }
         let workers = max(1, min(maxConcurrent, count))
         let next = IndexCounter()
         DispatchQueue.concurrentPerform(iterations: workers) { _ in
-            while let index = next.take(below: count) { body(index) }
+            while !isCancelled(), let index = next.take(below: count) {
+                if !DiskWalk.withPermit(isCancelled: isCancelled, { body(index) }) {
+                    break
+                }
+            }
         }
     }
 }

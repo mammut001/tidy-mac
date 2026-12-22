@@ -1064,6 +1064,134 @@ struct WorktreeTests {
         #expect(FileManager.default.fileExists(atPath: repo.path + "/.git/worktrees/staged/index"))
         #expect(FileManager.default.fileExists(atPath: repo.path + "/.git/worktrees/disk/HEAD"))
     }
+
+    private final class DirectoryListRecorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var storage: [String] = []
+
+        func record(_ path: String) {
+            lock.withLock { storage.append(path) }
+        }
+
+        var paths: [String] {
+            lock.withLock { storage }
+        }
+    }
+
+    @Test("仓库查找：取消 N 个目录后立刻停下，不继续遍历剩下的目录")
+    func repositoryDiscoveryStopsWhenCancelledAfterNDirectories() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        for index in 0..<8 {
+            try FileManager.default.createDirectory(
+                at: home.root.appendingPathComponent("d\(index)/sub", isDirectory: true),
+                withIntermediateDirectories: true
+            )
+        }
+        let recorder = DirectoryListRecorder()
+        var scanner = WorktreeScanner()
+        scanner.listDirectory = { url in
+            recorder.record(url.standardizedFileURL.path)
+            return try? FileManager.default.contentsOfDirectory(atPath: url.path)
+        }
+        var checks = 0
+        _ = scanner.repositories(home: home.root, isCancelled: {
+            checks += 1
+            return checks > 3
+        })
+        #expect(recorder.paths.count == 3, "\(recorder.paths)")
+        #expect(checks == 4)
+    }
+
+    @Test("仓库查找：找到仓库后不再进入 src/ 等子目录，但仍检查 hiddenAllowed 里的工作树目录")
+    func repositoryDiscoverySkipsNestedSourceInsideRepo() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let app = home.root.appendingPathComponent("app", isDirectory: true)
+        let nested = app.appendingPathComponent("src/nested", isDirectory: true)
+        let extra = app.appendingPathComponent(".claude/worktrees/extra", isDirectory: true)
+        for repo in [app, nested, extra] {
+            try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git", isDirectory: true),
+                                                    withIntermediateDirectories: true)
+        }
+        let recorder = DirectoryListRecorder()
+        var scanner = WorktreeScanner()
+        scanner.listDirectory = { url in
+            recorder.record(url.standardizedFileURL.path)
+            return try? FileManager.default.contentsOfDirectory(atPath: url.path)
+        }
+        let found = Set(scanner.repositories(home: home.root).map(\.standardizedFileURL.path))
+        #expect(found == [app.standardizedFileURL.path, extra.standardizedFileURL.path])
+        #expect(!recorder.paths.contains { $0.hasSuffix("/app/src") || $0.contains("/app/src/") }, "\(recorder.paths)")
+        #expect(recorder.paths.contains { $0.hasSuffix("/app/.claude") })
+    }
+
+    @Test("概览检查：工作树与项目构建产物共用同一次仓库查找，不走两遍个人文件夹")
+    @MainActor
+    func overviewCheckDiscoversRepositoriesOnce() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let app = home.root.appendingPathComponent("app", isDirectory: true)
+        try FileManager.default.createDirectory(at: app.appendingPathComponent(".git/worktrees", isDirectory: true),
+                                                withIntermediateDirectories: true)
+        try "{}".write(to: app.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
+        let nodeModules = app.appendingPathComponent("node_modules", isDirectory: true)
+        try FileManager.default.createDirectory(at: nodeModules, withIntermediateDirectories: true)
+        try Data(count: 100).write(to: nodeModules.appendingPathComponent("a.bin"))
+
+        let wt = home.root.appendingPathComponent("app-wt/feature", isDirectory: true)
+        try FileManager.default.createDirectory(at: wt, withIntermediateDirectories: true)
+        try fakeRepo(home.root, repo: "app", worktrees: [("feature", wt.path, "feat/x", false)])
+
+        let recorder = DirectoryListRecorder()
+        var wtScanner = WorktreeScanner()
+        let homePath = home.root.standardizedFileURL.path
+        wtScanner.listDirectory = { url in
+            if url.standardizedFileURL.path == homePath {
+                recorder.record(url.standardizedFileURL.path)
+            }
+            return try? FileManager.default.contentsOfDirectory(atPath: url.path)
+        }
+        let artifactRepoCalls = SizerCallCounter()
+        var artifactScanner = ProjectArtifactScanner()
+        artifactScanner.repositories = { _ in
+            artifactRepoCalls.bump()
+            return []
+        }
+
+        let access = FakeHomeAccess(home: home.root)
+        let dev = DevCleanupModel(
+            access: access,
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("dev-log.json")),
+            runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false }, requestHome: { false }
+        )
+        let worktrees = WorktreesModel(access: access, scanner: wtScanner)
+        let artifacts = ProjectArtifactsModel(
+            access: access,
+            scanner: artifactScanner,
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("art-log.json"))
+        )
+        let name = "TidyMacTests.oncediscovery.\(UUID().uuidString)"
+        let overview = CleanupOverviewModel(
+            dev: dev,
+            worktrees: worktrees,
+            artifacts: artifacts,
+            scanDownloads: { _ in },
+            store: SpaceBreakdownStore(url: store.url("space.json")),
+            defaults: UserDefaults(suiteName: name)!,
+            now: { Date(timeIntervalSince1970: 1_800_000_000) },
+            readCapacity: { nil },
+            isSystemBusy: { false }
+        )
+
+        await overview.check()
+        await overview.waitForBreakdown()
+
+        #expect(recorder.paths.count == 1, "概览检查只应遍历一次个人文件夹找仓库：\(recorder.paths)")
+        #expect(artifactRepoCalls.count == 0, "项目构建产物应复用概览查到的仓库列表")
+        #expect(worktrees.worktrees.count == 1)
+        #expect(artifacts.items.count == 1)
+    }
 }
 
 @Suite("临时文件：查找与清理")

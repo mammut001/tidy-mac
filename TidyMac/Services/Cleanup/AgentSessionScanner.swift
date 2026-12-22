@@ -637,7 +637,7 @@ struct AgentSessionScanner: Sendable {
         let parser = parser
         let checkpointInterval = checkpointInterval
         let cached = cache?.load() ?? [:]
-        BoundedParallel.forEach(count: total, maxConcurrent: DiskWalk.maxParallel) { index in
+        BoundedParallel.forEach(count: total, maxConcurrent: DiskWalk.maxParallel, isCancelled: isCancelled) { index in
             guard !isCancelled() else { return }
             defer {
                 if let onProgress, !isCancelled() {

@@ -408,7 +408,7 @@ struct TempScanner: Sendable {
         let sizer = sizer
         let claude = claudeFolder
         let scanner = self
-        BoundedParallel.forEach(count: jobs.count, maxConcurrent: Self.maxParallel) { index in
+        BoundedParallel.forEach(count: jobs.count, maxConcurrent: Self.maxParallel, isCancelled: isCancelled) { index in
             guard !isCancelled() else { return }
             let (root, base, relative) = jobs[index]
             let url = base.appendingPathComponent(relative)

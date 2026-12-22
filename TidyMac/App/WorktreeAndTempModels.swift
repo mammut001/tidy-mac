@@ -19,12 +19,14 @@ final class WorktreesModel {
     }
 
     var hasAccess: Bool { access.hasHomeAccess }
+    /// 供概览检查复用的仓库查找器（与项目构建产物共用同一次遍历）。
+    var scannerForDiscovery: WorktreeScanner { scanner }
     /// 交给终端的脚本写在哪里（个人文件夹授权下，见 TerminalLauncher）。
     var terminalStaging: TerminalScriptStaging { TerminalScriptStaging(access: access) }
     var totalSize: Int64 { worktrees.reduce(0) { $0 + $1.size } }
 
     /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
-    func scan(priority: TaskPriority = .utility) async {
+    func scan(priority: TaskPriority = .utility, repositories: [URL]? = nil) async {
         guard await scanGate.acquire() else { return }
         var discarded = true
         defer { scanGate.finish(discarded: discarded) }
@@ -33,7 +35,7 @@ final class WorktreesModel {
         defer { isScanning = false }
         let scanner = scanner
         let found = await runCancellable(priority: priority) { isCancelled in
-            scanner.scan(home: home.url, isCancelled: isCancelled)
+            scanner.scan(home: home.url, repositories: repositories, isCancelled: isCancelled)
         }
         home.end()
         // 被取消：结果不完整，保留上一次的。

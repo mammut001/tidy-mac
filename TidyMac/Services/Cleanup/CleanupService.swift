@@ -30,6 +30,7 @@ enum CleanupService {
         now: Date,
         installedAppNames: [String],
         scanner: CleanupScanner = CleanupScanner(),
+        hashCache: CleanupHashCache? = nil,
         isCancelled: @Sendable () -> Bool = { false }
     ) -> CleanupReport {
         var known: [FileIdentity: UUID] = [:]
@@ -42,7 +43,8 @@ enum CleanupService {
             now: now,
             protectedIdentities: protectedIdentities(decisions: snapshot.decisions, now: now),
             knownFileIDs: known,
-            installedAppNames: installedAppNames
+            installedAppNames: installedAppNames,
+            hashCache: hashCache
         )
         return scanner.scan(input, isCancelled: isCancelled)
     }
@@ -59,6 +61,15 @@ enum CleanupService {
         let folders = Set(CleanupScanner.listTopLevel(root: root).filter(\.isDirectory).map(\.name))
         // 副本和它「保留的那份」同时在这一批里：只动原件，副本留下，不能一个都不剩。
         let pairedCopies = CleanupCandidate.copiesWithKeeperAlsoIn(candidates)
+        // 只在本次 verify 调用内缓存哈希（绝不使用跨扫描缓存，确保删除前重新读盘核对）。
+        // 多份副本指向同一个未变动的原件时，原件只读一遍。
+        var hashedInCall: [FileVersion: String] = [:]
+        func freshHash(_ url: URL, version: FileVersion) -> String? {
+            if let existing = hashedInCall[version] { return existing }
+            guard let digest = scanner.hasher(url, { false }) else { return nil }
+            hashedInCall[version] = digest
+            return digest
+        }
         for candidate in candidates {
             if pairedCopies.contains(candidate.id) {
                 dropped.append(candidate)
@@ -78,8 +89,9 @@ enum CleanupService {
             case .duplicate(let keeper):
                 let keeperURL = root.appendingPathComponent(keeper)
                 guard (try? FileInspection.fileType(at: keeperURL)) == .regular,
-                      let a = CleanupScanner.sha256(of: url, isCancelled: { false }),
-                      let b = CleanupScanner.sha256(of: keeperURL, isCancelled: { false }),
+                      let keeperVersion = try? FileInspection.version(at: keeperURL),
+                      let a = freshHash(url, version: current),
+                      let b = freshHash(keeperURL, version: keeperVersion),
                       a == b
                 else {
                     dropped.append(candidate)
