@@ -1016,24 +1016,18 @@ struct UserIntentTests {
             volumeUUID: FileInspection.volumeUUID(at: directory.root)
         )]
         let repository = InMemoryRepository(snapshot)
-        let model = makeModel(settings: .default, repository: repository)
-
         repository.failWrites = true
-        let succeeded = await model.reconcileVolumeIdentityIfNeeded()
 
-        #expect(!succeeded)
-        #expect(model.banner?.level == .error)
-        #expect(model.banner?.text.contains("没能更新") == true)
-        // 状态原样保留：没有只换一半。
-        #expect(await repository.snapshot() == snapshot)
-
-        // 启动流程里同样如此：换不进去就按旧设备号合并，会把每个文件当成「另一个文件」，
+        // 换不进去就按旧设备号合并，会把每个文件当成「另一个文件」，
         // 所以这一轮不扫描、也不产生整理建议。
         let bootModel = makeModel(settings: .default, repository: repository)
         await bootModel.bootstrap()
         await bootModel.waitUntilIdle()
         #expect(bootModel.reviewItems.isEmpty)
         #expect(bootModel.banner?.level == .error)
+        #expect(bootModel.banner?.text.contains("没能更新") == true)
+        #expect(await bootModel.reconcileVolumeIdentityIfNeeded() == false)
+        // 状态原样保留：没有只换一半。
         #expect(await repository.snapshot() == snapshot)
     }
 
