@@ -6611,6 +6611,47 @@
         }
       }
     },
+    "Tidy Mac 只读取顶层文件；你已经为这个目录开启自动整理，扫描后符合条件的文件会直接移入对应文件夹，不再逐个询问。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac only reads top-level files. You have turned on auto-sort for this folder, so files that qualify will move into their category folders right after the scan, without asking you one by one."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac lit uniquement les fichiers de premier niveau. Vous avez activé le tri automatique pour ce dossier : les fichiers concernés seront déplacés dans leurs dossiers de catégorie juste après l'analyse, sans vous demander confirmation un par un."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac केवल शीर्ष-स्तर की फ़ाइलें पढ़ता है। आपने इस फ़ोल्डर के लिए ऑटो-सॉर्ट चालू किया है, इसलिए स्कैन के बाद योग्य फ़ाइलें सीधे उनके श्रेणी फ़ोल्डरों में चली जाएँगी, एक-एक करके पूछे बिना।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac は最上位のファイルのみ読み取ります。このフォルダーでは自動整理をオンにしているため、条件を満たすファイルはスキャン後に該当するフォルダーへそのまま移動し、一件ずつ確認しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac은 최상위 파일만 읽습니다. 이 폴더에서 자동 정리를 켜 두었으므로 조건에 맞는 파일은 스캔 후 해당 폴더로 바로 옮겨지며, 하나씩 묻지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac 只读取顶层文件；你已经为这个目录开启自动整理，扫描后符合条件的文件会直接移入对应文件夹，不再逐个询问。"
+          }
+        }
+      }
+    },
     "Tidy Mac 只读取顶层文件；移动任何文件前都会先问你。": {
       "localizations": {
         "en": {
@@ -38076,6 +38117,47 @@
         }
       }
     },
+    "没能保存这个文件夹的访问权限": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save access to this folder"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d'enregistrer l'accès à ce dossier"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस फ़ोल्डर तक पहुँच सहेजी नहीं जा सकी"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダーのアクセス権を保存できませんでした"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 폴더의 접근 권한을 저장하지 못했습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能保存这个文件夹的访问权限"
+          }
+        }
+      }
+    },
     "没能保存这次选择，文件没有任何变化。": {
       "localizations": {
         "en": {
@@ -38392,6 +38474,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "没能撤销这个决定。"
+          }
+        }
+      }
+    },
+    "没能更新这个文件夹的位置信息，这次先不整理。你的文件没有被改动。请重启应用再试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac couldn't update this folder's location information, so it won't sort anything this time. Your files were not changed. Please restart the app and try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac n'a pas pu mettre à jour les informations d'emplacement de ce dossier ; rien ne sera rangé cette fois. Vos fichiers n'ont pas été modifiés. Redémarrez l'app et réessayez."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac इस फ़ोल्डर की स्थान जानकारी अपडेट नहीं कर सका, इसलिए इस बार कुछ भी क्रमबद्ध नहीं किया जाएगा। आपकी फ़ाइलें बदली नहीं गई हैं। ऐप को फिर से खोलकर दोबारा कोशिश करें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダーの位置情報を更新できなかったため、今回は整理しません。ファイルは変更されていません。アプリを再起動してもう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 폴더의 위치 정보를 업데이트하지 못해 이번에는 정리하지 않습니다. 파일은 변경되지 않았습니다. 앱을 다시 시작한 뒤 다시 시도하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能更新这个文件夹的位置信息，这次先不整理。你的文件没有被改动。请重启应用再试。"
           }
         }
       }
@@ -43952,6 +44075,47 @@
         }
       }
     },
+    "系统没有为「%@」创建访问书签。请再选一次；仍然不行时请检查这个文件夹是否还在。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The system didn't create an access bookmark for “%@”. Please choose it again; if it still fails, check that the folder still exists."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le système n'a pas créé de signet d'accès pour « %@ ». Choisissez-le à nouveau ; si cela échoue encore, vérifiez que le dossier existe toujours."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिस्टम ने “%@” के लिए एक्सेस बुकमार्क नहीं बनाया। कृपया इसे फिर से चुनें; फिर भी न हो तो देखें कि फ़ोल्डर अभी भी मौजूद है या नहीं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」のアクセス用ブックマークを作成できませんでした。もう一度選んでください。それでも失敗する場合は、フォルダーがまだ存在するか確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”에 대한 접근 북마크를 만들지 못했습니다. 다시 선택하세요. 그래도 안 되면 폴더가 아직 있는지 확인하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统没有为「%@」创建访问书签。请再选一次；仍然不行时请检查这个文件夹是否还在。"
+          }
+        }
+      }
+    },
     "系统版本本身装在 /Library/Developer/CoreSimulator，Tidy Mac 在沙盒里读不到，也量不出大小。没有设备在用的版本可以在终端里检查，逐个确认后再删；删掉的版本以后要测，得在 Xcode 里重新下载。": {
       "localizations": {
         "en": {
@@ -45834,6 +45998,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "请等清理结束后再退出 Tidy Mac。现在退出，正在处理的那一项可能只做了一半。"
+          }
+        }
+      }
+    },
+    "请选择「%@」本身，而不是它里面的某个文件夹。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose “%@” itself, not a folder inside it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez « %@ » lui-même, pas un dossier qu'il contient."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” को ही चुनें, उसके अंदर का कोई फ़ोल्डर नहीं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」そのものを選んでください。中のフォルダーではありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” 자체를 선택하세요. 그 안의 폴더가 아닙니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请选择「%@」本身，而不是它里面的某个文件夹。"
           }
         }
       }
@@ -47807,6 +48012,47 @@
         }
       }
     },
+    "这个文件夹还没有整理记录。别的文件夹的整理记录仍然保存着：重新授权那个文件夹后就能在这里看到。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There is no history for this folder yet. History for other folders is still saved: authorize that folder again to see it here."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce dossier n'a pas encore d'historique. L'historique des autres dossiers est toujours enregistré : autorisez à nouveau ce dossier pour le voir ici."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस फ़ोल्डर का अभी कोई इतिहास नहीं है। दूसरे फ़ोल्डरों का इतिहास अभी भी सहेजा हुआ है: उस फ़ोल्डर को फिर से अधिकृत करने पर वह यहाँ दिखेगा।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダーの整理履歴はまだありません。ほかのフォルダーの整理履歴は保存されています。そのフォルダーを再び許可すると、ここに表示されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 폴더의 정리 기록은 아직 없습니다. 다른 폴더의 정리 기록은 그대로 저장되어 있습니다. 그 폴더를 다시 허용하면 여기에서 볼 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个文件夹还没有整理记录。别的文件夹的整理记录仍然保存着：重新授权那个文件夹后就能在这里看到。"
+          }
+        }
+      }
+    },
     "这个文件的用途不明确。选择一个类别后才会参与归档。": {
       "localizations": {
         "en": {
@@ -49765,6 +50011,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "选择这个文件"
+          }
+        }
+      }
+    },
+    "选的不是要授权的文件夹": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That isn't the folder to authorize"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce n'est pas le dossier à autoriser"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह वह फ़ोल्डर नहीं है जिसे अधिकृत करना है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可するフォルダーが違います"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "허용할 폴더가 아닙니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选的不是要授权的文件夹"
           }
         }
       }

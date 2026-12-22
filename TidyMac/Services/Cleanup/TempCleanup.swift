@@ -595,19 +595,11 @@ struct BookmarkTempRootAccess: TempRootAccessing {
     @MainActor
     static func request(_ root: TempRoot) -> Bool {
         let expected = root.url.resolvingSymlinksInPath()
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.showsHiddenFiles = true
-        panel.directoryURL = expected
-        panel.prompt = String(localized: "授权")
-        panel.message = String(localized: "选择「\(root.displayPath)」并点「授权」。Tidy Mac 只列出你自己的、三天以上没动过的临时文件，移动前都会让你确认。")
-        NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url,
-              url.resolvingSymlinksInPath().path == expected.path,
-              let data = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
-        else { return false }
+        guard let data = BookmarkDevRootAccess.presentFolderPanel(
+            expected: expected,
+            promptMessage: String(localized: "选择「\(root.displayPath)」并点「授权」。Tidy Mac 只列出你自己的、三天以上没动过的临时文件，移动前都会让你确认。"),
+            showsHiddenFiles: true
+        ) else { return false }
         var stored = UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: Data] ?? [:]
         stored[root.rawValue] = data
         UserDefaults.standard.set(stored, forKey: defaultsKey)

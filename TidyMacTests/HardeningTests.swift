@@ -369,6 +369,158 @@ struct PersistenceHardeningTests {
         #expect(snapshot.decisions.count == 1)
     }
 
+    @Test("卷重新挂载后只有设备号变了：文件、建议、决策、计划、记录和根身份一起换，第二次执行什么都不改")
+    func remapDeviceIDRewritesEveryStoredIdentity() async throws {
+        let grant = UUID()
+        let oldDevice: UInt64 = 16_777_259
+        let newDevice: UInt64 = 16_777_266
+        let inode: UInt64 = 21
+        let oldIdentity = FileIdentity(deviceID: oldDevice, fileID: inode)
+        let oldVersion = FileVersion(
+            identity: oldIdentity, size: 10,
+            modifiedAt: Date(timeIntervalSince1970: 1_790_000_000),
+            statusChangedAt: Date(timeIntervalSince1970: 1_790_000_000)
+        )
+        let fileID = UUID()
+        var snapshot = RepositorySnapshot()
+        snapshot.grants = [DirectoryGrant(
+            id: grant, bookmark: Data(), displayPath: "/Volumes/External",
+            rootIdentity: oldIdentity, createdAt: Date(),
+            lastVerifiedAt: Date(), status: .active, volumeUUID: "UUID-A"
+        )]
+        snapshot.files = [FileRecord(
+            id: fileID, grantID: grant, relativePath: "taxes.pdf", displayName: "taxes.pdf",
+            version: oldVersion, contentTypeIdentifier: nil, byteCount: 10,
+            firstSeenAt: Date(), lastSeenAt: Date(), archivedRelativePath: nil, isPresentAtSource: true
+        )]
+        snapshot.suggestions = [Suggestion(
+            fileID: fileID, fileVersion: oldVersion, kind: .needsReview,
+            source: .rule, rationale: "x", createdAt: Date()
+        )]
+        snapshot.decisions = [UserDecision(
+            fileID: fileID, fileVersion: oldVersion, kind: .ignore, expiresAt: nil, createdAt: Date()
+        )]
+        let planID = UUID()
+        snapshot.plans = [OperationPlan(
+            grantID: grant, action: .archive, targetCategoryID: "documents",
+            items: [OperationItem(
+                fileID: fileID, sourceRelativePath: "taxes.pdf",
+                targetRelativePath: "文档/taxes.pdf", expectedVersion: oldVersion
+            )],
+            status: .confirmed, createdAt: Date(), origin: .manual
+        )]
+        snapshot.records = [OperationRecord(
+            planID: planID, itemID: UUID(), fileID: fileID, grantID: grant, action: .archive,
+            originalRelativePath: "taxes.pdf", originalDisplayName: "taxes.pdf",
+            resultingRelativePath: "文档/taxes.pdf", resultingTrashPath: nil,
+            versionBefore: oldVersion, versionAfter: oldVersion, categoryID: "documents",
+            status: .succeeded, issue: nil, recordedAt: Date()
+        )]
+        let repo = InMemoryRepository(snapshot)
+
+        #expect(try await repo.remapDeviceID(grantID: grant, from: oldDevice, to: newDevice))
+        let after = await repo.snapshot()
+        let expected = FileIdentity(deviceID: newDevice, fileID: inode)
+        #expect(after.grants.first?.rootIdentity == expected)
+        #expect(after.files.first?.version.identity == expected)
+        #expect(after.suggestions.first?.fileVersion.identity == expected)
+        #expect(after.decisions.first?.fileVersion.identity == expected)
+        #expect(after.plans.first?.items.first?.expectedVersion.identity == expected)
+        #expect(after.records.first?.versionBefore.identity == expected)
+        #expect(after.records.first?.versionAfter?.identity == expected)
+        // 其余字段原样保留。
+        #expect(after.files.first?.id == fileID)
+        #expect(after.decisions.first?.kind == .ignore)
+        #expect(after.plans.first?.status == .confirmed)
+
+        // 第二次执行：已经没有旧设备号，什么都不改，结果与第一次完全相同。
+        #expect(try await repo.remapDeviceID(grantID: grant, from: oldDevice, to: newDevice) == false)
+        #expect(await repo.snapshot() == after)
+    }
+
+    @Test("两块盘互换设备号：没有文件记录的决策只按设备号认时，不会把另一块盘的决策一起换掉")
+    func remapDeviceIDLeavesTheOtherGrantsDecisionsAlone() async throws {
+        let first = UUID()
+        let second = UUID()
+        let oldDevice: UInt64 = 16_777_259
+        let newDevice: UInt64 = 16_777_266
+        func version(_ device: UInt64, _ inode: UInt64) -> FileVersion {
+            let date = Date(timeIntervalSince1970: 1_790_000_000)
+            return FileVersion(identity: FileIdentity(deviceID: device, fileID: inode), size: 1,
+                               modifiedAt: date, statusChangedAt: date)
+        }
+        var snapshot = RepositorySnapshot()
+        snapshot.grants = [
+            DirectoryGrant(id: first, bookmark: Data(), displayPath: "/Volumes/A",
+                           rootIdentity: FileIdentity(deviceID: oldDevice, fileID: 2),
+                           createdAt: Date(), status: .active, volumeUUID: "UUID-A"),
+            // 第二块盘现在占着这个旧设备号（两块盘互换设备号）。
+            DirectoryGrant(id: second, bookmark: Data(), displayPath: "/Volumes/B",
+                           rootIdentity: FileIdentity(deviceID: oldDevice, fileID: 3),
+                           createdAt: Date(), status: .active, volumeUUID: "UUID-B"),
+        ]
+        // 第一块盘的决策：有文件记录（能认出来自第一块盘）。
+        let knownFileID = UUID()
+        snapshot.files = [FileRecord(
+            id: knownFileID, grantID: first, relativePath: "a.pdf", displayName: "a.pdf",
+            version: version(oldDevice, 10), contentTypeIdentifier: nil, byteCount: 1,
+            firstSeenAt: Date(), lastSeenAt: Date(), archivedRelativePath: nil, isPresentAtSource: true
+        )]
+        // 第二块盘的决策：索引里已经没有对应文件记录，只剩设备号，而这个号码现在归第一块盘。
+        let orphanFileID = UUID()
+        snapshot.decisions = [
+            UserDecision(fileID: knownFileID, fileVersion: version(oldDevice, 10), kind: .ignore,
+                         expiresAt: nil, createdAt: Date()),
+            UserDecision(fileID: orphanFileID, fileVersion: version(oldDevice, 10), kind: .ignore,
+                         expiresAt: nil, createdAt: Date()),
+        ]
+        let repo = InMemoryRepository(snapshot)
+
+        #expect(try await repo.remapDeviceID(grantID: first, from: oldDevice, to: newDevice))
+        let after = await repo.snapshot()
+        let known = after.decisions.first { $0.fileID == knownFileID }
+        let orphan = after.decisions.first { $0.fileID == orphanFileID }
+        #expect(known?.fileVersion.identity == FileIdentity(deviceID: newDevice, fileID: 10))
+        // 没有文件记录的决策：另一块盘的授权也在用这个旧设备号，因此一律不动。
+        #expect(orphan?.fileVersion.identity == FileIdentity(deviceID: oldDevice, fileID: 10))
+    }
+
+    @Test("卷 UUID 不同、卷没有 UUID、根 inode 不同：都不换设备号")
+    func volumeIdentityRequiresSameFolderOnSameVolume() {
+        let stored = FileIdentity(deviceID: 1, fileID: 21)
+        func remap(_ storedVolume: String?, _ current: FileIdentity, _ currentVolume: String?) -> (from: UInt64, to: UInt64)? {
+            VolumeIdentity.remap(stored: stored, storedVolume: storedVolume, current: current, currentVolume: currentVolume)
+        }
+        // 正常情况：inode 相同、卷 UUID 相同、设备号不同 → 换。
+        #expect(remap("A", FileIdentity(deviceID: 2, fileID: 21), "A")?.from == 1)
+        #expect(remap("A", FileIdentity(deviceID: 2, fileID: 21), "A")?.to == 2)
+        // 老授权没存过 UUID：inode 相同就接受。
+        #expect(remap(nil, FileIdentity(deviceID: 2, fileID: 21), "A")?.to == 2)
+        // 换了一块盘：绝不换。
+        #expect(remap("A", FileIdentity(deviceID: 2, fileID: 21), "B") == nil)
+        // 卷没有 UUID：没有依据。
+        #expect(remap("A", FileIdentity(deviceID: 2, fileID: 21), nil) == nil)
+        // 根 inode 不同：是另一个文件夹。
+        #expect(remap("A", FileIdentity(deviceID: 2, fileID: 22), "A") == nil)
+        // 设备号没变：不需要动。
+        #expect(remap("A", stored, "A") == nil)
+    }
+
+    @Test("旧状态文件里的授权没有卷 UUID：照样能读，字段为 nil，版本号不变")
+    func legacyGrantWithoutVolumeUUIDStillDecodes() throws {
+        let json = """
+        {"bookmark":"","createdAt":800000000,"displayPath":"/Volumes/External","id":"3E1F0A7C-0000-4000-8000-000000000001","rootIdentity":{"deviceID":16777259,"fileID":21},"status":"active"}
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        let grant = try decoder.decode(DirectoryGrant.self, from: Data(json.utf8))
+        #expect(grant.volumeUUID == nil)
+        #expect(grant.rootIdentity == FileIdentity(deviceID: 16_777_259, fileID: 21))
+        #expect(grant.displayPath == "/Volumes/External")
+        // 没有提高 schemaVersion：新字段是可选的，旧版读到它也不会丢数据。
+        #expect(RepositorySnapshot.currentSchemaVersion == 2)
+    }
+
     @Test("旧设置缺少新字段时：自动整理保持关闭；旧版本默认的「开启」不算选择；小时换算成分钟")
     func legacySettingsDecoding() throws {
         func decode(_ json: String) throws -> AppSettings {

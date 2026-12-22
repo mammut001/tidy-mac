@@ -16,15 +16,21 @@ protocol DevRootAccessing: Sendable {
     var hasHomeAccess: Bool { get }
     /// 开始访问整个个人文件夹（空间分布要用）。没授权时返回 nil。
     func beginHome() -> (url: URL, end: @Sendable () -> Void)?
+    /// 授权或移除授权之后清掉验证结果缓存；下一次读取会重新验证书签。
+    func invalidateCache()
 }
 
 extension DevRootAccessing {
     var hasHomeAccess: Bool { false }
     func beginHome() -> (url: URL, end: @Sendable () -> Void)? { nil }
+    func invalidateCache() {}
 }
 
 /// 用 security-scoped 书签保存授权。
-struct BookmarkDevRootAccess: DevRootAccessing {
+///
+/// `UserDefaults` 不是 `Sendable`，但这里只按 key 读写、不加锁也不改内部结构，
+/// 与系统其它地方的用法一致，因此显式标注。
+struct BookmarkDevRootAccess: DevRootAccessing, @unchecked Sendable {
     static let defaultsKey = "TidyMac.DevRootBookmarks.v1"
 
     /// 真正的用户主目录（沙盒里 `homeDirectoryForCurrentUser` 指向容器，不能用）。
@@ -37,8 +43,45 @@ struct BookmarkDevRootAccess: DevRootAccessing {
 
     static let homeDefaultsKey = "TidyMac.HomeBookmark.v1"
 
-    static func expectedURL(for root: DevRoot) -> URL {
-        realHome.appendingPathComponent(root.homeRelativePath, isDirectory: true)
+    /// 书签验证结果缓存。视图和几个模型都会频繁读它，每次验证都要解析书签、打开卷；
+    /// 而结果只在授权、移除授权和重新扫描授权时变。`invalidateCache()` 会清掉它。
+    private final class ValidationCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var home: Bool?
+        private var roots: Set<DevRoot>?
+
+        var homeAccess: Bool? { lock.withLock { home } }
+        var grantedRoots: Set<DevRoot>? { lock.withLock { roots } }
+
+        func store(home: Bool) { lock.withLock { self.home = home } }
+        func store(roots: Set<DevRoot>) { lock.withLock { self.roots = roots } }
+        func clear() { lock.withLock { home = nil; roots = nil } }
+    }
+
+    /// 缓存按实例保存：每个模型只持有自己的那一份，测试之间不会互相影响。
+    private let validationCache = ValidationCache()
+
+    /// 清掉缓存：授权或移除授权之后调用，下一次读取会重新验证书签。
+    func invalidateCache() {
+        validationCache.clear()
+    }
+
+    /// 测试可换成独立的 UserDefaults 与临时「个人文件夹」；生产代码用标准设置与真实主目录。
+    let defaults: UserDefaults
+    let home: URL
+
+    init(defaults: UserDefaults = .standard, home: URL = BookmarkDevRootAccess.realHome) {
+        self.defaults = defaults
+        self.home = home
+    }
+
+    func expectedURL(for root: DevRoot) -> URL {
+        home.appendingPathComponent(root.homeRelativePath, isDirectory: true)
+    }
+
+    /// 静态版本的预期位置（授权面板里用，不能依赖实例）。
+    static func expectedLocation(for root: DevRoot, home: URL = realHome) -> URL {
+        home.appendingPathComponent(root.homeRelativePath, isDirectory: true)
     }
 
     /// 个人文件夹里的某个位置：必须是真正的文件夹（不是符号链接，规则 5）。不存在时返回 nil。
@@ -48,19 +91,53 @@ struct BookmarkDevRootAccess: DevRootAccessing {
     }
 
     private func bookmarks() -> [String: Data] {
-        UserDefaults.standard.dictionary(forKey: Self.defaultsKey) as? [String: Data] ?? [:]
+        defaults.dictionary(forKey: Self.defaultsKey) as? [String: Data] ?? [:]
     }
 
-    var hasHomeAccess: Bool { UserDefaults.standard.data(forKey: Self.homeDefaultsKey) != nil }
+    /// 个人文件夹的授权是否真的能用。
+    ///
+    /// 以前只检查「书签数据还在」：书签解析不了、指向别的文件夹（迁移到新 Mac、恢复偏好之后）
+    /// 时仍然算已授权，于是所有清理页都显示已授权、一个位置也打不开，界面上也没有重新授权的入口。
+    /// 现在真的开一次访问会话（再关掉），打不开就当没授权。
+    var hasHomeAccess: Bool {
+        if let cached = validationCache.homeAccess { return cached }
+        let valid = Self.validates(bookmarkData: defaults.data(forKey: Self.homeDefaultsKey), expected: home)
+        validationCache.store(home: valid)
+        return valid
+    }
 
     func grantedRoots() -> Set<DevRoot> {
-        if hasHomeAccess { return Set(DevRoot.allCases) }
-        return Set(bookmarks().keys.compactMap(DevRoot.init(rawValue:)))
+        if let cached = validationCache.grantedRoots { return cached }
+        let roots: Set<DevRoot>
+        if hasHomeAccess {
+            roots = Set(DevRoot.allCases)
+        } else {
+            // 逐个位置的旧书签照样有效，但同样要验证：指向别处的旧书签不能算授权。
+            roots = Set(bookmarks().compactMap { key, data -> DevRoot? in
+                guard let root = DevRoot(rawValue: key),
+                      Self.validates(bookmarkData: data, expected: expectedURL(for: root))
+                else { return nil }
+                return root
+            })
+        }
+        validationCache.store(roots: roots)
+        return roots
     }
 
+    /// 解析并打开一次访问会话，成功就立刻关掉。只用来判断书签还能不能用。
+    private static func validates(bookmarkData: Data?, expected: URL) -> Bool {
+        guard let bookmarkData, let session = resolve(bookmarkData, expected: expected) else { return false }
+        session.end()
+        return true
+    }
+
+    /// 解析书签。自动打开位置时不挂载卷、不弹系统界面：位置所在的网络卷不可达时，
+    /// 前者会让应用卡到网络超时，后者会反复弹出「连接服务器」。
     private static func resolve(_ data: Data, expected: URL) -> (url: URL, end: @Sendable () -> Void)? {
         var stale = false
-        guard let url = try? URL(resolvingBookmarkData: data, options: [.withSecurityScope], relativeTo: nil,
+        guard let url = try? URL(resolvingBookmarkData: data,
+                                 options: [.withSecurityScope, .withoutUI, .withoutMounting],
+                                 relativeTo: nil,
                                  bookmarkDataIsStale: &stale),
               url.standardizedFileURL.path == expected.standardizedFileURL.path,
               url.startAccessingSecurityScopedResource()
@@ -69,12 +146,13 @@ struct BookmarkDevRootAccess: DevRootAccessing {
     }
 
     func beginHome() -> (url: URL, end: @Sendable () -> Void)? {
-        guard let data = UserDefaults.standard.data(forKey: Self.homeDefaultsKey) else { return nil }
-        return Self.resolve(data, expected: Self.realHome)
+        guard let data = defaults.data(forKey: Self.homeDefaultsKey) else { return nil }
+        return Self.resolve(data, expected: home)
     }
 
     func begin(_ root: DevRoot) -> (url: URL, end: @Sendable () -> Void)? {
-        if let data = bookmarks()[root.rawValue], let session = Self.resolve(data, expected: Self.expectedURL(for: root)) {
+        if let data = bookmarks()[root.rawValue],
+           let session = Self.resolve(data, expected: expectedURL(for: root)) {
             return session
         }
         guard let home = beginHome() else { return nil }
@@ -86,22 +164,15 @@ struct BookmarkDevRootAccess: DevRootAccessing {
     }
 
     /// 弹出文件夹选择，预先定位到个人文件夹。只接受个人文件夹本身。
+    ///
+    /// 选错文件夹、书签创建失败都要说出来：以前取消、选错、保存失败都只返回 false，
+    /// 面板一关什么都没有，用户不知道是被拒绝了还是没生效。
     @MainActor
     static func requestHome() -> Bool {
-        let expected = realHome
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.directoryURL = expected
-        panel.prompt = String(localized: "授权")
-        panel.message = String(localized: "选择你的个人文件夹（\(expected.lastPathComponent)）并点「授权」。只授权这一次：Tidy Mac 用它分析空间、找出可以清理的缓存，移动任何东西前都会让你确认。")
-        NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url,
-              url.standardizedFileURL.resolvingSymlinksInPath().path
-                == expected.standardizedFileURL.resolvingSymlinksInPath().path,
-              let data = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
-        else { return false }
+        guard let data = presentFolderPanel(
+            expected: realHome,
+            promptMessage: String(localized: "选择你的个人文件夹（\(realHome.lastPathComponent)）并点「授权」。只授权这一次：Tidy Mac 用它分析空间、找出可以清理的缓存，移动任何东西前都会让你确认。")
+        ) else { return false }
         UserDefaults.standard.set(data, forKey: homeDefaultsKey)
         return true
     }
@@ -109,31 +180,94 @@ struct BookmarkDevRootAccess: DevRootAccessing {
     /// 弹出文件夹选择，预先定位到这个位置。只接受这个位置本身（选了别的文件夹不算）。
     @MainActor
     static func request(_ root: DevRoot) -> Bool {
-        let expected = expectedURL(for: root)
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.showsHiddenFiles = true
-        panel.directoryURL = expected
-        panel.prompt = String(localized: "授权")
-        panel.message = String(localized: "选择「\(root.displayPath)」并点「授权」。Tidy Mac 只会读取这里目录表列出的缓存，移动前都会让你确认。")
-        NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url,
-              url.standardizedFileURL.resolvingSymlinksInPath().path
-                == expected.standardizedFileURL.resolvingSymlinksInPath().path,
-              let data = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
-        else { return false }
+        guard let data = presentFolderPanel(
+            expected: expectedLocation(for: root),
+            promptMessage: String(localized: "选择「\(root.displayPath)」并点「授权」。Tidy Mac 只会读取这里目录表列出的缓存，移动前都会让你确认。"),
+            showsHiddenFiles: true
+        ) else { return false }
         var stored = UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: Data] ?? [:]
         stored[root.rawValue] = data
         UserDefaults.standard.set(stored, forKey: defaultsKey)
         return true
     }
 
+    /// 三个授权面板共用的流程：取消就安静返回 nil；选错文件夹、书签创建失败要明确告诉用户。
+    @MainActor
+    static func presentFolderPanel(
+        expected: URL,
+        promptMessage: String,
+        showsHiddenFiles: Bool = false
+    ) -> Data? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.showsHiddenFiles = showsHiddenFiles
+        panel.directoryURL = expected
+        panel.prompt = String(localized: "授权")
+        panel.message = promptMessage
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK else { return nil }
+        switch folderChoice(chosen: panel.url, expected: expected) {
+        case .cancelled:
+            return nil
+        case .wrongFolder:
+            presentWrongFolderAlert(expected: expected)
+            return nil
+        case let .accepted(url):
+            guard let data = try? url.bookmarkData(
+                options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil
+            ) else {
+                presentBookmarkFailureAlert(expected: expected)
+                return nil
+            }
+            return data
+        }
+    }
+
+    /// 面板选择的结果。
+    ///
+    /// 以前取消、选错文件夹、书签保存失败共用一个 `guard`，都只返回 false：面板一关什么提示都没有，
+    /// 用户分不清是自己取消了还是选错了。拆开之后，只有取消是安静的。
+    enum FolderChoice: Equatable {
+        case cancelled
+        case wrongFolder
+        case accepted(URL)
+    }
+
+    static func folderChoice(chosen: URL?, expected: URL) -> FolderChoice {
+        guard let chosen else { return .cancelled }
+        let chosenPath = chosen.standardizedFileURL.resolvingSymlinksInPath().path
+        let expectedPath = expected.standardizedFileURL.resolvingSymlinksInPath().path
+        return chosenPath == expectedPath ? .accepted(chosen.standardizedFileURL) : .wrongFolder
+    }
+
     static func revoke(_ root: DevRoot) {
         var stored = UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: Data] ?? [:]
         stored.removeValue(forKey: root.rawValue)
         UserDefaults.standard.set(stored, forKey: defaultsKey)
+    }
+
+    /// 用户选了别的文件夹：说明选错了，并说清该选哪个，而不是把面板一关什么都不说。
+    @MainActor
+    static func presentWrongFolderAlert(expected: URL) {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "选的不是要授权的文件夹")
+        alert.informativeText = String(localized: "请选择「\(expected.path)」本身，而不是它里面的某个文件夹。")
+        alert.addButton(withTitle: String(localized: "好", comment: "Alert button"))
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    /// 书签创建失败（极少数情况下系统拒绝）：同样要说出来，否则用户以为已经授权了。
+    @MainActor
+    static func presentBookmarkFailureAlert(expected: URL) {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "没能保存这个文件夹的访问权限")
+        alert.informativeText = String(localized: "系统没有为「\(expected.path)」创建访问书签。请再选一次；仍然不行时请检查这个文件夹是否还在。")
+        alert.addButton(withTitle: String(localized: "好", comment: "Alert button"))
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 }
 

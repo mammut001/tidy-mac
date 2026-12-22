@@ -657,4 +657,89 @@ struct DevCleanupRecheckTests {
         #expect(entry.isComplete == false)
         #expect(entry.size >= 65_536 && entry.size < 131_072, "\(entry.size)")
     }
+
+    // MARK: 个人文件夹授权失效后要能重新授权
+
+    @Test("个人文件夹的书签解析不了：不再算已授权，清理页的授权入口才会出现")
+    func unreadableHomeBookmarkIsNotGranted() throws {
+        let home = try TestDirectory(name: "home-bad-\(UUID().uuidString)")
+        defer { home.cleanup() }
+        let suite = "TidyMacTests.home.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // 书签数据还在，但已经解析不了（迁移到新 Mac、偏好被改坏）。
+        defaults.set(Data("not a bookmark".utf8), forKey: BookmarkDevRootAccess.homeDefaultsKey)
+
+        let access = BookmarkDevRootAccess(defaults: defaults, home: home.root.resolvingSymlinksInPath())
+
+        #expect(!access.hasHomeAccess)
+        #expect(access.grantedRoots().isEmpty)
+        #expect(access.beginHome() == nil)
+    }
+
+    @Test("个人文件夹的书签指向别的文件夹（迁移后的旧路径）：同样不算已授权")
+    func homeBookmarkPointingElsewhereIsNotGranted() throws {
+        let home = try TestDirectory(name: "home-moved-\(UUID().uuidString)")
+        let other = try TestDirectory(name: "home-elsewhere-\(UUID().uuidString)")
+        defer { home.cleanup(); other.cleanup() }
+        let suite = "TidyMacTests.home.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // 书签本身完全有效，只是指向的不是现在的个人文件夹。
+        let data = try other.root.resolvingSymlinksInPath().bookmarkData(
+            options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil
+        )
+        defaults.set(data, forKey: BookmarkDevRootAccess.homeDefaultsKey)
+
+        let access = BookmarkDevRootAccess(defaults: defaults, home: home.root.resolvingSymlinksInPath())
+
+        #expect(!access.hasHomeAccess)
+        #expect(access.grantedRoots().isEmpty)
+    }
+
+    @Test("个人文件夹的书签有效：算已授权；清掉缓存后重新验证，移除书签就变成未授权")
+    func validHomeBookmarkIsGrantedAndCacheCanBeCleared() throws {
+        let home = try TestDirectory(name: "home-ok-\(UUID().uuidString)")
+        defer { home.cleanup() }
+        let suite = "TidyMacTests.home.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // 书签解析出来的路径是解析过符号链接的（/var → /private/var），这里用同一形式。
+        let resolved = home.root.resolvingSymlinksInPath()
+        let data = try resolved.bookmarkData(options: [.withSecurityScope],
+                                             includingResourceValuesForKeys: nil, relativeTo: nil)
+        defaults.set(data, forKey: BookmarkDevRootAccess.homeDefaultsKey)
+        let access = BookmarkDevRootAccess(defaults: defaults, home: resolved)
+
+        #expect(access.hasHomeAccess)
+        #expect(access.grantedRoots() == Set(DevRoot.allCases))
+
+        // 书签被移除后，只有清掉缓存才会重新验证——这正是 refreshGrants() 做的事。
+        defaults.removeObject(forKey: BookmarkDevRootAccess.homeDefaultsKey)
+        #expect(access.hasHomeAccess)
+        access.invalidateCache()
+        #expect(!access.hasHomeAccess)
+        #expect(access.grantedRoots().isEmpty)
+    }
+
+    @Test("授权面板里选了别的文件夹：与取消区分开，不能都当成「没授权」悄悄返回")
+    func choosingTheWrongFolderIsReportedSeparately() throws {
+        let expected = URL(fileURLWithPath: "/Users/example", isDirectory: true)
+        // 取消：安静返回。
+        #expect(BookmarkDevRootAccess.folderChoice(chosen: nil, expected: expected) == .cancelled)
+        // 选错：明确是另一回事，要提示用户。
+        #expect(BookmarkDevRootAccess.folderChoice(
+            chosen: URL(fileURLWithPath: "/Users/example/Documents", isDirectory: true),
+            expected: expected
+        ) == .wrongFolder)
+        // 选对（结尾斜杠算同一个）：接受，返回标准化后的 URL。
+        guard case let .accepted(url) = BookmarkDevRootAccess.folderChoice(
+            chosen: URL(fileURLWithPath: "/Users/example/", isDirectory: true),
+            expected: expected
+        ) else {
+            Issue.record("选了同一个文件夹应当被接受")
+            return
+        }
+        #expect(url.path == expected.path)
+    }
 }

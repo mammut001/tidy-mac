@@ -48,6 +48,27 @@ struct FileIdentity: Hashable, Sendable, Codable {
     let fileID: UInt64
 }
 
+/// 认出「还是同一个文件夹，只是设备号变了」。
+///
+/// `deviceID` 是 `st_dev`，macOS 每次挂载都可能给不同的值；inode 和卷 UUID 不变。
+/// 只有这三条同时成立才换：根 inode 相同、卷 UUID 相同（或老授权没存过）、设备号确实不同。
+/// 卷 UUID 不同说明换了一块盘，绝不能把旧设备号套到新盘上。
+enum VolumeIdentity {
+    /// 需要把 `from` 换成 `to` 时返回设备号对；否则返回 nil（不动）。
+    static func remap(
+        stored: FileIdentity,
+        storedVolume: String?,
+        current: FileIdentity,
+        currentVolume: String?
+    ) -> (from: UInt64, to: UInt64)? {
+        guard stored.fileID == current.fileID, stored.deviceID != current.deviceID else { return nil }
+        // 卷没有 UUID：没有可靠依据。
+        guard let currentVolume else { return nil }
+        if let storedVolume, storedVolume != currentVolume { return nil }
+        return (stored.deviceID, current.deviceID)
+    }
+}
+
 /// 文件版本快照。
 ///
 /// 注意：这是元数据快照，不能证明文件内容完全相同，也不等价于内容哈希。
@@ -76,6 +97,14 @@ struct FileVersion: Hashable, Sendable, Codable {
             && size == other.size
             && abs(modifiedAt.timeIntervalSince(other.modifiedAt)) < 0.001
     }
+
+    /// 把设备号换成新的（同一块盘重新挂载后 `st_dev` 变了，inode 不变）。
+    func remappingDeviceID(from oldDeviceID: UInt64, to newDeviceID: UInt64) -> FileVersion {
+        guard identity.deviceID == oldDeviceID else { return self }
+        var copy = self
+        copy.identity = FileIdentity(deviceID: newDeviceID, fileID: identity.fileID)
+        return copy
+    }
 }
 
 // MARK: - 授权目录
@@ -102,6 +131,12 @@ struct DirectoryGrant: Identifiable, Hashable, Sendable, Codable {
     var status: GrantStatus
     /// 分类文件夹用哪种语言命名（授权时定下，之后不变）。旧版本的授权没有这个字段 → 简体中文。
     var folderLanguage: FolderNaming.Language?
+    /// 卷的持久 UUID（`volumeUUIDString`）。
+    ///
+    /// `FileIdentity.deviceID` 是 `st_dev`，同一块盘重新挂载后可能变；卷 UUID 不会变。
+    /// 有了它才能认出「还是同一个文件夹，只是设备号变了」，把记录里的旧设备号换成新的。
+    /// 旧版本的授权没有这个字段；卷没有 UUID 的（某些网络卷）留空，此时不做任何换算。
+    var volumeUUID: String?
 
     var folderNaming: FolderNaming {
         folderLanguage.map(FolderNaming.init(language:)) ?? .legacy
@@ -115,7 +150,8 @@ struct DirectoryGrant: Identifiable, Hashable, Sendable, Codable {
         createdAt: Date,
         lastVerifiedAt: Date? = nil,
         status: GrantStatus = .active,
-        folderLanguage: FolderNaming.Language? = nil
+        folderLanguage: FolderNaming.Language? = nil,
+        volumeUUID: String? = nil
     ) {
         self.id = id
         self.bookmark = bookmark
@@ -125,6 +161,7 @@ struct DirectoryGrant: Identifiable, Hashable, Sendable, Codable {
         self.lastVerifiedAt = lastVerifiedAt
         self.status = status
         self.folderLanguage = folderLanguage
+        self.volumeUUID = volumeUUID
     }
 }
 

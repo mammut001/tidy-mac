@@ -9,9 +9,12 @@ struct BookmarkDirectoryAccess: DirectoryAccessing {
         var isStale = false
         let url: URL
         do {
+            // 自动打开位置时不挂载卷、不弹系统界面：整理目录在不可达的网络卷上时，
+            // 前者会让菜单栏应用卡到网络超时，后者会反复弹出「连接服务器」。
+            // 明确选择目录（NSOpenPanel）那条路径不受影响。
             url = try URL(
                 resolvingBookmarkData: grant.bookmark,
-                options: [.withSecurityScope],
+                options: [.withSecurityScope, .withoutUI, .withoutMounting],
                 relativeTo: nil,
                 bookmarkDataIsStale: &isStale
             )
@@ -59,7 +62,9 @@ struct BookmarkDirectoryAccess: DirectoryAccessing {
             rootIdentity: identity,
             createdAt: clock.now,
             lastVerifiedAt: clock.now,
-            status: .active
+            status: .active,
+            // 记下卷 UUID：设备号（st_dev）在重新挂载后可能变，卷 UUID 不会变。
+            volumeUUID: FileInspection.volumeUUID(at: url)
         )
     }
 }

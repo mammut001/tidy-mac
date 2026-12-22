@@ -103,6 +103,17 @@ enum FileInspection {
         (try? url.resourceValues(forKeys: [.contentTypeKey]))?.contentType
     }
 
+    /// 卷的持久 UUID（`volumeUUIDString`）。
+    ///
+    /// 同一块盘重新挂载后 `st_dev` 可能变，卷 UUID 不变，因此认出「还是同一块盘」要靠它。
+    /// 卷没有 UUID（某些网络卷）或读不出来时返回 nil，调用方据此不做任何设备号换算。
+    static func volumeUUID(at url: URL) -> String? {
+        guard let value = try? url.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString,
+              !value.isEmpty
+        else { return nil }
+        return value
+    }
+
     /// 下载中的中间文件后缀：Safari「.download」包、Chrome／Edge「.crdownload」、
     /// Firefox「.part」、aria2／Motrix 的「.aria2」控制文件。
     static let inProgressDownloadSuffixes = [".download", ".crdownload", ".part", ".aria2"]

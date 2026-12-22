@@ -94,7 +94,9 @@ struct HistoryWindow: View {
                     description: Text(
                         model.grant == nil && model.hasRetiredGrants
                             ? String(localized: "已移除目录授权，整理记录和恢复入口已先隐藏（没有丢失）。重新选择同一个目录后会再次显示。")
-                            : String(localized: "归档或清理下载目录文件后，可以在这里按原名查找去向。开发者缓存、构建产物、模拟器、临时文件和 AI 会话的清理记录在各自页面查看。")
+                            : model.hasRecordsInOtherGrants
+                                ? String(localized: "这个文件夹还没有整理记录。别的文件夹的整理记录仍然保存着：重新授权那个文件夹后就能在这里看到。")
+                                : String(localized: "归档或清理下载目录文件后，可以在这里按原名查找去向。开发者缓存、构建产物、模拟器、临时文件和 AI 会话的清理记录在各自页面查看。")
                     )
                 )
             } else {
