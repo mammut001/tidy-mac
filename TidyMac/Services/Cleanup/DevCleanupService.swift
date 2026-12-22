@@ -367,9 +367,25 @@ enum DevCleanupService {
                 }
             }
             // 规则 13：扫描之后可能又开始用了，移动前再看一遍。
-            if case let .cleanable(_, minimumAge) = target.handling,
-               DevCacheScanner.isRecentlyUsed(target: target, url: url, minimumAge: minimumAge, now: now) {
-                result.skipped.append((candidate, .recentlyUsed)); continue
+            if case let .cleanable(_, minimumAge) = target.handling {
+                if DevCacheScanner.isRecentlyUsed(target: target, url: url, minimumAge: minimumAge, now: now) {
+                    result.skipped.append((candidate, .recentlyUsed)); continue
+                }
+                // 建议项在删除前重新核对修改时间与工具使用记录（例如 Cargo 的 .global-cache），
+                // 避免扫描后 CLI 开始构建却仍删掉缓存；用户手动勾选的较新项不在此拦截。
+                if candidate.isPreselected, target.childActivityFile == nil {
+                    let modified = DevCacheScanner.latestModification(of: url)
+                    let lastActivity: Date?
+                    if !target.activityMarkers.isEmpty {
+                        lastActivity = DevCacheScanner.latestMarkerModification(target.activityMarkers, root: root)
+                            .map { max($0, modified) }
+                    } else {
+                        lastActivity = modified
+                    }
+                    guard let lastActivity, now.timeIntervalSince(lastActivity) >= minimumAge else {
+                        result.skipped.append((candidate, .recentlyUsed)); continue
+                    }
+                }
             }
             if let within = target.skipIfModifiedWithin,
                now.timeIntervalSince(DevCacheScanner.latestModification(of: url)) < within {

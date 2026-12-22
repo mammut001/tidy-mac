@@ -12,6 +12,7 @@ struct ProjectArtifactsView: View {
     /// 概览的检查还在跑时点了「去处理」：这一页扫完会清空勾选，扫完再勾回去。
     @State private var reapplyFocus: String?
     @State private var trimming: ProjectArtifact?
+    @State private var showingFullLog = false
 
     private var model: ProjectArtifactsModel? { overview.artifacts }
     private var items: [ProjectArtifact] { model?.items ?? [] }
@@ -73,6 +74,9 @@ struct ProjectArtifactsView: View {
                                 ForEach(log.prefix(5)) { entry in
                                     CleanupLogRow(entry: entry)
                                 }
+                                Button("全部记录…") { showingFullLog = true }
+                                    .buttonStyle(.borderless)
+                                    .font(.caption)
                             }
                         }
                     }
@@ -120,6 +124,13 @@ struct ProjectArtifactsView: View {
                 focusedID = nil
             }
             reapplyFocus = nil
+        }
+        .sheet(isPresented: $showingFullLog) {
+            DevCleanupLogSheet(
+                title: String(localized: "构建产物清理记录"),
+                subtitle: String(localized: "移到废纸篓的可以在废纸篓里「放回原处」；直接删除和精简的不能恢复。"),
+                entries: model?.log ?? []
+            )
         }
         .confirmationDialog(String(localized: "清理 \(selection.count) 项构建产物（\(FileInspection.formatBytes(selectedSize))）？"),
                             isPresented: $confirming, titleVisibility: .visible) {

@@ -229,6 +229,26 @@ struct LocalizationHarnessTests {
         #expect(problems.isEmpty, "\(language) 术语不一致 \(problems.count) 处：\n\(problems.prefix(40).joined(separator: "\n"))")
     }
 
+    @Test("只含「清理」不含「整理」的条目，日语不用「整理」，韩语不用「정리」")
+    func cleanupIsDistinctFromSortInJaAndKo() throws {
+        let allowList: Set<String> = []
+        var problems: [String] = []
+        for entry in try Self.loadCatalog().entries where Self.needsTranslation(entry) {
+            guard entry.key.contains("清理"), !entry.key.contains("整理"), !allowList.contains(entry.key) else { continue }
+            if let ja = Self.values(of: entry, language: "ja") {
+                for value in ja.values where value.contains("整理") {
+                    problems.append("ja 清理不应译作「整理」：\(entry.key) → \(value)")
+                }
+            }
+            if let ko = Self.values(of: entry, language: "ko") {
+                for value in ko.values where value.contains("정리") {
+                    problems.append("ko 清理不应译作「정리」：\(entry.key) → \(value)")
+                }
+            }
+        }
+        #expect(problems.isEmpty, "「清理」与「整理」混用 \(problems.count) 处：\n\(problems.prefix(60).joined(separator: "\n"))")
+    }
+
     // MARK: 规矩 4：不留死条目
 
     @Test("字符串目录不含过时的「测试目录」或「试用构建」文案")

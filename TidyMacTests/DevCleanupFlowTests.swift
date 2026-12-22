@@ -478,3 +478,94 @@ struct DevCleanupResultTextTests {
         #expect(DeveloperCleanupView.resultSymbol(r) == "exclamationmark.triangle")
     }
 }
+
+/// 删除前重新核对文件夹修改时间与工具使用记录（如 Cargo `.global-cache`）。
+@Suite("开发者空间：删除前重查年龄与活动标记")
+struct DevCleanupRecheckTests {
+    private func makeFile(_ url: URL, daysAgo: Double, now: Date) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 64).write(to: url)
+        let date = now.addingTimeInterval(-daysAgo * 86_400)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.deletingLastPathComponent().path)
+    }
+
+    @Test("建议项在扫描后文件夹被改过时跳过为 recentlyUsed；未改过照常删除；手动选的较新项不拦")
+    func rechecksFolderAgeOnlyForPreselected() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let cache = home.url("Library/Caches/npm/_npx/old")
+        try makeFile(cache.appendingPathComponent("pkg.bin"), daysAgo: 30, now: now)
+        let target = DevTarget(id: "test.age", root: .library, path: "Caches/npm/_npx",
+                               layout: .eachChild, owner: .npm,
+                               handling: .cleanable(preselect: true, minimumAge: 86_400))
+        let preselected = DevCacheScanner().scan(.init(roots: [.library: home.url("Library")],
+                                                       runningBundleIDs: [], now: now, catalog: [target]))
+            .candidates.first!
+        #expect(preselected.isPreselected)
+
+        // 扫描后文件夹被更新。
+        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-60)],
+                                              ofItemAtPath: cache.appendingPathComponent("pkg.bin").path)
+        let mutator = FakeTrashMutator(trash: trash.root)
+        let skipped = DevCleanupService.trash([preselected], roots: [.library: home.url("Library")],
+                                              runningBundleIDs: [], mutator: mutator, now: now, catalog: [target])
+        #expect(skipped.moved.isEmpty)
+        #expect(skipped.skipped.map(\.reason) == [.recentlyUsed])
+
+        // 用户手动勾选（非建议项）仍可删除。
+        let manual = DevCandidate(targetID: preselected.targetID, root: preselected.root,
+                                  homeRelativePath: preselected.homeRelativePath, owner: preselected.owner,
+                                  size: preselected.size, modifiedAt: preselected.modifiedAt,
+                                  blockedBy: nil, isPreselected: false)
+        let removedManual = DevCleanupService.trash([manual], roots: [.library: home.url("Library")],
+                                                    runningBundleIDs: [], mutator: mutator, now: now, catalog: [target])
+        #expect(removedManual.moved.count == 1)
+    }
+
+    @Test("Cargo 缓存：扫描后活动标记更新或消失时跳过为 recentlyUsed；未变照常删除")
+    func rechecksCargoActivityMarkersBeforeDelete() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let cargoRoot = home.url(".cargo")
+        let src = cargoRoot.appendingPathComponent("registry/src")
+        try makeFile(src.appendingPathComponent("crate.rs"), daysAgo: 30, now: now)
+        let marker = cargoRoot.appendingPathComponent(".global-cache")
+        try Data("ok".utf8).write(to: marker)
+        let oldDate = now.addingTimeInterval(-10 * 86_400)
+        try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: marker.path)
+
+        let target = DevTarget(id: "cargo.registrySrc", root: .cargo, path: "registry/src",
+                               layout: .directory, owner: .cargo,
+                               handling: .cleanable(preselect: true, minimumAge: 86_400),
+                               activityMarkers: DevTarget.cargoActivityMarkers)
+        let candidate = DevCacheScanner().scan(.init(roots: [.cargo: cargoRoot],
+                                                     runningBundleIDs: [], now: now, catalog: [target]))
+            .candidates.first!
+        #expect(candidate.isPreselected)
+
+        // 扫描后 `cargo build` 更新了 `.global-cache`。
+        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-30)], ofItemAtPath: marker.path)
+        let mutator = FakeTrashMutator(trash: trash.root)
+        let touched = DevCleanupService.trash([candidate], roots: [.cargo: cargoRoot],
+                                              runningBundleIDs: [], mutator: mutator, now: now, catalog: [target])
+        #expect(touched.moved.isEmpty)
+        #expect(touched.skipped.map(\.reason) == [.recentlyUsed])
+
+        // 标记文件不见了也保守跳过。
+        try FileManager.default.removeItem(at: marker)
+        let missing = DevCleanupService.trash([candidate], roots: [.cargo: cargoRoot],
+                                              runningBundleIDs: [], mutator: mutator, now: now, catalog: [target])
+        #expect(missing.moved.isEmpty)
+        #expect(missing.skipped.map(\.reason) == [.recentlyUsed])
+
+        // 恢复旧标记后可以正常删除。
+        try Data("ok".utf8).write(to: marker)
+        try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: marker.path)
+        let ok = DevCleanupService.trash([candidate], roots: [.cargo: cargoRoot],
+                                         runningBundleIDs: [], mutator: mutator, now: now, catalog: [target])
+        #expect(ok.moved.count == 1)
+    }
+}

@@ -67,3 +67,7 @@ scripts/l10n-snapshots.sh       # 产物在 build/L10n-Previews/<lang>/
 - 简洁、像系统自带应用；按钮用动词。English 用 sentence case；Français 用 vous；日本語用です・ます体；한국어用 -요/-습니다 体；हिन्दी 用常见的口语化书面语，技术词可保留英文（PDF、Finder）。
 - 文件夹名：界面上显示翻译后的类别名；括号注明磁盘上的真实目录名的地方保持原样。
 - 「Tidy Mac」「Finder」「Sparkle」等专有名词不翻译。
+- **区分「整理」与「清理」**：
+  - 「整理」（按规则移动、不删除）→ ja：`整理`；ko：`정리`；en：`Sort`；fr：`Ranger`。
+  - 「清理」（移到废纸篓或直接删除）→ ja：`クリーンアップ`／`削除`（不用 `整理`）；ko：`청소`／`비우기`／`지우기`（不用 `정리`）；en：`Clean Up`；fr：`Nettoyer`。
+  - 只含「清理」不含「整理」的条目由 `LocalizationHarnessTests` 自动检查，不得混回 `整理`／`정리`。

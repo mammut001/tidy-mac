@@ -352,6 +352,80 @@ struct CleanupLogRow: View {
     }
 }
 
+/// 清理记录的完整查看面板：列出该页面保存的全部记录（最多 500 条），支持按路径搜索。
+struct DevCleanupLogSheet: View {
+    let title: String
+    let subtitle: String
+    let entries: [DevCleanupLogEntry]
+    @Environment(\.dismiss) private var dismiss
+    @State private var searchText = ""
+
+    static func filter(_ entries: [DevCleanupLogEntry], matching query: String) -> [DevCleanupLogEntry] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return entries }
+        return entries.filter {
+            $0.displayPath.localizedCaseInsensitiveContains(trimmed)
+                || $0.homeRelativePath.localizedCaseInsensitiveContains(trimmed)
+        }
+    }
+
+    var body: some View {
+        let matches = Self.filter(entries, matching: searchText)
+        VStack(spacing: 0) {
+            HStack {
+                Label(title, systemImage: "clock.arrow.circlepath")
+                    .font(.headline)
+                Spacer()
+                Text("\(matches.count) 条")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Button("关闭") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(16)
+            Divider()
+
+            if entries.isEmpty {
+                ContentUnavailableView("还没有清理记录", systemImage: "clock")
+                    .frame(maxHeight: .infinity)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    TextField("搜索清理记录", text: $searchText)
+                        .textFieldStyle(.roundedBorder)
+                }
+                .padding(12)
+
+                if matches.isEmpty {
+                    ContentUnavailableView {
+                        Label("没有匹配的记录", systemImage: "magnifyingglass")
+                    } actions: {
+                        Button("显示全部") { searchText = "" }
+                    }
+                    .frame(maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(matches) { entry in
+                                CleanupLogRow(entry: entry)
+                                    .padding(.vertical, 6)
+                                if entry.id != matches.last?.id { Divider() }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                }
+            }
+        }
+        .frame(minWidth: 560, minHeight: 400)
+        .tidyAppearance()
+    }
+}
+
 // MARK: 列表里的说明
 
 /// macOS 的列表分组标题只显示一行，长说明会被截成「…」。说明放进分组里当第一行，才能完整换行。

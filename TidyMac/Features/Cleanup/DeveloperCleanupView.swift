@@ -15,8 +15,9 @@ struct DeveloperCleanupView: View {
     /// 等你确认要在终端里运行的那一项。
     @State private var pendingTerminal: DevNotice?
     @State private var terminalNote: String?
-    /// 在终端里运行过命令：回到 Tidy Mac 时自动重新检查。
-    @State private var rescanOnActivate = false
+    /// 在终端里运行过命令：回到 Tidy Mac 时重新检查（保留两次机会，避免中途切回看进度用掉唯一一次）。
+    @State private var rescanState = RescanOnActivateState()
+    @State private var showingFullLog = false
     /// 从概览「去处理」过来的那一项：高亮、勾上（是你点的）。
     @State private var focusedID: String?
     /// 点「去处理」时正在扫描：扫完再勾一次（扫完会清空勾选）。
@@ -67,9 +68,15 @@ struct DeveloperCleanupView: View {
             reapplyFocus = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            guard rescanOnActivate else { return }
-            rescanOnActivate = false
+            guard rescanState.consume() else { return }
             Task { await dev.scan() }
+        }
+        .sheet(isPresented: $showingFullLog) {
+            DevCleanupLogSheet(
+                title: String(localized: "开发者缓存清理记录"),
+                subtitle: String(localized: "移到废纸篓的，可以在废纸篓里「放回原处」；直接删除的不能恢复。"),
+                entries: dev.log
+            )
         }
         .confirmationDialog(
             String(localized: "在「终端」中运行这条命令？"),
@@ -222,6 +229,9 @@ struct DeveloperCleanupView: View {
                     ForEach(dev.log.prefix(5)) { entry in
                         CleanupLogRow(entry: entry)
                     }
+                    Button("全部记录…") { showingFullLog = true }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
                 }
             }
         }
@@ -420,11 +430,11 @@ struct DeveloperCleanupView: View {
         guard let command = notice.command else { return }
         switch TerminalLauncher.run(command) {
         case .ranInTerminal:
-            terminalNote = String(localized: "已在「终端」中运行。命令结束后回到 Tidy Mac，会自动重新检查。")
-            rescanOnActivate = true
+            terminalNote = String(localized: "已在「终端」中运行。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。")
+            rescanState.arm()
         case .copiedAndOpenedTerminal:
-            terminalNote = String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。完成后回到这里会自动重新检查。")
-            rescanOnActivate = true
+            terminalNote = String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。")
+            rescanState.arm()
         case .refused:
             terminalNote = nil
         }

@@ -523,7 +523,14 @@ private struct UpdateSettingsSection: View {
                         .font(.caption)
                         .foregroundStyle(.tint)
                 }
-                LabeledContent("上次检查", value: updates.formattedLastCheckDate)
+                LabeledContent("上次成功检查", value: updates.formattedLastSuccessDate)
+                if let failure = updates.health.lastFailure {
+                    let when = UpdateFormatting.lastCheckDescription(date: failure.date)
+                    Text("上次检查失败：\(failure.message)（\(when)）")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack {
                     Button("立即检查更新…") { updates.checkForUpdates() }
                         .disabled(!updates.canCheckForUpdates || updates.isChecking)

@@ -79,7 +79,7 @@ struct HistoryWindow: View {
         VStack(spacing: 0) {
             TidyPageHeader(
                 title: String(localized: "每一次整理，都有迹可循"),
-                subtitle: String(localized: "按原文件名查找去向；满足恢复条件时，可移回原位。"),
+                subtitle: String(localized: "仅包含下载目录的归档与清理；满足恢复条件时，可移回原位。其他清理页面的记录在各自页面查看。"),
                 systemImage: "clock.arrow.circlepath",
                 tint: TidyPalette.lavender,
                 badge: String(localized: "\(model.records.count) 条记录")
@@ -94,7 +94,7 @@ struct HistoryWindow: View {
                     description: Text(
                         model.grant == nil && model.hasRetiredGrants
                             ? String(localized: "已移除目录授权，整理记录和恢复入口已先隐藏（没有丢失）。重新选择同一个目录后会再次显示。")
-                            : String(localized: "归档或清理文件后，可以在这里按原名查找去向。")
+                            : String(localized: "归档或清理下载目录文件后，可以在这里按原名查找去向。开发者缓存、构建产物、模拟器、临时文件和 AI 会话的清理记录在各自页面查看。")
                     )
                 )
             } else {
