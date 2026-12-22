@@ -44,6 +44,18 @@ enum InterfaceLanguage: String, CaseIterable, Identifiable, Sendable {
         return InterfaceLanguage(rawValue: first) ?? .system
     }
 
+    /// 本次启动实际生效的选择。
+    ///
+    /// 设置里换语言后 `current()` 立刻读到新值，但界面要重启才变；两者比较才知道要不要提示重启。
+    /// 必须在 `App.init` 里、`migrateFromChineseOnlyVersion` 之后读一次：
+    /// 做成 lazy static 的话，第一次访问可能已经晚于用户改设置，会把新值当成「启动时的值」。
+    private(set) nonisolated(unsafe) static var launched: InterfaceLanguage = .system
+
+    /// 记录本次启动的语言（只在 App 初始化时调用一次）。
+    static func recordLaunch(in defaults: UserDefaults = .standard, domain: String? = Bundle.main.bundleIdentifier) {
+        launched = current(in: defaults, domain: domain)
+    }
+
     /// 保存选择；下次启动生效。
     static func select(_ language: InterfaceLanguage, in defaults: UserDefaults = .standard) {
         if language == .system {

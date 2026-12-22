@@ -26,10 +26,16 @@ enum MenuBarActivity {
     /// - 失败／跳过（重名、文件已变）放进「整理记录」说明原因，
     ///   摆在"最近整理"里会让人以为文件已经归位。
     /// - 只保留 `archive`：废纸篓与恢复不是"整理到某个文件夹"。
+    /// - 之后又被恢复放回原位的文件不算：它已经不在那个文件夹里了
+    ///   （与 `Whereabouts.destinations` 同一条规则）。
     static func recent(from records: [OperationRecord], limit: Int = MenuBarActivity.limit) -> [MenuBarActivityRow] {
-        records
+        let restored = Set(records.lazy.compactMap { record -> UUID? in
+            guard record.action.isRestore, record.status == .succeeded else { return nil }
+            return record.restoresRecordID
+        })
+        return records
             .lazy
-            .filter { $0.action == .archive && $0.status == .succeeded }
+            .filter { $0.action == .archive && $0.status == .succeeded && !restored.contains($0.id) }
             .prefix(max(0, limit))
             .map(row(from:))
     }
@@ -57,19 +63,50 @@ enum MenuBarActivity {
     }
 
     /// 面板里的时间要短：同一天只显示时分，跨天显示月-日。
+    ///
+    /// 展开一个几千文件的文件夹时，每行都新建 `DateFormatter` 会明显拖慢窗口，
+    /// 因此按「同一天／跨天」复用两个格式化器；地区变了就重新生成格式。
     static func compactTimeText(_ date: Date, now: Date = Date()) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale.autoupdatingCurrent
-        // 固定日历与历法，避免用户改系统区域后出现奇怪的缩写。
-        formatter.calendar = Calendar(identifier: .gregorian)
-        if Calendar.current.isDate(date, inSameDayAs: now) {
-            formatter.dateFormat = "HH:mm"
-        } else {
-            // 按用户区域排列月日（中文仍是「M月d日」）。
-            formatter.setLocalizedDateFormatFromTemplate("MMMd")
-        }
-        return formatter.string(from: date)
+        let sameDay = Calendar.current.isDate(date, inSameDayAs: now)
+        return (sameDay ? timeFormatter : dayFormatter).text(for: date)
     }
+
+    /// 线程安全的格式化器缓存。`DateFormatter` 不是线程安全的，所以调用时加锁。
+    private final class CachedFormatter: @unchecked Sendable {
+        private let lock = NSLock()
+        private let template: String?
+        private var formatter: DateFormatter
+        private var locale: Locale
+
+        init(template: String?, fixedFormat: String? = nil) {
+            self.template = template
+            let formatter = DateFormatter()
+            formatter.locale = Locale.autoupdatingCurrent
+            // 固定日历与历法，避免用户改系统区域后出现奇怪的缩写。
+            formatter.calendar = Calendar(identifier: .gregorian)
+            if let fixedFormat { formatter.dateFormat = fixedFormat }
+            if let template { formatter.setLocalizedDateFormatFromTemplate(template) }
+            self.formatter = formatter
+            self.locale = formatter.locale
+        }
+
+        func text(for date: Date) -> String {
+            lock.withLock {
+                let current = Locale.autoupdatingCurrent
+                if current != locale {
+                    // 用户中途改了地区：模板派生的格式必须按新地区重新生成。
+                    locale = current
+                    formatter.locale = current
+                    if let template { formatter.setLocalizedDateFormatFromTemplate(template) }
+                }
+                return formatter.string(from: date)
+            }
+        }
+    }
+
+    private static let timeFormatter = CachedFormatter(template: nil, fixedFormat: "HH:mm")
+    /// 按用户区域排列月日（中文仍是「M月d日」）。
+    private static let dayFormatter = CachedFormatter(template: "MMMd")
 }
 
 /// 菜单栏状态图标与头部徽标的纯逻辑映射。
@@ -173,6 +210,8 @@ struct MenuBarStatusContent: Equatable {
         case scanFailed
         /// 最近一次扫描被取消。
         case scanCancelled
+        /// 这个目录还没有完成过一次扫描（例如授权时维护已暂停）：空列表只代表「还没查过」。
+        case notScannedYet
     }
 
     enum Headline: Equatable {
@@ -190,7 +229,9 @@ struct MenuBarStatusContent: Equatable {
         grant: DirectoryGrant?,
         storageIssue: String?,
         lastScanIssue: AppModel.ScanIssue?,
-        reviewable: Int
+        reviewable: Int,
+        hasCompletedScan: Bool = true,
+        isScanning: Bool = false
     ) -> MenuBarStatusContent {
         guard let grant else { return MenuBarStatusContent(notice: nil, headline: .unknown) }
         // 目录进不去：旧列表可能早已过时，连数量也不展示。
@@ -203,6 +244,9 @@ struct MenuBarStatusContent: Equatable {
             .scanFailed
         } else if lastScanIssue == .cancelled {
             .scanCancelled
+        } else if reviewable == 0, !hasCompletedScan, !isScanning {
+            // 一次都没扫完就空着：不能当成「检查过了，没问题」。有条目时不必提醒，数量本身不是结论。
+            .notScannedYet
         } else {
             nil
         }
@@ -216,7 +260,9 @@ struct MenuBarStatusContent: Equatable {
             grant: model.grant,
             storageIssue: model.storageIssue,
             lastScanIssue: model.lastScanIssue,
-            reviewable: model.overview.reviewable
+            reviewable: model.overview.reviewable,
+            hasCompletedScan: model.grant.map { model.lastCompletedScanGrantID == $0.id } ?? false,
+            isScanning: model.isScanning
         )
     }
 }
@@ -238,14 +284,18 @@ enum ReviewEmptyState: Equatable {
     static func resolve(
         grant: DirectoryGrant?,
         storageIssue: String?,
-        lastScanIssue: AppModel.ScanIssue?
+        lastScanIssue: AppModel.ScanIssue?,
+        hasCompletedScan: Bool = true,
+        isScanning: Bool = false
     ) -> ReviewEmptyState {
         guard grant != nil else { return .noGrant }
         let content = MenuBarStatusContent.resolve(
             grant: grant,
             storageIssue: storageIssue,
             lastScanIssue: lastScanIssue,
-            reviewable: 0
+            reviewable: 0,
+            hasCompletedScan: hasCompletedScan,
+            isScanning: isScanning
         )
         switch content.notice {
         case .grantUnavailable: return .grantUnavailable
@@ -256,6 +306,12 @@ enum ReviewEmptyState: Equatable {
 
     @MainActor
     static func from(_ model: AppModel) -> ReviewEmptyState {
-        resolve(grant: model.grant, storageIssue: model.storageIssue, lastScanIssue: model.lastScanIssue)
+        resolve(
+            grant: model.grant,
+            storageIssue: model.storageIssue,
+            lastScanIssue: model.lastScanIssue,
+            hasCompletedScan: model.grant.map { model.lastCompletedScanGrantID == $0.id } ?? false,
+            isScanning: model.isScanning
+        )
     }
 }

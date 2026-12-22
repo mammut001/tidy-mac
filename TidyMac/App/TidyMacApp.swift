@@ -46,6 +46,8 @@ struct TidyMacApp: App {
         if !AppDelegate.isProbe {
             InterfaceLanguage.migrateFromChineseOnlyVersion()
         }
+        // 记下本次启动实际生效的语言：设置里改语言后界面要重启才变，靠它判断要不要提示重启。
+        InterfaceLanguage.recordLaunch()
 
         // 换界面语言后的重新启动：先等旧的那一份退出，再做「只运行一份」的检查。
         if ProcessInfo.processInfo.arguments.contains(SingleInstance.relaunchArgument) {
@@ -114,6 +116,7 @@ struct TidyMacApp: App {
                 // 菜单栏标签始终存在；MenuBarExtra 的内容视图是懒加载的，
                 // 因此把跨场景的窗口打开请求挂在这里。
                 .onReceive(NotificationCenter.default.publisher(for: .tidymacOpenReviewWindow)) { _ in
+                    MainWindowRouter.shared.showReview()
                     openWindowFromNotification()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .tidymacOpenCleanup)) { _ in
@@ -167,7 +170,11 @@ struct TidyMacApp: App {
                     .keyboardShortcut(",", modifiers: .command)
             }
             CommandMenu("整理") {
-                Button("整理建议") { openWindowFromNotification() }
+                Button("整理建议") {
+                    // 和菜单栏「查看整理建议」一致：主窗口停在清理页时也要切回来。
+                    MainWindowRouter.shared.showReview()
+                    openWindowFromNotification()
+                }
                     .keyboardShortcut("1", modifiers: .command)
                 Button("整理记录") { openWindow(id: WindowID.history) }
                     .keyboardShortcut("2", modifiers: .command)

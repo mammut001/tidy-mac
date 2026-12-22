@@ -1045,7 +1045,13 @@ final class AppModel {
         }
         guard let grant, grant.id == plan.grantID, grant.status == .active,
               !grantTransitionInProgress else {
-            banner = Banner(level: .warning, text: String(localized: "文件状态已变化，请重新选择。"))
+            // 授权失效（外接盘拔掉、权限被收回）不是「文件变了」：要让用户去重新授权，
+            // 否则再选一次还是同样的结果。
+            if self.grant?.id == plan.grantID, let status = self.grant?.status, status != .active {
+                banner = Banner(level: .warning, text: String(localized: "无法访问该目录，请重新授权后再整理。"))
+            } else {
+                banner = Banner(level: .warning, text: String(localized: "文件状态已变化，请重新选择。"))
+            }
             return nil
         }
         guard !isExecuting, !isUpdatingHistory else {

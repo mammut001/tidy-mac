@@ -332,23 +332,38 @@ struct SettingsWindow: View {
 
                 Button("添加规则") { submitNewRule() }
                     .buttonStyle(.borderedProminent)
-                    .disabled(normalizedExtensionInput.isEmpty)
+                    .disabled(normalizedExtensionInput.isEmpty || extensionInputIssue != nil)
             }
             .padding(16)
             .background(.bar)
+
+            // 匹配只看扩展名最后一段：「*.pdf」「tar.gz」这样存下去永远不会命中，得当场说清楚。
+            if let issue = extensionInputIssue, !newExtension.isEmpty {
+                Text(issue)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 10)
+            }
         }
     }
 
+    /// 规范化后的扩展名：去掉首尾空白与点，也去掉开头的 `*`（用户习惯写「*.pdf」）。
     private var normalizedExtensionInput: String {
-        newExtension
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
-            .lowercased()
+        PreferenceRuleInput.normalized(newExtension)
+    }
+
+    /// 输入不能当成单个扩展名时给出说明；可以添加时为 nil。
+    private var extensionInputIssue: String? {
+        guard !newExtension.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return PreferenceRuleInput.extensionIssue(normalizedExtensionInput)
     }
 
     private func submitNewRule() {
         let ext = normalizedExtensionInput
-        guard !ext.isEmpty else { return }
+        guard !ext.isEmpty, PreferenceRuleInput.extensionIssue(ext) == nil else { return }
         Task {
             await model.addPreferenceRule(
                 condition: .fileExtension(ext),
@@ -497,6 +512,30 @@ private struct PreferenceRuleRow: View {
     }
 }
 
+/// 偏好规则的扩展名输入规则。
+///
+/// 匹配只看 `NSString.pathExtension`（最后一段），所以「*.pdf」「tar.gz」「pdf, docx」
+/// 存下去永远不会命中。宁可当场拒绝并说明，也不让一条看似生效的规则一直不起作用。
+enum PreferenceRuleInput {
+    /// 规范化输入：去掉首尾空白与点，也去掉开头的 `*`（用户习惯写「*.pdf」）。
+    static func normalized(_ raw: String) -> String {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("*") { text.removeFirst() }
+        return text
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            .lowercased()
+    }
+
+    /// 不能当单个扩展名时的说明；可以添加时为 nil。
+    static func extensionIssue(_ normalized: String) -> String? {
+        guard !normalized.isEmpty else { return nil }
+        if normalized.contains(where: { $0 == "." || $0 == "*" || $0 == "/" || $0 == "," || $0.isWhitespace }) {
+            return String(localized: "只填一个扩展名，例如 pdf；.tar.gz 请填 gz。")
+        }
+        return nil
+    }
+}
+
 /// 「更新」一节：与 Kanjo 相同的 Sparkle 应用内更新。没有启用更新（本地试用包）时说明原因。
 private struct UpdateSettingsSection: View {
     @ObservedObject private var updates = UpdateController.shared
@@ -552,8 +591,6 @@ private struct UpdateSettingsSection: View {
 /// 界面语言：跟随系统，或为 Tidy Mac 单独指定。重新启动后生效。
 private struct InterfaceLanguageSection: View {
     @State private var selection = InterfaceLanguage.current()
-    /// 本次启动时实际生效的选择；和它不同说明需要重新启动。
-    @State private var launchedWith = InterfaceLanguage.current()
 
     var body: some View {
         Section("界面语言") {
@@ -564,7 +601,10 @@ private struct InterfaceLanguageSection: View {
             }
             .onChange(of: selection) { _, value in InterfaceLanguage.select(value) }
 
-            if selection != launchedWith {
+            // 和「本次启动实际生效的语言」比，而不是和视图里的 @State 比：
+            // 切到别的设置页再回来时这个视图会重建，用 @State 记的基准会被新选择覆盖，
+            // 提示和「立即重新启动」就消失了（界面其实还是旧语言）。
+            if selection != InterfaceLanguage.launched {
                 HStack {
                     Text("重新启动 Tidy Mac 后生效。")
                         .font(.caption)

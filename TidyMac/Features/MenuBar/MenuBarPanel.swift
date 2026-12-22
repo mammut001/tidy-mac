@@ -300,8 +300,8 @@ struct MenuBarPanel: View {
                     .foregroundStyle(TidyPalette.accent)
                     .padding(.vertical, 6)
             case .unknown:
-                // 授权失效时上面的提示已经说清楚了，不再重复。
-                if content.notice != .grantUnavailable {
+                // 授权失效、还没检查过时，上面的提示已经说清楚了，不再重复。
+                if content.notice != .grantUnavailable, content.notice != .notScannedYet {
                     Label("无法确认有没有需要处理的项目", systemImage: "questionmark.circle")
                         .font(.callout.weight(.medium))
                         .foregroundStyle(.orange)
@@ -347,6 +347,30 @@ struct MenuBarPanel: View {
             recheckNotice(String(localized: "上次检查没有完成，结果可能不是最新的。"))
         case .scanCancelled:
             recheckNotice(String(localized: "上次检查被取消了，结果可能不完整。"))
+        case .notScannedYet:
+            notScannedNotice
+        }
+    }
+
+    /// 授权时维护是暂停的：目录还没查过，空列表不代表「没问题」。
+    private var notScannedNotice: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("这个目录还没有检查过。")
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            if model.settings.isPaused {
+                Button("恢复并检查") {
+                    Task { await model.setPaused(false) }
+                }
+                .controlSize(.small)
+            } else {
+                Button("重新检查") {
+                    model.startScan()
+                }
+                .controlSize(.small)
+                .disabled(model.isScanning || model.isExecuting)
+            }
         }
     }
 
@@ -802,6 +826,8 @@ struct MenuBarPanel: View {
     // MARK: 动作
 
     private func openReviewWindow() {
+        // 主窗口可能还停在「清理」的某一页：只说 openWindow 会让它原地不动。
+        MainWindowRouter.shared.showReview()
         openWindow(id: WindowID.review)
         NSApp.activate(ignoringOtherApps: true)
     }

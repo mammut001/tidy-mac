@@ -16742,6 +16742,46 @@
         }
       }
     },
+    "只填一个扩展名，例如 pdf；.tar.gz 请填 gz。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a single extension, such as pdf; for .tar.gz, enter gz."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez une seule extension, par exemple pdf ; pour .tar.gz, saisissez gz."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "एक ही एक्सटेंशन डालें, जैसे pdf; .tar.gz के लिए gz डालें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拡張子は 1 つだけ入力してください（例：pdf）。.tar.gz の場合は gz と入力します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "확장자를 하나만 입력하세요(예: pdf). .tar.gz는 gz로 입력합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只填一个扩展名，例如 pdf；.tar.gz 请填 gz。"
+          }
+        }
+      }
+    },
     "只手动整理": {
       "localizations": {
         "en": {
@@ -25619,6 +25659,46 @@
         }
       }
     },
+    "恢复并检查": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume and Check"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reprendre et vérifier"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फिर शुरू करें और जाँचें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再開して確認"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "재개하고 확인"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复并检查"
+          }
+        }
+      }
+    },
     "恢复扫描、监视与提醒": {
       "localizations": {
         "en": {
@@ -26864,6 +26944,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "持续维护已暂停，可以恢复后重新扫描。"
+          }
+        }
+      }
+    },
+    "持续维护已暂停，所以还没有检查过这个目录。恢复后会重新扫描。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Background maintenance is paused, so this folder hasn't been checked yet. It will be scanned again after you resume."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La surveillance continue est en pause ; ce dossier n’a donc pas encore été vérifié. Il sera analysé de nouveau après la reprise."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "निरंतर रखरखाव रुका हुआ है, इसलिए यह फ़ोल्डर अभी जाँचा नहीं गया है। फिर शुरू करने पर इसे दोबारा स्कैन किया जाएगा।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常時メンテナンスが一時停止中のため、このフォルダはまだ確認していません。再開すると再スキャンします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지속 관리가 일시 정지되어 있어 이 폴더를 아직 확인하지 않았습니다. 재개하면 다시 스캔합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "持续维护已暂停，所以还没有检查过这个目录。恢复后会重新扫描。"
           }
         }
       }
@@ -48168,6 +48288,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "这个目录还没有完成一次扫描，暂时无法预览会移动什么。请稍后再试。"
+          }
+        }
+      }
+    },
+    "这个目录还没有检查过。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This folder hasn't been checked yet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce dossier n’a pas encore été vérifié."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह फ़ोल्डर अभी जाँचा नहीं गया है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダはまだ確認していません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 폴더는 아직 확인하지 않았습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个目录还没有检查过。"
           }
         }
       }

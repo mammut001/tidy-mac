@@ -325,6 +325,41 @@ struct UIAppearanceTests {
         #expect(trashMsg.contains("清空后无法找回"))
     }
 
+    @Test("废纸篓确认框列出前 5 个文件名：数量对不上时用户也能看出要删的是什么")
+    func trashConfirmationListsFileNames() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func plan(_ count: Int) -> OperationPlan {
+            let items = (0..<count).map { index in
+                OperationItem(
+                    fileID: UUID(),
+                    sourceRelativePath: "旧文件-\(index).dmg",
+                    targetRelativePath: nil,
+                    expectedVersion: FileVersion(
+                        identity: FileIdentity(deviceID: 1, fileID: UInt64(index + 1)),
+                        size: 2_048,
+                        modifiedAt: now,
+                        statusChangedAt: now
+                    )
+                )
+            }
+            return OperationPlan(grantID: UUID(), action: .trash, targetCategoryID: nil, items: items, createdAt: now)
+        }
+
+        let two = ReviewWindow.trashConfirmationMessage(for: plan(2))
+        #expect(two.contains("旧文件-0.dmg"))
+        #expect(two.contains("旧文件-1.dmg"))
+        #expect(!two.contains("另有"))
+        #expect(two.contains("放回原处"))
+
+        let many = ReviewWindow.trashConfirmationMessage(for: plan(9))
+        #expect(many.contains("旧文件-4.dmg"))
+        #expect(!many.contains("旧文件-5.dmg"))
+        #expect(many.contains("…另有 4 项"))
+
+        // 没有计划时只说结果，不列空名单。
+        #expect(!ReviewWindow.trashConfirmationMessage(for: nil).contains("另有"))
+    }
+
     @Test("详情标签与下次整理时间列：法语和印地语长文本可单行展开，不被 60/78 pt 截断")
     func longFrHiLabelColumnsExpandWithoutWrapping() {
         let longLabels = ["Date de modification", "Première détection", "Éléments directs", "सीधे आइटम"]
@@ -347,5 +382,143 @@ struct UIAppearanceTests {
         }
         let wide = measure(WhereaboutsWindow.etaLabel("Tomorrow 8:00 AM"), size: CGSize(width: 400, height: 80))
         #expect(wide.width > 78, "长的按内容展开，不锁死在 78 pt：\(wide)")
+    }
+}
+
+/// 整理窗口里几个「看不见的东西不能动手」的纯判断。
+@Suite("整理窗口：勾选与可操作状态")
+struct ReviewSelectionTests {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func item(_ name: String, kind: SuggestionKind = .needsReview, suppression: DecisionKind? = nil) -> ReviewItem {
+        let version = FileVersion(
+            identity: FileIdentity(deviceID: 1, fileID: UInt64(abs(name.hashValue))),
+            size: 1_024,
+            modifiedAt: now,
+            statusChangedAt: now
+        )
+        let file = FileRecord(
+            id: UUID(),
+            grantID: UUID(),
+            relativePath: name,
+            displayName: name,
+            version: version,
+            contentTypeIdentifier: nil,
+            byteCount: 1_024,
+            firstSeenAt: now,
+            lastSeenAt: now,
+            archivedRelativePath: nil,
+            isPresentAtSource: true
+        )
+        return ReviewItem(
+            file: file,
+            suggestion: Suggestion(
+                fileID: file.id,
+                fileVersion: version,
+                kind: kind,
+                source: .rule,
+                rationale: "测试",
+                createdAt: now
+            ),
+            isSelected: false,
+            overriddenCategoryID: nil,
+            suppression: suppression
+        )
+    }
+
+    @Test("分析改判让文件离开当前分类：勾选里只留下还看得见的那些")
+    func selectionKeepsOnlyVisibleItems() {
+        let staysVisible = item("keep.pdf")
+        let reclassified = item("archive.pdf")
+        let suppressed = item("snoozed.pdf", suppression: .snooze)
+        let selection: Set<UUID> = [staysVisible.id, reclassified.id, suppressed.id]
+
+        // 分析结束后 archive.pdf 变成归档建议，不再属于「需要判断」。
+        let visible = [staysVisible]
+        #expect(ReviewSelection.retained(selection, visibleItems: visible) == [staysVisible.id])
+
+        // 行还在列表里就保持勾选，不因为一次刷新把用户的勾选清掉。
+        #expect(ReviewSelection.retained(selection, visibleItems: [staysVisible, reclassified]) == [staysVisible.id, reclassified.id])
+
+        // 被抑制的条目哪怕出现在列表里也不算可操作勾选。
+        #expect(ReviewSelection.retained([suppressed.id], visibleItems: [suppressed]).isEmpty)
+
+        // 什么都看不见时全部清掉：删除、归档绝不能碰用户眼前没有的文件。
+        #expect(ReviewSelection.retained(selection, visibleItems: []).isEmpty)
+    }
+
+    @Test("授权失效或记录不可用时，归档与废纸篓按钮不可按")
+    func fileActionsRequireAnActiveGrant() {
+        let active = DirectoryGrant(bookmark: Data(), displayPath: "/tmp/Downloads", createdAt: now, status: .active)
+        let stale = DirectoryGrant(bookmark: Data(), displayPath: "/tmp/Downloads", createdAt: now, status: .stale)
+        let denied = DirectoryGrant(bookmark: Data(), displayPath: "/tmp/Downloads", createdAt: now, status: .denied)
+
+        #expect(ReviewFileActions.isEnabled(grant: active, storageIssue: nil))
+        #expect(!ReviewFileActions.isEnabled(grant: stale, storageIssue: nil))
+        #expect(!ReviewFileActions.isEnabled(grant: denied, storageIssue: nil))
+        #expect(!ReviewFileActions.isEnabled(grant: nil, storageIssue: nil))
+        #expect(!ReviewFileActions.isEnabled(grant: active, storageIssue: "无法保存整理记录"))
+    }
+
+    @Test("预览地址跟着当前文件：缓存还是上一个文件时按当前文件重算")
+    func previewFollowsTheFocusedItem() throws {
+        let directory = try TestDirectory(name: "preview-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf")
+        try directory.writeFile("b.pdf")
+
+        let a = item("a.pdf")
+        let b = item("b.pdf")
+        let urlA = directory.url("a.pdf")
+        let urlB = directory.url("b.pdf")
+
+        // 焦点已换到 b，但状态里还是 a 的地址：必须给出 b。
+        #expect(ReviewWindow.resolvedPreviewURL(for: b, root: directory.root, cached: urlA)?.standardizedFileURL == urlB.standardizedFileURL)
+        // 地址本来就对：直接用缓存，不额外查磁盘。
+        #expect(ReviewWindow.resolvedPreviewURL(for: a, root: directory.root, cached: urlA) == urlA)
+        // 文件已经不在了：不给地址，界面显示「无法预览」。
+        try FileManager.default.removeItem(at: urlB)
+        #expect(ReviewWindow.resolvedPreviewURL(for: b, root: directory.root, cached: nil) == nil)
+        // 没有可访问的根目录：同样不给。
+        #expect(ReviewWindow.resolvedPreviewURL(for: a, root: nil, cached: urlA) == nil)
+    }
+
+    @Test("偏好规则的扩展名输入：去掉 *.，拒绝多段、通配、逗号与空白")
+    func preferenceRuleExtensionInputIsValidated() {
+        #expect(PreferenceRuleInput.normalized("  *.PDF ") == "pdf")
+        #expect(PreferenceRuleInput.normalized("...pdf...") == "pdf")
+        #expect(PreferenceRuleInput.normalized("aar") == "aar")
+
+        #expect(PreferenceRuleInput.extensionIssue("pdf") == nil)
+        // 匹配只看最后一段：这些存下去永远不会命中，必须当场拒绝。
+        #expect(PreferenceRuleInput.extensionIssue("tar.gz") != nil)
+        #expect(PreferenceRuleInput.extensionIssue("pdf,docx") != nil)
+        #expect(PreferenceRuleInput.extensionIssue("pdf docx") != nil)
+        #expect(PreferenceRuleInput.extensionIssue("a/b") != nil)
+        #expect(PreferenceRuleInput.extensionIssue("p*df") != nil)
+        #expect(PreferenceRuleInput.extensionIssue("") == nil)
+    }
+
+    @Test("展开大文件夹按页增加行数，不会一次建出全部")
+    func expansionPagesThroughLargeFolders() {
+        #expect(WhereaboutsExpansion.collapsedCount == 3)
+        #expect(WhereaboutsExpansion.nextLimit(current: 3, folderFileCount: 5_000) == 203)
+        #expect(WhereaboutsExpansion.nextLimit(current: 203, folderFileCount: 5_000) == 403)
+        // 不超过文件总数。
+        #expect(WhereaboutsExpansion.nextLimit(current: 3, folderFileCount: 50) == 50)
+        #expect(WhereaboutsExpansion.hasMore(current: 3, folderFileCount: 50))
+        #expect(!WhereaboutsExpansion.hasMore(current: 50, folderFileCount: 50))
+    }
+
+    @Test("换了一批文件时动画视图的身份也换，不会沿用上一批的落地计数")
+    func moveFlightIdentityChangesWithBatch() {
+        let batchA = UUID()
+        let batchB = UUID()
+        let replay = UUID()
+
+        let first = MoveFlightBehavior.identity(batchID: batchA, replayToken: replay)
+        #expect(MoveFlightBehavior.identity(batchID: batchA, replayToken: replay) == first)
+        #expect(MoveFlightBehavior.identity(batchID: batchB, replayToken: replay) != first, "新的一批必须重新播放")
+        #expect(MoveFlightBehavior.identity(batchID: batchA, replayToken: UUID()) != first, "「再演示一次」也要重新播放")
     }
 }

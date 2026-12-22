@@ -24,6 +24,14 @@ enum MoveFlightBehavior {
     static func shouldStartFinished(startsFinished: Bool, reduceMotion: Bool) -> Bool {
         startsFinished || reduceMotion
     }
+
+    /// 动画视图的身份：换了一批文件、或用户点了「再演示一次」，都必须是新的视图。
+    ///
+    /// 只用 replayToken 的话，窗口开着时来了新的一批，视图身份不变、`onAppear` 不再执行，
+    /// 卡片标题说 8 个文件，落地徽标却还是上一批的数字。
+    static func identity(batchID: UUID, replayToken: UUID) -> String {
+        "\(batchID.uuidString)-\(replayToken.uuidString)"
+    }
 }
 
 @MainActor
