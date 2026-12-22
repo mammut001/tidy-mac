@@ -925,14 +925,14 @@ struct DevCacheScannerTests {
         #expect(!fresh.isPreselected && fresh.blockedBy == DevTarget.recentlyUsedBlock && fresh.isRecentlyUsed)
 
         // Simulator 或 Xcode 运行时全部不能选。
-        let simRunning = scan(home, running: DevTargetCatalog.simulatorBundleIDs)
-        #expect(simRunning.candidates.filter { $0.targetID == "simulator.orphanLogs" }.allSatisfy {
-            $0.blockedBy == "com.apple.iphonesimulator" && !$0.isPreselected
-        })
-        let xcodeRunning = scan(home, running: DevTargetCatalog.xcodeBundleIDs)
-        #expect(xcodeRunning.candidates.filter { $0.targetID == "simulator.orphanLogs" }.allSatisfy {
-            $0.blockedBy == "com.apple.dt.Xcode" && !$0.isPreselected
-        })
+        let simRunning = scan(home, running: Set(DevTargetCatalog.simulatorBundleIDs))
+        for item in simRunning.candidates where item.targetID == "simulator.orphanLogs" {
+            #expect(item.blockedBy == "com.apple.iphonesimulator" && !item.isPreselected)
+        }
+        let xcodeRunning = scan(home, running: Set(DevTargetCatalog.xcodeBundleIDs))
+        for item in xcodeRunning.candidates where item.targetID == "simulator.orphanLogs" {
+            #expect(item.blockedBy == "com.apple.dt.Xcode" && !item.isPreselected)
+        }
 
         // 清理前再核对：Devices 里突然多了这个 UDID，或日志刚刚被改动，都要跳过。
         try home.folder("Library/Developer/CoreSimulator/Devices/\(oldOrphanID)", daysAgo: 0)
@@ -1030,6 +1030,7 @@ struct DevCacheScannerTests {
         let good = try #require(candidate(report, "\(avd)/snapshots"))
         #expect(!good.isPreselected && good.blockedBy == nil && good.size >= 8_192)
         #expect(candidate(report, "\(noLockAVD)/snapshots")?.isAVDInUse == true)
+        #expect(candidate(scan(home, processes: ["qemu-system-aarch64"]), "\(avd)/snapshots")?.isAVDInUse == true, "有模拟器进程")
         #expect(candidate(report, "\(recentAVD)/snapshots")?.isAVDInUse == true)
         #expect(candidate(report, "\(symlinkLockAVD)/snapshots")?.isAVDInUse == true)
 

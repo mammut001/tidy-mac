@@ -615,7 +615,7 @@ struct AutoSortIntegrationTests {
     /// 等到启动完成、所有扫描（含扫描后的自动整理）都结束。
     /// 不再靠「观察到 isScanning 变 true」：扫描很快时轮询根本看不到它，会白等到超时。
     private func waitForScan(_ model: AppModel, timeout: TimeInterval = 10) async throws {
-        await model.waitUntilIdle(timeout: timeout)
+        await requireIdle(model, timeout: timeout)
     }
 
     @Test("开启自动整理后，旧文件按类型移入分类目录")
@@ -640,8 +640,7 @@ struct AutoSortIntegrationTests {
         await model.authorize(url: directory.root)
         model.startScan()
         try await waitForScan(model)
-        // 等自动整理完成
-        try await Task.sleep(for: .milliseconds(600))
+        #expect(model.scansCompleted >= 1)
 
         #expect(directory.exists("文档/report.pdf"))
         #expect(directory.exists("图片/photo.png"))
@@ -673,7 +672,8 @@ struct AutoSortIntegrationTests {
         await model.authorize(url: directory.root)
         model.startScan()
         try await waitForScan(model)
-        try await Task.sleep(for: .milliseconds(400))
+        #expect(model.scansCompleted >= 1)
+        #expect(model.reviewItems.contains { $0.file.displayName == "report.pdf" })
 
         #expect(directory.exists("report.pdf"))
         #expect(!directory.exists("文档"))
@@ -695,7 +695,8 @@ struct AutoSortIntegrationTests {
         await model.authorize(url: directory.root)
         model.startScan()
         try await waitForScan(model)
-        try await Task.sleep(for: .milliseconds(400))
+        #expect(model.scansCompleted >= 1)
+        #expect(model.reviewItems.contains { $0.file.displayName == "brand-new.pdf" })
 
         #expect(directory.exists("brand-new.pdf"))
         #expect(!directory.exists("文档"))
@@ -717,7 +718,8 @@ struct AutoSortIntegrationTests {
         await model.authorize(url: directory.root)
         model.startScan()
         try await waitForScan(model)
-        try await Task.sleep(for: .milliseconds(400))
+        #expect(model.settings.isPaused)
+        #expect(model.scansStarted == 0)
 
         #expect(directory.exists("old.pdf"))
         #expect(!directory.exists("文档"))
@@ -745,7 +747,7 @@ struct AutoSortIntegrationTests {
         await model.authorize(url: directory.root)
         model.startScan()
         try await waitForScan(model)
-        try await Task.sleep(for: .milliseconds(500))
+        #expect(model.scansCompleted >= 1)
 
         // 扫描不应把「文档」目录本身列为待处理项。
         #expect(!model.reviewItems.contains { $0.file.displayName == "文档" })
@@ -776,7 +778,7 @@ struct AutoSortIntegrationTests {
         await model.authorize(url: directory.root)
         model.startScan()
         try await waitForScan(model)
-        try await Task.sleep(for: .milliseconds(500))
+        #expect(model.scansCompleted >= 1)
 
         // 已有文件内容不被覆盖。
         #expect(directory.contents(of: "文档/report.pdf") == "existing")
@@ -806,7 +808,7 @@ struct AutoSortIntegrationTests {
         await model.authorize(url: directory.root)
         model.startScan()
         try await waitForScan(model)
-        try await Task.sleep(for: .milliseconds(600))
+        #expect(model.scansCompleted >= 1)
 
         #expect(directory.exists("安全箱/id_rsa"))
         #expect(directory.exists("安全箱/签证材料.pdf"))
@@ -845,7 +847,7 @@ struct AutoSortIntegrationTests {
         await model.authorize(url: directory.root)
         model.startScan()
         try await waitForScan(model)
-        try await Task.sleep(for: .milliseconds(500))
+        #expect(model.scansCompleted >= 1)
 
         #expect(!model.reviewItems.contains { $0.file.displayName == "安全箱" })
         #expect(directory.exists("安全箱/already-id_rsa"))
@@ -1008,7 +1010,7 @@ struct AutoSortIntegrationTests {
         #expect(model.autoSortPreview.waitingCount >= 2)
 
         await model.sortNowSkippingDelay()
-        await model.waitUntilIdle(timeout: 10)
+        await requireIdle(model, timeout: 10)
 
         #expect(directory.exists("文档/fresh.pdf"))
         #expect(directory.exists("压缩包/model.aar"))

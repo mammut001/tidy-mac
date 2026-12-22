@@ -518,7 +518,10 @@ struct ContentAnalysisTests {
 
         let classifier = FakeClassifier()
         classifier.defaultCategory = .receipts
-        classifier.delayPerCall = 0.5
+        classifier.ignoresCancellation = true
+        let gate = ClassifierGate()
+        classifier.gate = gate
+        defer { gate.releaseAll() }
         let repository = InMemoryRepository()
         let model = makeModel(
             in: directory,
@@ -533,11 +536,13 @@ struct ContentAnalysisTests {
         let original = try #require(model.reviewItems.first)
 
         await model.setContentAnalysisEnabled(true)
-        try await Task.sleep(for: .milliseconds(80))
+        try await awaitCondition("第一次推理进入闸门") { classifier.callCount >= 1 }
+        #expect(classifier.callCount == 1)
 
-        // 推理进行中，用户选择保留。
+        // 推理进行中，用户选择保留；随后放行迟到的模型结果。
         await model.applyDecision(.keep, to: original)
-        try await Task.sleep(for: .milliseconds(900))
+        gate.release(throughCall: 1)
+        try await awaitCondition("分析结束并回到 idle") { await model.analysisState == .idle }
 
         let item = try #require(model.reviewItems.first { $0.id == original.id })
         // 决策仍生效，未被动摇。

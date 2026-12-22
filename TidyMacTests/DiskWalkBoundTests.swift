@@ -24,6 +24,9 @@ struct DiskWalkBoundTests {
     private func expectBounded(_ probe: ConcurrencyProbe) {
         #expect(DiskWalk.maxParallel == 3)
         #expect(probe.peak >= 1)
+        if ProcessInfo.processInfo.activeProcessorCount >= 2 {
+            #expect(probe.peak >= 2, "多核机器上应真的并行到至少 2 路，实际 peak=\(probe.peak)")
+        }
         #expect(probe.peak <= DiskWalk.maxParallel)
         #expect(probe.seen.sorted() == Array(0..<Self.count))
     }
@@ -142,6 +145,43 @@ struct DiskWalkBoundTests {
         let report = scanner.scan(home: home.root, now: Date(), running: [])
         expectBounded(probe)
         #expect(report.sessions.count == Self.count)
+    }
+
+    @Test("项目构建产物扫描：同时量的不超过上限")
+    func projectArtifactScan() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        var repos: [URL] = []
+        for index in 0..<Self.count {
+            let repo = home.root.appendingPathComponent(String(format: "proj%02d", index), isDirectory: true)
+            let modules = repo.appendingPathComponent("node_modules", isDirectory: true)
+            try FileManager.default.createDirectory(at: modules, withIntermediateDirectories: true)
+            try Data("{}".utf8).write(to: repo.appendingPathComponent("package.json"))
+            repos.append(repo)
+        }
+        let repoList = repos
+        let probe = ConcurrencyProbe()
+        var scanner = ProjectArtifactScanner()
+        scanner.repositories = { _ in repoList }
+        scanner.sizer = { url, _ in Self.measure(probe, Self.number(in: url.deletingLastPathComponent())) }
+        let found = scanner.scan(home: home.root, now: Date())
+        expectBounded(probe)
+        #expect(found.count == Self.count)
+    }
+
+    @Test("临时文件扫描：同时量的不超过上限")
+    func tempScan() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        for index in 0..<Self.count {
+            let folder = tmp.root.appendingPathComponent(String(format: "item%02d", index), isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(count: 10).write(to: folder.appendingPathComponent("blob.bin"))
+        }
+        let probe = ConcurrencyProbe()
+        var scanner = TempScanner()
+        scanner.sizer = { url, _ in Self.measure(probe, Self.number(in: url)) }
+        let found = scanner.scan(roots: [.user: tmp.root], now: Date())
+        expectBounded(probe)
+        #expect(found.count == Self.count)
     }
 
     // MARK: 同一个文件夹一次检查只读一遍

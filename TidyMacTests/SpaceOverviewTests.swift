@@ -512,20 +512,27 @@ struct OverviewHonestyTests {
     @Test("规则 7：空间分布最多同时量 3 个文件夹")
     func analyzerIsBounded() throws {
         let home = try TestDirectory(); defer { home.cleanup() }
-        for index in 0..<12 {
-            try FileManager.default.createDirectory(at: home.url("folder-\(index)"), withIntermediateDirectories: true)
+        let count = 24
+        for index in 0..<count {
+            try FileManager.default.createDirectory(at: home.url(String(format: "folder-%02d", index)), withIntermediateDirectories: true)
         }
         let probe = ConcurrencyProbe()
         var analyzer = SpaceAnalyzer()
-        analyzer.sizer = { _, _ in
+        analyzer.sizer = { url, _ in
+            let index = Int(url.lastPathComponent.filter(\.isNumber)) ?? -1
             probe.enter()
-            usleep(3_000)
-            probe.leave(0)
+            usleep(10_000)
+            probe.leave(index)
             return 1
         }
         let result = analyzer.measure(home: home.root, now: .now)
-        #expect(result.items.count == 12)
+        #expect(result.items.count == count)
+        #expect(probe.peak >= 1)
+        if ProcessInfo.processInfo.activeProcessorCount >= 2 {
+            #expect(probe.peak >= 2, "多核机器上应真的并行到至少 2 路，实际 peak=\(probe.peak)")
+        }
         #expect(probe.peak <= 3)
+        #expect(probe.seen.sorted() == Array(0..<count))
         #expect(analyzer.maxParallel == 3)
     }
 }

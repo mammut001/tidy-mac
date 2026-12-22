@@ -56,6 +56,10 @@ struct ScanOptions: Sendable {
     /// 1,000 个文件要扫 6 分钟，扫描期间到来的目录事件还会被丢弃。
     /// 设为 `.infinity` 表示每个文件都观察。
     var quietPeriod: TimeInterval = AppThresholds.default.stabilityQuietPeriodSeconds
+    /// 两次元数据观察之间的等待方式。默认 `Thread.sleep`；测试可注入回调以确定性地模拟并发写入或统计等待次数。
+    var wait: @Sendable (Duration) -> Void = { duration in
+        Thread.sleep(forTimeInterval: max(0, duration.seconds))
+    }
 
     static func defaultOptions(_ thresholds: AppThresholds = .default) -> ScanOptions {
         ScanOptions(
@@ -256,7 +260,7 @@ final class DirectoryScanner: Sendable {
 
         // 需要观察的文件一起等一次再统一复核：逐个等待会让 N 个文件等 N 次。
         if pending.contains(where: \.needsObservation) {
-            Thread.sleep(forTimeInterval: max(0, options.stabilityInterval.seconds))
+            options.wait(options.stabilityInterval)
             if isCancelled() {
                 return ScanOutput(records: [], skipped: skipped, listedFiles: listed, wasCancelled: true)
             }
