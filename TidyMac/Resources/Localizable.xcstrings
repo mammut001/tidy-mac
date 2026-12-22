@@ -826,6 +826,46 @@
         }
       }
     },
+    "%@ · 在个人文件夹外，无法读取大小和最近改动；终端脚本会再核对 · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Outside your home folder: size and last change cannot be read; the terminal script checks it · %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Hors de votre dossier personnel : taille et dernière modification illisibles ; le script du Terminal le vérifiera · %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · होम फ़ोल्डर के बाहर है, इसलिए आकार और अंतिम बदलाव पढ़ा नहीं जा सकता; टर्मिनल स्क्रिप्ट इसकी जाँच करेगी · %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · ホームフォルダ外のため、サイズと最終変更日時を読み取れません。ターミナルスクリプトが確認します · %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 홈 폴더 외부여서 크기와 최근 변경 시간을 읽을 수 없습니다. 터미널 스크립트가 다시 확인합니다 · %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 在个人文件夹外，无法读取大小和最近改动；终端脚本会再核对 · %@"
+          }
+        }
+      }
+    },
     "%@ · 已标为保留：不会被建议，取消保留才能勾选": {
       "localizations": {
         "en": {
@@ -4411,6 +4451,46 @@
         }
       }
     },
+    "Antigravity 临时构建数据：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity scratch build data: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Données de compilation temporaires Antigravity : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity अस्थायी बिल्ड डेटा: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 一時ビルドデータ：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 임시 빌드 데이터: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 临时构建数据：%@"
+          }
+        }
+      }
+    },
     "Antigravity 缓存": {
       "localizations": {
         "en": {
@@ -4811,6 +4891,46 @@
         }
       }
     },
+    "Claude Code VM 旧版本：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Old Claude Code VM version: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ancienne version de la VM Claude Code : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code VM का पुराना संस्करण: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "古いバージョンの Claude Code VM：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이전 버전의 Claude Code VM: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code VM 旧版本：%@"
+          }
+        }
+      }
+    },
     "Claude Code 临时目录": {
       "localizations": {
         "en": {
@@ -4931,6 +5051,46 @@
         }
       }
     },
+    "Claude Code 旧版本：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Old Claude Code version: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ancienne version de Claude Code : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code का पुराना संस्करण: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "古いバージョンの Claude Code：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이전 버전의 Claude Code: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code 旧版本：%@"
+          }
+        }
+      }
+    },
     "Claude Code、Codex、Grok、Antigravity 等 AI 助手留在本机的对话记录。看清每个会话聊了什么、聊了多少，由你决定移走哪些。": {
       "localizations": {
         "en": {
@@ -4967,6 +5127,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Claude Code、Codex、Grok、Antigravity 等 AI 助手留在本机的对话记录。看清每个会话聊了什么、聊了多少，由你决定移走哪些。"
+          }
+        }
+      }
+    },
+    "Claude Cowork 虚拟机镜像：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Cowork VM image: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image VM Claude Cowork : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Cowork VM इमेज: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Cowork 仮想マシンイメージ：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Cowork 가상 머신 이미지: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Cowork 虚拟机镜像：%@"
           }
         }
       }
@@ -5851,82 +6051,42 @@
         }
       }
     },
-    "Playwright 浏览器": {
+    "Playwright 浏览器：%@": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Playwright browsers"
+            "value": "Playwright browser: %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Navigateurs Playwright"
+            "value": "Navigateur Playwright : %@"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Playwright ब्राउज़र"
+            "value": "Playwright ब्राउज़र: %@"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Playwright のブラウザ"
+            "value": "Playwright ブラウザ：%@"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Playwright 브라우저"
+            "value": "Playwright 브라우저: %@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Playwright 浏览器"
-          }
-        }
-      }
-    },
-    "Playwright 运行测试用的浏览器，删了测试就跑不起来。不会清理。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Browsers Playwright runs tests with; deleting them breaks your tests. Never cleaned."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Navigateurs utilisés par Playwright pour les tests ; les supprimer casse vos tests. Jamais nettoyés."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Playwright टेस्ट चलाने के लिए ये ब्राउज़र इस्तेमाल करता है; हटाने पर टेस्ट नहीं चलेंगे। कभी साफ़ नहीं किए जाते।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Playwright がテストに使うブラウザで、削除するとテストが動かなくなります。整理しません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Playwright가 테스트에 쓰는 브라우저로, 지우면 테스트가 실행되지 않습니다. 정리하지 않습니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Playwright 运行测试用的浏览器，删了测试就跑不起来。不会清理。"
+            "value": "Playwright 浏览器：%@"
           }
         }
       }
@@ -7171,6 +7331,46 @@
         }
       }
     },
+    "cursor-agent 旧版本：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Old cursor-agent version: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ancienne version de cursor-agent : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cursor-agent का पुराना संस्करण: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "古いバージョンの cursor-agent：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이전 버전의 cursor-agent: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cursor-agent 旧版本：%@"
+          }
+        }
+      }
+    },
     "git 会逐个核对：有没提交的改动、或者有还没推送的提交的，一律跳过。已进主分支的、以及提交都在远程分支上的，工作树会被移除（不经过废纸篓），本地分支也删掉；远程分支不动。": {
       "localizations": {
         "en": {
@@ -7451,6 +7651,86 @@
         }
       }
     },
+    "~/%@ · Antigravity 对话 scratch 里的 Xcode 构建数据，只移到废纸篓；下次构建会重新生成": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Xcode build data in Antigravity conversation scratch; Trash only. Rebuilt automatically on the next build"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Données de compilation Xcode dans le dossier scratch de la conversation Antigravity ; vers la Corbeille uniquement. Regénérées à la prochaine compilation"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Antigravity बातचीत के scratch में Xcode बिल्ड डेटा; केवल ट्रैश में ले जाया जाता है। अगली बिल्ड पर दोबारा बन जाएगा"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Antigravity 会話の scratch 内にある Xcode ビルドデータです（ゴミ箱へ移動のみ）。次回ビルド時に自動再生成されます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Antigravity 대화 scratch 안의 Xcode 빌드 데이터입니다(휴지통으로만 이동). 다음 빌드 시 다시 생성됩니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Antigravity 对话 scratch 里的 Xcode 构建数据，只移到废纸篓；下次构建会重新生成"
+          }
+        }
+      }
+    },
+    "~/%@ · Claude Cowork 虚拟机系统镜像，只移到废纸篓；下次使用 Cowork 时会重新下载约 1.4 GB，也可在 Finder 中「放回原处」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Claude Cowork VM system image; Trash only. Claude downloads it again (about 1.4 GB) the next time you use Cowork, or use Put Back in Finder"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Image système de la VM Claude Cowork ; vers la Corbeille uniquement. Claude la retéléchargera (environ 1,4 Go) à la prochaine utilisation de Cowork, ou utilisez Remettre dans le Finder"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Claude Cowork VM सिस्टम इमेज; केवल ट्रैश में ले जाई जाती है। अगली बार Cowork उपयोग करने पर Claude लगभग 1.4 GB दोबारा डाउनलोड करेगा, या Finder में इसे वापस रख सकते हैं"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Claude Cowork 仮想マシンのシステムイメージ（ゴミ箱へ移動のみ）。次回 Cowork を使うときに約 1.4 GB 再ダウンロードされます。Finder の「元に戻す」も使えます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Claude Cowork 가상 머신 시스템 이미지(휴지통으로만 이동). 다음에 Cowork를 쓸 때 약 1.4 GB를 다시 내려받으며, Finder에서 '되돌려 놓기'도 가능합니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Claude Cowork 虚拟机系统镜像，只移到废纸篓；下次使用 Cowork 时会重新下载约 1.4 GB，也可在 Finder 中「放回原处」"
+          }
+        }
+      }
+    },
     "~/%@ · Google 更新包缓存，移到废纸篓可以放回；直接删除不能恢复，下次更新会重新下载": {
       "localizations": {
         "en": {
@@ -7651,6 +7931,46 @@
         }
       }
     },
+    "~/%@ · 旧版本缓存，删了下次需要时会重新下载": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Old version cache; downloaded again if needed later"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Cache d’une ancienne version ; retéléchargé si nécessaire"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · पुराने संस्करण का कैश; बाद में ज़रूरत पड़ने पर दोबारा डाउनलोड होगा"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 古いバージョンのキャッシュです。必要になれば次回再ダウンロードされます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 이전 버전 캐시입니다. 나중에 필요하면 다시 내려받습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 旧版本缓存，删了下次需要时会重新下载"
+          }
+        }
+      }
+    },
     "~/%@ · 最后改动于 %@": {
       "localizations": {
         "en": {
@@ -7731,6 +8051,46 @@
         }
       }
     },
+    "~/%@ · 未被 cursor-agent 链接指向的旧版本或半成品下载；删除后无法恢复，可用 cursor-agent update 重新下载": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Old version or partial download not linked by cursor-agent; cannot be restored after permanent deletion, but cursor-agent update re-downloads it"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Ancienne version ou téléchargement incomplet non lié par cursor-agent ; non récupérable après suppression définitive, mais cursor-agent update le retélécharge"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · पुराना संस्करण या अधूरा डाउनलोड जो cursor-agent लिंक से जुड़ा नहीं है; स्थायी रूप से हटाने पर वापस नहीं लाया जा सकता, पर cursor-agent update से दोबारा डाउनलोड हो सकता है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · cursor-agent のリンク先ではない古いバージョンまたは未完了のダウンロードです。完全削除すると復元できませんが、cursor-agent update で再ダウンロードできます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · cursor-agent 링크가 가리키지 않는 이전 버전 또는 미완료 다운로드입니다. 영구 삭제 후 복구할 수 없지만 cursor-agent update로 다시 내려받을 수 있습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 未被 cursor-agent 链接指向的旧版本或半成品下载；删除后无法恢复，可用 cursor-agent update 重新下载"
+          }
+        }
+      }
+    },
     "~/%@ · 构建输出，下次 iOS 模拟器构建会重新生成（第一次会慢一些）。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西": {
       "localizations": {
         "en": {
@@ -7767,6 +8127,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "~/%@ · 构建输出，下次 iOS 模拟器构建会重新生成（第一次会慢一些）。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西"
+          }
+        }
+      }
+    },
+    "~/%@ · 没有项目引用这个版本，只移到废纸篓；需要时可运行 npx playwright install 重新下载": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Not referenced by any project; Trash only. Run npx playwright install to download it again if needed"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Non référencé par aucun projet ; vers la Corbeille uniquement. Exécutez npx playwright install pour le retélécharger si besoin"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · किसी भी प्रोजेक्ट द्वारा उपयोग नहीं किया जा रहा; केवल ट्रैश में ले जाया जाता है। ज़रूरत हो तो npx playwright install चलाकर दोबारा डाउनलोड करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · どのプロジェクトからも参照されていません（ゴミ箱へ移動のみ）。必要なら npx playwright install で再ダウンロードできます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 어떤 프로젝트도 참조하지 않습니다(휴지통으로만 이동). 필요하면 npx playwright install로 다시 내려받을 수 있습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 没有项目引用这个版本，只移到废纸篓；需要时可运行 npx playwright install 重新下载"
           }
         }
       }
@@ -10261,6 +10661,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "仅手动"
+          }
+        }
+      }
+    },
+    "仍被项目 %@ 使用：保留": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Still used by %@: kept"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encore utilisé par %@ : conservé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अभी भी %@ प्रोजेक्ट में उपयोग हो रहा है: रखा गया"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロジェクト %@ で使用中：保持します"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "프로젝트 %@에서 사용 중: 유지함"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仍被项目 %@ 使用：保留"
           }
         }
       }
@@ -17908,6 +18348,46 @@
         }
       }
     },
+    "大小未知": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Size unknown"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taille inconnue"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आकार अज्ञात"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サイズ不明"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "크기 알 수 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大小未知"
+          }
+        }
+      }
+    },
     "好": {
       "comment": "Alert button",
       "localizations": {
@@ -22023,6 +22503,88 @@
         }
       }
     },
+    "已选择 %lld 个 · 大小未知（在个人文件夹外，git 核对后才清理）": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld selected · size unknown (outside your home folder; cleaned only after git checks)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld selected · size unknown (outside your home folder; cleaned only after git checks)"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld sélectionné · taille inconnue (hors de votre dossier personnel ; supprimé après vérification par git)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld sélectionnés · taille inconnue (hors de votre dossier personnel ; supprimés après vérification par git)"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld चुना गया · आकार अज्ञात (होम फ़ोल्डर के बाहर; git जाँच के बाद ही साफ़)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld चुने गए · आकार अज्ञात (होम फ़ोल्डर के बाहर; git जाँच के बाद ही साफ़)"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件を選択 · サイズ不明（ホームフォルダ外のため、git の確認後にのみ整理）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 선택됨 · 크기 알 수 없음(홈 폴더 외부, git 확인 후에만 정리)"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已选择 %lld 个 · 大小未知（在个人文件夹外，git 核对后才清理）"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "已选择 %lld 个 · 最多 %@（git 核对后才清理，没合并或有改动的会跳过）": {
       "localizations": {
         "en": {
@@ -22101,6 +22663,46 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "已选择 %lld 个 · 最多 %@（另有 %lld 个大小未知，git 核对后才清理）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld selected · up to %@ (%lld more with unknown size; cleaned only after git checks)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld sélectionné(s) · jusqu’à %@ (%lld autre(s) de taille inconnue ; vérifiés par git avant retrait)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld चुने गए · अधिकतम %@ (%lld अन्य का आकार अज्ञात; git जाँच के बाद ही साफ़)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件を選択 · 最大 %@（ほかサイズ不明 %lld 件。git の確認後にのみ整理）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 선택됨 · 최대 %@ (크기 알 수 없음 %lld개 포함, git 확인 후에만 정리)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已选择 %lld 个 · 最多 %@（另有 %lld 个大小未知，git 核对后才清理）"
           }
         }
       }
@@ -24403,6 +25005,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "恢复持续维护"
+          }
+        }
+      }
+    },
+    "所属对话一小时内还在活动：稍后再清理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Its conversation was active within the last hour: clean later"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sa conversation a été active au cours de la dernière heure : à nettoyer plus tard"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इसकी बातचीत पिछले एक घंटे में सक्रिय थी: बाद में साफ़ करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所属する会話は 1 時間以内にアクティブでした：後で整理してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "해당 대화가 1시간 이내에 활성 상태였습니다: 나중에 정리하세요"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所属对话一小时内还在活动：稍后再清理"
           }
         }
       }
@@ -29307,6 +29949,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法确认文件身份"
+          }
+        }
+      }
+    },
+    "无法确认是否仍被项目使用（链接不可读或超出授权范围）：暂不清理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot verify whether any project still uses it (link unreadable or outside granted folders): skipped for now"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de vérifier si un projet l’utilise encore (lien illisible ou hors des dossiers autorisés) : ignoré pour l’instant"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह पुष्टि नहीं हो सकी कि कोई प्रोजेक्ट इसे अभी भी उपयोग कर रहा है या नहीं (लिंक पढ़ा नहीं जा सका या अनुमति सीमा से बाहर): अभी छोड़ दिया गया"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロジェクトで使用中か確認できません（リンクを読めないか許可範囲外です）：今は整理しません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "프로젝트에서 아직 사용 중인지 확인할 수 없음(링크를 읽을 수 없거나 권한 범위 밖): 지금은 정리하지 않음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法确认是否仍被项目使用（链接不可读或超出授权范围）：暂不清理"
           }
         }
       }
@@ -47189,6 +47871,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "选中的里面有编译器模块缓存：删掉不影响任何文件，下次编译会自动重建，只是第一次编译会慢一些。"
+          }
+        }
+      }
+    },
+    "选中的项目只能移到废纸篓，不提供直接删除。删除前会再核对一遍；清空废纸篓之前可以「放回原处」，清空后才会腾出空间。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected items can only be moved to the Trash; permanent deletion is not offered. Each item is re-checked before removal. You can use Put Back before emptying the Trash, and space is freed only after emptying it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les éléments sélectionnés peuvent uniquement être déplacés vers la Corbeille ; la suppression définitive n’est pas proposée. Chaque élément est revérifié avant le retrait. Vous pouvez utiliser Remettre avant de vider la Corbeille, et l’espace n’est libéré qu’après l’avoir vidée."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "चुने गए आइटम केवल ट्रैश में ले जाए जा सकते हैं; स्थायी रूप से हटाने का विकल्प नहीं है। हटाने से पहले हर आइटम की दोबारा जाँच की जाती है। ट्रैश खाली करने से पहले आप इसे वापस रख सकते हैं, और जगह खाली करने के बाद ही मिलेगी।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した項目はゴミ箱へ移動することのみでき、完全削除はできません。削除前にもう一度確認します。ゴミ箱を空にする前なら「元に戻す」ことができ、容量が空くのはゴミ箱を空にした後です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 항목은 휴지통으로만 이동할 수 있으며 영구 삭제는 제공되지 않습니다. 제거하기 전에 다시 확인합니다. 휴지통을 비우기 전에 '되돌려 놓기'를 할 수 있으며, 휴지통을 비운 후에야 공간이 확보됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选中的项目只能移到废纸篓，不提供直接删除。删除前会再核对一遍；清空废纸篓之前可以「放回原处」，清空后才会腾出空间。"
           }
         }
       }

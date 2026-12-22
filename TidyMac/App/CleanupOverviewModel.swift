@@ -355,7 +355,7 @@ enum LargestItems {
     /// 工作树的大小去掉了「项目构建产物」页已经单独列出的部分（那些在构建产物里各有一行）；锁定的、一天内改动过的算正在用。
     static func worktrees(_ worktrees: [Worktree], artifacts: [ProjectArtifact] = [], now: Date = Date()) -> [LargestItem] {
         let sizes = Worktree.sizesExcludingArtifacts(worktrees, artifacts: artifacts)
-        return worktrees.filter { !$0.isMissing && !$0.isHollow }.compactMap { worktree in
+        return worktrees.filter { !$0.isMissing && !$0.isHollow && !$0.isOutsideHome }.compactMap { worktree in
             let size = sizes[worktree.id] ?? worktree.size
             guard size > 0 else { return nil }
             return LargestItem(scope: .worktrees, itemID: worktree.id, name: worktree.repositoryName + " › " + worktree.displayName,

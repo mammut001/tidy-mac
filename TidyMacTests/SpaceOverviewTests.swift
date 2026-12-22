@@ -437,6 +437,8 @@ struct OverviewHonestyTests {
             Worktree(repository: "/r", path: "/r/gone", branch: nil, isLocked: false, isMissing: true, size: 300, lastModified: old),
             Worktree(repository: "/r", path: "/r/hollow", branch: nil, isLocked: false, isMissing: false, size: 5_000,
                      lastModified: old, isHollow: true),
+            Worktree(repository: "/r", path: "/tmp/outside", branch: "out", isLocked: false, isMissing: false, size: 9_000,
+                     lastModified: .now, isOutsideHome: true),
         ])
         #expect(worktrees == ReclaimableSummary(review: 6, inUse: 42))
         #expect((artifacts + temps).inUse == 141 + 35_401)

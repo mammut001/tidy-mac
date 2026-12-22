@@ -135,7 +135,7 @@ struct ReclaimableSummary: Sendable, Equatable {
     static func worktrees(_ worktrees: [Worktree], artifacts: [ProjectArtifact] = [], now: Date = Date()) -> ReclaimableSummary {
         let sizes = Worktree.sizesExcludingArtifacts(worktrees, artifacts: artifacts)
         var summary = ReclaimableSummary()
-        for worktree in worktrees where !worktree.isMissing && !worktree.isHollow {
+        for worktree in worktrees where !worktree.isMissing && !worktree.isHollow && !worktree.isOutsideHome {
             let size = sizes[worktree.id] ?? worktree.size
             if worktree.isLocked || worktree.isRecent(now: now) { summary.inUse += size } else { summary.review += size }
         }

@@ -30,6 +30,9 @@ struct DeveloperCleanupView: View {
         nonmutating set { chosen = newValue }
     }
     private var selectedSize: Int64 { report.totalSize(of: selection) }
+    private var selectionHasTrashOnly: Bool {
+        report.candidates.contains { selection.contains($0.id) && $0.trashOnly }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -91,10 +94,12 @@ struct DeveloperCleanupView: View {
                 focusedID = nil
                 Task { await dev.trash(ids: ids) }
             }
-            Button(String(localized: "直接删除，马上腾出空间"), role: .destructive) {
-                let ids = selection
-                focusedID = nil
-                Task { await dev.trash(ids: ids, permanently: true) }
+            if !selectionHasTrashOnly {
+                Button(String(localized: "直接删除，马上腾出空间"), role: .destructive) {
+                    let ids = selection
+                    focusedID = nil
+                    Task { await dev.trash(ids: ids, permanently: true) }
+                }
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
@@ -105,7 +110,9 @@ struct DeveloperCleanupView: View {
     /// 确认框的说明；磁盘快满时加一句：移到废纸篓腾不出空间。
     private var confirmMessage: String {
         LocalizedText.sentences([
-            String(localized: "这些都是工具会自己重建的缓存，删除前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。"),
+            selectionHasTrashOnly
+                ? String(localized: "选中的项目只能移到废纸篓，不提供直接删除。删除前会再核对一遍；清空废纸篓之前可以「放回原处」，清空后才会腾出空间。")
+                : String(localized: "这些都是工具会自己重建的缓存，删除前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。"),
             overview?.isDiskLow == true ? CleanupOverviewView.lowDiskWarning : "",
         ])
     }
@@ -501,8 +508,14 @@ struct DeveloperCleanupView: View {
             String(localized: "\(ownerName(candidate.owner)) 缓存：\(candidate.electronCacheName)")
         case "claude.iosSim.builds": String(localized: "Claude iOS 模拟器的构建输出：\(String(candidate.name.prefix(8)))")
         case "claude.iosSim.cache": String(localized: "Claude iOS 模拟器的共享编译缓存")
+        case "claude.coworkVM": String(localized: "Claude Cowork 虚拟机镜像：\(candidate.name)")
+        case "claude.code": String(localized: "Claude Code 旧版本：\(candidate.name)")
+        case "claude.codeVM": String(localized: "Claude Code VM 旧版本：\(candidate.name)")
         case "cursor.cachedData": String(localized: "Cursor 旧版本的代码缓存：\(String(candidate.name.prefix(8)))")
+        case "cursor.agentVersions": String(localized: "cursor-agent 旧版本：\(candidate.name)")
+        case "playwright.browsers": String(localized: "Playwright 浏览器：\(candidate.name)")
         case "antigravity.appCache": String(localized: "Antigravity 缓存（下载与更新）")
+        case "antigravity.scratchDerivedData": String(localized: "Antigravity 临时构建数据：\(candidate.name)")
         case "npm.npx": String(localized: "npx 下载的包：\(candidate.label ?? candidate.name)")
         case "python.bytecode": String(localized: "Python 字节码缓存")
         case "cargo.registrySrc": String(localized: "Cargo 解压的依赖源码")
@@ -540,7 +553,16 @@ struct DeveloperCleanupView: View {
     }
 
     static func detail(for candidate: DevCandidate) -> String {
+        if candidate.isPlaywrightInUse {
+            if let project = candidate.label, !project.isEmpty {
+                return String(localized: "仍被项目 \(project) 使用：保留")
+            }
+            return String(localized: "无法确认是否仍被项目使用（链接不可读或超出授权范围）：暂不清理")
+        }
         if candidate.isRecentlyUsed {
+            if candidate.targetID == "antigravity.scratchDerivedData" {
+                return String(localized: "所属对话一小时内还在活动：稍后再清理")
+            }
             return String(localized: "最近三天内用过：过几天再清理")
         }
         if candidate.isBuildRunning {
@@ -585,6 +607,21 @@ struct DeveloperCleanupView: View {
         if candidate.isSharedCache {
             // 所有项目共用：下次任何构建都会重新生成。废纸篓里的可以放回；直接删除不能恢复，但不会丢东西。
             return String(localized: "~/\(candidate.homeRelativePath) · 共享编译缓存，下次构建会重新生成（第一次构建会慢一些）。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西")
+        }
+        if candidate.targetID == "claude.coworkVM" {
+            return String(localized: "~/\(candidate.homeRelativePath) · Claude Cowork 虚拟机系统镜像，只移到废纸篓；下次使用 Cowork 时会重新下载约 1.4 GB，也可在 Finder 中「放回原处」")
+        }
+        if candidate.targetID == "claude.code" || candidate.targetID == "claude.codeVM" {
+            return String(localized: "~/\(candidate.homeRelativePath) · 旧版本缓存，删了下次需要时会重新下载")
+        }
+        if candidate.targetID == "cursor.agentVersions" {
+            return String(localized: "~/\(candidate.homeRelativePath) · 未被 cursor-agent 链接指向的旧版本或半成品下载；删除后无法恢复，可用 cursor-agent update 重新下载")
+        }
+        if candidate.targetID == "playwright.browsers" {
+            return String(localized: "~/\(candidate.homeRelativePath) · 没有项目引用这个版本，只移到废纸篓；需要时可运行 npx playwright install 重新下载")
+        }
+        if candidate.targetID == "antigravity.scratchDerivedData" {
+            return String(localized: "~/\(candidate.homeRelativePath) · Antigravity 对话 scratch 里的 Xcode 构建数据，只移到废纸篓；下次构建会重新生成")
         }
         if candidate.targetID.hasPrefix("claude.iosSim") {
             // 构建输出：下次构建会重新生成。废纸篓里的可以放回；直接删除不能恢复，但什么都不会丢。
@@ -660,7 +697,6 @@ struct DeveloperCleanupView: View {
         case "simulator.testDevices": String(localized: "测试用的设备副本")
         case "codex.sessions": String(localized: "Codex 会话记录")
         case "huggingface.models": String(localized: "Hugging Face 模型")
-        case "playwright.browsers": String(localized: "Playwright 浏览器")
         case "xcode.archives": String(localized: "Xcode 归档")
         default: notice.targetID
         }
@@ -685,8 +721,6 @@ struct DeveloperCleanupView: View {
             String(localized: "会话记录在「AI 会话」页处理：在那里看清每个会话，确认后移到废纸篓（可以从废纸篓放回），并记下用量。")
         case "huggingface.models":
             String(localized: "下载的模型文件，删了要重新下载很久。不会清理。")
-        case "playwright.browsers":
-            String(localized: "Playwright 运行测试用的浏览器，删了测试就跑不起来。不会清理。")
         case "xcode.archives":
             String(localized: "App 归档，用来分析崩溃报告。不会清理。")
         default:

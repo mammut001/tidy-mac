@@ -63,6 +63,75 @@ struct WorktreeTests {
         #expect(byName["nowhere"]?.isMissing == true)
     }
 
+    @Test("相对路径 gitdir 登记（git 2.48+ relativeWorktrees）：能解析出绝对路径并传给清理脚本")
+    func findsRelativeGitdirWorktrees() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let wtRel = home.root.appendingPathComponent("Documents/GitHub/app-wt/rel-a")
+        try FileManager.default.createDirectory(at: wtRel, withIntermediateDirectories: true)
+        try Data(count: 2_048).write(to: wtRel.appendingPathComponent("file.bin"))
+        let admin = home.root.appendingPathComponent("Documents/GitHub/app/.git/worktrees/rel-a")
+        try FileManager.default.createDirectory(at: admin, withIntermediateDirectories: true)
+        // 从 .git/worktrees/rel-a 回到 Documents/GitHub/app-wt/rel-a/.git
+        try "../../../../app-wt/rel-a/.git\n".write(to: admin.appendingPathComponent("gitdir"), atomically: true, encoding: .utf8)
+        try "ref: refs/heads/feat/rel\n".write(to: admin.appendingPathComponent("HEAD"), atomically: true, encoding: .utf8)
+
+        let found = WorktreeScanner().scan(home: home.root)
+        #expect(found.count == 1)
+        let wt = try #require(found.first)
+        #expect(wt.path == wtRel.standardizedFileURL.path)
+        #expect(wt.branch == "feat/rel")
+        #expect(wt.size > 0)
+        #expect(!wt.isOutsideHome)
+
+        // 真实 git --relative-paths（若本机 git 支持）。
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let repo = dir.root.appendingPathComponent("repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        let initRes = try shell("git init -q -b main && echo a > a.txt && git add . && git commit -qm one", in: repo)
+        #expect(initRes.status == 0, "\(initRes.output)")
+        let addRes = try shell("git worktree add --relative-paths -q -b rel-b ../wt-rel", in: repo)
+        if addRes.status == 0 {
+            let expectedWT = dir.root.appendingPathComponent("wt-rel").resolvingSymlinksInPath().path
+            let scanned = WorktreeScanner().scan(home: dir.root)
+            let realWT = try #require(scanned.first { $0.name == "wt-rel" })
+            #expect(URL(fileURLWithPath: realWT.path).resolvingSymlinksInPath().path == expectedWT)
+            let script = WorktreeCleanupScript.make([realWT], messages: Self.testMessages)
+            #expect(script.contains(realWT.path))
+        }
+    }
+
+    @Test("个人文件夹外的工作树：标记为大小未知、不误报 0 B 或最近改动时间，仍可勾选交由终端脚本核对")
+    func outsideHomeWorktreesHaveUnknownSize() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let outside = try TestDirectory(); defer { outside.cleanup() }
+        let outsideWT = outside.root.appendingPathComponent("wt-outside")
+        try FileManager.default.createDirectory(at: outsideWT, withIntermediateDirectories: true)
+        try Data(count: 4_096).write(to: outsideWT.appendingPathComponent("big.bin"))
+        try fakeRepo(home.root, repo: "Documents/GitHub/app", worktrees: [
+            ("outside", outsideWT.path, "feat/out", false),
+        ])
+
+        let found = WorktreeScanner().scan(home: home.root)
+        let wt = try #require(found.first)
+        #expect(wt.isOutsideHome)
+        #expect(!wt.isMissing)
+        #expect(wt.size == 0)
+        #expect(!wt.isRecent(now: Date()))
+        #expect(wt.isSelectable(now: Date()))
+
+        let detail = WorktreesView.detail(wt)
+        #expect(detail.contains("在个人文件夹外"))
+        #expect(!detail.contains("最后改动"))
+
+        let summary = WorktreesView.selectionSummary([wt])
+        #expect(summary.contains("大小未知"))
+        let inside = Worktree(repository: "/r/app", path: "/r/wt-in", branch: "in",
+                              isLocked: false, isMissing: false, size: 2_048,
+                              lastModified: Date().addingTimeInterval(-3 * 86_400))
+        let mixed = WorktreesView.selectionSummary([inside, wt])
+        #expect(mixed.contains("另有 1 个大小未知"))
+    }
+
     @Test("清理脚本：路径里的引号安全；锁定的不进脚本；不在了的只清自己那个登记")
     func scriptQuoting() {
         let trees = [

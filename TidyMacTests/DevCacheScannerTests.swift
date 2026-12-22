@@ -69,16 +69,19 @@ struct DevCacheScannerTests {
         #expect(report.candidates.map(\.homeRelativePath) == ["Library/Caches/Homebrew"])
     }
 
-    @Test("模型、Playwright 浏览器、Xcode 归档受保护：只列出，永远不能选")
+    @Test("模型、Xcode 归档受保护：只列出，永远不能选；Playwright 浏览器无 .links 时保守阻止")
     func protectedLocationsAreNeverCandidates() throws {
         let home = try FakeHome(); defer { home.dir.cleanup() }
         try home.folder(".cache/huggingface/hub")
         try home.folder("Library/Caches/ms-playwright/chromium-1")
         try home.folder("Library/Developer/Xcode/Archives/2026-01-01")
         let report = scan(home)
-        #expect(report.candidates.isEmpty)
+        // Playwright 浏览器已改为按 .links 判定孤儿修订版；缺少 .links 时保守阻止，仍不能选。
+        #expect(report.candidates.count == 1)
+        let pw = try #require(report.candidates.first)
+        #expect(pw.targetID == "playwright.browsers" && pw.isPlaywrightInUse && !pw.isPreselected)
         #expect(Set(report.notices.filter(\.isProtected).map(\.targetID))
-                == ["huggingface.models", "playwright.browsers", "xcode.archives"])
+                == ["huggingface.models", "xcode.archives"])
     }
 
     /// 可清理的规则会不会选中受保护的位置（或它里面的东西）。按布局判断，不只比路径前缀。
@@ -99,6 +102,15 @@ struct DevCacheScannerTests {
             return SimulatorScanner.isUDID(rest[0])
         case let .childrenMatching(pattern):
             return rest[0].range(of: pattern, options: .regularExpression) != nil
+        case let .namedChildren(names):
+            return names.contains(rest[0])
+        case .versionedDirsExcludingSymlinkTargets:
+            return true
+        case .playwrightBrowsers:
+            return DevCacheScanner.isPlaywrightBrowserDirectoryName(rest[0])
+        case .antigravityScratchDerivedData:
+            return rest[0].hasPrefix("antigravity") && (rest.count < 2 || rest[1] == "brain")
+                && (rest.count < 4 || rest[3] == "scratch")
         case .electronCaches:
             func hits(_ inner: [String]) -> Bool {
                 let joined = inner.joined(separator: "/")
@@ -1051,5 +1063,330 @@ struct DevCacheScannerTests {
                                              buildRunning: { false }, runningProcesses: { [] })
         #expect(result.moved.isEmpty)
         #expect(result.skipped.map(\.reason) == [.avdInUse])
+    }
+
+    // MARK: Claude Cowork 虚拟机镜像
+
+    @Test("Claude Cowork VM 镜像：只列 5 个命名文件、不预勾、仅废纸篓；保留文件与 .origin 绝不列；运行时阻止；符号链接跳过")
+    func claudeCoworkVMBundle() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let bundle = "Library/Application Support/Claude/vm_bundles/claudevm.bundle"
+        let bundleURL = home.url.appendingPathComponent(bundle, isDirectory: true)
+        try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
+        let old = Date().addingTimeInterval(-10 * 86_400)
+        func writeFile(_ name: String, bytes: Int) throws -> Int64 {
+            let url = bundleURL.appendingPathComponent(name)
+            try Data(repeating: 3, count: bytes).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+            var info = stat()
+            #expect(lstat(url.path, &info) == 0)
+            return Int64(info.st_blocks) * 512
+        }
+        let imageNames = ["rootfs.img", "rootfs.img.zst", "initrd", "initrd-micro", "vmlinuz"]
+        var expectedTotal: Int64 = 0
+        for name in imageNames { expectedTotal += try writeFile(name, bytes: 4_096) }
+        for keep in ["sessiondata.img", "machineIdentifier", "gvisorMacAddress", "vmIP", ".cowork-adopted",
+                     ".rootfs.img.origin", ".rootfs.img.zst.origin", ".initrd.origin", ".vmlinuz.origin", "extra.dat"] {
+            _ = try writeFile(keep, bytes: 1_024)
+        }
+
+        let scanner = DevCacheScanner()
+        let report = scanner.scan(.init(roots: home.roots(), runningBundleIDs: [], now: Date(),
+                                        buildRunning: { false }, runningProcesses: { [] }, runningProcessPaths: { [] }))
+        let items = report.candidates.filter { $0.targetID == "claude.coworkVM" }
+        #expect(Set(items.map(\.name)) == Set(imageNames))
+        #expect(items.allSatisfy { !$0.isPreselected && $0.trashOnly && $0.blockedBy == nil })
+        #expect(items.reduce(Int64(0)) { $0 + $1.size } == expectedTotal)
+
+        // Claude 运行时全部阻止。
+        let running = scanner.scan(.init(roots: home.roots(), runningBundleIDs: [DevTargetCatalog.claudeBundleID], now: Date(),
+                                         buildRunning: { false }, runningProcesses: { [] }, runningProcessPaths: { [] }))
+        let blocked = running.candidates.filter { $0.targetID == "claude.coworkVM" }
+        #expect(blocked.count == imageNames.count)
+        #expect(blocked.allSatisfy { $0.blockedBy == DevTargetCatalog.claudeBundleID && !$0.isPreselected })
+
+        // 拒绝永久删除，允许移到废纸篓；保留文件原封不动。
+        let trashDir = try TestDirectory(); defer { trashDir.cleanup() }
+        let mutator = FakeTrashMutator(trash: trashDir.root)
+        let first = try #require(items.first)
+        let deniedPermanent = DevCleanupService.trash([first], permanently: true, roots: home.roots(),
+                                                      runningBundleIDs: [], mutator: mutator,
+                                                      buildRunning: { false }, runningProcesses: { [] },
+                                                      runningProcessPaths: { [] })
+        #expect(deniedPermanent.moved.isEmpty)
+        #expect(deniedPermanent.skipped.map(\.reason) == [.noLongerEligible])
+
+        let moved = DevCleanupService.trash([first], permanently: false, roots: home.roots(),
+                                            runningBundleIDs: [], mutator: mutator,
+                                            buildRunning: { false }, runningProcesses: { [] },
+                                            runningProcessPaths: { [] })
+        #expect(moved.moved.count == 1)
+        #expect(FileManager.default.fileExists(atPath: bundleURL.appendingPathComponent("sessiondata.img").path))
+        #expect(FileManager.default.fileExists(atPath: bundleURL.appendingPathComponent(".rootfs.img.zst.origin").path))
+
+        // vm_bundles 是符号链接：跳过。
+        let linked = try FakeHome(); defer { linked.dir.cleanup() }
+        let outside = try linked.folder("elsewhere/claudevm.bundle", daysAgo: 20, bytes: 4_096)
+        try Data(repeating: 1, count: 4_096).write(to: outside.appendingPathComponent("rootfs.img"))
+        let claudeDir = linked.url.appendingPathComponent("Library/Application Support/Claude", isDirectory: true)
+        try FileManager.default.createDirectory(at: claudeDir, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: claudeDir.appendingPathComponent("vm_bundles"),
+                                                   withDestinationURL: outside.deletingLastPathComponent())
+        let linkedReport = scanner.scan(.init(roots: linked.roots(), runningBundleIDs: [], now: Date(),
+                                              buildRunning: { false }, runningProcesses: { [] }, runningProcessPaths: { [] }))
+        #expect(linkedReport.candidates.filter { $0.targetID == "claude.coworkVM" }.isEmpty)
+    }
+
+    // MARK: Claude 桌面版 claude-code / claude-code-vm 版本目录
+
+    @Test("Claude Code 与 VM 版本目录：忽略文件，保留最新，不预勾；Claude 或目录内进程运行时阻止")
+    func claudeCodeVersions() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let codeBase = "Library/Application Support/Claude/claude-code"
+        let vmBase = "Library/Application Support/Claude/claude-code-vm"
+        try home.folder("\(codeBase)/2.1.345", daysAgo: 20, bytes: 4_096)
+        try home.folder("\(codeBase)/2.1.347", daysAgo: 10, bytes: 4_096)
+        try home.folder("\(codeBase)/2.1.353", daysAgo: 1, bytes: 4_096)
+        try home.marker("\(codeBase)/predownload-version", daysAgo: 30)
+        try home.folder("\(vmBase)/2.1.347", daysAgo: 10, bytes: 4_096)
+        try home.folder("\(vmBase)/2.1.353", daysAgo: 1, bytes: 4_096)
+        try home.marker("\(vmBase)/.sdk-version", daysAgo: 30)
+
+        let scanner = DevCacheScanner()
+        let report = scanner.scan(.init(roots: home.roots(), runningBundleIDs: [], now: Date(),
+                                        buildRunning: { false }, runningProcesses: { [] }, runningProcessPaths: { [] }))
+        let codeItems = report.candidates.filter { $0.targetID == "claude.code" }
+        #expect(Set(codeItems.map(\.name)) == ["2.1.345", "2.1.347"])
+        #expect(codeItems.allSatisfy { !$0.isPreselected && $0.blockedBy == nil })
+        let vmItems = report.candidates.filter { $0.targetID == "claude.codeVM" }
+        #expect(vmItems.map(\.name) == ["2.1.347"])
+        #expect(vmItems.allSatisfy { !$0.isPreselected && $0.blockedBy == nil })
+
+        // Claude.app 在运行 -> 全部阻止。
+        let appRunning = scanner.scan(.init(roots: home.roots(), runningBundleIDs: [DevTargetCatalog.claudeBundleID], now: Date(),
+                                            buildRunning: { false }, runningProcesses: { [] }, runningProcessPaths: { [] }))
+        #expect(appRunning.candidates.filter { $0.targetID == "claude.code" || $0.targetID == "claude.codeVM" }
+            .allSatisfy { $0.blockedBy == DevTargetCatalog.claudeBundleID && !$0.isPreselected })
+
+        // 桌面 App 没开，但有独立进程从 2.1.347 运行 -> 只阻止 2.1.347，不阻止 2.1.345。
+        let livePath = home.url.appendingPathComponent("\(codeBase)/2.1.347/claude.app/Contents/MacOS/claude").path
+        let procRunning = scanner.scan(.init(roots: home.roots(), runningBundleIDs: [], now: Date(),
+                                             buildRunning: { false }, runningProcesses: { [] }, runningProcessPaths: { [livePath] }))
+        #expect(candidate(procRunning, "\(codeBase)/2.1.347")?.isProcessRunning == true)
+        #expect(candidate(procRunning, "\(codeBase)/2.1.345")?.blockedBy == nil)
+
+        // 进程路径读不出（nil）-> 保守地全部阻止。
+        let unknown = scanner.scan(.init(roots: home.roots(), runningBundleIDs: [], now: Date(),
+                                         buildRunning: { false }, runningProcesses: { [] }, runningProcessPaths: { nil }))
+        #expect(unknown.candidates.filter { $0.targetID == "claude.code" || $0.targetID == "claude.codeVM" }
+            .allSatisfy { $0.isProcessRunning })
+    }
+
+    // MARK: cursor-agent 旧版本
+
+    @Test("cursor-agent 旧版本：按 bin 符号链接保留当前版本；隐藏半成品满 7 天才列；缺链接返回空；符号链接目录跳过；运行中阻止")
+    func cursorAgentOldVersions() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let versions = ".local/share/cursor-agent/versions"
+        try home.folder("\(versions)/2026.12.04-old", daysAgo: 20, bytes: 4_096)
+        try home.folder("\(versions)/2026.12.10-mid", daysAgo: 16, bytes: 4_096)
+        let activeDir = try home.folder("\(versions)/2026.12.15-live", daysAgo: 30, bytes: 4_096)
+        try home.folder("\(versions)/.2026.11.17-partial-old", daysAgo: 10, bytes: 4_096)
+        try home.folder("\(versions)/.2026.12.20-partial-new", daysAgo: 2, bytes: 4_096)
+
+        // 符号链接的版本目录跳过。
+        let outside = try home.folder("elsewhere/fake-ver", daysAgo: 30, bytes: 4_096)
+        try FileManager.default.createSymbolicLink(
+            at: home.url.appendingPathComponent("\(versions)/2026.11.01-linked"),
+            withDestinationURL: outside
+        )
+
+        let bin = home.url.appendingPathComponent(".local/bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let scanner = DevCacheScanner()
+
+        // 缺少符号链接：保守返回空，不猜最新。
+        let noLink = scanner.scan(.init(roots: home.roots(), runningBundleIDs: [], now: Date(),
+                                        buildRunning: { false }, runningProcesses: { [] }, runningProcessPaths: { [] }))
+        #expect(noLink.candidates.filter { $0.targetID == "cursor.agentVersions" }.isEmpty)
+
+        // 建立 ~/.local/bin/cursor-agent -> live 版本（哪怕 live 修改时间比旧版本还早，也以链接为准）。
+        let targetExec = activeDir.appendingPathComponent("cursor-agent")
+        try Data("#!/bin/sh\n".utf8).write(to: targetExec)
+        try FileManager.default.createSymbolicLink(at: bin.appendingPathComponent("cursor-agent"),
+                                                   withDestinationURL: targetExec)
+
+        let report = scanner.scan(.init(roots: home.roots(), runningBundleIDs: [], now: Date(),
+                                        buildRunning: { false }, runningProcesses: { [] }, runningProcessPaths: { [] }))
+        let items = report.candidates.filter { $0.targetID == "cursor.agentVersions" }
+        #expect(Set(items.map(\.name)) == ["2026.12.04-old", "2026.12.10-mid", ".2026.11.17-partial-old"])
+        #expect(items.allSatisfy { !$0.isPreselected && $0.blockedBy == nil })
+
+        // 有进程从旧版本目录内执行 -> 只阻止那个目录。
+        let runningExec = home.url.appendingPathComponent("\(versions)/2026.12.10-mid/cursor-agent").path
+        let procReport = scanner.scan(.init(roots: home.roots(), runningBundleIDs: [], now: Date(),
+                                            buildRunning: { false }, runningProcesses: { [] }, runningProcessPaths: { [runningExec] }))
+        #expect(candidate(procReport, "\(versions)/2026.12.10-mid")?.isProcessRunning == true)
+        #expect(candidate(procReport, "\(versions)/2026.12.04-old")?.blockedBy == nil)
+
+        // 符号链接指向 versions 目录之外 -> 保守返回空。
+        let badLinkHome = try FakeHome(); defer { badLinkHome.dir.cleanup() }
+        try badLinkHome.folder("\(versions)/2026.12.04-old", daysAgo: 20, bytes: 4_096)
+        let badBin = badLinkHome.url.appendingPathComponent(".local/bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: badBin, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: badBin.appendingPathComponent("cursor-agent"),
+                                                   withDestinationURL: outside)
+        let badReport = scanner.scan(.init(roots: badLinkHome.roots(), runningBundleIDs: [], now: Date(),
+                                           buildRunning: { false }, runningProcesses: { [] }, runningProcessPaths: { [] }))
+        #expect(badReport.candidates.filter { $0.targetID == "cursor.agentVersions" }.isEmpty)
+    }
+
+    // MARK: Playwright 孤儿浏览器修订版
+
+    @Test("Playwright 浏览器：按 .links/browsers.json 判定孤儿修订版；忽略失效链接；未知目录与 .links 不列；不可读或超界则全部阻止")
+    func playwrightOrphanRevisions() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let pw = "Library/Caches/ms-playwright"
+        for dir in ["chromium-1223", "chromium-1234", "chromium-1248",
+                    "chromium_headless_shell-1223", "chromium_headless_shell-1234",
+                    "webkit-2370", "ffmpeg-1011", "custom-stuff"] {
+            try home.folder("\(pw)/\(dir)", daysAgo: 30, bytes: 4_096)
+        }
+        let outsideBrowser = try home.folder("elsewhere/chromium-9999", daysAgo: 30, bytes: 4_096)
+        try FileManager.default.createSymbolicLink(
+            at: home.url.appendingPathComponent("\(pw)/chromium-9999"),
+            withDestinationURL: outsideBrowser
+        )
+
+        let links = home.url.appendingPathComponent("\(pw)/.links", isDirectory: true)
+        try FileManager.default.createDirectory(at: links, withIntermediateDirectories: true)
+
+        func makeProject(_ name: String, browsers: [[String: String]]) throws -> URL {
+            let pkg = home.url.appendingPathComponent("Projects/\(name)/node_modules/playwright-core", isDirectory: true)
+            try FileManager.default.createDirectory(at: pkg, withIntermediateDirectories: true)
+            let data = try JSONSerialization.data(withJSONObject: ["browsers": browsers])
+            try data.write(to: pkg.appendingPathComponent("browsers.json"))
+            return pkg
+        }
+
+        let projA = try makeProject("Resume-Generator", browsers: [
+            ["name": "chromium", "revision": "1223"],
+            ["name": "chromium-headless-shell", "revision": "1223"],
+            ["name": "ffmpeg", "revision": "1011"],
+        ])
+        let projB = try makeProject("Conveyor", browsers: [
+            ["name": "chromium", "revision": "1248"],
+            ["name": "webkit", "revision": "2370"],
+        ])
+        let dead = home.url.appendingPathComponent("Projects/deleted-worktree/node_modules/playwright-core").path
+
+        try Data(projA.path.utf8).write(to: links.appendingPathComponent("link-a"))
+        try Data((projB.path + "\n").utf8).write(to: links.appendingPathComponent("link-b"))
+        try Data(dead.utf8).write(to: links.appendingPathComponent("link-dead"))
+
+        let scanner = DevCacheScanner()
+        let report = scanner.scan(.init(roots: home.roots(), runningBundleIDs: [], now: Date(),
+                                        buildRunning: { false }, runningProcesses: { [] },
+                                        runningProcessPaths: { [] }, homeURL: home.url))
+        let items = report.candidates.filter { $0.targetID == "playwright.browsers" }
+        #expect(Set(items.map(\.name)) == [
+            "chromium-1223", "chromium-1234", "chromium-1248",
+            "chromium_headless_shell-1223", "chromium_headless_shell-1234",
+            "webkit-2370", "ffmpeg-1011",
+        ])
+        #expect(items.allSatisfy { !$0.isPreselected && $0.trashOnly })
+        // 1234 无任何活链接引用：可选（不预勾）。
+        #expect(candidate(report, "\(pw)/chromium-1234")?.blockedBy == nil)
+        #expect(candidate(report, "\(pw)/chromium_headless_shell-1234")?.blockedBy == nil)
+        // 1223、1248、2370、1011 被活链接引用：阻止并带上项目名。
+        let used1223 = try #require(candidate(report, "\(pw)/chromium-1223"))
+        #expect(used1223.isPlaywrightInUse && used1223.label == "Resume-Generator")
+        let usedHeadless = try #require(candidate(report, "\(pw)/chromium_headless_shell-1223"))
+        #expect(usedHeadless.isPlaywrightInUse && usedHeadless.label == "Resume-Generator")
+        let used1248 = try #require(candidate(report, "\(pw)/chromium-1248"))
+        #expect(used1248.isPlaywrightInUse && used1248.label == "Conveyor")
+        #expect(candidate(report, "\(pw)/webkit-2370")?.isPlaywrightInUse == true)
+        #expect(candidate(report, "\(pw)/ffmpeg-1011")?.isPlaywrightInUse == true)
+
+        // 拒绝直接删除。
+        let trashDir = try TestDirectory(); defer { trashDir.cleanup() }
+        let orphan = try #require(candidate(report, "\(pw)/chromium-1234"))
+        let noPerm = DevCleanupService.trash([orphan], permanently: true, roots: home.roots(),
+                                             runningBundleIDs: [], mutator: FakeTrashMutator(trash: trashDir.root),
+                                             homeURL: home.url)
+        #expect(noPerm.moved.isEmpty && noPerm.skipped.map(\.reason) == [.noLongerEligible])
+
+        // 损坏的 browsers.json -> 保守地全部阻止。
+        try Data("{broken".utf8).write(to: projB.appendingPathComponent("browsers.json"))
+        let brokenReport = scanner.scan(.init(roots: home.roots(), runningBundleIDs: [], now: Date(),
+                                              buildRunning: { false }, runningProcesses: { [] },
+                                              runningProcessPaths: { [] }, homeURL: home.url))
+        #expect(brokenReport.candidates.filter { $0.targetID == "playwright.browsers" }.allSatisfy { $0.isPlaywrightInUse })
+
+        // 没有 homeURL 授权且链接在授权根之外 -> 保守地全部阻止。
+        let noHomeReport = scanner.scan(.init(roots: home.roots(), runningBundleIDs: [], now: Date(),
+                                              buildRunning: { false }, runningProcesses: { [] },
+                                              runningProcessPaths: { [] }, homeURL: nil))
+        #expect(noHomeReport.candidates.filter { $0.targetID == "playwright.browsers" }.allSatisfy { $0.isPlaywrightInUse })
+    }
+
+    // MARK: Antigravity brain/*/scratch 中的 Xcode DerivedData
+
+    @Test("Antigravity scratch DerivedData：只认 DerivedData 结构；忽略普通 scratch 与含 .git 的；所属对话 1 小时内活跃则阻止；仅废纸篓")
+    func antigravityScratchDerivedData() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let brain = ".gemini/antigravity/brain"
+        let convs = ".gemini/antigravity/conversations"
+        let idleID = "11111111-1111-1111-1111-111111111111"
+        let activeID = "22222222-2222-2222-2222-222222222222"
+
+        func makeDD(_ path: String, withGit: Bool = false) throws {
+            let url = home.url.appendingPathComponent(path, isDirectory: true)
+            try FileManager.default.createDirectory(at: url.appendingPathComponent("Build/Intermediates.noindex"), withIntermediateDirectories: true)
+            try Data(repeating: 1, count: 4_096).write(to: url.appendingPathComponent("info.plist"))
+            if withGit {
+                try Data("gitdir: /somewhere\n".utf8).write(to: url.appendingPathComponent(".git"))
+            }
+        }
+
+        try makeDD("\(brain)/\(idleID)/scratch/ios-dev-dd")
+        try makeDD("\(brain)/\(idleID)/scratch/nested/ios-sim-dd")
+        try makeDD("\(brain)/\(idleID)/scratch/with-git-dd", withGit: true)
+        try home.folder("\(brain)/\(idleID)/scratch/scripts", daysAgo: 30, bytes: 4_096)
+        try home.marker("\(convs)/\(idleID).db", daysAgo: 2)
+
+        try makeDD("\(brain)/\(activeID)/scratch/active-dd")
+        try home.marker("\(convs)/\(activeID).db", daysAgo: 0.01)
+
+        // .system_generated 和 brain 下非 scratch 的内容绝不碰。
+        try makeDD("\(brain)/\(idleID)/.system_generated/dd")
+        try makeDD("\(brain)/\(idleID)/browser_sandbox/dd")
+
+        let scanner = DevCacheScanner()
+        let report = scanner.scan(.init(roots: home.roots(), runningBundleIDs: [], now: Date(),
+                                        buildRunning: { false }, runningProcesses: { [] }, runningProcessPaths: { [] }))
+        let items = report.candidates.filter { $0.targetID == "antigravity.scratchDerivedData" }
+        #expect(Set(items.map(\.homeRelativePath)) == [
+            "\(brain)/\(idleID)/scratch/ios-dev-dd",
+            "\(brain)/\(idleID)/scratch/nested/ios-sim-dd",
+            "\(brain)/\(activeID)/scratch/active-dd",
+        ])
+        #expect(items.allSatisfy { !$0.isPreselected && $0.trashOnly })
+        #expect(candidate(report, "\(brain)/\(idleID)/scratch/ios-dev-dd")?.blockedBy == nil)
+        #expect(candidate(report, "\(brain)/\(idleID)/scratch/nested/ios-sim-dd")?.blockedBy == nil)
+        #expect(candidate(report, "\(brain)/\(activeID)/scratch/active-dd")?.isRecentlyUsed == true)
+
+        // 构建进程在运行时阻止。
+        let building = scanner.scan(.init(roots: home.roots(), runningBundleIDs: [], now: Date(),
+                                          buildRunning: { true }, runningProcesses: { [] }, runningProcessPaths: { [] }))
+        #expect(candidate(building, "\(brain)/\(idleID)/scratch/ios-dev-dd")?.isBuildRunning == true)
+
+        // 拒绝直接删除。
+        let trashDir = try TestDirectory(); defer { trashDir.cleanup() }
+        let dd = try #require(candidate(report, "\(brain)/\(idleID)/scratch/ios-dev-dd"))
+        let noPerm = DevCleanupService.trash([dd], permanently: true, roots: home.roots(),
+                                             runningBundleIDs: [], mutator: FakeTrashMutator(trash: trashDir.root),
+                                             buildRunning: { false }, runningProcesses: { [] }, runningProcessPaths: { [] })
+        #expect(noPerm.moved.isEmpty && noPerm.skipped.map(\.reason) == [.noLongerEligible])
     }
 }

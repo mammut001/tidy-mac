@@ -55,6 +55,8 @@ struct Worktree: Identifiable, Sendable, Equatable {
     var isHollow: Bool = false
     /// 分离头指针时 HEAD 指向的提交（用于悬停提示区分不同游离工作树）。
     var headSHA: String? = nil
+    /// 工作树在授权的个人文件夹之外：沙盒里不能量大小、也不能读里面最新改动，终端脚本会再核对。
+    var isOutsideHome: Bool = false
 
     var name: String { (path as NSString).lastPathComponent }
     var repositoryName: String { (repository as NSString).lastPathComponent }
@@ -96,15 +98,15 @@ struct Worktree: Identifiable, Sendable, Equatable {
         return String(headSHA.prefix(7))
     }
 
-    /// 一天内改动过：AI 助手、编辑器可能正在里面干活（文件夹已经不在或空壳的不算）。
+    /// 一天内改动过：AI 助手、编辑器可能正在里面干活（文件夹已经不在、空壳或在个人文件夹外的不算）。
     func isRecent(now: Date = Date()) -> Bool {
-        !isMissing && !isHollow && now.timeIntervalSince(lastModified) < WorktreeCleanupScript.recentWindow
+        !isMissing && !isHollow && !isOutsideHome && now.timeIntervalSince(lastModified) < WorktreeCleanupScript.recentWindow
     }
 
-    /// 能不能选：锁住的不能；一天内改动过的不能（文件夹已经不在的只剩登记，不受影响）。
+    /// 能不能选：锁住的不能；一天内改动过的不能（文件夹已经不在或在个人文件夹外的由终端脚本再核对）。
     func isSelectable(now: Date = Date()) -> Bool {
         if isLocked { return false }
-        return isMissing || !isRecent(now: now)
+        return isMissing || isOutsideHome || !isRecent(now: now)
     }
 
     /// 每个工作树去掉「项目构建产物」页已经单独列出的 node_modules、target、.venv 等之后的大小（键是工作树路径）。
@@ -112,7 +114,7 @@ struct Worktree: Identifiable, Sendable, Equatable {
     /// 构建产物放在最里面（路径最长）的那个工作树名下，同一个路径只扣一次；扣得比工作树本身还大时按 0 算。
     static func sizesExcludingArtifacts(_ worktrees: [Worktree], artifacts: [ProjectArtifact]) -> [String: Int64] {
         func normalized(_ path: String) -> String { URL(fileURLWithPath: path).standardizedFileURL.path }
-        let owners = worktrees.filter { !$0.isMissing && !$0.isHollow }
+        let owners = worktrees.filter { !$0.isMissing && !$0.isHollow && !$0.isOutsideHome }
             .map { (id: $0.id, prefix: normalized($0.path) + "/") }
             .sorted { $0.prefix.count > $1.prefix.count }
         var covered: [String: Int64] = [:]
@@ -195,7 +197,7 @@ struct WorktreeScanner: Sendable {
         return resolve("refs/remotes/origin/" + branch, gitDir: gitDir) == local
     }
 
-    /// 一个仓库登记的工作树。
+    /// 一个仓库登记的工作树（支持 git 2.48+ 的相对路径 gitdir）。
     func worktrees(of repository: URL) -> [(path: String, branch: String?, locked: Bool, headSHA: String?)] {
         let admin = repository.appendingPathComponent(".git/worktrees", isDirectory: true)
         var result: [(String, String?, Bool, String?)] = []
@@ -203,8 +205,12 @@ struct WorktreeScanner: Sendable {
             let folder = admin.appendingPathComponent(name, isDirectory: true)
             guard let gitdir = try? String(contentsOf: folder.appendingPathComponent("gitdir"), encoding: .utf8) else { continue }
             let dotGit = gitdir.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard dotGit.hasPrefix("/") else { continue }
-            let path = (dotGit as NSString).deletingLastPathComponent
+            guard !dotGit.isEmpty else { continue }
+            let resolvedDotGit = dotGit.hasPrefix("/")
+                ? dotGit
+                : URL(fileURLWithPath: dotGit, relativeTo: folder).standardizedFileURL.path
+            guard resolvedDotGit.hasSuffix("/.git") else { continue }
+            let path = (resolvedDotGit as NSString).deletingLastPathComponent
             let head = (try? String(contentsOf: folder.appendingPathComponent("HEAD"), encoding: .utf8))?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let branch = head.hasPrefix("ref: refs/heads/") ? String(head.dropFirst("ref: refs/heads/".count)) : nil
@@ -213,6 +219,19 @@ struct WorktreeScanner: Sendable {
             result.append((path, branch, locked, headSHA))
         }
         return result
+    }
+
+    /// 标准化后的路径是否落在 `home` 目录内（考虑 `/var` 与 `/private/var` 等价写法，不跟随链接）。
+    static func isUnder(_ path: String, home: URL) -> Bool {
+        let normalized = URL(fileURLWithPath: path).standardizedFileURL.path
+        let homePath = home.standardizedFileURL.path
+        var prefixes = [homePath]
+        if homePath.hasPrefix("/private/") {
+            prefixes.append(String(homePath.dropFirst("/private".count)))
+        } else if homePath.hasPrefix("/var/") || homePath.hasPrefix("/tmp/") {
+            prefixes.append("/private" + homePath)
+        }
+        return prefixes.contains { normalized == $0 || normalized.hasPrefix($0 + "/") }
     }
 
     /// 文件夹里确定没有 `.git`（连链接也没有）才算空壳；读不到（权限等）当作不是，宁可少做。
@@ -263,15 +282,17 @@ struct WorktreeScanner: Sendable {
             let item = items[index]
             let url = URL(fileURLWithPath: item.path, isDirectory: true)
             let exists = (try? FileInspection.fileType(at: url)) == .directory
-            let size = exists ? sizer(url, isCancelled) : 0
+            let outsideHome = !Self.isUnder(item.path, home: home)
+            let size = exists && !outsideHome ? sizer(url, isCancelled) : 0
             guard !isCancelled() else { return }   // 量到一半被取消：大小是截断的，不记
             box.set(index, Worktree(
                 repository: item.repo, path: item.path, branch: item.branch, isLocked: item.locked,
                 isMissing: !exists, size: size,
-                lastModified: exists ? DevCacheScanner.latestModification(of: url) : .distantPast,
+                lastModified: exists && !outsideHome ? DevCacheScanner.latestModification(of: url) : .distantPast,
                 isPushed: Self.isPushed(branch: item.branch, repository: URL(fileURLWithPath: item.repo, isDirectory: true)),
-                isHollow: exists && Self.lacksDotGit(url) && Self.holdsNoFiles(url),
-                headSHA: item.headSHA))
+                isHollow: exists && !outsideHome && Self.lacksDotGit(url) && Self.holdsNoFiles(url),
+                headSHA: item.headSHA,
+                isOutsideHome: outsideHome))
         }
         return box.values.compactMap { $0 }.sorted { $0.size > $1.size }
     }

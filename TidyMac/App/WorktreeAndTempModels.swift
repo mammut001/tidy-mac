@@ -23,7 +23,7 @@ final class WorktreesModel {
     var scannerForDiscovery: WorktreeScanner { scanner }
     /// 交给终端的脚本写在哪里（个人文件夹授权下，见 TerminalLauncher）。
     var terminalStaging: TerminalScriptStaging { TerminalScriptStaging(access: access) }
-    var totalSize: Int64 { worktrees.reduce(0) { $0 + $1.size } }
+    var totalSize: Int64 { worktrees.filter { !$0.isOutsideHome }.reduce(0) { $0 + $1.size } }
 
     /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
     func scan(priority: TaskPriority = .utility, repositories: [URL]? = nil) async {
