@@ -354,6 +354,12 @@ struct AutoUpdatePolicyTests {
         #expect((info["SUFeedURL"] as? String)?.hasPrefix("https://") == true)
     }
 
+    @Test("Info.plist：解压前校验更新包 EdDSA 签名")
+    func infoPlistVerifiesUpdateBeforeExtraction() throws {
+        let info = try #require(Bundle(for: AppModel.self).infoDictionary)
+        #expect(info["SUVerifyUpdateBeforeExtraction"] as? Bool == true)
+    }
+
     @Test("应用本体没有网络权限：下载只走 Sparkle 的下载服务")
     func appHasNoNetworkEntitlement() throws {
         let url = URL(fileURLWithPath: #filePath)
@@ -362,5 +368,71 @@ struct AutoUpdatePolicyTests {
         let text = try String(contentsOf: url, encoding: .utf8)
         #expect(text.contains("com.apple.security.app-sandbox"))
         #expect(!text.contains("com.apple.security.network"))
+    }
+
+    @Test("发布与更新管道配置不变量：mach-lookup、仓库地址、EdDSA 公钥与 Info.plist 变量")
+    func updatePlumbingConfigInvariants() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+
+        // 1) Entitlements 的 mach-lookup 必须精确包含 -spks 与 -spki
+        let entitlementsURL = repoRoot.appendingPathComponent("TidyMac/Resources/TidyMac.entitlements")
+        let entitlementsData = try Data(contentsOf: entitlementsURL)
+        let entitlements = try #require(
+            try PropertyListSerialization.propertyList(from: entitlementsData, options: [], format: nil) as? [String: Any]
+        )
+        let machLookup = entitlements["com.apple.security.temporary-exception.mach-lookup.global-name"] as? [String]
+        #expect(machLookup == [
+            "$(PRODUCT_BUNDLE_IDENTIFIER)-spks",
+            "$(PRODUCT_BUNDLE_IDENTIFIER)-spki",
+        ])
+
+        // 2) Info.plist 源文件中的 SUFeedURL / SUPublicEDKey 必须保持构建变量引用，且开启解压前验签
+        let infoPlistURL = repoRoot.appendingPathComponent("TidyMac/Resources/Info.plist")
+        let infoPlistData = try Data(contentsOf: infoPlistURL)
+        let sourceInfo = try #require(
+            try PropertyListSerialization.propertyList(from: infoPlistData, options: [], format: nil) as? [String: Any]
+        )
+        #expect(sourceInfo["SUFeedURL"] as? String == "$(TIDYMAC_SPARKLE_FEED_URL)")
+        #expect(sourceInfo["SUPublicEDKey"] as? String == "$(TIDYMAC_SPARKLE_PUBLIC_KEY)")
+        #expect(sourceInfo["SUVerifyUpdateBeforeExtraction"] as? Bool == true)
+
+        // 3) project.yml 的 TIDYMAC_SPARKLE_FEED_URL 必须与 make-release.sh / publish-release.sh 的 REPO_SLUG 一致
+        func shellRepoSlug(scriptRelativePath: String) throws -> String? {
+            let text = try String(contentsOf: repoRoot.appendingPathComponent(scriptRelativePath), encoding: .utf8)
+            for rawLine in text.split(separator: "\n") {
+                let line = rawLine.trimmingCharacters(in: .whitespaces)
+                if line.hasPrefix("REPO_SLUG=\"") && line.hasSuffix("\"") {
+                    return String(line.dropFirst("REPO_SLUG=\"".count).dropLast())
+                }
+            }
+            return nil
+        }
+
+        let makeSlug = try #require(shellRepoSlug(scriptRelativePath: "scripts/make-release.sh"))
+        let publishSlug = try #require(shellRepoSlug(scriptRelativePath: "scripts/publish-release.sh"))
+        #expect(makeSlug == publishSlug)
+
+        let projectYML = try String(contentsOf: repoRoot.appendingPathComponent("project.yml"), encoding: .utf8)
+        let feedLine = try #require(
+            projectYML.split(separator: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .first { $0.hasPrefix("TIDYMAC_SPARKLE_FEED_URL:") }
+        )
+        let rawFeed = feedLine
+            .dropFirst("TIDYMAC_SPARKLE_FEED_URL:".count)
+            .trimmingCharacters(in: .whitespaces)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        #expect(rawFeed == "https://github.com/\(makeSlug)/releases/latest/download/appcast.xml")
+
+        // 4) config/sparkle-public-ed-key.txt 必须是非占位符的 32 字节 base64 Ed25519 公钥
+        let keyText = try String(
+            contentsOf: repoRoot.appendingPathComponent("config/sparkle-public-ed-key.txt"),
+            encoding: .utf8
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        #expect(!keyText.isEmpty)
+        #expect(keyText != UpdateGate.placeholderPublicKey)
+        let keyBytes = try #require(Data(base64Encoded: keyText))
+        #expect(keyBytes.count == 32)
     }
 }

@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# 核对并发布已经由 scripts/make-release.sh 构建好的版本：
+#   默认 dry-run（只做全部预检并打印发布计划，不打 tag、不推送、不创建 release）。
+#   只有显式传入 --publish 才会执行：打 annotated tag → 只推送该 tag →
+#   gh release create --verify-tag（显式两个文件，不用 --target、不用通配符）→
+#   轮询线上 appcast → 单次下载 zip → 校验长度、sha256、EdDSA 公钥签名、codesign、stapler。
+#
+# 用法：scripts/publish-release.sh <X.Y.Z> <build> [--notes-file PATH] [--publish]
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+REPO_SLUG="mammut001/tidy-mac"
+KEYCHAIN_ACCOUNT="tidymac"
+PLACEHOLDER="REPLACE_WITH_TIDYMAC_SPARKLE_PUBLIC_KEY"
+OUT="build/release"
+DERIVED="build/ReleaseDerivedData"
+FEED_URL="https://github.com/$REPO_SLUG/releases/latest/download/appcast.xml"
+CHECKS=(python3 scripts/release_checks.py)
+POLL_ATTEMPTS="${TIDYMAC_PUBLISH_POLL_ATTEMPTS:-12}"
+POLL_INTERVAL="${TIDYMAC_PUBLISH_POLL_INTERVAL:-5}"
+SIGN_UPDATE="${TIDYMAC_SIGN_UPDATE:-$DERIVED/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update}"
+
+VERSION=""
+BUILD_NUMBER=""
+NOTES_FILE=""
+PUBLISH=0
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --publish)
+            PUBLISH=1
+            shift
+            ;;
+        --notes-file)
+            NOTES_FILE="${2:-}"
+            [[ -n "$NOTES_FILE" ]] || { echo "--notes-file 需要路径参数" >&2; exit 2; }
+            shift 2
+            ;;
+        -h|--help)
+            echo "Usage: $0 <X.Y.Z> <integer build number> [--notes-file PATH] [--publish]"
+            exit 0
+            ;;
+        *)
+            if [[ -z "$VERSION" ]]; then
+                VERSION="${1#v}"
+            elif [[ -z "$BUILD_NUMBER" ]]; then
+                BUILD_NUMBER="$1"
+            else
+                echo "未知参数：$1" >&2
+                echo "Usage: $0 <X.Y.Z> <integer build number> [--notes-file PATH] [--publish]" >&2
+                exit 2
+            fi
+            shift
+            ;;
+    esac
+done
+
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
+    echo "Usage: $0 <X.Y.Z> <integer build number> [--notes-file PATH] [--publish]" >&2
+    exit 2
+fi
+
+TAG="v$VERSION"
+ZIP="$OUT/TidyMac-$VERSION-macos.zip"
+APPCAST="$OUT/appcast.xml"
+DOWNLOAD_URL="https://github.com/$REPO_SLUG/releases/download/$TAG/TidyMac-$VERSION-macos.zip"
+NOTES_FILE="${NOTES_FILE:-docs/release-notes/$VERSION.md}"
+
+if [[ ! -s "$NOTES_FILE" ]]; then
+    echo "缺少发布说明文件或内容为空：${NOTES_FILE}（可用 --notes-file 指定）" >&2
+    exit 1
+fi
+
+PUBLIC_KEY="$(tr -d '[:space:]' < config/sparkle-public-ed-key.txt 2>/dev/null || true)"
+if [[ -z "$PUBLIC_KEY" || "$PUBLIC_KEY" == "$PLACEHOLDER" ]]; then
+    echo "config/sparkle-public-ed-key.txt 里还是占位符或为空" >&2
+    exit 1
+fi
+
+# ---- 预检（dry-run 与 --publish 都执行） ----
+echo "==> 预检 $TAG (build $BUILD_NUMBER)"
+
+if [[ -n "$(git status --porcelain)" ]]; then
+    echo "工作区有未提交的改动，拒绝发布：" >&2
+    git status --short >&2
+    exit 1
+fi
+
+BRANCH="$(git branch --show-current)"
+if [[ "$BRANCH" != "main" ]]; then
+    echo "当前分支是 '$BRANCH'，必须在 'main' 分支上发布" >&2
+    exit 1
+fi
+
+git fetch --quiet origin main || { echo "git fetch origin main 失败" >&2; exit 1; }
+HEAD_SHA="$(git rev-parse HEAD)"
+ORIGIN_SHA="$(git rev-parse origin/main)"
+if [[ "$HEAD_SHA" != "$ORIGIN_SHA" ]]; then
+    echo "HEAD ($HEAD_SHA) 与 origin/main ($ORIGIN_SHA) 不一致，拒绝发布" >&2
+    exit 1
+fi
+
+if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+    echo "本地已存在 tag ${TAG}，请换新的版本号" >&2
+    exit 1
+fi
+
+REMOTE_TAG="$(git ls-remote --tags origin "refs/tags/$TAG" || true)"
+if [[ -n "$REMOTE_TAG" ]]; then
+    echo "远端已存在 tag ${TAG}，请换新的版本号" >&2
+    exit 1
+fi
+
+"${CHECKS[@]}" project --version "$VERSION" --build "$BUILD_NUMBER"
+
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+# 校验 build 号严格大于线上 appcast 的 sparkle:version。
+LIVE_PRE_APPCAST="$TMP_DIR/live-pre-appcast.xml"
+curl -sSLf "$FEED_URL" -o "$LIVE_PRE_APPCAST" \
+    || { echo "无法读取线上 appcast：$FEED_URL" >&2; exit 1; }
+"${CHECKS[@]}" appcast-info --appcast "$LIVE_PRE_APPCAST" --require-live-build-lt "$BUILD_NUMBER"
+
+# 校验 HEAD 的 verify 工作流已 completed/success。
+CI_JSON="$TMP_DIR/ci-runs.json"
+gh run list --repo "$REPO_SLUG" --commit "$HEAD_SHA" --workflow verify.yml \
+    --json status,conclusion,workflowName > "$CI_JSON" \
+    || { echo "无法读取 GitHub Actions 运行记录" >&2; exit 1; }
+"${CHECKS[@]}" ci-run --json-file "$CI_JSON" --workflow verify.yml
+
+# 校验 build/release 里只有本次要上传的 zip 和 appcast，且 EdDSA 签名与本地 zip 匹配。
+"${CHECKS[@]}" release-dir --dir "$OUT" --version "$VERSION" --build "$BUILD_NUMBER" \
+    --repo-slug "$REPO_SLUG" --public-key "$PUBLIC_KEY"
+
+echo "==> 预检通过（HEAD=${HEAD_SHA}）"
+
+if [[ "$PUBLISH" != 1 ]]; then
+    echo
+    echo "[DRY-RUN] 未传入 --publish，不执行任何写入操作。正式发布将执行："
+    echo "  1. git tag -a $TAG -m \"Release $TAG (build $BUILD_NUMBER)\" $HEAD_SHA"
+    echo "  2. git push origin refs/tags/$TAG"
+    echo "  3. gh release create $TAG --repo $REPO_SLUG --verify-tag --title \"Tidy Mac $TAG\" --notes-file $NOTES_FILE $ZIP $APPCAST"
+    echo "  4. 轮询 $FEED_URL 直到出现 $VERSION ($BUILD_NUMBER)"
+    echo "  5. 下载一次线上 zip 并校验：长度、sha256、EdDSA 公钥签名、sign_update --verify（若可用）、codesign、stapler validate"
+    exit 0
+fi
+
+# ---- 正式发布 ----
+echo "==> 创建 annotated tag $TAG 并推送到 origin"
+git tag -a "$TAG" -m "Release $TAG (build $BUILD_NUMBER)" "$HEAD_SHA"
+git push origin "refs/tags/$TAG"
+
+echo "==> 创建 GitHub release 并上传两个显式文件"
+gh release create "$TAG" --repo "$REPO_SLUG" --verify-tag \
+    --title "Tidy Mac $TAG" --notes-file "$NOTES_FILE" \
+    "$ZIP" "$APPCAST"
+
+# ---- 发布后复核（绝不在上传完成前请求资源 URL） ----
+echo "==> 轮询线上 appcast：$FEED_URL"
+LIVE_APPCAST="$TMP_DIR/live-appcast.xml"
+READY=0
+for ((attempt = 1; attempt <= POLL_ATTEMPTS; attempt++)); do
+    if curl -sSLf "$FEED_URL" -o "$LIVE_APPCAST" \
+        && "${CHECKS[@]}" appcast-info --appcast "$LIVE_APPCAST" \
+            --expect-version "$VERSION" \
+            --expect-build "$BUILD_NUMBER" \
+            --expect-url "$DOWNLOAD_URL" >/dev/null 2>&1; then
+        READY=1
+        break
+    fi
+    if ((attempt < POLL_ATTEMPTS && POLL_INTERVAL > 0)); then
+        sleep "$POLL_INTERVAL"
+    fi
+done
+if [[ "$READY" != 1 ]]; then
+    echo "线上 appcast 在 ${POLL_ATTEMPTS} 次轮询后仍未更新到 $VERSION ($BUILD_NUMBER)" >&2
+    exit 1
+fi
+
+LIVE_URL="$("${CHECKS[@]}" appcast-info --appcast "$LIVE_APPCAST" --print-field url)"
+LIVE_LENGTH="$("${CHECKS[@]}" appcast-info --appcast "$LIVE_APPCAST" --print-field length)"
+LIVE_SIG="$("${CHECKS[@]}" appcast-info --appcast "$LIVE_APPCAST" --print-field edSignature)"
+
+echo "==> 单次下载线上 zip 并复核：$LIVE_URL"
+DL_ZIP="$TMP_DIR/downloaded.zip"
+curl -sSLf "$LIVE_URL" -o "$DL_ZIP"
+"${CHECKS[@]}" zip-match --local "$ZIP" --remote "$DL_ZIP" --expect-length "$LIVE_LENGTH"
+python3 scripts/ed25519_verify.py --public-key-b64 "$PUBLIC_KEY" --signature-b64 "$LIVE_SIG" --file "$DL_ZIP"
+if [[ -x "$SIGN_UPDATE" ]]; then
+    "$SIGN_UPDATE" --account "$KEYCHAIN_ACCOUNT" --verify "$DL_ZIP" "$LIVE_SIG" \
+        || { echo "sign_update --verify 拒绝了线上 zip 签名" >&2; exit 1; }
+fi
+
+UNZIP_DIR="$TMP_DIR/unzipped"
+mkdir -p "$UNZIP_DIR"
+ditto -x -k "$DL_ZIP" "$UNZIP_DIR"
+LIVE_APP="$UNZIP_DIR/Tidy Mac.app"
+[[ -d "$LIVE_APP" ]] || { echo "线上 zip 解压后找不到 'Tidy Mac.app'" >&2; exit 1; }
+codesign --verify --deep --strict "$LIVE_APP"
+xcrun stapler validate "$LIVE_APP"
+
+echo "==> 发布与线上复核全部通过：$TAG (build $BUILD_NUMBER)"
