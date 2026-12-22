@@ -98,9 +98,17 @@ struct DevCacheScanner: Sendable {
                 }
                 var blocked = target.guardingApps(forItemNamed: item.url.lastPathComponent)
                     .first { input.runningBundleIDs.contains($0) }
+                if blocked == nil, let within = target.blockIfModifiedWithin,
+                   input.now.timeIntervalSince(modified) < within {
+                    blocked = DevTarget.recentlyUsedBlock
+                }
                 let isSharedCache = target.sharedCacheChildren.contains(item.url.lastPathComponent)
                 if blocked == nil, target.guardsBuildProcesses, isBuildRunning() {
                     blocked = DevTarget.buildRunningBlock
+                }
+                if blocked == nil, target.guardsAVDLock,
+                   Self.isAVDInUse(at: item.url.deletingLastPathComponent(), now: input.now) {
+                    blocked = DevTarget.avdInUseBlock
                 }
                 if blocked == nil, target.guardsParentProcessName {
                     let parentName = item.url.deletingLastPathComponent().lastPathComponent
@@ -207,6 +215,17 @@ struct DevCacheScanner: Sendable {
             return Self.childDirectories(of: base).filter {
                 $0.lastPathComponent.hasSuffix(suffix) && $0.lastPathComponent.count > suffix.count
             }
+        case let .childrenWithSuffixSubpath(suffix, subpath):
+            return Self.childDirectories(of: base)
+                .filter { $0.lastPathComponent.hasSuffix(suffix) && $0.lastPathComponent.count > suffix.count }
+                .map { $0.appendingPathComponent(subpath, isDirectory: true) }
+                .filter { Self.isRealDirectoryPath($0, under: root) }
+        case let .childrenNotIn(deviceSets):
+            guard let known = Self.knownDeviceUDIDs(in: deviceSets, under: root) else { return [] }
+            return Self.childDirectories(of: base).filter { child in
+                let name = child.lastPathComponent
+                return SimulatorScanner.isUDID(name) && !known.contains(name.uppercased())
+            }
         case let .grandchildNamed(name, excludingPrefixes):
             return Self.childDirectories(of: base)
                 .filter { child in !excludingPrefixes.contains { child.lastPathComponent.hasPrefix($0) } }
@@ -239,6 +258,90 @@ struct DevCacheScanner: Sendable {
               let dependencies = json["dependencies"] as? [String: Any], !dependencies.isEmpty
         else { return nil }
         return dependencies.keys.sorted().joined(separator: ", ")
+    }
+
+    /// 读若干设备目录里的文件夹名（大写 UDID），不解析 plist。
+    /// 某个目录不存在（ENOENT）当作空；存在却是符号链接、不是文件夹或读不了内容则返回 nil（不确定就不动）。
+    static func knownDeviceUDIDs(in relativePaths: [String], under root: URL) -> Set<String>? {
+        var known: Set<String> = []
+        for relative in relativePaths {
+            let dir = root.appendingPathComponent(relative, isDirectory: true)
+            guard isRealOrMissingDirectoryPath(dir, under: root) else { return nil }
+            guard (try? FileInspection.fileType(at: dir)) == .directory else { continue }
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return nil }
+            for name in names where SimulatorScanner.isUDID(name) {
+                known.insert(name.uppercased())
+            }
+        }
+        return known
+    }
+
+    private static func isRealOrMissingDirectoryPath(_ url: URL, under root: URL) -> Bool {
+        let rootPath = root.standardizedFileURL.path
+        let path = url.standardizedFileURL.path
+        guard path == rootPath || path.hasPrefix(rootPath + "/") else { return false }
+        var current = root.standardizedFileURL
+        guard (try? FileInspection.fileType(at: current)) == .directory else { return false }
+        let rest = path == rootPath ? "" : String(path.dropFirst(rootPath.count + 1))
+        for component in rest.split(separator: "/") {
+            guard component != "..", component != "." else { return false }
+            current.appendPathComponent(String(component), isDirectory: true)
+            do {
+                guard try FileInspection.fileType(at: current) == .directory else { return false }
+            } catch let error as POSIXError where error.code == .ENOENT {
+                return true
+            } catch {
+                return false
+            }
+        }
+        return true
+    }
+
+    // l10n:data-begin
+    static let avdLockFile = "multiinstance.lock"
+    static let avdHardwareINI = "hardware-qemu.ini"
+    // l10n:data-end
+    /// Android 模拟器锁文件或硬件配置在一小时内改过，保守地当作正在使用。
+    static let avdRecentActivityWindow: TimeInterval = 3_600
+
+    /// Android 模拟器是否正在使用（或无法确认没有在用）：
+    /// 1. `multiinstance.lock` 和 `hardware-qemu.ini` 任一是符号链接、异常或一小时内改过（`lstat`，不跟随链接）；
+    /// 2. 对 `multiinstance.lock` 试加非阻塞排他锁 `flock(LOCK_EX | LOCK_NB)`，打不开、不是普通文件或拿不到锁都当作在用。
+    static func isAVDInUse(at avdDirectory: URL, now: Date) -> Bool {
+        let lockURL = avdDirectory.appendingPathComponent(avdLockFile)
+        if isAVDFileRecentOrSuspicious(lockURL, required: true, now: now) {
+            return true
+        }
+        if isAVDFileRecentOrSuspicious(avdDirectory.appendingPathComponent(avdHardwareINI), required: false, now: now) {
+            return true
+        }
+        let fd = lockURL.withUnsafeFileSystemRepresentation { path -> Int32 in
+            guard let path else { return -1 }
+            return open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        }
+        guard fd >= 0 else { return true }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return true }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { return true }
+        _ = flock(fd, LOCK_UN)
+        return false
+    }
+
+    private static func isAVDFileRecentOrSuspicious(_ url: URL, required: Bool, now: Date) -> Bool {
+        var info = stat()
+        let rc = url.withUnsafeFileSystemRepresentation { path -> Int32 in
+            guard let path else { return -1 }
+            return lstat(path, &info)
+        }
+        if rc != 0 {
+            if !required, errno == ENOENT { return false }
+            return true
+        }
+        guard (info.st_mode & S_IFMT) == S_IFREG else { return true }
+        let modified = Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec)
+            + TimeInterval(info.st_mtimespec.tv_nsec) / 1_000_000_000)
+        return now.timeIntervalSince(modified) < avdRecentActivityWindow
     }
 
     /// 进程名列表里有没有和 `processName` 匹配的（内核 `p_comm` 最多保留 `MAXCOMLEN` 字节，超长的按前缀比对）。

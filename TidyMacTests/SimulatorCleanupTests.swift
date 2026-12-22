@@ -17,7 +17,7 @@ struct SimulatorCleanupTests {
                         daysAgo: Double? = nil, bytes: Int = 4_000, deviceType: String = Self.iPhone,
                         runtime: String = Self.iOS27, isDeleted: Bool = false,
                         caches: Int = 0, diagnostics: Int = 0, containers: Int = 0,
-                        poster: Int = 0, media: Int = 0) throws -> URL {
+                        poster: Int = 0, media: Int = 0, mobileAssets: Int = 0) throws -> URL {
         let folder = home.appendingPathComponent(base + "/" + udid)
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("data"), withIntermediateDirectories: true)
         try Data(count: bytes).write(to: folder.appendingPathComponent("data/blob"))
@@ -25,7 +25,8 @@ struct SimulatorCleanupTests {
                                  ("data/var/db/diagnostics/Persist", diagnostics),
                                  ("data/Containers/Data", containers),
                                  ("data/Library/Application Support/PRBPosterExtensionDataStore/Extensions/com.apple.MercuryPoster", poster),
-                                 ("data/Media/DCIM/100APPLE", media)] where size > 0 {
+                                 ("data/Media/DCIM/100APPLE", media),
+                                 ("data/private/var/MobileAsset/AssetsV2/com_apple_MobileAsset_Voice", mobileAssets)] where size > 0 {
             let dir = folder.appendingPathComponent(relative)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try Data(count: size).write(to: dir.appendingPathComponent("blob"))
@@ -151,23 +152,24 @@ struct SimulatorCleanupTests {
         #expect(SimulatorKeepList(defaults: defaults).load().isEmpty)
     }
 
-    @Test("每台设备的大小分五块：缓存和日志、App 数据、壁纸数据、照片和媒体、系统资源（规则 6）")
+    @Test("每台设备的大小分六块：缓存和日志、App 数据、壁纸数据、已下载的系统资源、照片和媒体、系统资源（规则 6）")
     func sizeBreakdown() throws {
         let home = try TestDirectory(); defer { home.cleanup() }
         try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1,
                    bytes: 400_000, caches: 300_000, diagnostics: 200_000, containers: 100_000,
-                   poster: 700_000, media: 900_000)
+                   poster: 700_000, media: 900_000, mobileAssets: 600_000)
         let found = try #require(SimulatorScanner().scan(home: home.root).first)
         let b = found.breakdown
         #expect(b.cachesAndLogs >= 500_000 && b.cachesAndLogs < 600_000)
         #expect(b.appData >= 100_000 && b.appData < 200_000)
         #expect(b.posterData >= 700_000 && b.posterData < 800_000, "壁纸数据单独算，不再混进系统资源")
         #expect(b.mediaLibrary >= 900_000 && b.mediaLibrary < 1_000_000, "照片和媒体单独算，不再混进系统资源")
+        #expect(b.mobileAssets >= 600_000 && b.mobileAssets < 700_000, "已下载的系统资源单独算，不再混进系统资源")
         #expect(b.system >= 400_000 && b.system < 600_000, "系统资源只剩其余的")
-        #expect(b.cachesAndLogs + b.appData + b.posterData + b.mediaLibrary + b.system == found.size)
+        #expect(b.cachesAndLogs + b.appData + b.posterData + b.mediaLibrary + b.mobileAssets + b.system == found.size)
     }
 
-    @Test("壁纸数据和照片是符号链接时不量（不算进大小，也不跟随）")
+    @Test("壁纸数据、照片和已下载的系统资源是符号链接时不量（不算进大小，也不跟随）")
     func breakdownIgnoresSymlinkedBuckets() throws {
         let home = try TestDirectory(); defer { home.cleanup() }
         let outside = home.root.appendingPathComponent("outside")
@@ -176,13 +178,18 @@ struct SimulatorCleanupTests {
         let folder = try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1)
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("data/Library/Application Support"),
                                                 withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("data/private/var"),
+                                                withIntermediateDirectories: true)
         try FileManager.default.createSymbolicLink(
             at: folder.appendingPathComponent(SimulatorScanner.posterDataPath), withDestinationURL: outside)
         try FileManager.default.createSymbolicLink(
             at: folder.appendingPathComponent(SimulatorScanner.mediaLibraryPath), withDestinationURL: outside)
+        try FileManager.default.createSymbolicLink(
+            at: folder.appendingPathComponent(SimulatorScanner.mobileAssetsPath), withDestinationURL: outside)
         let b = try #require(SimulatorScanner().scan(home: home.root).first).breakdown
         #expect(b.posterData == 0)
         #expect(b.mediaLibrary == 0)
+        #expect(b.mobileAssets == 0)
     }
 
     @Test("照片和视频（data/Media）单独成一块，不算进系统资源；达到 1 GB 才提示（规则 6）")
@@ -622,6 +629,169 @@ struct SimulatorCleanupTests {
         #expect(message.contains("不经过废纸篓"))
         #expect(message.contains("App 数据和照片都不动"))
         #expect(SimulatorsView.title(action).contains("壁纸数据"))
+    }
+
+    // MARK: 已下载的系统资源（规则 7c）
+
+    private static let mobileAssetFile = SimulatorScanner.mobileAssetsPath + "/AssetsV2/com_apple_MobileAsset_Voice/blob"
+
+    @Test("清掉已下载的系统资源：删除整个 MobileAsset 文件夹（含 persisted、history、locks），其他数据不动，记一条直接删除的记录")
+    func clearsMobileAssetsWholeDirectory() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let folder = try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1,
+                                caches: 30_000, diagnostics: 20_000, containers: 100_000, poster: 300_000, media: 200_000,
+                                mobileAssets: 400_000)
+        let assetsDir = folder.appendingPathComponent(SimulatorScanner.mobileAssetsPath)
+        for sub in ["persisted", "history", "locks", "staging"] {
+            let dir = assetsDir.appendingPathComponent(sub)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data(count: 100).write(to: dir.appendingPathComponent("state"))
+        }
+        let result = SimulatorCacheCleaner.clearMobileAssets([Self.ids[0]], home: home.root, isSimulatorAppRunning: { false },
+                                                             mutator: POSIXFileSystemMutator(), now: Self.now)
+        let fm = FileManager.default
+        #expect(result.cleanedDevices == 1)
+        #expect(result.skipped.isEmpty)
+        #expect(result.freedSize >= 400_000)
+        #expect((try? FileInspection.fileType(at: assetsDir)) == nil, "整个 MobileAsset 文件夹一起删掉")
+        #expect(fm.fileExists(atPath: folder.appendingPathComponent("data/Library/Caches/com.apple.coresymbolicationd/blob").path))
+        #expect(fm.fileExists(atPath: folder.appendingPathComponent("data/var/db/diagnostics/Persist/blob").path))
+        #expect(fm.fileExists(atPath: folder.appendingPathComponent("data/Containers/Data/blob").path))
+        #expect(fm.fileExists(atPath: folder.appendingPathComponent(Self.posterFile).path))
+        #expect(fm.fileExists(atPath: folder.appendingPathComponent("data/Media/DCIM/100APPLE/blob").path))
+        #expect(fm.fileExists(atPath: folder.appendingPathComponent("data/blob").path))
+        #expect(fm.fileExists(atPath: folder.appendingPathComponent("device.plist").path))
+        #expect(result.removed.count == 1)
+        #expect(result.removed.allSatisfy { $0.isPermanent })
+        #expect(result.removed.map(\.homeRelativePath) == [
+            "Library/Developer/CoreSimulator/Devices/\(Self.ids[0])/" + SimulatorScanner.mobileAssetsPath,
+        ])
+    }
+
+    @Test("清缓存和日志不碰已下载的系统资源")
+    func clearCachesLeavesMobileAssets() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let folder = try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1,
+                                caches: 30_000, mobileAssets: 400_000)
+        _ = SimulatorCacheCleaner.clear([Self.ids[0]], home: home.root, isSimulatorAppRunning: { false },
+                                        mutator: POSIXFileSystemMutator(), now: Self.now)
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent(Self.mobileAssetFile).path))
+    }
+
+    @Test("清掉已下载的系统资源：开着的、正在启动的设备、「模拟器」App 在运行时、残留、乱写的 UDID，一个字节都不删")
+    func mobileAssetsSkipsBootedAndRunning() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let base = SimulatorScanner.devicesPath
+        let booted = try device(home.root, base, Self.ids[0], name: "Booted", state: 3, daysAgo: 0, mobileAssets: 10_000)
+        let booting = try device(home.root, base, Self.ids[1], name: "Booting", state: 2, daysAgo: 0, mobileAssets: 10_000)
+        let gone = try device(home.root, base, Self.ids[2], name: "Gone", daysAgo: 1, isDeleted: true, mobileAssets: 10_000)
+        let idle = try device(home.root, base, Self.ids[3], name: "Idle", daysAgo: 1, mobileAssets: 10_000)
+
+        let running = SimulatorCacheCleaner.clearMobileAssets([Self.ids[3]], home: home.root, isSimulatorAppRunning: { true },
+                                                              mutator: POSIXFileSystemMutator())
+        #expect(running.removed.isEmpty)
+        #expect(running.skipped.map(\.reason) == [.simulatorAppRunning])
+        #expect(FileManager.default.fileExists(atPath: idle.appendingPathComponent(Self.mobileAssetFile).path))
+
+        let result = SimulatorCacheCleaner.clearMobileAssets([Self.ids[0], Self.ids[1], Self.ids[2], "bad; rm -rf ~"],
+                                                             home: home.root, isSimulatorAppRunning: { false },
+                                                             mutator: POSIXFileSystemMutator())
+        #expect(result.removed.isEmpty)
+        #expect(result.skipped.map(\.reason) == [.booted, .booted, .notEligible, .notEligible])
+        for folder in [booted, booting, gone] {
+            #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent(Self.mobileAssetFile).path))
+        }
+    }
+
+    @Test("清掉已下载的系统资源：不跟随符号链接——MobileAsset 或上一级是链接都不碰，里面的链接只删链接")
+    func mobileAssetsNeverFollowsSymlinks() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let base = SimulatorScanner.devicesPath
+        let outside = home.root.appendingPathComponent("outside")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data(count: 1_000).write(to: outside.appendingPathComponent("precious"))
+
+        // 设备 A：MobileAsset 里有一个指向外面的链接。
+        let a = try device(home.root, base, Self.ids[0], name: "A", daysAgo: 1, mobileAssets: 1_000)
+        try FileManager.default.createSymbolicLink(
+            at: a.appendingPathComponent(SimulatorScanner.mobileAssetsPath + "/link"), withDestinationURL: outside)
+        // 设备 B：MobileAsset 本身是指向外面的链接。
+        let b = try device(home.root, base, Self.ids[1], name: "B", daysAgo: 1)
+        try FileManager.default.createDirectory(at: b.appendingPathComponent("data/private/var"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: b.appendingPathComponent(SimulatorScanner.mobileAssetsPath), withDestinationURL: outside)
+        // 设备 C：上一级（data/private/var）是指向外面的链接。
+        let c = try device(home.root, base, Self.ids[2], name: "C", daysAgo: 1)
+        try FileManager.default.createDirectory(at: c.appendingPathComponent("data/private"), withIntermediateDirectories: true)
+        let outsideVar = home.root.appendingPathComponent("outside-var")
+        try FileManager.default.createDirectory(at: outsideVar.appendingPathComponent("MobileAsset"), withIntermediateDirectories: true)
+        try Data(count: 1_000).write(to: outsideVar.appendingPathComponent("MobileAsset/precious2"))
+        try FileManager.default.createSymbolicLink(at: c.appendingPathComponent("data/private/var"), withDestinationURL: outsideVar)
+
+        let result = SimulatorCacheCleaner.clearMobileAssets(Array(Self.ids[0...2]), home: home.root,
+                                                             isSimulatorAppRunning: { false }, mutator: POSIXFileSystemMutator())
+        #expect(FileManager.default.fileExists(atPath: outside.appendingPathComponent("precious").path))
+        #expect(FileManager.default.fileExists(atPath: outsideVar.appendingPathComponent("MobileAsset/precious2").path))
+        #expect((try? FileInspection.fileType(at: a.appendingPathComponent(SimulatorScanner.mobileAssetsPath))) == nil)
+        #expect((try? FileInspection.fileType(at: b.appendingPathComponent(SimulatorScanner.mobileAssetsPath))) == .symlink)
+        #expect(result.removed.count == 1, "只有设备 A 清了")
+    }
+
+    @Test("清掉已下载的系统资源：删除失败时不记录、不算清掉")
+    func mobileAssetsFailureIsNotReportedAsCleaned() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let folder = try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1, mobileAssets: 50_000)
+        let result = SimulatorCacheCleaner.clearMobileAssets([Self.ids[0]], home: home.root, isSimulatorAppRunning: { false },
+                                                             mutator: FailingMutator(failing: ["MobileAsset"]), now: Self.now)
+        #expect(result.cleanedDevices == 0)
+        #expect(result.removed.isEmpty)
+        #expect(result.freedSize == 0)
+        #expect(result.skipped.map(\.reason) == [.removalFailed])
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent(Self.mobileAssetFile).path))
+    }
+
+    @Test("模型：清掉已下载的系统资源后写记录、重新检查，归零且不影响缓存和照片；不是建议项")
+    @MainActor
+    func modelClearsMobileAssets() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1,
+                   caches: 50_000, poster: 200_000, media: 150_000, mobileAssets: 400_000)
+        let suite = "TidyMacTests.simulators.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = SimulatorsModel(access: FakeHomeAccess(home: home.root), defaults: defaults,
+                                    logStore: DevCleanupLog(url: home.root.appendingPathComponent("log.json")),
+                                    isSimulatorAppRunning: { false })
+        await model.scan()
+        let before = try #require(model.devices.first).breakdown
+        #expect(before.mobileAssets >= 400_000)
+        #expect(model.suggestedIDs.isEmpty, "已下载的系统资源永远不是建议项")
+        #expect(model.preselectedSize() == 0)
+        #expect(model.clearableCacheSize < 100_000, "「清缓存和日志」可清的大小不含已下载的系统资源")
+
+        await model.clearMobileAssets(udids: [Self.ids[0]])
+        let after = try #require(model.devices.first).breakdown
+        #expect(model.lastMobileAssetsResult?.devices == 1)
+        #expect(model.lastCacheResult == nil)
+        #expect(model.lastPosterResult == nil)
+        #expect(model.log.count == 1)
+        #expect(after.mobileAssets == 0)
+        #expect(after.cachesAndLogs == before.cachesAndLogs)
+        #expect(after.posterData == before.posterData)
+        #expect(after.mediaLibrary == before.mediaLibrary)
+    }
+
+    @Test("已下载系统资源的确认文案：说清楚来自 Apple、需联网重新下载、不能撤销、App 数据和照片不动")
+    func mobileAssetsConfirmationText() {
+        let action = SimulatorsView.PendingAction.clearMobileAssets(ids: [Self.ids[0]], size: 1_000_000)
+        let message = SimulatorsView.message(action)
+        #expect(message.contains("Apple"))
+        #expect(message.contains("联网"))
+        #expect(message.contains("MobileAsset"))
+        #expect(message.contains("不经过废纸篓"))
+        #expect(message.contains("不能撤销"))
+        #expect(message.contains("App 数据和照片都不动"))
+        #expect(SimulatorsView.title(action).contains("已下载系统资源"))
     }
 
     @Test("模型：保留的设备不是建议项；清缓存后写记录并重新检查")

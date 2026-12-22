@@ -532,6 +532,9 @@ struct DeveloperCleanupView: View {
         case "firefox.cache": String(localized: "Firefox 缓存：\(candidate.profileAndName)")
         case "swiftpm.cache": String(localized: "Swift 包缓存")
         case "antigravity.cache": String(localized: "Antigravity 缓存")
+        case "simulator.orphanLogs": String(localized: "已删除模拟器的日志：\(String(candidate.name.prefix(8)))")
+        case "android.avdSnapshots":
+            String(localized: "Android 模拟器快照：\(candidate.parentDirectoryName.replacingOccurrences(of: ".avd", with: ""))")
         default: String(localized: "\(ownerName(candidate.owner)) 缓存")
         }
     }
@@ -549,8 +552,17 @@ struct DeveloperCleanupView: View {
         if candidate.isProcessRunning {
             return String(localized: "对应的程序可能正在运行（或无法检查运行状态）：退出后再清理")
         }
+        if candidate.isAVDInUse {
+            return String(localized: "这个 Android 模拟器可能正在运行（或无法确认锁状态）：关闭模拟器后再清理")
+        }
         if let blocked = candidate.blockedBy {
             return String(localized: "\(appName(blocked)) 正在运行：退出后再清理")
+        }
+        if candidate.targetID == "simulator.orphanLogs" {
+            return String(localized: "~/\(candidate.homeRelativePath) · 已不存在的模拟器的日志。移到废纸篓可以放回；直接删除不能撤销，但不会丢其他东西，只少了旧日志")
+        }
+        if candidate.targetID == "android.avdSnapshots" {
+            return String(localized: "~/\(candidate.homeRelativePath) · 快速启动快照。移到废纸篓可以放回；直接删除不能撤销，但下次关闭模拟器会自动重新生成（下次启动会冷启动，慢一两分钟）。在 Android Studio 里用「Cold Boot Now」也有同样效果")
         }
         if candidate.targetID == "nuget.packages" || candidate.targetID == "nuget.httpCache" {
             return String(localized: "~/\(candidate.homeRelativePath) · 等效命令：dotnet nuget locals all --clear。移到废纸篓可以放回；直接删除不能恢复，下次 restore 时会重新下载（需要联网）")

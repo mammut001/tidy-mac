@@ -97,6 +97,11 @@ struct DevTarget: Sendable, Identifiable, Equatable {
         case matchingChildren(prefixes: [String], subpath: String)
         /// 名字以某后缀结尾的子文件夹，每个一项（Caches 里的「*-updater」「*.ShipIt」）。
         case childrenWithSuffix(String)
+        /// 名字以某后缀结尾的子文件夹里的同名子目录（.android/avd/*.avd/snapshots）。
+        case childrenWithSuffixSubpath(suffix: String, subpath: String)
+        /// 名字是标准 UUID、且不在指定目录集合里的子文件夹（Logs/CoreSimulator 里已不存在设备的日志）。
+        /// 只读那些目录里的文件夹名（不解析 plist）；任一目录是符号链接或无法读取时保守地返回空（不确定就不动）。
+        case childrenNotIn(deviceSets: [String])
         /// 根目录下直接子文件夹里的同名孙目录（Caches/<进程名>/com.apple.e5rt.e5bundlecache），跳过指定前缀。
         case grandchildNamed(String, excludingPrefixes: [String])
     }
@@ -145,6 +150,11 @@ struct DevTarget: Sendable, Identifiable, Equatable {
     var guardsParentProcessName = false
     /// 最近这么久内改过就直接跳过不列出（用于 GoogleUpdater crx_cache 等定时活跃的更新缓存）。
     var skipIfModifiedWithin: TimeInterval? = nil
+    /// 最近这么久内改过就当作还在用、不能选（用于 Logs/CoreSimulator 的孤儿日志：3 天内改过不能选，7 天以上才建议）。
+    var blockIfModifiedWithin: TimeInterval? = nil
+    /// Android AVD 快照守卫：对父目录的 `multiinstance.lock` 试加非阻塞排他锁，并检查锁文件与
+    /// `hardware-qemu.ini` 是否在一小时内改过；打不开、是符号链接或不确定时一律当作在用。
+    var guardsAVDLock = false
 
     /// Cargo 每次运行都会更新的使用记录（Cargo 1.78 起的 last-use 数据库）。
     static let cargoActivityMarkers = [".global-cache", ".global-cache-wal", ".global-cache-journal"]
@@ -162,6 +172,8 @@ struct DevTarget: Sendable, Identifiable, Equatable {
     static let buildRunningBlock = "tidymac.buildRunning"
     /// 「对应的进程正在运行，或无法读取进程表」的占位原因：不能选。
     static let processRunningBlock = "tidymac.processRunning"
+    /// 「Android 模拟器可能正在运行（或无法确认锁状态）」的占位原因：不能选。
+    static let avdInUseBlock = "tidymac.avdInUse"
     /// DerivedData 里所有项目共用的编译缓存文件夹（规则 14）。
     static let derivedDataSharedCaches: Set<String> = ["SDKExplicitPrecompiledModules", "ModuleCache.noindex", "CompilationCache.noindex"]
 
@@ -220,8 +232,10 @@ struct DevCandidate: Identifiable, Sendable, Equatable {
     var isBuildRunning: Bool { blockedBy == DevTarget.buildRunningBlock }
     /// 对应的进程可能正在运行（或进程表读不出）。
     var isProcessRunning: Bool { blockedBy == DevTarget.processRunningBlock }
+    /// Android 模拟器可能正在运行（或无法确认锁状态）。
+    var isAVDInUse: Bool { blockedBy == DevTarget.avdInUseBlock }
     /// 不能选的原因是「在用」而不是某个 App 在运行：照常列在各组里，灰着并写明原因。
-    var isInUseBlock: Bool { isRecentlyUsed || isRecentlyActive || isBuildRunning || isProcessRunning }
+    var isInUseBlock: Bool { isRecentlyUsed || isRecentlyActive || isBuildRunning || isProcessRunning || isAVDInUse }
     /// 所有项目共用的编译缓存（规则 14）：永远不是建议项。
     var isSharedCache = false
 
@@ -358,6 +372,14 @@ enum DevTargetCatalog {
         DevTarget(id: "simulator.testDevices", root: .library, path: "Developer/XCTestDevices",
                   layout: .directory, owner: .simulator, handling: .advisory(command: "xcrun simctl --set testing delete all"),
                   measuresSize: false),
+        // 已经不存在的模拟器设备留下的日志（Logs/CoreSimulator/<UDID>）：
+        // 不在 Developer/CoreSimulator/Devices 和 Developer/XCTestDevices 里的标准 UUID 子文件夹。
+        // 顶层 *.log 文件和非 UUID 目录一律忽略；3 天内改过、或「模拟器」／Xcode 在运行时不能选；超过 7 天算建议项。
+        DevTarget(id: "simulator.orphanLogs", root: .library, path: "Logs/CoreSimulator",
+                  layout: .childrenNotIn(deviceSets: ["Developer/CoreSimulator/Devices", "Developer/XCTestDevices"]),
+                  owner: .simulator, handling: .cleanable(preselect: true, minimumAge: 7 * 86_400),
+                  runningAppBundleIDs: simulatorBundleIDs + xcodeBundleIDs,
+                  blockIfModifiedWithin: 3 * 86_400),
         DevTarget(id: "xcode.archives", root: .library, path: "Developer/Xcode/Archives",
                   layout: .directory, owner: .xcode, handling: .protected),
 
@@ -421,6 +443,12 @@ enum DevTargetCatalog {
         // Android 模拟器：里面装着模拟器里的 App 和数据，只给每台的命令（或用 Android Studio 的 Device Manager 删除）。
         DevTarget(id: "android.avd", root: .android, path: "avd", layout: .childrenWithSuffix(".avd"), owner: .android,
                   handling: .advisory(command: nil), itemCommandTemplate: "avdmanager delete avd -n {name}"),
+        // Android 模拟器的快速启动快照（<avd>/snapshots）：纯启动加速，删掉只是下次冷启动慢一两分钟，
+        // 关闭模拟器时会自动重新生成。userdata 和 sdcard 不碰；只列出不建议，拿不准是否在用就不能选。
+        DevTarget(id: "android.avdSnapshots", root: .android, path: "avd",
+                  layout: .childrenWithSuffixSubpath(suffix: ".avd", subpath: "snapshots"), owner: .android,
+                  handling: .cleanable(preselect: false, minimumAge: 86_400),
+                  guardsAVDLock: true),
         // uv 的虚拟环境常常和缓存共用硬链接：删了腾出的空间可能远小于显示的大小，重新下载也慢。只列出。
         DevTarget(id: "uv.cache", root: .dotCache, path: "uv", layout: .directory, owner: .uv,
                   handling: .cleanable(preselect: false, minimumAge: 3_600)),

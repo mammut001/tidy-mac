@@ -301,6 +301,8 @@ enum DevCleanupService {
         case buildRunning
         /// 对应的进程正在运行（或无法读取进程表）。
         case processRunning
+        /// Android 模拟器可能正在运行（或无法确认锁状态）。
+        case avdInUse
         case trashFailed
     }
 
@@ -346,10 +348,23 @@ enum DevCleanupService {
             let inside = candidate.homeRelativePath.hasPrefix(prefix)
                 ? String(candidate.homeRelativePath.dropFirst(prefix.count)) : ""
             let url = root.appendingPathComponent(inside, isDirectory: true)
-            let current = Set(scanner.locations(of: target, root: root).map { $0.standardizedFileURL.path })
-            guard !inside.isEmpty, current.contains(url.standardizedFileURL.path),
-                  DevCacheScanner.isRealDirectoryPath(url, under: root) else {
+            guard !inside.isEmpty, DevCacheScanner.isRealDirectoryPath(url, under: root) else {
                 result.skipped.append((candidate, .noLongerEligible)); continue
+            }
+            if case let .childrenNotIn(deviceSets) = target.layout {
+                // 逐个核对时只重读设备目录（几项），避免为上千个孤儿日志文件夹反复枚举 Logs/CoreSimulator。
+                let base = target.path == "." ? root : root.appendingPathComponent(target.path, isDirectory: true)
+                guard url.deletingLastPathComponent().standardizedFileURL.path == base.standardizedFileURL.path,
+                      SimulatorScanner.isUDID(url.lastPathComponent),
+                      let known = DevCacheScanner.knownDeviceUDIDs(in: deviceSets, under: root),
+                      !known.contains(url.lastPathComponent.uppercased()) else {
+                    result.skipped.append((candidate, .noLongerEligible)); continue
+                }
+            } else {
+                let current = Set(scanner.locations(of: target, root: root).map { $0.standardizedFileURL.path })
+                guard current.contains(url.standardizedFileURL.path) else {
+                    result.skipped.append((candidate, .noLongerEligible)); continue
+                }
             }
             // 规则 13：扫描之后可能又开始用了，移动前再看一遍。
             if case let .cleanable(_, minimumAge) = target.handling,
@@ -359,6 +374,14 @@ enum DevCleanupService {
             if let within = target.skipIfModifiedWithin,
                now.timeIntervalSince(DevCacheScanner.latestModification(of: url)) < within {
                 result.skipped.append((candidate, .recentlyUsed)); continue
+            }
+            if let within = target.blockIfModifiedWithin,
+               now.timeIntervalSince(DevCacheScanner.latestModification(of: url)) < within {
+                result.skipped.append((candidate, .recentlyUsed)); continue
+            }
+            if target.guardsAVDLock,
+               DevCacheScanner.isAVDInUse(at: url.deletingLastPathComponent(), now: now) {
+                result.skipped.append((candidate, .avdInUse)); continue
             }
             if target.guardsParentProcessName {
                 let parentName = url.deletingLastPathComponent().lastPathComponent
