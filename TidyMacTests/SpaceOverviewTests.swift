@@ -717,4 +717,32 @@ struct MainWindowRouterTests {
         router.showCleanup()
         #expect(router.cleanupRequest == .overview)
     }
+
+    @Test("点「查看整理建议」或 ⌘1：主窗口从清理页切回整理建议，取走一次后清空")
+    func reviewRequestSwitchesBackFromCleanup() {
+        let router = MainWindowRouter()
+        #expect(!router.takeReviewRequest())
+
+        // 主窗口停在「清理 › 开发者空间」，此时点「查看整理建议」。
+        router.showCleanup(.developer)
+        router.showReview()
+        #expect(router.takeReviewRequest())
+        #expect(!router.takeReviewRequest(), "取走一次后清空")
+        // 切回整理建议时，待处理的清理请求必须一并作废，否则窗口又会跳回清理页。
+        #expect(router.takeCleanupRequest() == nil)
+
+        // 再请求一次也能生效：窗口本来就开着、又回到清理页时同样要能切回。
+        router.showCleanup(.downloads)
+        router.showReview()
+        #expect(router.takeReviewRequest())
+    }
+
+    @Test("后来点「清理」会取消还没处理的整理建议请求：最后点的那个说了算")
+    func cleanupRequestWinsOverPendingReviewRequest() {
+        let router = MainWindowRouter()
+        router.showReview()
+        router.showCleanup(.overview)
+        #expect(!router.takeReviewRequest())
+        #expect(router.takeCleanupRequest() == .overview)
+    }
 }

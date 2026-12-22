@@ -890,4 +890,58 @@ struct AppModelFlowTests {
         #expect(ReviewComposer.uncategorizedCount(selected: [suggested, overridden], overrides: overrides) == 0)
         #expect(ReviewComposer.uncategorizedCount(selected: [], overrides: overrides) == 0)
     }
+
+    @Test("授权失效时执行计划：提示去重新授权，而不是说「文件状态已变化」")
+    func executingWithAnInactiveGrantAsksForReauthorization() async throws {
+        let directory = try TestDirectory(name: "stale-execute-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("report.pdf")
+
+        let access = SwitchableStaleAccess()
+        let model = AppModel(
+            repository: InMemoryRepository(),
+            access: access,
+            thresholds: .default,
+            settingsStore: InMemorySettingsStore(Self.autoSortOff()),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+        await model.bootstrap()
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+        let item = try #require(model.reviewItems.first)
+
+        // 外接盘拔掉／权限被收回：下一次扫描把授权标记为失效，旧列表还在。
+        access.isStale = true
+        model.startScan()
+        try await waitForScan(model)
+        #expect(model.grant?.status == .stale)
+        #expect(model.reviewItems.map(\.file.displayName) == ["report.pdf"])
+
+        let plan = try model.makePlan(action: .trash, selectedIDs: [item.id])
+        let outcome = await model.execute(plan)
+        #expect(outcome == nil)
+        #expect(model.banner?.text == "无法访问该目录，请重新授权后再整理。")
+        // 一个文件都没动。
+        #expect(directory.exists("report.pdf"))
+    }
+}
+
+/// 授权还在、但目录已经进不去（外接盘拔掉）：用来验证「请重新授权」这条路径。
+final class SwitchableStaleAccess: DirectoryAccessing, @unchecked Sendable {
+    private let lock = NSLock()
+    private var stale = false
+
+    var isStale: Bool {
+        get { lock.withLock { stale } }
+        set { lock.withLock { stale = newValue } }
+    }
+
+    func beginAccess(grant: DirectoryGrant) throws -> GrantAccess {
+        if isStale { throw DirectoryAccessError.bookmarkStale }
+        return try TemporaryDirectoryAccess().beginAccess(grant: grant)
+    }
 }

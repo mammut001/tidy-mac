@@ -46,4 +46,28 @@ struct InterfaceLanguageTests {
             #expect(shipped.contains(language.rawValue), "\(language.rawValue) 没有编进应用包")
         }
     }
+
+    @Test("启动时记下的语言不会因为后来改了设置而跟着变")
+    func launchedLanguageIsRecordedOnce() {
+        let (defaults, domain, cleanup) = makeDefaults()
+        defer { cleanup() }
+        InterfaceLanguage.select(.zhHans, in: defaults)
+        InterfaceLanguage.recordLaunch(in: defaults, domain: domain)
+        #expect(InterfaceLanguage.launched == .zhHans)
+
+        // 设置里改成英文：界面要重启才变，所以「启动时的语言」必须还是中文。
+        InterfaceLanguage.select(.en, in: defaults)
+        #expect(InterfaceLanguage.current(in: defaults, domain: domain) == .en)
+        #expect(InterfaceLanguage.launched == .zhHans, "设置页重建时不能把新选择当成启动时的语言")
+
+        // 改回中文：和启动时一致，就不该再提示重启。
+        InterfaceLanguage.select(.zhHans, in: defaults)
+        #expect(InterfaceLanguage.launched == .zhHans)
+
+        // 恢复成「没有偏好」的状态，避免影响同一进程里其它用例（也不去读真实偏好）。
+        let (fresh, freshDomain, freshCleanup) = makeDefaults()
+        defer { freshCleanup() }
+        InterfaceLanguage.recordLaunch(in: fresh, domain: freshDomain)
+        #expect(InterfaceLanguage.launched == .system)
+    }
 }
