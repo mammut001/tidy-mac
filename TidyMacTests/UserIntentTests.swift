@@ -851,4 +851,349 @@ struct UserIntentTests {
         let recovered = await model.waitUntilIdle(timeout: 5)
         #expect(recovered)
     }
+
+    // MARK: 外接盘重新挂载：设备号变了，文件夹没变
+
+    /// 把快照里所有身份的设备号换成 `deviceID`，模拟「同一块盘重新挂载后 st_dev 变了」。
+    /// inode 一律不动：同一块盘上的同一个文件，inode 不变。
+    private func snapshotWithDevice(_ snapshot: RepositorySnapshot, deviceID: UInt64) -> RepositorySnapshot {
+        func identity(_ value: FileIdentity) -> FileIdentity {
+            FileIdentity(deviceID: deviceID, fileID: value.fileID)
+        }
+        func version(_ value: FileVersion) -> FileVersion {
+            var copy = value
+            copy.identity = identity(value.identity)
+            return copy
+        }
+        var copy = snapshot
+        for index in copy.grants.indices {
+            if let root = copy.grants[index].rootIdentity {
+                copy.grants[index].rootIdentity = identity(root)
+            }
+        }
+        for index in copy.files.indices {
+            copy.files[index].version = version(copy.files[index].version)
+        }
+        for index in copy.suggestions.indices {
+            copy.suggestions[index] = copy.suggestions[index]
+                .replacingFileVersion(version(copy.suggestions[index].fileVersion))
+        }
+        for index in copy.decisions.indices {
+            let decision = copy.decisions[index]
+            copy.decisions[index] = UserDecision(
+                id: decision.id,
+                fileID: decision.fileID,
+                fileVersion: version(decision.fileVersion),
+                kind: decision.kind,
+                expiresAt: decision.expiresAt,
+                createdAt: decision.createdAt
+            )
+        }
+        for index in copy.plans.indices {
+            for itemIndex in copy.plans[index].items.indices {
+                copy.plans[index].items[itemIndex].expectedVersion =
+                    version(copy.plans[index].items[itemIndex].expectedVersion)
+            }
+        }
+        for index in copy.records.indices {
+            let record = copy.records[index]
+            copy.records[index] = record.replacingVersions(
+                before: version(record.versionBefore),
+                after: record.versionAfter.map(version)
+            )
+        }
+        return copy
+    }
+
+    /// 准备一个「整理过一次、记了忽略与不自动整理」的目录，并返回重启前的状态。
+    private func preparedSnapshot(
+        _ directory: TestDirectory
+    ) async throws -> (repository: InMemoryRepository, model: AppModel) {
+        try directory.writeFile("taxes.pdf", daysAgo: 30)
+        try directory.writeFile("plan.pdf", daysAgo: 30)
+        try directory.writeFile("notes.pdf", daysAgo: 30)
+        let repository = InMemoryRepository()
+        let model = makeModel(settings: .default, repository: repository)
+        await model.authorize(url: directory.root)
+        await model.chooseAutoSort(false)
+        await scan(model)
+        let taxes = try #require(model.reviewItems.first { $0.file.displayName == "taxes.pdf" })
+        await model.applyDecision(.ignore, to: taxes)
+        let plan = try #require(model.reviewItems.first { $0.file.displayName == "plan.pdf" })
+        await model.applyDecision(.noAutoSort, to: plan)
+        let notes = try #require(model.reviewItems.first { $0.file.displayName == "notes.pdf" })
+        let archive = try model.makePlan(
+            action: .archive,
+            selectedIDs: [notes.id],
+            categoryOverrides: [notes.id: FileKind.documents.categoryID]
+        )
+        _ = await model.execute(archive)
+        await requireIdle(model)
+        #expect(directory.exists("文档/notes.pdf"))
+        return (repository, model)
+    }
+
+    @Test("外接盘重新挂载后设备号变了：始终忽略、不自动整理、还原和整理记录都照常")
+    func deviceIDChangeKeepsIgnoreRestoreAndHistory() async throws {
+        let directory = try TestDirectory(name: "remount-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        let (repository, first) = try await preparedSnapshot(directory)
+        let originalGrantID = try #require(first.grant?.id)
+        let realIdentity = try #require(try FileInspection.version(at: directory.root).identity)
+
+        // 模拟重新挂载：所有存下来的身份都变成另一个设备号，inode 不变。
+        let stored = snapshotWithDevice(await repository.snapshot(), deviceID: realIdentity.deviceID + 7)
+        let remounted = InMemoryRepository(stored)
+        let model = makeModel(settings: .default, repository: remounted)
+
+        await model.bootstrap()
+        await requireIdle(model)
+
+        // 授权 ID 没变，历史还在。
+        #expect(model.grant?.id == originalGrantID)
+        #expect(model.records.count == 1)
+        // 「始终忽略」「不自动整理」照旧。
+        let taxes = try #require(model.reviewItems.first { $0.file.displayName == "taxes.pdf" })
+        #expect(taxes.suppression == .ignore)
+        let plan = try #require(model.reviewItems.first { $0.file.displayName == "plan.pdf" })
+        #expect(plan.isNoAutoSort)
+        // 归档记录仍然可以恢复，而不是「已被替换」。
+        let candidate = try #require(model.restoreCandidates.first)
+        #expect(candidate.availability.isAvailable, "\(candidate.availability)")
+
+        // 换身份可以重复执行：第二次什么都不改。
+        let afterFirst = await remounted.snapshot()
+        #expect(await model.reconcileVolumeIdentityIfNeeded())
+        #expect(await remounted.snapshot() == afterFirst)
+        // 存下来的身份已经是新的设备号。
+        #expect(afterFirst.grants.first?.rootIdentity == realIdentity)
+        #expect(afterFirst.files.allSatisfy { $0.version.identity.deviceID == realIdentity.deviceID })
+
+        // 撤销「始终忽略」也照常：撤掉之后这个文件就不再被忽略。
+        let refreshed = try #require(model.reviewItems.first { $0.file.displayName == "taxes.pdf" })
+        await model.clearDecision(for: refreshed)
+        await model.waitUntilIdle()
+        #expect(model.reviewItems.first { $0.file.displayName == "taxes.pdf" }?.suppression == nil)
+    }
+
+    @Test("盘重新插过之后手动重新授权：旧记录的设备号一起换，忽略和恢复都还在")
+    func reauthorizingAfterRemountRemapsRecords() async throws {
+        let directory = try TestDirectory(name: "remount-reauth-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        let (repository, first) = try await preparedSnapshot(directory)
+        let originalGrantID = try #require(first.grant?.id)
+        let realIdentity = try #require(try FileInspection.version(at: directory.root).identity)
+        let stored = snapshotWithDevice(await repository.snapshot(), deviceID: realIdentity.deviceID + 7)
+        let remounted = InMemoryRepository(stored)
+        let model = makeModel(settings: .default, repository: remounted)
+
+        // 没有经过启动时的核对，用户直接重新选了同一个文件夹。
+        await model.authorize(url: directory.root)
+        await model.waitUntilIdle()
+
+        #expect(model.grant?.id == originalGrantID)
+        let after = await remounted.snapshot()
+        #expect(after.grants.first?.rootIdentity == realIdentity)
+        #expect(after.files.allSatisfy { $0.version.identity.deviceID == realIdentity.deviceID })
+        #expect(after.decisions.allSatisfy { $0.fileVersion.identity.deviceID == realIdentity.deviceID })
+        let taxes = try #require(model.reviewItems.first { $0.file.displayName == "taxes.pdf" })
+        #expect(taxes.suppression == .ignore)
+        let candidate = try #require(model.restoreCandidates.first)
+        #expect(candidate.availability.isAvailable, "\(candidate.availability)")
+    }
+
+    @Test("换设备号写不进去：明确报存储问题，记录一个字节都不改，也不继续扫描")
+    func failedRemapIsReportedAndChangesNothing() async throws {
+        let directory = try TestDirectory(name: "remap-fail-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf", daysAgo: 30)
+        let realIdentity = try #require(try FileInspection.version(at: directory.root).identity)
+        let staleIdentity = FileIdentity(deviceID: realIdentity.deviceID + 7, fileID: realIdentity.fileID)
+        var snapshot = RepositorySnapshot()
+        snapshot.grants = [DirectoryGrant(
+            bookmark: Data(), displayPath: directory.root.path, rootIdentity: staleIdentity,
+            createdAt: Date(), lastVerifiedAt: Date(), status: .active,
+            volumeUUID: FileInspection.volumeUUID(at: directory.root)
+        )]
+        let repository = InMemoryRepository(snapshot)
+        let model = makeModel(settings: .default, repository: repository)
+
+        repository.failWrites = true
+        let succeeded = await model.reconcileVolumeIdentityIfNeeded()
+
+        #expect(!succeeded)
+        #expect(model.banner?.level == .error)
+        #expect(model.banner?.text.contains("没能更新") == true)
+        // 状态原样保留：没有只换一半。
+        #expect(await repository.snapshot() == snapshot)
+
+        // 启动流程里同样如此：换不进去就按旧设备号合并，会把每个文件当成「另一个文件」，
+        // 所以这一轮不扫描、也不产生整理建议。
+        let bootModel = makeModel(settings: .default, repository: repository)
+        await bootModel.bootstrap()
+        await bootModel.waitUntilIdle()
+        #expect(bootModel.reviewItems.isEmpty)
+        #expect(bootModel.banner?.level == .error)
+        #expect(await repository.snapshot() == snapshot)
+    }
+
+    @Test("卷 UUID 不同（换了一块盘）：绝不换算设备号，旧记录不会被当成这个文件夹的")
+    func differentVolumeIsNeverRemapped() async throws {
+        let directory = try TestDirectory(name: "other-volume-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        let (repository, first) = try await preparedSnapshot(directory)
+        let realIdentity = try #require(try FileInspection.version(at: directory.root).identity)
+
+        var stored = snapshotWithDevice(await repository.snapshot(), deviceID: realIdentity.deviceID + 7)
+        // 另一块盘：UUID 对不上。
+        for index in stored.grants.indices where stored.grants[index].id == first.grant?.id {
+            stored.grants[index].volumeUUID = "00000000-0000-0000-0000-000000000000"
+        }
+        let otherVolume = InMemoryRepository(stored)
+        let model = makeModel(settings: .default, repository: otherVolume)
+
+        await model.bootstrap()
+        await requireIdle(model)
+
+        // 没有换算：存下来的身份原样保留。
+        let after = await otherVolume.snapshot()
+        #expect(after.grants.first?.rootIdentity?.deviceID == realIdentity.deviceID + 7)
+        #expect(after.records.first?.versionAfter?.identity.deviceID == realIdentity.deviceID + 7)
+        // 旧记录不会被冒充成这块盘上的文件：恢复入口明确不可用，而不是按错的依据搬动文件。
+        #expect(model.restoreCandidates.allSatisfy { !$0.availability.isAvailable })
+    }
+
+    // MARK: 文件夹改名、同路径换文件夹
+
+    @Test("文件夹改名后重新授权：沿用原授权，整理记录和恢复入口都还在")
+    func renamedFolderKeepsHistory() async throws {
+        let directory = try TestDirectory(name: "rename-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        let renamed = directory.root.deletingLastPathComponent()
+            .appendingPathComponent("TidyMacTests-renamed-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: renamed) }
+
+        try directory.writeFile("notes.pdf", daysAgo: 30)
+        let model = makeModel(settings: .default)
+        await model.authorize(url: directory.root)
+        let originalID = try #require(model.grant?.id)
+        await scan(model)
+        let notes = try #require(model.reviewItems.first { $0.file.displayName == "notes.pdf" })
+        let archive = try model.makePlan(
+            action: .archive,
+            selectedIDs: [notes.id],
+            categoryOverrides: [notes.id: FileKind.documents.categoryID]
+        )
+        _ = await model.execute(archive)
+        await requireIdle(model)
+        #expect(model.records.count == 1)
+
+        // 改名：书签过期，用户要重新选择，而路径已经变了。
+        try FileManager.default.moveItem(at: directory.root, to: renamed)
+        await model.authorize(url: renamed)
+
+        #expect(model.grant?.id == originalID)
+        #expect(model.grant?.displayPath == renamed.path)
+        #expect(model.records.count == 1)
+        await requireIdle(model)
+        #expect(model.restoreCandidates.contains { $0.availability.isAvailable })
+    }
+
+    @Test("重新授权没认出同一个文件夹时：历史页要说记录还在，而不是说「还没有整理记录」")
+    func historyPointsAtRecordsInOtherGrants() async throws {
+        let directory = try TestDirectory(name: "other-records-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        // 另一个授权下有一条整理记录；当前目录一条都没有。
+        let otherGrantID = UUID()
+        let identity = FileIdentity(deviceID: 1, fileID: 9)
+        let version = FileVersion(
+            identity: identity, size: 1,
+            modifiedAt: Date(timeIntervalSince1970: 1_790_000_000),
+            statusChangedAt: Date(timeIntervalSince1970: 1_790_000_000)
+        )
+        let repository = InMemoryRepository()
+        try await repository.upsertGrant(DirectoryGrant(
+            id: otherGrantID, bookmark: Data(), displayPath: "/Volumes/Elsewhere",
+            rootIdentity: identity, createdAt: Date(), status: .active
+        ))
+        try await repository.appendRecord(OperationRecord(
+            planID: UUID(), itemID: UUID(), fileID: UUID(), grantID: otherGrantID, action: .archive,
+            originalRelativePath: "old.pdf", originalDisplayName: "old.pdf",
+            resultingRelativePath: "文档/old.pdf", resultingTrashPath: nil,
+            versionBefore: version, versionAfter: version, categoryID: "documents",
+            status: .succeeded, issue: nil, recordedAt: Date()
+        ))
+        let model = makeModel(settings: .default, repository: repository)
+
+        await model.authorize(url: directory.root)
+        await model.waitUntilIdle()
+
+        #expect(model.records.isEmpty)
+        #expect(model.hasRecordsInOtherGrants)
+    }
+
+    @Test("同一路径换成另一个文件夹：自动整理的同意被清掉，不会在没有预览的情况下搬走新文件夹里的文件")
+    func samePathDifferentFolderResetsConsent() async throws {
+        let directory = try TestDirectory(name: "same-path-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("new.pdf", daysAgo: 30)
+        // 另一个文件夹的身份：假装这个路径以前授权过的是它。
+        let other = try TestDirectory(name: "same-path-old-\(UUID().uuidString)")
+        defer { other.cleanup() }
+        let otherIdentity = try #require(try FileInspection.version(at: other.root).identity)
+        let currentIdentity = try #require(try FileInspection.version(at: directory.root).identity)
+        let volume = FileInspection.volumeUUID(at: directory.root)
+        #expect(otherIdentity.fileID != currentIdentity.fileID)
+
+        var stored = settings(enabled: true)
+        stored.autoSortConsentPath = directory.root.path
+        let oldGrantID = UUID()
+        let repository = InMemoryRepository()
+        try await repository.upsertGrant(DirectoryGrant(
+            id: oldGrantID,
+            bookmark: Data(),
+            displayPath: directory.root.path,
+            rootIdentity: otherIdentity,
+            createdAt: Date().addingTimeInterval(-86_400),
+            lastVerifiedAt: Date().addingTimeInterval(-86_400),
+            status: .removed,
+            volumeUUID: volume
+        ))
+        let model = makeModel(settings: stored, repository: repository)
+
+        await model.authorize(url: directory.root)
+
+        // 身份已知且不同：新建授权、清掉同意，先问再预览。
+        #expect(model.grant?.id != oldGrantID)
+        #expect(model.needsAutoSortChoice)
+        #expect(!model.isAutoSortActive)
+        #expect(model.settings.autoSortConsentPath == nil)
+        await scan(model)
+        #expect(directory.exists("new.pdf"))
+        #expect(!directory.exists("文档/new.pdf"))
+    }
+
+    @Test("授权确认框按状态选文案：同意会沿用时说明会自动移动，否则仍说会先问")
+    func consentSurvivesOnlyForTheSameFolder() async throws {
+        let directory = try TestDirectory(name: "confirm-\(UUID().uuidString)")
+        let other = try TestDirectory(name: "confirm-other-\(UUID().uuidString)")
+        defer { directory.cleanup(); other.cleanup() }
+        try directory.writeFile("a.pdf", daysAgo: 30)
+        let model = makeModel(settings: .default)
+
+        await model.authorize(url: directory.root)
+        await model.chooseAutoSort(true)
+        await model.waitUntilIdle()
+
+        // 同一个文件夹重新授权：同意会沿用，确认框要如实说明会直接移动。
+        #expect(model.autoSortConsentSurvives(for: directory.root))
+        #expect(DirectoryPicker.consentStatement(for: directory.root, model: model).contains("直接移入"))
+        // 别的目录：同意不沿用，仍然说「移动前都会先问」。
+        #expect(!model.autoSortConsentSurvives(for: other.root))
+        #expect(DirectoryPicker.consentStatement(for: other.root, model: model).contains("都会先问你"))
+        // 关掉自动整理之后也不再沿用。
+        await model.chooseAutoSort(false)
+        #expect(!model.autoSortConsentSurvives(for: directory.root))
+        #expect(DirectoryPicker.consentStatement(for: directory.root, model: model).contains("都会先问你"))
+    }
 }

@@ -106,6 +106,12 @@ protocol Repository: Sendable {
     func savePreferenceRule(_ rule: PreferenceRule) async throws
     func deletePreferenceRule(id: UUID) async throws
 
+    /// 卷重新挂载后设备号变了：把某个授权下所有记录里的旧设备号换成新的。
+    ///
+    /// 必须是一次事务：换一半就扫描，会让另一部分的记录被当成「另一个文件」。
+    /// 可以重复执行（第二次找不到旧设备号就什么都不改）。返回是否真的改了什么。
+    func remapDeviceID(grantID: UUID, from oldDeviceID: UInt64, to newDeviceID: UInt64) async throws -> Bool
+
     /// 清除操作历史（与分析缓存分开调用）。
     func clearOperationHistory() async throws
     /// 清除建议与分析缓存。保留操作历史（找回入口不能一起丢），
@@ -474,6 +480,19 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
         }
     }
 
+    func remapDeviceID(grantID: UUID, from oldDeviceID: UInt64, to newDeviceID: UInt64) async throws -> Bool {
+        var changed = false
+        try mutate { snapshot in
+            changed = RepositoryRules.remapDeviceID(
+                grantID: grantID,
+                from: oldDeviceID,
+                to: newDeviceID,
+                in: &snapshot
+            )
+        }
+        return changed
+    }
+
     func clearOperationHistory() async throws {
         try mutate { snapshot in
             snapshot.plans.removeAll()
@@ -569,6 +588,109 @@ enum RepositoryRules {
         let present = Set(snapshot.files.lazy.filter { $0.isPresentAtSource && !$0.isArchived }.map(\.id))
         snapshot.suggestions.removeAll { !present.contains($0.fileID) }
         compact(&snapshot, now: Date())
+    }
+
+    /// 卷重新挂载后设备号变了：把这个授权下所有记录里的旧设备号换成新的。
+    ///
+    /// `FileIdentity` 的格式与所有比较都不变：只是把存下来的 `st_dev` 换成新值，inode 不动。
+    /// 覆盖根身份、文件记录、建议、决策、未完成计划的条目、操作记录（版本前后）。
+    /// 可以重复执行：第二次找不到旧设备号就什么都不改，返回 false。
+    ///
+    /// 决策没有 `grantID`：先按它指向的文件记录判断归属；找不到文件记录的（例如文件已被
+    /// 同名新下载替换、索引里没有那条了）才按旧设备号认，而且必须先确认没有别的授权也在用
+    /// 这个旧设备号（两块盘互换设备号时，那个号码已经属于另一块盘了）。
+    @discardableResult
+    static func remapDeviceID(
+        grantID: UUID,
+        from oldDeviceID: UInt64,
+        to newDeviceID: UInt64,
+        in snapshot: inout RepositorySnapshot
+    ) -> Bool {
+        guard oldDeviceID != newDeviceID else { return false }
+        var changed = false
+
+        func remap(_ version: inout FileVersion) {
+            guard version.identity.deviceID == oldDeviceID else { return }
+            version = version.remappingDeviceID(from: oldDeviceID, to: newDeviceID)
+            changed = true
+        }
+
+        if let index = snapshot.grants.firstIndex(where: { $0.id == grantID }),
+           var root = snapshot.grants[index].rootIdentity,
+           root.deviceID == oldDeviceID {
+            root = FileIdentity(deviceID: newDeviceID, fileID: root.fileID)
+            snapshot.grants[index].rootIdentity = root
+            changed = true
+        }
+
+        var grantFileIDs: Set<UUID> = []
+        for index in snapshot.files.indices where snapshot.files[index].grantID == grantID {
+            grantFileIDs.insert(snapshot.files[index].id)
+            remap(&snapshot.files[index].version)
+        }
+
+        // 建议只有 fileID：按这个授权的文件记录认。
+        for index in snapshot.suggestions.indices where grantFileIDs.contains(snapshot.suggestions[index].fileID) {
+            var version = snapshot.suggestions[index].fileVersion
+            remap(&version)
+            if version != snapshot.suggestions[index].fileVersion {
+                snapshot.suggestions[index] = snapshot.suggestions[index].replacingFileVersion(version)
+            }
+        }
+
+        for index in snapshot.plans.indices where snapshot.plans[index].grantID == grantID {
+            for itemIndex in snapshot.plans[index].items.indices {
+                remap(&snapshot.plans[index].items[itemIndex].expectedVersion)
+            }
+        }
+
+        for index in snapshot.records.indices where snapshot.records[index].grantID == grantID {
+            grantFileIDs.insert(snapshot.records[index].fileID)
+            var before = snapshot.records[index].versionBefore
+            var after = snapshot.records[index].versionAfter
+            remap(&before)
+            if var version = after { remap(&version); after = version }
+            if before != snapshot.records[index].versionBefore || after != snapshot.records[index].versionAfter {
+                snapshot.records[index] = snapshot.records[index].replacingVersions(before: before, after: after)
+            }
+        }
+
+        // 别的授权是否也在用这个旧设备号（两块盘互换设备号时会出现）。
+        let otherGrantUsesOldDevice = snapshot.grants.contains { grant in
+            guard grant.id != grantID else { return false }
+            if grant.rootIdentity?.deviceID == oldDeviceID { return true }
+            if snapshot.files.contains(where: { $0.grantID == grant.id && $0.version.identity.deviceID == oldDeviceID }) {
+                return true
+            }
+            return snapshot.records.contains {
+                $0.grantID == grant.id
+                    && ($0.versionBefore.identity.deviceID == oldDeviceID
+                        || $0.versionAfter?.identity.deviceID == oldDeviceID)
+            }
+        }
+
+        for index in snapshot.decisions.indices {
+            let decision = snapshot.decisions[index]
+            let belongsToGrant = grantFileIDs.contains(decision.fileID)
+            let ownedOnlyByDevice = !belongsToGrant
+                && decision.fileVersion.identity.deviceID == oldDeviceID
+                && !otherGrantUsesOldDevice
+            guard belongsToGrant || ownedOnlyByDevice else { continue }
+            var version = decision.fileVersion
+            remap(&version)
+            if version != decision.fileVersion {
+                snapshot.decisions[index] = UserDecision(
+                    id: decision.id,
+                    fileID: decision.fileID,
+                    fileVersion: version,
+                    kind: decision.kind,
+                    expiresAt: decision.expiresAt,
+                    createdAt: decision.createdAt
+                )
+            }
+        }
+
+        return changed
     }
 
     /// 清理不再有用的旧数据，让状态文件不随使用时间无限变大。
@@ -834,6 +956,19 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
 
     func deletePreferenceRule(id: UUID) async throws {
         try mutate { $0.preferenceRules.removeAll { $0.id == id } }
+    }
+
+    func remapDeviceID(grantID: UUID, from oldDeviceID: UInt64, to newDeviceID: UInt64) async throws -> Bool {
+        var changed = false
+        try mutate { snapshot in
+            changed = RepositoryRules.remapDeviceID(
+                grantID: grantID,
+                from: oldDeviceID,
+                to: newDeviceID,
+                in: &snapshot
+            )
+        }
+        return changed
     }
 
     func clearOperationHistory() async throws {

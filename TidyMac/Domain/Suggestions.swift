@@ -135,6 +135,20 @@ struct Suggestion: Identifiable, Hashable, Sendable, Codable {
         self.createdAt = createdAt
         self.status = status
     }
+
+    /// 卷重新挂载后设备号变了：换成新的版本（其余字段不动）。
+    func replacingFileVersion(_ version: FileVersion) -> Suggestion {
+        Suggestion(
+            id: id,
+            fileID: fileID,
+            fileVersion: version,
+            kind: kind,
+            source: source,
+            rationale: rationale,
+            createdAt: createdAt,
+            status: status
+        )
+    }
 }
 
 // MARK: - 用户决策

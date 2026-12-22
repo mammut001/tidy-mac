@@ -117,7 +117,9 @@ struct OperationItem: Identifiable, Hashable, Sendable, Codable {
     let targetRelativePath: String?
     /// 归档目标类别。一批里每项可以不同（混合类别批次）；旧状态文件没有这个字段，按计划上的类别算。
     let categoryID: String?
-    let expectedVersion: FileVersion
+    /// 计划确认时的文件版本。`var` 只为一种情况：卷重新挂载后设备号变了，
+    /// 需要把整批记录里的旧设备号换成新的（`RepositoryRules.remapDeviceID`）；其余时候不改。
+    var expectedVersion: FileVersion
     var status: ItemStatus
     var issue: OperationIssue?
     /// 实际完成后的相对路径（归档）或系统返回的废纸篓路径（可能不可再访问）。
@@ -392,6 +394,32 @@ struct OperationRecord: Identifiable, Hashable, Sendable, Codable {
     var isRestorable: Bool {
         guard status == .succeeded else { return false }
         return action == .archive && resultingRelativePath != nil
+    }
+
+    /// 卷重新挂载后设备号变了：换成新的版本（其余字段不动）。
+    func replacingVersions(before: FileVersion, after: FileVersion?) -> OperationRecord {
+        OperationRecord(
+            id: id,
+            planID: planID,
+            itemID: itemID,
+            fileID: fileID,
+            grantID: grantID,
+            action: action,
+            originalRelativePath: originalRelativePath,
+            originalDisplayName: originalDisplayName,
+            resultingRelativePath: resultingRelativePath,
+            resultingTrashPath: resultingTrashPath,
+            trashBookmark: trashBookmark,
+            versionBefore: before,
+            versionAfter: after,
+            categoryID: categoryID,
+            status: status,
+            issue: issue,
+            recordedAt: recordedAt,
+            restoresRecordID: restoresRecordID,
+            origin: origin,
+            isDirectory: isDirectory
+        )
     }
 
     var currentRelativePath: String? {

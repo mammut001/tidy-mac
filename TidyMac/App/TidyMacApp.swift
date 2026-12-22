@@ -390,7 +390,7 @@ enum DirectoryPicker {
                 guard response == .OK, let url = panel.url else { return }
                 guard url.resolvingSymlinksInPath().path != emptyStartDirectory.resolvingSymlinksInPath().path
                 else { return }
-                guard confirmDirectory(url) else { return }
+                guard confirmDirectory(url, model: model) else { return }
                 await model.authorize(url: url)
                 model.startScan()
             }
@@ -408,16 +408,26 @@ enum DirectoryPicker {
 
     /// 选中目录后再确认一次：面板的默认位置和误触都可能把不想要的目录交出去，
     /// 而授权一旦建立，app 就能读写那个目录。
-    private static func confirmDirectory(_ url: URL) -> Bool {
+    ///
+    /// 文案按状态选：这个目录的自动整理同意会沿用下来时，说清「会直接移动」，
+    /// 而不是说「移动任何文件前都会先问你」——那种情况下扫描完就会自动整理，不再询问。
+    private static func confirmDirectory(_ url: URL, model: AppModel) -> Bool {
         let alert = NSAlert()
         alert.messageText = String(localized: "将整理这个目录？")
-        alert.informativeText = url.path
-            + "\n\n"
-            + String(localized: "Tidy Mac 只读取顶层文件；移动任何文件前都会先问你。")
+        alert.informativeText = url.path + "\n\n" + consentStatement(for: url, model: model)
         alert.addButton(withTitle: String(localized: "开始扫描"))
         alert.addButton(withTitle: String(localized: "取消"))
         NSApp.activate(ignoringOtherApps: true)
         return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// 确认框里的那句承诺。自动整理的同意会为这个目录沿用下来时不能再说「移动前都会先问」：
+    /// 扫描后符合条件的文件会直接移入分类文件夹，那正是用户决定是否授权的那一刻。
+    static func consentStatement(for url: URL, model: AppModel) -> String {
+        if model.autoSortConsentSurvives(for: url) {
+            return String(localized: "Tidy Mac 只读取顶层文件；你已经为这个目录开启自动整理，扫描后符合条件的文件会直接移入对应文件夹，不再逐个询问。")
+        }
+        return String(localized: "Tidy Mac 只读取顶层文件；移动任何文件前都会先问你。")
     }
 }
 

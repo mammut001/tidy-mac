@@ -71,6 +71,8 @@ final class DevCleanupModel {
     }
 
     private func refreshGrants() {
+        // 授权、移除授权都会改变书签验证的结果：先清掉缓存，再重新验证。
+        access.invalidateCache()
         grantedRoots = access.grantedRoots()
         hasHomeAccess = access.hasHomeAccess
     }
