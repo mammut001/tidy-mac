@@ -53,7 +53,9 @@ final class TempFilesModel {
     private(set) var scannedAt: Date = .distantPast
     private(set) var isScanning = false
     private(set) var isCleaning = false
-    private(set) var lastResult: (moved: Int, freed: Int64, skipped: Int, permanently: Bool)?
+    private(set) var lastResult: (moved: Int, freed: Int64, skipped: Int, permanently: Bool, incomplete: Int)?
+    /// 上一次写清理记录失败了：提示用户。
+    private(set) var logSaveFailed = false
     /// 动过哪些临时文件、去了哪里（直接删除的不可恢复）。
     private(set) var log: [DevCleanupLogEntry] = []
 
@@ -143,16 +145,20 @@ final class TempFilesModel {
         // 每项动过就写一次记录（中途退出或崩溃不丢）；批量结束后整批再写一次，同一个 id 不会重复。
         let entry: @Sendable (TempRemoval) -> DevCleanupLogEntry = { removal in
             DevCleanupLogEntry(id: removal.id, at: now, homeRelativePath: removal.path,
-                               size: removal.item.size, trashPath: removal.trashPath)
+                               size: removal.freed, trashPath: removal.trashPath,
+                               isComplete: removal.isComplete ? nil : false)
         }
         let result = await runDetached(priority: DevCleanupModel.deletionPriority(permanently: permanently)) {
             scanner.trash(selected, roots: roots, now: Date(), mutator: mutator, permanently: permanently,
                           onItem: { logStore.append([entry($0)]) })
         }
         session.end()
-        logStore.append(result.moved.map(entry))
+        if !result.moved.isEmpty {
+            logSaveFailed = !logStore.append(result.moved.map(entry))
+        }
         log = logStore.load()
-        lastResult = (result.moved.count, result.moved.reduce(0) { $0 + $1.item.size }, result.skipped, permanently)
+        lastResult = (result.moved.count, result.moved.reduce(0) { $0 + $1.freed }, result.skipped, permanently,
+                      result.moved.filter { !$0.isComplete }.count)
         isCleaning = false
         await scan()
     }

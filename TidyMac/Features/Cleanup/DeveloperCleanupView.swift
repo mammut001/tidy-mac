@@ -174,6 +174,12 @@ struct DeveloperCleanupView: View {
                     .foregroundStyle(.tint)
                     .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
             }
+            if dev.logSaveFailed {
+                Label(String(localized: "无法保存清理记录。"), systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
+            }
             if let result = dev.lastResult {
                 let warning = Self.resultSymbol(result) != "checkmark.circle"
                 Label(Self.resultText(result), systemImage: Self.resultSymbol(result))
@@ -432,7 +438,7 @@ struct DeveloperCleanupView: View {
 
     /// 清理结果那一行。没动的项目要说出来：全部没动时写明「没有移动／删除任何项目」，不能只报 0 项；
     /// 没动的原因不止「App 在运行」（还有移到废纸篓失败、没授权、最近用过），所以只写中性的几种可能。
-    static func resultText(_ result: (moved: Int, freed: Int64, skipped: Int, permanently: Bool)) -> String {
+    static func resultText(_ result: (moved: Int, freed: Int64, skipped: Int, permanently: Bool, incomplete: Int)) -> String {
         var sentences: [String]
         if result.moved == 0 {
             sentences = [result.permanently
@@ -446,12 +452,15 @@ struct DeveloperCleanupView: View {
         if result.skipped > 0 {
             sentences.append(String(localized: "有 \(result.skipped) 项没有动：在确认后发生了变化、对应 App 还在运行，或没能移动／删除。"))
         }
+        if result.incomplete > 0 {
+            sentences.append(String(localized: "其中 \(result.incomplete) 项没删干净，按实际删掉的算。"))
+        }
         return LocalizedText.sentences(sentences)
     }
 
-    /// 一项都没动、或有的没动：用警告图标，不显示成功的对勾。
-    static func resultSymbol(_ result: (moved: Int, freed: Int64, skipped: Int, permanently: Bool)) -> String {
-        result.moved == 0 || result.skipped > 0 ? "exclamationmark.triangle" : "checkmark.circle"
+    /// 一项都没动、有的没动或没删干净：用警告图标，不显示成功的对勾。
+    static func resultSymbol(_ result: (moved: Int, freed: Int64, skipped: Int, permanently: Bool, incomplete: Int)) -> String {
+        result.moved == 0 || result.skipped > 0 || result.incomplete > 0 ? "exclamationmark.triangle" : "checkmark.circle"
     }
 
     // MARK: 文案

@@ -706,6 +706,46 @@
         }
       }
     },
+    "%@ · 可能含有 git 仓库，没推送的提交只在本地，只能移到废纸篓": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · may contain a git repository; unpushed commits exist only here, so Trash only"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · peut contenir un dépôt git ; les commits non poussés n'existent qu'ici, Corbeille uniquement"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · इसमें git रिपॉज़िटरी हो सकती है; बिना पुश किए कमिट सिर्फ़ यहीं हैं, इसलिए केवल ट्रैश में डालें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · git リポジトリを含む可能性があります。未プッシュのコミットはここにしかないため、ゴミ箱へ移動のみ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · git 저장소가 들어 있을 수 있습니다. 푸시하지 않은 커밋은 여기에만 있으므로 휴지통으로만 옮길 수 있습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 可能含有 git 仓库，没推送的提交只在本地，只能移到废纸篓"
+          }
+        }
+      }
+    },
     "%@ · 已标为保留：不会被建议，取消保留才能勾选": {
       "localizations": {
         "en": {
@@ -1182,46 +1222,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ · 编译器正在运行，不能选"
-          }
-        }
-      }
-    },
-    "%@ · 里面有 git 仓库，没推送的提交只在本地，只能移到废纸篓": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · contains a git repository; unpushed commits exist only here, so Trash only"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · contient un dépôt git ; les commits non poussés n'existent qu'ici, Corbeille uniquement"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · इसमें git रिपॉज़िटरी है; बिना पुश किए कमिट सिर्फ़ यहीं हैं, इसलिए केवल ट्रैश में डालें"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · git リポジトリを含みます。未プッシュのコミットはここにしかないため、ゴミ箱へ移動のみ"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · git 저장소가 들어 있습니다. 푸시하지 않은 커밋은 여기에만 있으므로 휴지통으로만 옮길 수 있습니다"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · 里面有 git 仓库，没推送的提交只在本地，只能移到废纸篓"
           }
         }
       }
@@ -27305,6 +27305,46 @@
         }
       }
     },
+    "无法保存清理记录。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not save the cleanup history."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d'enregistrer l'historique de nettoyage."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "क्लीनअप इतिहास सहेजा नहीं जा सका।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリーンアップ履歴を保存できませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리 기록을 저장할 수 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存清理记录。"
+          }
+        }
+      }
+    },
     "无法保存记录，暂不能执行文件操作。": {
       "localizations": {
         "en": {
@@ -44305,6 +44345,46 @@
         }
       }
     },
+    "选中的可能含有 git 仓库，没推送的提交和暂存只在这台电脑上，所以只能移到废纸篓，不提供直接删除；放回原处后才能找回。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your selection may contain git repositories. Unpushed commits and stashes exist only on this Mac, so they can only be moved to the Trash, not deleted permanently. You can recover them by putting them back."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La sélection peut contenir des dépôts git. Les commits non poussés et les remises n'existent que sur ce Mac : ils ne peuvent aller qu'à la Corbeille, sans suppression définitive. Vous pourrez les retrouver en les remettant à leur place."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "चुने गए आइटम में git रिपॉज़िटरी हो सकती हैं। बिना पुश किए कमिट और स्टैश सिर्फ़ इसी Mac पर हैं, इसलिए उन्हें केवल ट्रैश में डाला जा सकता है, सीधे नहीं हटाया जा सकता। 'वापस रखें' करने पर वे मिल जाएँगे।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した項目に git リポジトリが含まれている可能性があります。未プッシュのコミットやスタッシュはこの Mac にしかないため、ゴミ箱への移動のみ可能で、直接削除はできません。「元に戻す」で取り戻せます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 항목에 git 저장소가 들어 있을 수 있습니다. 푸시하지 않은 커밋과 스태시는 이 Mac에만 있으므로 휴지통으로만 옮길 수 있고 바로 삭제는 할 수 없습니다. ‘되돌려 놓기’하면 되찾을 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选中的可能含有 git 仓库，没推送的提交和暂存只在这台电脑上，所以只能移到废纸篓，不提供直接删除；放回原处后才能找回。"
+          }
+        }
+      }
+    },
     "选中的文件都在确认后发生了变化，没有移动任何文件。": {
       "localizations": {
         "en": {
@@ -44381,46 +44461,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "选中的有些项目三天内有改动，可能正在用：正在跑的开发服务器或 Python 进程会找不到依赖。确定它们没在用再删。"
-          }
-        }
-      }
-    },
-    "选中的里面有 git 仓库，没推送的提交和暂存只在这台电脑上，所以只能移到废纸篓，不提供直接删除；放回原处后才能找回。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your selection includes git repositories. Unpushed commits and stashes exist only on this Mac, so they can only be moved to the Trash, not deleted permanently. You can recover them by putting them back."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La sélection contient des dépôts git. Les commits non poussés et les remises n'existent que sur ce Mac : ils ne peuvent aller qu'à la Corbeille, sans suppression définitive. Vous pourrez les retrouver en les remettant à leur place."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "चुने गए आइटम में git रिपॉज़िटरी हैं। बिना पुश किए कमिट और स्टैश सिर्फ़ इसी Mac पर हैं, इसलिए उन्हें केवल ट्रैश में डाला जा सकता है, सीधे नहीं हटाया जा सकता। 'वापस रखें' करने पर वे मिल जाएँगे।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "選択した項目に git リポジトリが含まれています。未プッシュのコミットやスタッシュはこの Mac にしかないため、ゴミ箱への移動のみ可能で、直接削除はできません。「元に戻す」で取り戻せます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "선택한 항목에 git 저장소가 들어 있습니다. 푸시하지 않은 커밋과 스태시는 이 Mac에만 있으므로 휴지통으로만 옮길 수 있고 바로 삭제는 할 수 없습니다. ‘되돌려 놓기’하면 되찾을 수 있습니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "选中的里面有 git 仓库，没推送的提交和暂存只在这台电脑上，所以只能移到废纸篓，不提供直接删除；放回原处后才能找回。"
           }
         }
       }

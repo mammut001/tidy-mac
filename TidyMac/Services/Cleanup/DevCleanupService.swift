@@ -151,6 +151,8 @@ struct DevCleanupLogEntry: Codable, Identifiable, Equatable, Sendable {
     let trashPath: String
     /// 「精简」：只删了 Rust target 里过时的部分，文件夹本身还在（直接删除，不可恢复）。旧记录里没有这一项。
     var trimmed: Bool? = nil
+    /// 直接删除中途失败、只删掉了一部分（此时 `size` 是重新量过、实际腾出的大小）。旧记录里没有这一项。
+    var isComplete: Bool? = nil
 
     /// 界面显示用的路径：个人文件夹里的用 ~ 开头。
     var displayPath: String {
@@ -168,6 +170,15 @@ struct DevCleanupLogEntry: Codable, Identifiable, Equatable, Sendable {
 struct DevCleanupLog: Sendable {
     let url: URL
     static let limit = 500
+    /// 损坏备份最多留几份（`<原文件名>.corrupt-<时间>`）。
+    static let maxCorruptBackups = 3
+
+    enum LoadState: Sendable {
+        case loaded([DevCleanupLogEntry])
+        case missing
+        case corrupt
+        case unreadable
+    }
 
     static var standard: DevCleanupLog { store("dev-cleanup-log.json") }
     /// 项目构建产物（target、node_modules…）。
@@ -181,9 +192,28 @@ struct DevCleanupLog: Sendable {
         return DevCleanupLog(url: base.appendingPathComponent(name))
     }
 
+    func loadState() -> LoadState {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return .missing
+        } catch {
+            let nsError = error as NSError
+            if (nsError.domain == NSCocoaErrorDomain && nsError.code == NSFileReadNoSuchFileError)
+                || (nsError.domain == NSPOSIXErrorDomain && nsError.code == Int(ENOENT)) {
+                return .missing
+            }
+            return .unreadable
+        }
+        guard let entries = try? JSONDecoder().decode([DevCleanupLogEntry].self, from: data) else {
+            return .corrupt
+        }
+        return .loaded(entries)
+    }
+
     func load() -> [DevCleanupLogEntry] {
-        guard let data = try? Data(contentsOf: url),
-              let entries = try? JSONDecoder().decode([DevCleanupLogEntry].self, from: data) else { return [] }
+        guard case let .loaded(entries) = loadState() else { return [] }
         return entries
     }
 
@@ -191,18 +221,68 @@ struct DevCleanupLog: Sendable {
     private static let fileLock = NSLock()
 
     /// 已经在记录里的 id 不会再写一遍：清理时每项先写一次，批量结束后整批再写一次，不会重复。
-    func append(_ new: [DevCleanupLogEntry]) {
-        guard !new.isEmpty else { return }
-        Self.fileLock.withLock {
-            let previous = load()
+    /// 原文件存在但无法解码时，先挪到 `<文件名>.corrupt-<时间>` 再写入新记录；
+    /// 无法读取、备份失败或写入失败时返回 `false`，不静默覆盖旧记录。
+    @discardableResult
+    func append(_ new: [DevCleanupLogEntry]) -> Bool {
+        guard !new.isEmpty else { return true }
+        return Self.fileLock.withLock {
+            let previous: [DevCleanupLogEntry]
+            switch loadState() {
+            case let .loaded(entries):
+                previous = entries
+            case .missing:
+                previous = []
+            case .unreadable:
+                return false
+            case .corrupt:
+                guard moveAsideCorruptFile() else { return false }
+                previous = []
+            }
             let known = Set(previous.map(\.id))
             let fresh = new.filter { !known.contains($0.id) }
-            guard !fresh.isEmpty else { return }
+            guard !fresh.isEmpty else { return true }
             let entries = Array((fresh + previous).prefix(Self.limit))
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if let data = try? JSONEncoder().encode(entries) {
-                try? data.write(to: url, options: .atomic)
+            do {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let data = try JSONEncoder().encode(entries)
+                try data.write(to: url, options: .atomic)
+                return true
+            } catch {
+                return false
             }
+        }
+    }
+
+    private func moveAsideCorruptFile() -> Bool {
+        let directory = url.deletingLastPathComponent()
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let stamp = formatter.string(from: Date())
+        let baseName = "\(url.lastPathComponent).corrupt-\(stamp)"
+        var backup = directory.appendingPathComponent(baseName)
+        if FileManager.default.fileExists(atPath: backup.path) {
+            backup = directory.appendingPathComponent("\(baseName)-\(UUID().uuidString.prefix(8))")
+        }
+        do {
+            try FileManager.default.moveItem(at: url, to: backup)
+        } catch {
+            return false
+        }
+        pruneCorruptBackups()
+        return true
+    }
+
+    private func pruneCorruptBackups() {
+        let directory = url.deletingLastPathComponent()
+        let prefix = url.lastPathComponent + ".corrupt-"
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return }
+        let backups = names.filter { $0.hasPrefix(prefix) }.sorted()
+        guard backups.count > Self.maxCorruptBackups else { return }
+        for old in backups.dropLast(Self.maxCorruptBackups) {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(old))
         }
     }
 }
@@ -226,6 +306,7 @@ enum DevCleanupService {
         var moved: [DevCleanupLogEntry] = []
         var skipped: [(candidate: DevCandidate, reason: SkipReason)] = []
         var freedSize: Int64 { moved.reduce(0) { $0 + $1.size } }
+        var incomplete: Int { moved.filter { $0.isComplete == false }.count }
     }
 
     /// 移动前再核对每一项，然后移到废纸篓（`permanently` 时直接删除，马上腾出空间）。
@@ -299,6 +380,18 @@ enum DevCleanupService {
                 result.moved.append(entry)
                 onItem?(entry)
             } catch {
+                if permanently {
+                    // 删到一半失败：重新量一遍剩下的，按实际删掉的记。
+                    let left = (try? FileInspection.fileType(at: url)) == nil ? 0 : scanner.sizer(url, isCancelled)
+                    let freed = max(0, candidate.size - left)
+                    if freed > 0 {
+                        let entry = DevCleanupLogEntry(id: UUID(), at: now, homeRelativePath: candidate.homeRelativePath,
+                                                       size: freed, trashPath: "", isComplete: false)
+                        result.moved.append(entry)
+                        onItem?(entry)
+                        continue
+                    }
+                }
                 result.skipped.append((candidate, .trashFailed))
             }
         }

@@ -14,8 +14,10 @@ final class DevCleanupModel {
     /// 授权了整个个人文件夹（一次授权，所有位置都能访问）。
     private(set) var hasHomeAccess = false
     private(set) var log: [DevCleanupLogEntry] = []
-    /// 上一次清理的结果，供界面说明（腾出多少、几项没动、为什么）。
-    private(set) var lastResult: (moved: Int, freed: Int64, skipped: Int, permanently: Bool)?
+    /// 上一次清理的结果，供界面说明（腾出多少、几项没动、为什么、几项没删干净）。
+    private(set) var lastResult: (moved: Int, freed: Int64, skipped: Int, permanently: Bool, incomplete: Int)?
+    /// 上一次写清理记录失败了：提示用户。
+    private(set) var logSaveFailed = false
 
     @ObservationIgnored private let access: any DevRootAccessing
     @ObservationIgnored private let mutator: any FileSystemMutating
@@ -177,9 +179,11 @@ final class DevCleanupModel {
                                     onItem: { logStore.append([$0]) })
         }
         session.end()
-        logStore.append(result.moved)
+        if !result.moved.isEmpty {
+            logSaveFailed = !logStore.append(result.moved)
+        }
         log = logStore.load()
-        lastResult = (result.moved.count, result.freedSize, result.skipped.count, permanently)
+        lastResult = (result.moved.count, result.freedSize, result.skipped.count, permanently, result.incomplete)
         isCleaning = false
         await scan()
     }
