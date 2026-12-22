@@ -519,7 +519,9 @@ private struct UpdateSettingsSection: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if let staged = updates.stagedUpdateVersion {
-                    Text("Tidy Mac \(staged) 已下载，关闭窗口后会在空闲时安装。")
+                    // 关掉自动下载并安装后，关窗口不会再装：文案要跟着变，不能还承诺空闲时安装。
+                    Text(UpdateFormatting.stagedUpdateDescription(version: staged,
+                                                                 autoInstall: updates.automaticallyDownloadsUpdates))
                         .font(.caption)
                         .foregroundStyle(.tint)
                 }

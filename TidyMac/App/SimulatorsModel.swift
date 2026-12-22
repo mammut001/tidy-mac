@@ -21,6 +21,8 @@ final class SimulatorsModel {
     private(set) var lastMobileAssetsResult: (devices: Int, freed: Int64, skipped: Int, simulatorAppRunning: Bool, failed: Int)?
     /// 清掉过的缓存、日志、壁纸数据和系统资源（直接删除，不能恢复）。
     private(set) var log: [DevCleanupLogEntry] = []
+    /// 上一次写清理记录失败了：界面上要提示，不能让直接删除悄悄没记下来。
+    private(set) var logSaveFailed = false
 
     @ObservationIgnored private let access: any DevRootAccessing
     @ObservationIgnored private let scanner: SimulatorScanner
@@ -136,7 +138,10 @@ final class SimulatorsModel {
             }
         }
         home.end()
-        logStore.append(result.removed)
+        // 记录写不进去（权限、磁盘满）要说出来：这些是直接删除，不能悄悄没记下。
+        if !result.removed.isEmpty {
+            logSaveFailed = !logStore.append(result.removed)
+        }
         log = logStore.load()
         // skipped 只数没动手的设备；动了手但有文件删不掉的单独算 failed。
         let summary = (result.cleanedDevices, result.freedSize,

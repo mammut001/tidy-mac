@@ -361,6 +361,30 @@ struct ProjectArtifactTests {
         #expect(model.log.allSatisfy { $0.isPermanent })
         #expect(model.log.allSatisfy { $0.displayPath.hasPrefix("~/") }, "\(model.log.map(\.displayPath))")
         #expect(model.lastResult?.permanently == true)
+        #expect(!model.logSaveFailed)
+    }
+
+    @MainActor
+    @Test("清理记录写不进去（权限、磁盘满）时要说出来：永久删除不能悄悄没记下")
+    func reportsFailedLogWrite() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        _ = try setup(home.root)
+        // 记录文件的位置被一个普通文件占着，写不进去。
+        let blocked = trash.root.appendingPathComponent("log-dir")
+        try Data("not a folder".utf8).write(to: blocked)
+        let model = ProjectArtifactsModel(
+            access: FakeHomeAccess(home: home.root),
+            mutator: FakeTrashMutator(trash: trash.root),
+            logStore: DevCleanupLog(url: blocked.appendingPathComponent("artifacts-log.json"))
+        )
+        await model.scan()
+        let ids = model.preselectedIDs
+        try #require(!ids.isEmpty)
+        await model.remove(ids: ids, permanently: true)
+        #expect((model.lastResult?.removed ?? 0) > 0, "删除照常完成")
+        #expect(model.log.isEmpty)
+        #expect(model.logSaveFailed, "记录没写成必须提示")
     }
 }
 

@@ -52,6 +52,11 @@ struct ProjectArtifactsView: View {
                                   systemImage: Self.resultSymbol(result))
                                 .font(.callout).foregroundStyle(.tint)
                         }
+                        if model?.logSaveFailed == true {
+                            Label(String(localized: "无法保存清理记录。"), systemImage: "exclamationmark.triangle")
+                                .font(.callout)
+                                .foregroundStyle(.orange)
+                        }
                         if let trim = model?.lastTrim {
                             Label(Self.trimText(trim.path, trim.outcome), systemImage: Self.trimSymbol(trim.outcome))
                                 .font(.callout).foregroundStyle(.tint)

@@ -45,7 +45,10 @@ final class UpdateController: NSObject, ObservableObject {
     /// 刚被自动更新到的版本（这次启动前是旧版本）；面板里显示一行，关掉后不再显示。
     @Published private(set) var justUpdatedVersion: String?
     /// 最近一次真正成功的检查与失败记录（不依赖 Sparkle 的 lastUpdateCheckDate，因为后者失败时也会被更新）。
-    @Published private(set) var health = UpdateHealth()
+    /// 每次变化都存进 UserDefaults：重启后仍然显示上次成功检查的时间。
+    @Published private(set) var health = UpdateHealth() {
+        didSet { if isActive { Self.save(health) } }
+    }
 
     /// 应用是否正忙（扫描、移动、撤销、清理）。由 App 在创建模型后设置；静态的，免得提前创建更新器。
     static var isAppBusy: @MainActor () -> Bool = { false }
@@ -56,6 +59,11 @@ final class UpdateController: NSObject, ObservableObject {
     /// 防止同一轮失败同时触发 didAbortWithError 与 didFinishUpdateCycleFor 时重复计数。
     private var didRecordAbortInCurrentCycle = false
     static let lastLaunchedVersionKey = "TidyMac.LastLaunchedVersion"
+    /// 上次成功检查的时间、上次失败的内容与时间：存在 UserDefaults 里，重启后仍然显示，
+    /// 否则每次启动设置里都回到「还没检查过」，要等下一次定时检查（最多 6 小时）。
+    static let lastSuccessfulCheckKey = "TidyMac.LastSuccessfulCheck"
+    static let lastFailureMessageKey = "TidyMac.LastFailureMessage"
+    static let lastFailureDateKey = "TidyMac.LastFailureDate"
 
     private var updaterController: SPUStandardUpdaterController?
     private var cancellables = Set<AnyCancellable>()
@@ -69,6 +77,7 @@ final class UpdateController: NSObject, ObservableObject {
         )
         super.init()
         guard isActive else { return }
+        health = Self.loadHealth()
 
         let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         let defaults = UserDefaults.standard
@@ -119,6 +128,35 @@ final class UpdateController: NSObject, ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] value in self?.lastUpdateCheckDate = value }
             .store(in: &cancellables)
+    }
+
+    /// 从 UserDefaults 读回上次的成功与失败记录（只在更新启用时读）。
+    static func loadHealth(defaults: UserDefaults = .standard) -> UpdateHealth {
+        var health = UpdateHealth()
+        if let date = defaults.object(forKey: lastSuccessfulCheckKey) as? Date {
+            health.recordSuccess(at: date)
+        }
+        if let message = defaults.string(forKey: lastFailureMessageKey),
+           let date = defaults.object(forKey: lastFailureDateKey) as? Date {
+            health.recordFailure(message: message, at: date)
+        }
+        return health
+    }
+
+    /// 存起来，重启后仍然显示上次成功检查的时间（失败的内容也留着）。
+    static func save(_ health: UpdateHealth, defaults: UserDefaults = .standard) {
+        if let date = health.lastSuccessfulCheck {
+            defaults.set(date, forKey: lastSuccessfulCheckKey)
+        } else {
+            defaults.removeObject(forKey: lastSuccessfulCheckKey)
+        }
+        if let failure = health.lastFailure {
+            defaults.set(failure.message, forKey: lastFailureMessageKey)
+            defaults.set(failure.date, forKey: lastFailureDateKey)
+        } else {
+            defaults.removeObject(forKey: lastFailureMessageKey)
+            defaults.removeObject(forKey: lastFailureDateKey)
+        }
     }
 
     /// 把 Sparkle 的更新窗口带到前台。定时检查已经找到的更新会直接显示，不会重新检查。
@@ -274,6 +312,9 @@ extension UpdateController: SPUUpdaterDelegate {
             didRecordAbortInCurrentCycle = false
             stagedUpdateVersion = version
             immediateInstall = install
+            // 找到了新版本并下载好，这就是一次成功的检查：Sparkle 不会再来一次成功周期，
+            // 不记的话「上次检查失败」会一直和「已下载」并排显示。
+            health.recordSuccess()
             scheduleInstallWhenIdle()
         }
         return true

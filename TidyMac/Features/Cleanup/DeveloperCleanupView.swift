@@ -20,7 +20,7 @@ struct DeveloperCleanupView: View {
     @State private var showingFullLog = false
     /// 从概览「去处理」过来的那一项：高亮、勾上（是你点的）。
     @State private var focusedID: String?
-    /// 点「去处理」时正在扫描：扫完再勾一次（扫完会清空勾选）。
+    /// 点「去处理」时正在扫描：扫完勾上那一项（和原来一样，会替换掉之前的勾选）。
     @State private var reapplyFocus: String?
 
     private var report: DevCleanupReport { dev.report }
@@ -67,11 +67,18 @@ struct DeveloperCleanupView: View {
         }
         .task { if dev.report.scannedAt == .distantPast { await dev.scan() } }
         .onChange(of: report.scannedAt) { _, _ in
-            chosen = reapplyFocus.map { [$0] }
-            reapplyFocus = nil
+            // 重查不清空勾选：已经不在列表里的会被 selectable 过滤掉，用户刚勾的不白勾，
+            // 确认框里的数量和大小也不会在眼皮底下变。「去处理」那一项照旧勾上。
+            if let focus = reapplyFocus {
+                chosen = selectable.contains(focus) ? [focus] : nil
+                reapplyFocus = nil
+            } else if let current = chosen {
+                chosen = RescanSelectionPolicy.selectionAfterRescan(current, selectable: selectable)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            guard rescanState.consume() else { return }
+            // 确认框开着时重查会让里面的数量和大小在眼皮底下变：等关掉再说（这一次机会留着）。
+            guard !confirming, rescanState.consume() else { return }
             Task { await dev.scan() }
         }
         .sheet(isPresented: $showingFullLog) {
@@ -114,14 +121,44 @@ struct DeveloperCleanupView: View {
         }
     }
 
-    /// 确认框的说明；磁盘快满时加一句：移到废纸篓腾不出空间。
+    /// 确认框的说明：会再核对什么、能不能恢复；有只能移到废纸篓的项、磁盘快满时各加一句。
     private var confirmMessage: String {
-        LocalizedText.sentences([
-            selectionHasTrashOnly
-                ? String(localized: "选中的项目只能移到废纸篓，不提供直接删除。删除前会再核对一遍；清空废纸篓之前可以「放回原处」，清空后才会腾出空间。")
-                : String(localized: "这些都是工具会自己重建的缓存，删除前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。"),
-            overview?.isDiskLow == true ? CleanupOverviewView.lowDiskWarning : "",
-        ])
+        Self.confirmMessage(selected: report.candidates.filter { selection.contains($0.id) },
+                            diskLow: overview?.isDiskLow == true)
+    }
+
+    static func confirmMessage(selected: [DevCandidate], diskLow: Bool = false) -> String {
+        let trashOnly = selected.filter(\.trashOnly)
+        let mixed = !trashOnly.isEmpty && trashOnly.count < selected.count
+        // 只要有只能移到废纸篓的项，这一批就不提供直接删除（见确认框的按钮）。
+        let canDeleteDirectly = trashOnly.isEmpty
+        var sentences: [String] = []
+        // 混选：说清楚是哪几项让「直接删除」这次不可用，不然看起来整批都只能进废纸篓。
+        if mixed {
+            let names = trashOnly.map { title(for: $0) }.formatted(.list(type: .and))
+            sentences.append(String(localized: "其中 \(trashOnly.count) 项（\(names)）只能移到废纸篓，所以这次不提供直接删除；取消勾选它们后可以直接删除其余的。"))
+        }
+        // 「工具会自己重建」只对真的会重建的缓存说：下载的更新包、旧版本、日志要重新下载或者根本不会回来。
+        if !selected.isEmpty, selected.allSatisfy({ !Self.notRebuiltTargetIDs.contains($0.targetID) }) {
+            sentences.append(String(localized: "这些都是缓存，工具下次用到时会自己重建，删除前会再核对一遍。"))
+        } else {
+            sentences.append(String(localized: "删除前会再核对一遍。"))
+        }
+        if selected.contains(where: { $0.targetID == "updates.bundleMigration" }) {
+            sentences.append(String(localized: "选中的里面有还没安装的 App 更新：删掉后待安装的更新会被取消，需要重新下载。"))
+        }
+        if canDeleteDirectly {
+            sentences.append(String(localized: "直接删除会马上腾出空间，不能恢复；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。"))
+        } else if mixed {
+            sentences.append(String(localized: "清空废纸篓之前可以「放回原处」，清空后才会腾出空间。"))
+        } else {
+            sentences.append(String(localized: "选中的项目只能移到废纸篓，不提供直接删除；清空废纸篓之前可以「放回原处」，清空后才会腾出空间。"))
+        }
+        if diskLow {
+            // 没有直接删除可选时，不能还劝人直接删除腾空间。
+            sentences.append(canDeleteDirectly ? CleanupOverviewView.lowDiskWarning : CleanupOverviewView.lowDiskTrashWarning)
+        }
+        return LocalizedText.sentences(sentences)
     }
 
     /// 概览里点了「去处理」：勾上那一项（能选的话）、滚过去。
@@ -437,10 +474,10 @@ struct DeveloperCleanupView: View {
         guard let command = notice.command else { return }
         switch TerminalLauncher.run(command) {
         case .ranInTerminal:
-            terminalNote = String(localized: "已在「终端」中运行。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。")
+            terminalNote = String(localized: "已在「终端」中运行。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。")
             rescanState.arm()
         case .copiedAndOpenedTerminal:
-            terminalNote = String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。")
+            terminalNote = String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。")
             rescanState.arm()
         case .refused:
             terminalNote = nil
@@ -488,6 +525,14 @@ struct DeveloperCleanupView: View {
     }
 
     // MARK: 文案
+
+    /// 删掉后不会自己回来的项：下载好的更新包、旧版本、日志、要重新下载的浏览器和镜像。
+    /// 确认框不能把它们说成「工具会自己重建的缓存」。
+    static let notRebuiltTargetIDs: Set<String> = [
+        "updates.bundleMigration", "updates.electron", "updates.shipit", "updates.googleUpdater", "updates.traeCN",
+        "lark.update", "simulator.orphanLogs", "cursor.agentVersions", "claude.code", "claude.codeVM",
+        "gradle.daemonLogs", "codex.logs", "playwright.browsers", "claude.coworkVM",
+    ]
 
     static func title(for group: DevCandidate.Group) -> String {
         switch group {
@@ -625,10 +670,10 @@ struct DeveloperCleanupView: View {
             return String(localized: "~/\(candidate.homeRelativePath) · 旧版本缓存，删了下次需要时会重新下载")
         }
         if candidate.targetID == "cursor.agentVersions" {
-            return String(localized: "~/\(candidate.homeRelativePath) · 未被 cursor-agent 链接指向的旧版本或半成品下载；删除后无法恢复，可用 cursor-agent update 重新下载")
+            return String(localized: "~/\(candidate.homeRelativePath) · 未被 cursor-agent 链接指向的旧版本或半成品下载；移到废纸篓可以放回，直接删除不能恢复，可用 cursor-agent update 重新下载")
         }
         if candidate.targetID == "playwright.browsers" {
-            return String(localized: "~/\(candidate.homeRelativePath) · 没有项目引用这个版本，只移到废纸篓；需要时可运行 npx playwright install 重新下载")
+            return String(localized: "~/\(candidate.homeRelativePath) · 没有登记过的项目在用这个版本，只移到废纸篓；需要时可运行 npx playwright install 重新下载")
         }
         if candidate.targetID == "antigravity.scratchDerivedData" {
             return String(localized: "~/\(candidate.homeRelativePath) · Antigravity 对话 scratch 里的 Xcode 构建数据，只移到废纸篓；下次构建会重新生成")

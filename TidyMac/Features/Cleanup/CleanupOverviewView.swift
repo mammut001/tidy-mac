@@ -254,6 +254,11 @@ struct CleanupOverviewView: View {
         String(localized: "磁盘快满了：移到废纸篓不会马上腾出空间，直接删除才会。")
     }
 
+    /// 磁盘快满、但这一批没有直接删除可选时的那一句：不能还劝人直接删除。
+    static var lowDiskTrashWarning: String {
+        String(localized: "磁盘快满了：移到废纸篓后，要清空废纸篓才会腾出空间。")
+    }
+
     @ViewBuilder private func diskLegend(_ capacity: DiskCapacity) -> some View {
         legend(String(localized: "已用 \(FileInspection.formatBytes(capacity.used))"), color: .secondary)
         if reclaimable.safe > 0 {

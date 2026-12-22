@@ -851,6 +851,29 @@ struct WorktreeTests {
         #expect(WorktreesView.recentWindow == WorktreeCleanupScript.recentWindow)
     }
 
+    @Test("「勾选一天没改过的」不勾在个人文件夹外、读不到最近改动的工作树；它们仍可手动勾选")
+    @MainActor func bulkSelectSkipsUnknownWorktrees() {
+        let now = Date()
+        let old = now.addingTimeInterval(-3 * 86_400)
+        let inside = Worktree(repository: "/r/app", path: "/r/wt-old", branch: "b", isLocked: false,
+                              isMissing: false, size: 1_024, lastModified: old)
+        let outside = Worktree(repository: "/r/app", path: "/private/tmp/wt-live", branch: "b", isLocked: false,
+                               isMissing: false, size: 0, lastModified: now, isOutsideHome: true)
+        let gone = Worktree(repository: "/r/app", path: "/r/wt-gone", branch: nil, isLocked: false,
+                            isMissing: true, size: 0, lastModified: old)
+        // 读不到最近改动不等于「一天没改过」：在个人文件夹外的那个不能批量勾上。
+        #expect(WorktreesView.bulkSelectableIDs([inside, outside, gone]) == Set([inside.id, gone.id]))
+        // 单独勾选照旧可以（终端脚本会再核对）。
+        #expect(WorktreesView.isSelectable(outside, now: now))
+    }
+
+    @Test("自动重查后勾选保留：还在列表里的留着，已经不在了的去掉")
+    func rescanKeepsStillSelectableTicks() {
+        let kept = RescanSelectionPolicy.selectionAfterRescan(["a", "b", "gone"], selectable: ["a", "b", "c"])
+        #expect(kept == Set(["a", "b"]))
+        #expect(RescanSelectionPolicy.selectionAfterRescan([], selectable: ["a"]) == [])
+    }
+
     @Test("工作树显示名：按 Codex、Claude、Antigravity scratch 和普通目录区分；分离头指针给出提示和短提交")
     @MainActor func worktreeDisplayNameAndDetachedDetail() {
         #expect(Worktree.displayName(forPath: "/Users/x/.codex/worktrees/workers-cards/Conveyor") == "workers-cards")

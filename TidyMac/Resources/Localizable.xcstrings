@@ -6491,6 +6491,47 @@
         }
       }
     },
+    "Tidy Mac %@ 已下载，退出 Tidy Mac 时安装；也可以点菜单栏面板里的「现在更新」马上安装。": {
+      "comment": "Settings › Updates: a downloaded update is staged while auto install is off",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@ is downloaded and will install when you quit Tidy Mac; you can also click Update now in the menu bar panel to install right away."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@ est téléchargé et s'installera quand vous quitterez Tidy Mac ; vous pouvez aussi cliquer sur Mettre à jour dans le panneau de la barre des menus pour l'installer tout de suite."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@ डाउनलोड हो गया है और Tidy Mac बंद करने पर इंस्टॉल होगा; मेनू बार पैनल में 'अभी अपडेट करें' पर क्लिक करके भी तुरंत इंस्टॉल कर सकते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@ をダウンロード済みです。Tidy Mac を終了するときにインストールされます。メニューバーパネルの「今すぐアップデート」をクリックすればすぐにインストールできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@을(를) 내려받았습니다. Tidy Mac을 종료할 때 설치되며, 메뉴 막대 패널에서 ‘지금 업데이트’를 눌러 바로 설치할 수도 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@ 已下载，退出 Tidy Mac 时安装；也可以点菜单栏面板里的「现在更新」马上安装。"
+          }
+        }
+      }
+    },
     "Tidy Mac 仅手动整理": {
       "localizations": {
         "en": {
@@ -8131,42 +8172,42 @@
         }
       }
     },
-    "~/%@ · 未被 cursor-agent 链接指向的旧版本或半成品下载；删除后无法恢复，可用 cursor-agent update 重新下载": {
+    "~/%@ · 未被 cursor-agent 链接指向的旧版本或半成品下载；移到废纸篓可以放回，直接删除不能恢复，可用 cursor-agent update 重新下载": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · Old version or partial download not linked by cursor-agent; cannot be restored after permanent deletion, but cursor-agent update re-downloads it"
+            "value": "~/%@ · Old version or partial download not linked by cursor-agent; move it to the Trash to put it back later, or delete it permanently — cursor-agent update downloads it again"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · Ancienne version ou téléchargement incomplet non lié par cursor-agent ; non récupérable après suppression définitive, mais cursor-agent update le retélécharge"
+            "value": "~/%@ · Ancienne version ou téléchargement incomplet non lié par cursor-agent ; placez-le dans la Corbeille pour pouvoir le remettre, ou supprimez-le définitivement — cursor-agent update le retélécharge"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · पुराना संस्करण या अधूरा डाउनलोड जो cursor-agent लिंक से जुड़ा नहीं है; स्थायी रूप से हटाने पर वापस नहीं लाया जा सकता, पर cursor-agent update से दोबारा डाउनलोड हो सकता है"
+            "value": "~/%@ · पुराना संस्करण या अधूरा डाउनलोड जो cursor-agent लिंक से जुड़ा नहीं है; ट्रैश में ले जाने पर वापस रखा जा सकता है, सीधे हटाने पर वापस नहीं आता, पर cursor-agent update से दोबारा डाउनलोड हो सकता है"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · cursor-agent のリンク先ではない古いバージョンまたは未完了のダウンロードです。完全削除すると復元できませんが、cursor-agent update で再ダウンロードできます"
+            "value": "~/%@ · cursor-agent のリンク先ではない古いバージョンまたは未完了のダウンロードです。ゴミ箱に入れれば戻せますが、直接削除すると復元できません。cursor-agent update で再ダウンロードできます"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · cursor-agent 링크가 가리키지 않는 이전 버전 또는 미완료 다운로드입니다. 영구 삭제 후 복구할 수 없지만 cursor-agent update로 다시 내려받을 수 있습니다"
+            "value": "~/%@ · cursor-agent 링크가 가리키지 않는 이전 버전 또는 미완료 다운로드입니다. 휴지통으로 옮기면 되돌릴 수 있고, 바로 삭제하면 복구할 수 없지만 cursor-agent update로 다시 내려받을 수 있습니다"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · 未被 cursor-agent 链接指向的旧版本或半成品下载；删除后无法恢复，可用 cursor-agent update 重新下载"
+            "value": "~/%@ · 未被 cursor-agent 链接指向的旧版本或半成品下载；移到废纸篓可以放回，直接删除不能恢复，可用 cursor-agent update 重新下载"
           }
         }
       }
@@ -8211,42 +8252,42 @@
         }
       }
     },
-    "~/%@ · 没有项目引用这个版本，只移到废纸篓；需要时可运行 npx playwright install 重新下载": {
+    "~/%@ · 没有登记过的项目在用这个版本，只移到废纸篓；需要时可运行 npx playwright install 重新下载": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · Not referenced by any project; Trash only. Run npx playwright install to download it again if needed"
+            "value": "~/%@ · No registered project is using this version; Trash only. Run npx playwright install to download it again if needed"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · Non référencé par aucun projet ; vers la Corbeille uniquement. Exécutez npx playwright install pour le retélécharger si besoin"
+            "value": "~/%@ · Aucun projet enregistré n'utilise cette version ; vers la Corbeille uniquement. Exécutez npx playwright install pour la retélécharger si besoin"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · किसी भी प्रोजेक्ट द्वारा उपयोग नहीं किया जा रहा; केवल ट्रैश में ले जाया जाता है। ज़रूरत हो तो npx playwright install चलाकर दोबारा डाउनलोड करें"
+            "value": "~/%@ · किसी पंजीकृत प्रोजेक्ट द्वारा इस संस्करण का उपयोग नहीं दिखा; केवल ट्रैश में ले जाया जाता है। ज़रूरत हो तो npx playwright install चलाकर दोबारा डाउनलोड करें"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · どのプロジェクトからも参照されていません（ゴミ箱へ移動のみ）。必要なら npx playwright install で再ダウンロードできます"
+            "value": "~/%@ · 登録されたプロジェクトではこのバージョンを使っていないようです（ゴミ箱へ移動のみ）。必要なら npx playwright install で再ダウンロードできます"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · 어떤 프로젝트도 참조하지 않습니다(휴지통으로만 이동). 필요하면 npx playwright install로 다시 내려받을 수 있습니다"
+            "value": "~/%@ · 등록된 프로젝트에서 이 버전을 쓰지 않는 것으로 보입니다(휴지통으로만 이동). 필요하면 npx playwright install로 다시 내려받을 수 있습니다"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · 没有项目引用这个版本，只移到废纸篓；需要时可运行 npx playwright install 重新下载"
+            "value": "~/%@ · 没有登记过的项目在用这个版本，只移到废纸篓；需要时可运行 npx playwright install 重新下载"
           }
         }
       }
@@ -13443,6 +13484,89 @@
         }
       }
     },
+    "其中 %lld 项（%@）只能移到废纸篓，所以这次不提供直接删除；取消勾选它们后可以直接删除其余的。": {
+      "comment": "Developer cleanup confirmation: some selected items are Trash-only",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld selected item (%@) can only be moved to the Trash, so permanent deletion is not offered this time; untick it to delete the rest permanently."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld selected items (%@) can only be moved to the Trash, so permanent deletion is not offered this time; untick them to delete the rest permanently."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément sélectionné (%@) ne peut aller qu'à la Corbeille ; la suppression définitive n'est donc pas proposée cette fois. Décochez-le pour supprimer définitivement le reste."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments sélectionnés (%@) ne peuvent aller qu'à la Corbeille ; la suppression définitive n'est donc pas proposée cette fois. Décochez-les pour supprimer définitivement le reste."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "चुना गया %lld आइटम (%@) केवल ट्रैश में जा सकता है, इसलिए इस बार सीधे हटाने का विकल्प नहीं है; उसे अनचेक करने पर बाक़ी सीधे हटाए जा सकते हैं।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "चुने गए %lld आइटम (%@) केवल ट्रैश में जा सकते हैं, इसलिए इस बार सीधे हटाने का विकल्प नहीं है; उन्हें अनचेक करने पर बाक़ी सीधे हटाए जा सकते हैं।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択したうち %lld 項目（%@）はゴミ箱への移動のみ可能なため、今回は直接削除を提供しません。それらのチェックを外すと、残りは直接削除できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 항목 중 %lld개(%@)는 휴지통으로만 옮길 수 있어 이번에는 바로 삭제를 제공하지 않습니다. 이 항목의 선택을 해제하면 나머지는 바로 삭제할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "其中 %lld 项（%@）只能移到废纸篓，所以这次不提供直接删除；取消勾选它们后可以直接删除其余的。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "其中包含会话文件夹 %@。": {
       "localizations": {
         "en": {
@@ -14521,6 +14645,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "删除偏好：%@"
+          }
+        }
+      }
+    },
+    "删除前会再核对一遍。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each item is checked again before removal."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chaque élément est revérifié avant le retrait."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हटाने से पहले हर आइटम की फिर जाँच की जाती है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除前にもう一度確認します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제 전에 다시 한번 확인합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除前会再核对一遍。"
           }
         }
       }
@@ -16618,42 +16782,42 @@
         }
       }
     },
-    "只是勾上一天内没改动过的；清理时 git 还会逐个核对，没合并、有改动或没推送的会跳过。": {
+    "只是勾上一天内没改动过的（在个人文件夹外、读不到最近改动的不勾）；清理时 git 还会逐个核对，没合并、有改动或没推送的会跳过。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Only ticks the ones untouched for a day. When cleaning, git still checks each one and skips worktrees that are unmerged, changed or unpushed."
+            "value": "Only ticks the ones untouched for a day (worktrees outside your home folder, whose last change can't be read, are not ticked). When cleaning, git still checks each one and skips worktrees that are unmerged, changed or unpushed."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Coche seulement ceux inchangés depuis un jour. Au nettoyage, git vérifie chacun et ignore les worktrees non fusionnés, modifiés ou non poussés."
+            "value": "Coche seulement ceux inchangés depuis un jour (ceux hors du dossier personnel, dont la dernière modification est illisible, ne sont pas cochés). Au nettoyage, git vérifie chacun et ignore les arbres de travail non fusionnés, modifiés ou non poussés."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "केवल वे चुनता है जो एक दिन से नहीं बदले। साफ़ करते समय git हर एक की जाँच करता है और बिना मर्ज, बदलाव वाली या बिना पुश की वर्कट्री छोड़ देता है।"
+            "value": "केवल वे चुनता है जो एक दिन से नहीं बदले (होम फ़ोल्डर के बाहर वाले, जिनका आख़िरी बदलाव पढ़ा नहीं जा सकता, नहीं चुने जाते)। साफ़ करते समय git हर एक की जाँच करता है और बिना मर्ज, बदलाव वाली या बिना पुश की वर्कट्री छोड़ देता है।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 日以上変更されていないものだけを選択します。クリーンアップ時は git が 1 つずつ確認し、未マージ・変更あり・未プッシュのワークツリーはスキップされます。"
+            "value": "1 日以上変更されていないものだけを選択します（ホームフォルダ外にあり最終変更を読めないものは選択しません）。クリーンアップ時は git が 1 つずつ確認し、未マージ・変更あり・未プッシュのワークツリーはスキップされます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "하루 동안 변경되지 않은 항목만 선택합니다. 청소할 때 git이 하나씩 확인하여 병합되지 않았거나 변경되었거나 푸시되지 않은 워크트리는 건너뜁니다."
+            "value": "하루 동안 변경되지 않은 항목만 선택합니다(홈 폴더 밖에 있어 마지막 변경을 읽을 수 없는 항목은 선택하지 않음). 청소할 때 git이 하나씩 확인하여 병합되지 않았거나 변경되었거나 푸시되지 않은 워크트리는 건너뜁니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "只是勾上一天内没改动过的；清理时 git 还会逐个核对，没合并、有改动或没推送的会跳过。"
+            "value": "只是勾上一天内没改动过的（在个人文件夹外、读不到最近改动的不勾）；清理时 git 还会逐个核对，没合并、有改动或没推送的会跳过。"
           }
         }
       }
@@ -20769,42 +20933,42 @@
         }
       }
     },
-    "已在「终端」中运行。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。": {
+    "已在「终端」中运行。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Running in Terminal. Tidy Mac will check again once when you return. If the command is still running, click Check Again after it finishes."
+            "value": "Running in Terminal. Tidy Mac will check again when you return; if the command is still running, click Check Again after it finishes."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exécution lancée dans Terminal. Tidy Mac revérifiera une fois à votre retour. Si la commande tourne encore, cliquez sur Revérifier lorsqu’elle sera terminée."
+            "value": "Exécution lancée dans Terminal. Tidy Mac revérifiera à votre retour ; si la commande tourne encore, cliquez sur Revérifier lorsqu'elle sera terminée."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Terminal में चल रहा है। Tidy Mac पर लौटने पर एक बार फिर जाँच होगी। अगर कमांड अभी चल रहा हो, तो पूरा होने के बाद 'फिर से जाँचें' पर क्लिक करें।"
+            "value": "Terminal में चल रहा है। Tidy Mac पर लौटने पर फिर जाँच होगी; अगर कमांड अभी चल रहा हो, तो पूरा होने के बाद 'फिर से जाँचें' पर क्लिक करें।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ターミナルで実行しました。Tidy Mac に戻ったときに 1 回再確認します。コマンドがまだ終わっていない場合は、完了後に「再確認」をクリックしてください。"
+            "value": "ターミナルで実行しました。Tidy Mac に戻ったときに再確認します。コマンドがまだ終わっていない場合は、完了後に「再確認」をクリックしてください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "터미널에서 실행했습니다. Tidy Mac으로 돌아오면 한 번 다시 확인합니다. 명령이 아직 끝나지 않았다면 끝난 뒤 ‘다시 확인’을 클릭하세요."
+            "value": "터미널에서 실행했습니다. Tidy Mac으로 돌아오면 다시 확인합니다. 명령이 아직 끝나지 않았다면 끝난 뒤 ‘다시 확인’을 클릭하세요."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已在「终端」中运行。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。"
+            "value": "已在「终端」中运行。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。"
           }
         }
       }
@@ -38236,42 +38400,42 @@
         }
       }
     },
-    "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。": {
+    "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Could not control Terminal: the command was copied. Paste it in the Terminal window that opened and press Return. Tidy Mac will check again once when you return. If the command is still running, click Check Again after it finishes."
+            "value": "Could not control Terminal: the command was copied. Paste it in the Terminal window that opened and press Return. Tidy Mac will check again when you return; if the command is still running, click Check Again after it finishes."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossible de contrôler Terminal : la commande a été copiée. Collez-la dans la fenêtre Terminal ouverte puis appuyez sur Retour. Tidy Mac revérifiera une fois à votre retour. Si la commande tourne encore, cliquez sur Revérifier lorsqu’elle sera terminée."
+            "value": "Impossible de contrôler Terminal : la commande a été copiée. Collez-la dans la fenêtre Terminal ouverte puis appuyez sur Retour. Tidy Mac revérifiera à votre retour ; si la commande tourne encore, cliquez sur Revérifier lorsqu'elle sera terminée."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Terminal को नियंत्रित नहीं किया जा सका: कमांड कॉपी कर दिया गया है। खुले Terminal विंडो में पेस्ट करके Return दबाएँ। Tidy Mac पर लौटने पर एक बार फिर जाँच होगी। अगर कमांड अभी चल रहा हो, तो पूरा होने के बाद 'फिर से जाँचें' पर क्लिक करें।"
+            "value": "Terminal को नियंत्रित नहीं किया जा सका: कमांड कॉपी कर दिया गया है। खुले Terminal विंडो में पेस्ट करके Return दबाएँ। Tidy Mac पर लौटने पर फिर जाँच होगी; अगर कमांड अभी चल रहा हो, तो पूरा होने के बाद 'फिर से जाँचें' पर क्लिक करें।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ターミナルを操作できませんでした。コマンドをコピーしたので、開いたターミナルに貼り付けて Return を押してください。Tidy Mac に戻ったときに 1 回再確認します。コマンドがまだ終わっていない場合は、完了後に「再確認」をクリックしてください。"
+            "value": "ターミナルを操作できませんでした。コマンドをコピーしたので、開いたターミナルに貼り付けて Return を押してください。Tidy Mac に戻ったときに再確認します。コマンドがまだ終わっていない場合は、完了後に「再確認」をクリックしてください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "터미널을 제어하지 못했습니다. 명령을 복사했으니 열린 터미널 창에 붙여 넣고 Return을 누르세요. Tidy Mac으로 돌아오면 한 번 다시 확인합니다. 명령이 아직 끝나지 않았다면 끝난 뒤 ‘다시 확인’을 클릭하세요."
+            "value": "터미널을 제어하지 못했습니다. 명령을 복사했으니 열린 터미널 창에 붙여 넣고 Return을 누르세요. Tidy Mac으로 돌아오면 다시 확인합니다. 명령이 아직 끝나지 않았다면 끝난 뒤 ‘다시 확인’을 클릭하세요."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。"
+            "value": "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。"
           }
         }
       }
@@ -39566,6 +39730,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "清理还没结束"
+          }
+        }
+      }
+    },
+    "清空废纸篓之前可以「放回原处」，清空后才会腾出空间。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can put the items back before emptying the Trash; space is freed only after you empty it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous pouvez remettre les éléments avant de vider la Corbeille ; l'espace n'est libéré qu'après l'avoir vidée."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ट्रैश खाली करने से पहले आइटम वापस रखे जा सकते हैं; जगह ट्रैश खाली करने के बाद ही खाली होती है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゴミ箱を空にする前なら「元に戻す」ことができ、容量が空くのはゴミ箱を空にした後です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "휴지통을 비우기 전에는 '되돌려 놓기'를 할 수 있으며, 휴지통을 비운 뒤에야 공간이 확보됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空废纸篓之前可以「放回原处」，清空后才会腾出空间。"
           }
         }
       }
@@ -41214,6 +41418,46 @@
         }
       }
     },
+    "直接删除会马上腾出空间，不能恢复；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleting permanently frees the space right away and cannot be undone; if you move items to the Trash, space is freed only after you empty it, and until then you can put them back."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La suppression définitive libère l'espace tout de suite et est irréversible ; si vous placez les éléments dans la Corbeille, l'espace n'est libéré qu'après l'avoir vidée, et d'ici là vous pouvez les remettre."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सीधे हटाने से जगह तुरंत खाली होती है और इसे पूर्ववत नहीं किया जा सकता; ट्रैश में डालने पर ट्रैश खाली करने के बाद ही जगह मिलती है, तब तक 'वापस रखें' कर सकते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接削除するとすぐに容量が空き、元に戻せません。ゴミ箱に入れた場合は、ゴミ箱を空にするまで容量は空かず、それまでは「元に戻す」ことができます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "바로 삭제하면 즉시 공간이 확보되며 되돌릴 수 없습니다. 휴지통으로 옮기면 휴지통을 비운 뒤에 공간이 확보되며, 그 전에는 '되돌려 놓기'할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接删除会马上腾出空间，不能恢复；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。"
+          }
+        }
+      }
+    },
     "直接删除壁纸数据": {
       "localizations": {
         "en": {
@@ -41892,6 +42136,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "磁盘快满了：移到废纸篓不会马上腾出空间，直接删除才会。"
+          }
+        }
+      }
+    },
+    "磁盘快满了：移到废纸篓后，要清空废纸篓才会腾出空间。": {
+      "comment": "Cleanup confirmation, disk almost full, when permanent deletion is not offered",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your disk is almost full: moving items to the Trash frees space only after you empty it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le disque est presque plein : les éléments placés dans la Corbeille ne libèrent de l'espace qu'après l'avoir vidée."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डिस्क लगभग भर गई है: ट्रैश में ले जाने से जगह तब ही खाली होती है जब आप ट्रैश खाली करें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクがほぼいっぱいです：ゴミ箱に移動しただけでは容量は空かず、ゴミ箱を空にすると空きます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "디스크가 거의 찼습니다: 휴지통으로 옮긴 것만으로는 공간이 확보되지 않으며, 휴지통을 비워야 확보됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁盘快满了：移到废纸篓后，要清空废纸篓才会腾出空间。"
           }
         }
       }
@@ -48007,42 +48292,42 @@
         }
       }
     },
-    "这些都是工具会自己重建的缓存，删除前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。": {
+    "这些都是缓存，工具下次用到时会自己重建，删除前会再核对一遍。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "These are all caches the tools rebuild on their own, and each is checked again first. Deleting frees the space right away; if you move them to the Trash, the space is freed only after you empty it, and until then you can put them back."
+            "value": "These are caches; the tools rebuild them next time they need them, and each is checked again before removal."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce sont tous des caches que les outils reconstruisent eux-mêmes, et chacun est revérifié avant. La suppression libère l'espace tout de suite ; si vous les placez dans la Corbeille, l'espace n'est libéré qu'après l'avoir vidée, et d'ici là vous pouvez les remettre."
+            "value": "Ce sont des caches : les outils les reconstruisent la prochaine fois qu'ils en ont besoin, et chacun est revérifié avant le retrait."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "ये सभी ऐसे कैश हैं जिन्हें टूल ख़ुद फिर बना लेते हैं, और हटाने से पहले हर एक की फिर जाँच होती है। सीधे हटाने से जगह तुरंत खाली होती है; ट्रैश में डालने पर ट्रैश खाली करने के बाद ही जगह मिलती है, तब तक 'वापस रखें' कर सकते हैं।"
+            "value": "ये सभी कैश हैं, टूल अगली बार ज़रूरत पड़ने पर इन्हें फिर बना लेते हैं, और हटाने से पहले हर एक की फिर जाँच होती है।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "どれもツールが自分で作り直すキャッシュで、削除前にもう一度確認します。直接削除するとすぐに空き容量が増えます。ゴミ箱に入れた場合はゴミ箱を空にするまで容量は増えず、それまでは「戻す」ことができます。"
+            "value": "いずれもキャッシュで、ツールが次に必要になったときに作り直します。削除前にもう一度確認します。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "모두 도구가 스스로 다시 만드는 캐시이며, 삭제 전에 다시 확인합니다. 바로 삭제하면 즉시 공간이 확보됩니다. 휴지통으로 옮기면 휴지통을 비운 뒤에 공간이 확보되며, 그 전에는 '되돌려 놓기'할 수 있습니다."
+            "value": "모두 캐시이며 도구가 다음에 필요할 때 다시 만듭니다. 삭제 전에 다시 한번 확인합니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这些都是工具会自己重建的缓存，删除前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。"
+            "value": "这些都是缓存，工具下次用到时会自己重建，删除前会再核对一遍。"
           }
         }
       }
@@ -49049,42 +49334,82 @@
         }
       }
     },
-    "选中的项目只能移到废纸篓，不提供直接删除。删除前会再核对一遍；清空废纸篓之前可以「放回原处」，清空后才会腾出空间。": {
+    "选中的里面有还没安装的 App 更新：删掉后待安装的更新会被取消，需要重新下载。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Selected items can only be moved to the Trash; permanent deletion is not offered. Each item is re-checked before removal. You can use Put Back before emptying the Trash, and space is freed only after emptying it."
+            "value": "Your selection includes an app update that has not been installed yet: deleting it cancels the pending update, which then has to be downloaded again."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les éléments sélectionnés peuvent uniquement être déplacés vers la Corbeille ; la suppression définitive n’est pas proposée. Chaque élément est revérifié avant le retrait. Vous pouvez utiliser Remettre avant de vider la Corbeille, et l’espace n’est libéré qu’après l’avoir vidée."
+            "value": "La sélection contient une mise à jour d'app non encore installée : la supprimer annule la mise à jour en attente, qu'il faudra retélécharger."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "चुने गए आइटम केवल ट्रैश में ले जाए जा सकते हैं; स्थायी रूप से हटाने का विकल्प नहीं है। हटाने से पहले हर आइटम की दोबारा जाँच की जाती है। ट्रैश खाली करने से पहले आप इसे वापस रख सकते हैं, और जगह खाली करने के बाद ही मिलेगी।"
+            "value": "चुने गए आइटम में एक ऐप अपडेट है जो अभी इंस्टॉल नहीं हुआ: उसे हटाने से लंबित अपडेट रद्द हो जाएगा और दोबारा डाउनलोड करना होगा।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "選択した項目はゴミ箱へ移動することのみでき、完全削除はできません。削除前にもう一度確認します。ゴミ箱を空にする前なら「元に戻す」ことができ、容量が空くのはゴミ箱を空にした後です。"
+            "value": "選択した中にまだインストールされていない App のアップデートがあります。削除すると保留中のアップデートは取り消され、再ダウンロードが必要になります。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "선택한 항목은 휴지통으로만 이동할 수 있으며 영구 삭제는 제공되지 않습니다. 제거하기 전에 다시 확인합니다. 휴지통을 비우기 전에 '되돌려 놓기'를 할 수 있으며, 휴지통을 비운 후에야 공간이 확보됩니다."
+            "value": "선택한 항목에 아직 설치되지 않은 앱 업데이트가 있습니다. 삭제하면 대기 중인 업데이트가 취소되어 다시 내려받아야 합니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选中的项目只能移到废纸篓，不提供直接删除。删除前会再核对一遍；清空废纸篓之前可以「放回原处」，清空后才会腾出空间。"
+            "value": "选中的里面有还没安装的 App 更新：删掉后待安装的更新会被取消，需要重新下载。"
+          }
+        }
+      }
+    },
+    "选中的项目只能移到废纸篓，不提供直接删除；清空废纸篓之前可以「放回原处」，清空后才会腾出空间。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected items can only be moved to the Trash; permanent deletion is not offered. You can put them back before emptying the Trash, and space is freed only after you empty it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les éléments sélectionnés ne peuvent aller qu'à la Corbeille ; la suppression définitive n'est pas proposée. Vous pouvez les remettre avant de vider la Corbeille, et l'espace n'est libéré qu'après l'avoir vidée."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "चुने गए आइटम केवल ट्रैश में ले जाए जा सकते हैं; सीधे हटाने का विकल्प नहीं है। ट्रैश खाली करने से पहले उन्हें वापस रखा जा सकता है, और जगह ट्रैश खाली करने के बाद ही खाली होती है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した項目はゴミ箱へ移動することのみでき、直接削除は提供しません。ゴミ箱を空にする前なら「元に戻す」ことができ、容量が空くのは空にした後です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 항목은 휴지통으로만 옮길 수 있으며 바로 삭제는 제공되지 않습니다. 휴지통을 비우기 전에는 '되돌려 놓기'를 할 수 있고, 비운 뒤에야 공간이 확보됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选中的项目只能移到废纸篓，不提供直接删除；清空废纸篓之前可以「放回原处」，清空后才会腾出空间。"
           }
         }
       }
@@ -50010,42 +50335,82 @@
         }
       }
     },
-    "都是最近没动过的临时文件（Claude Code 会话目录一天、其他三天），动之前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。": {
+    "都是最近没动过的临时文件（Claude Code 会话目录一天、其他三天），动之前会再核对一遍。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "These are all temporary files that haven't been touched recently (one day for Claude Code session folders, three days for others), and each is checked again before anything happens. Deleting permanently frees space right away; if you move them to the Trash, the space is freed only after you empty it, and until then you can put them back."
+            "value": "These are all temporary files that haven't been touched recently (one day for Claude Code session folders, three days for others), and each is checked again before anything happens."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce sont des fichiers temporaires inchangés récemment (depuis un jour pour les dossiers de session Claude Code, trois jours pour les autres), et chacun est revérifié avant. La suppression définitive libère l'espace tout de suite ; si vous les mettez à la Corbeille, l'espace n'est libéré qu'après l'avoir vidée, et d'ici là vous pouvez les remettre."
+            "value": "Ce sont des fichiers temporaires inchangés récemment (depuis un jour pour les dossiers de session Claude Code, trois jours pour les autres), et chacun est revérifié avant."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "ये सब हाल में न छुई गई अस्थायी फ़ाइलें हैं (Claude Code सेशन फ़ोल्डर के लिए एक दिन, बाक़ी के लिए 3 दिन), और कुछ भी करने से पहले फिर जाँच होती है। सीधे हटाने से जगह तुरंत खाली होती है; ट्रैश में डालने पर ट्रैश ख़ाली करने के बाद ही जगह मिलती है, तब तक 'वापस रखें' कर सकते हैं।"
+            "value": "ये सब हाल में न छुई गई अस्थायी फ़ाइलें हैं (Claude Code सेशन फ़ोल्डर के लिए एक दिन, बाक़ी के लिए 3 दिन), और कुछ भी करने से पहले फिर जाँच होती है।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "どれも最近変更されていない一時ファイルです（Claude Code のセッションフォルダは 1 日、それ以外は 3 日）。処理の前にもう一度確認します。直接削除するとすぐに容量が空きます。ゴミ箱に入れた場合は、ゴミ箱を空にするまで容量は空きませんが、それまでは「元に戻す」ことができます。"
+            "value": "どれも最近変更されていない一時ファイルです（Claude Code のセッションフォルダは 1 日、それ以外は 3 日）。処理の前にもう一度確認します。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "모두 최근에 변경되지 않은 임시 파일이며(Claude Code 세션 폴더는 1일, 나머지는 3일), 작업 전에 다시 한번 확인합니다. 바로 삭제하면 즉시 공간이 확보됩니다. 휴지통으로 옮기면 휴지통을 비운 뒤에 공간이 확보되며, 그 전에는 ‘되돌려 놓기’할 수 있습니다."
+            "value": "모두 최근에 변경되지 않은 임시 파일이며(Claude Code 세션 폴더는 1일, 나머지는 3일), 작업 전에 다시 한번 확인합니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "都是最近没动过的临时文件（Claude Code 会话目录一天、其他三天），动之前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。"
+            "value": "都是最近没动过的临时文件（Claude Code 会话目录一天、其他三天），动之前会再核对一遍。"
+          }
+        }
+      }
+    },
+    "都是最近没动过的临时文件（Claude Code 会话目录一天、其他三天），动之前会再核对一遍。直接删除会马上腾出空间，不能恢复；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These are all temporary files that haven't been touched recently (one day for Claude Code session folders, three days for others), and each is checked again before anything happens. Deleting permanently frees space right away and cannot be undone; if you move them to the Trash, the space is freed only after you empty it, and until then you can put them back."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce sont des fichiers temporaires inchangés récemment (depuis un jour pour les dossiers de session Claude Code, trois jours pour les autres), et chacun est revérifié avant. La suppression définitive libère l'espace tout de suite et est irréversible ; si vous les mettez à la Corbeille, l'espace n'est libéré qu'après l'avoir vidée, et d'ici là vous pouvez les remettre."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ये सब हाल में न छुई गई अस्थायी फ़ाइलें हैं (Claude Code सेशन फ़ोल्डर के लिए एक दिन, बाक़ी के लिए 3 दिन), और कुछ भी करने से पहले फिर जाँच होती है। सीधे हटाने से जगह तुरंत खाली होती है और इसे पूर्ववत नहीं किया जा सकता; ट्रैश में डालने पर ट्रैश खाली करने के बाद ही जगह मिलती है, तब तक 'वापस रखें' कर सकते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "どれも最近変更されていない一時ファイルです（Claude Code のセッションフォルダは 1 日、それ以外は 3 日）。処理の前にもう一度確認します。直接削除するとすぐに容量が空き、元に戻せません。ゴミ箱に入れた場合は、ゴミ箱を空にするまで容量は空かず、それまでは「元に戻す」ことができます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모두 최근에 변경되지 않은 임시 파일이며(Claude Code 세션 폴더는 1일, 나머지는 3일), 작업 전에 다시 한번 확인합니다. 바로 삭제하면 즉시 공간이 확보되며 되돌릴 수 없습니다. 휴지통으로 옮기면 휴지통을 비운 뒤에 공간이 확보되며, 그 전에는 '되돌려 놓기'할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "都是最近没动过的临时文件（Claude Code 会话目录一天、其他三天），动之前会再核对一遍。直接删除会马上腾出空间，不能恢复；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。"
           }
         }
       }
