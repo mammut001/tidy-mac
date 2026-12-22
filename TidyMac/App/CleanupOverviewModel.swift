@@ -135,13 +135,27 @@ final class CleanupOverviewModel {
         guard !Task.isCancelled else { return }
         await sessions?.scan(priority: priority)
         guard !Task.isCancelled else { return }
-        await worktrees?.scan(priority: priority)
+        // 工作树和项目构建产物都在同一次概览检查里时，只找一次仓库列表并共享，避免把 ~/ 走两遍。
+        let sharedRepositories: [URL]?
+        if let worktrees, artifacts != nil, let home = dev.rootAccess.beginHome() {
+            let homeURL = home.url
+            let scanner = worktrees.scannerForDiscovery
+            let repos = await runCancellable(priority: priority) { isCancelled in
+                scanner.repositories(home: homeURL, isCancelled: isCancelled)
+            }
+            home.end()
+            guard !Task.isCancelled else { return }
+            sharedRepositories = repos
+        } else {
+            sharedRepositories = nil
+        }
+        await worktrees?.scan(priority: priority, repositories: sharedRepositories)
         guard !Task.isCancelled else { return }
         await tempFiles?.scan(priority: priority)
         guard !Task.isCancelled else { return }
         await simulators?.scan(priority: priority)
         guard !Task.isCancelled else { return }
-        await artifacts?.scan(priority: priority)
+        await artifacts?.scan(priority: priority, repositories: sharedRepositories)
         // 检查中途被取消：各页保留上一次的结果，这次不算「检查过」。
         guard !Task.isCancelled else { return }
         discarded = false

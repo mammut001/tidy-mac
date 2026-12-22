@@ -132,6 +132,8 @@ struct WorktreeScanner: Sendable {
     /// 找仓库时最多往下几层（~/Documents/GitHub/<仓库> 是第 3 层）。
     var maxDepth = 4
     var sizer: FolderSizer = { url, isCancelled in DevCacheScanner.allocatedSize(url, isCancelled: isCancelled) }
+    /// 列出目录项的名字（测试可注入以统计遍历了哪些目录、验证遇到仓库就不再往下钻）。
+    var listDirectory: @Sendable (URL) -> [String]? = { try? FileManager.default.contentsOfDirectory(atPath: $0.path) }
 
     // l10n:data-begin
     /// 找仓库时跳过的文件夹：依赖、构建产物、系统和应用数据。
@@ -142,18 +144,33 @@ struct WorktreeScanner: Sendable {
     // l10n:data-end
 
     /// 个人文件夹下的 git 仓库（有 .git 文件夹的）。
-    func repositories(home: URL) -> [URL] {
+    /// 找到仓库后不再往它的子目录（如 src/）里钻，只继续看 `hiddenAllowed` 里的工作树目录；
+    /// `~` 本身是仓库（dotfiles）时仍照常遍历其子目录。
+    /// 每个目录查一次 `isCancelled()`，取消后立即停下（返回不完整结果，调用者需自行丢弃）。
+    func repositories(home: URL, isCancelled: () -> Bool = { false }) -> [URL] {
         var found: [URL] = []
+        var cancelled = false
         func visit(_ url: URL, depth: Int) {
-            guard depth <= maxDepth else { return }
-            let names = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
-            if names.contains(".git"),
-               (try? FileInspection.fileType(at: url.appendingPathComponent(".git"))) == .directory {
+            guard depth <= maxDepth, !cancelled else { return }
+            if isCancelled() {
+                cancelled = true
+                return
+            }
+            let names = listDirectory(url) ?? []
+            let isRepo = names.contains(".git")
+                && (try? FileInspection.fileType(at: url.appendingPathComponent(".git"))) == .directory
+            if isRepo {
                 found.append(url)
             }
             for name in names.sorted() {
+                if cancelled { return }
                 guard !Self.skippedNames.contains(name), name != ".git" else { continue }
-                if name.hasPrefix("."), !Self.hiddenAllowed.contains(name) { continue }
+                if isRepo && depth > 0 {
+                    // 已经是仓库了：不再进 src/ 等源码目录，只看 AI 助手放工作树的隐藏目录。
+                    guard Self.hiddenAllowed.contains(name) else { continue }
+                } else if name.hasPrefix("."), !Self.hiddenAllowed.contains(name) {
+                    continue
+                }
                 let child = url.appendingPathComponent(name, isDirectory: true)
                 guard (try? FileInspection.fileType(at: child)) == .directory else { continue }
                 visit(child, depth: depth + 1)
@@ -233,11 +250,13 @@ struct WorktreeScanner: Sendable {
         return true
     }
 
-    func scan(home: URL, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [Worktree] {
-        let repos = repositories(home: home)
+    func scan(home: URL, repositories: [URL]? = nil, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [Worktree] {
+        let repos = repositories ?? self.repositories(home: home, isCancelled: isCancelled)
+        guard !isCancelled() else { return [] }
         var collected: [(repo: String, path: String, branch: String?, locked: Bool, headSHA: String?)] = []
         var seen: Set<String> = []
         for repo in repos {
+            guard !isCancelled() else { return [] }
             for entry in worktrees(of: repo) where seen.insert(entry.path).inserted {
                 collected.append((repo.path, entry.path, entry.branch, entry.locked, entry.headSHA))
             }
@@ -245,7 +264,7 @@ struct WorktreeScanner: Sendable {
         let items = collected
         let box = WorktreeBox(count: items.count)
         let sizer = sizer
-        BoundedParallel.forEach(count: items.count, maxConcurrent: DiskWalk.maxParallel) { index in
+        BoundedParallel.forEach(count: items.count, maxConcurrent: DiskWalk.maxParallel, isCancelled: isCancelled) { index in
             guard !isCancelled() else { return }
             let item = items[index]
             let url = URL(fileURLWithPath: item.path, isDirectory: true)

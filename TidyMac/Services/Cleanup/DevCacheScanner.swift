@@ -46,7 +46,7 @@ struct DevCacheScanner: Sendable {
         let deepLimit = deepLimit
         let deepWalker = deepWalker
         let now = input.now
-        BoundedParallel.forEach(count: work.count, maxConcurrent: DiskWalk.maxParallel) { index in
+        BoundedParallel.forEach(count: work.count, maxConcurrent: DiskWalk.maxParallel, isCancelled: isCancelled) { index in
             if isCancelled() { return }
             let item = work[index]
             if case let .cleanable(_, minimumAge) = item.target.handling {
@@ -171,7 +171,7 @@ struct DevCacheScanner: Sendable {
         }
         let sizes = SizeBox(count: urls.count)
         let sizer = sizer
-        BoundedParallel.forEach(count: urls.count, maxConcurrent: DiskWalk.maxParallel) { index in
+        BoundedParallel.forEach(count: urls.count, maxConcurrent: DiskWalk.maxParallel, isCancelled: isCancelled) { index in
             guard !isCancelled(), let url = urls[index].1 else { return }
             let size = sizer(url, isCancelled)
             // 量到一半被取消的大小是截断的，不记。

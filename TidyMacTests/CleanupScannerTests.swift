@@ -488,6 +488,173 @@ struct CleanupScannerTests {
         #expect(onlyNonSuggested.suggestedSummary == nil)
         #expect(CleanupWindow.headerBadge(for: onlyNonSuggested) == nil)
     }
+
+    // MARK: 哈希缓存、局部指纹与 verify 核对次数
+
+    private final class HashCallCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var counts: [String: Int] = [:]
+
+        func record(_ name: String) {
+            lock.withLock { counts[name, default: 0] += 1 }
+        }
+
+        func count(_ name: String) -> Int {
+            lock.withLock { counts[name, default: 0] }
+        }
+
+        var total: Int {
+            lock.withLock { counts.values.reduce(0, +) }
+        }
+
+        func reset() {
+            lock.withLock { counts.removeAll() }
+        }
+    }
+
+    @Test("重复文件扫描：未变动的文件复用缓存不重算哈希，改过的文件会重新算")
+    func duplicatesMemoizeUnchangedAndRehashChanged() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        try write(dir, "a.bin", "same content")
+        try write(dir, "a (1).bin", "same content")
+
+        let cache = CleanupHashCache()
+        let counter = HashCallCounter()
+        var scanner = CleanupScanner()
+        scanner.hasher = { url, isCancelled in
+            counter.record(url.lastPathComponent)
+            return CleanupScanner.sha256(of: url, isCancelled: isCancelled)
+        }
+
+        func run() -> CleanupReport {
+            scanner.scan(.init(
+                root: dir.root,
+                entries: CleanupScanner.listTopLevel(root: dir.root),
+                now: Date(),
+                hashCache: cache
+            ))
+        }
+
+        let first = run()
+        #expect(candidate(first, "a (1).bin")?.reason == .duplicate(keeper: "a.bin"))
+        #expect(counter.count("a.bin") == 1)
+        #expect(counter.count("a (1).bin") == 1)
+
+        // 第二次扫描：两个文件都没变，一次全文件哈希都不应该再算。
+        counter.reset()
+        let second = run()
+        #expect(candidate(second, "a (1).bin")?.reason == .duplicate(keeper: "a.bin"))
+        #expect(counter.total == 0)
+
+        // 改掉副本的内容（同样大小，连修改时间也还原），只有被改过的那个会重算。
+        let copyURL = dir.root.appendingPathComponent("a (1).bin")
+        let oldDate = try #require(try FileManager.default.attributesOfItem(atPath: copyURL.path)[.modificationDate] as? Date)
+        try Data("same contenX".utf8).write(to: copyURL)
+        try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: copyURL.path)
+
+        counter.reset()
+        let third = run()
+        #expect(candidate(third, "a (1).bin") == nil)
+        #expect(counter.count("a (1).bin") == 1)
+        #expect(counter.count("a.bin") == 0)
+    }
+
+    @Test("重复文件扫描：开头或结尾 64 KB 不同的同大小文件不会做全文件哈希，只有中间不同时才会")
+    func sameSizeFilesDifferingInPrefixOrSuffixAreNotFullyHashed() throws {
+        let size = 200 * 1024
+        let counter = HashCallCounter()
+        var scanner = CleanupScanner()
+        scanner.hasher = { url, isCancelled in
+            counter.record(url.lastPathComponent)
+            return CleanupScanner.sha256(of: url, isCancelled: isCancelled)
+        }
+
+        // 开头 64 KB 不同：不该触发全文件哈希。
+        do {
+            let dir = try TestDirectory(); defer { dir.cleanup() }
+            var first = [UInt8](repeating: 0, count: size)
+            var second = [UInt8](repeating: 0, count: size)
+            first[0] = 1
+            second[0] = 2
+            try write(dir, "prefix1.bin", first)
+            try write(dir, "prefix2.bin", second)
+            counter.reset()
+            let report = scanner.scan(.init(root: dir.root, entries: CleanupScanner.listTopLevel(root: dir.root), now: Date()))
+            #expect(report.candidates.isEmpty)
+            #expect(counter.total == 0)
+        }
+
+        // 结尾 64 KB 不同：也不该触发全文件哈希。
+        do {
+            let dir = try TestDirectory(); defer { dir.cleanup() }
+            var first = [UInt8](repeating: 0, count: size)
+            var second = [UInt8](repeating: 0, count: size)
+            first[size - 1] = 1
+            second[size - 1] = 2
+            try write(dir, "suffix1.bin", first)
+            try write(dir, "suffix2.bin", second)
+            counter.reset()
+            let report = scanner.scan(.init(root: dir.root, entries: CleanupScanner.listTopLevel(root: dir.root), now: Date()))
+            #expect(report.candidates.isEmpty)
+            #expect(counter.total == 0)
+        }
+
+        // 开头和结尾都相同、中间不同：必须做全文件哈希并认出它们不是重复。
+        do {
+            let dir = try TestDirectory(); defer { dir.cleanup() }
+            var first = [UInt8](repeating: 0, count: size)
+            var second = [UInt8](repeating: 0, count: size)
+            first[100 * 1024] = 1
+            second[100 * 1024] = 2
+            try write(dir, "mid1.bin", first)
+            try write(dir, "mid2.bin", second)
+            counter.reset()
+            let report = scanner.scan(.init(root: dir.root, entries: CleanupScanner.listTopLevel(root: dir.root), now: Date()))
+            #expect(report.candidates.isEmpty)
+            #expect(counter.count("mid1.bin") == 1)
+            #expect(counter.count("mid2.bin") == 1)
+        }
+    }
+
+    @Test("核对时：三份副本指向同一原件，这次核对里原件只算一次哈希，且不复用跨扫描缓存")
+    func verifyHashesKeeperOncePerCallAndStaysFresh() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        try write(dir, "keeper.bin", "payload")
+        try write(dir, "keeper (1).bin", "payload")
+        try write(dir, "keeper (2).bin", "payload")
+        try write(dir, "keeper (3).bin", "payload")
+
+        let cache = CleanupHashCache()
+        let report = CleanupScanner().scan(.init(
+            root: dir.root,
+            entries: CleanupScanner.listTopLevel(root: dir.root),
+            now: Date(),
+            hashCache: cache
+        ))
+        #expect(report.candidates.count == 3)
+
+        let counter = HashCallCounter()
+        var verifyScanner = CleanupScanner()
+        verifyScanner.hasher = { url, isCancelled in
+            counter.record(url.lastPathComponent)
+            return CleanupScanner.sha256(of: url, isCancelled: isCancelled)
+        }
+
+        let firstVerify = CleanupService.verify(report.candidates, root: dir.root, scanner: verifyScanner)
+        #expect(firstVerify.kept.count == 3)
+        #expect(firstVerify.dropped.isEmpty)
+        #expect(counter.count("keeper.bin") == 1)
+        #expect(counter.count("keeper (1).bin") == 1)
+        #expect(counter.count("keeper (2).bin") == 1)
+        #expect(counter.count("keeper (3).bin") == 1)
+
+        // 再调用一次 verify：不能复用上一次核对或扫描缓存，必须重新读盘。
+        counter.reset()
+        let secondVerify = CleanupService.verify(report.candidates, root: dir.root, scanner: verifyScanner)
+        #expect(secondVerify.kept.count == 3)
+        #expect(counter.count("keeper.bin") == 1)
+        #expect(counter.count("keeper (1).bin") == 1)
+    }
 }
 
 /// 测试里拼一个 zip（stored，不压缩）。

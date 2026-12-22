@@ -1,5 +1,46 @@
 import CryptoKit
+import Darwin
 import Foundation
+
+/// 重复文件比对的进程内哈希缓存：以完整文件版本（身份、大小、修改时间、ctime）为键，
+/// 避免每次打开面板或重新检查都把没变过的大文件从头读一遍。
+/// 只用于扫描阶段；删除前的核对（`CleanupService.verify`）绝不使用它。
+final class CleanupHashCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var partialDigests: [FileVersion: String] = [:]
+    private var fullDigests: [FileVersion: String] = [:]
+
+    func partialDigest(for version: FileVersion) -> String? {
+        lock.withLock { partialDigests[version] }
+    }
+
+    func setPartialDigest(_ digest: String, for version: FileVersion) {
+        lock.withLock { partialDigests[version] = digest }
+    }
+
+    func digest(for version: FileVersion) -> String? {
+        lock.withLock { fullDigests[version] }
+    }
+
+    func setDigest(_ digest: String, for version: FileVersion) {
+        lock.withLock { fullDigests[version] = digest }
+    }
+
+    /// 只保留仍在目录里的版本，避免缓存随时间无限增长。
+    func prune(keeping versions: Set<FileVersion>) {
+        lock.withLock {
+            partialDigests = partialDigests.filter { versions.contains($0.key) }
+            fullDigests = fullDigests.filter { versions.contains($0.key) }
+        }
+    }
+
+    func clear() {
+        lock.withLock {
+            partialDigests.removeAll()
+            fullDigests.removeAll()
+        }
+    }
+}
 
 /// 在授权目录顶层找出可以清理的文件。只读：不移动、不删除、不改任何东西。
 ///
@@ -39,9 +80,18 @@ struct CleanupScanner: Sendable {
         var knownFileIDs: [FileIdentity: UUID] = [:]
         /// 已安装的 App 名（不含 .app），用来认出「已经装好的安装包」。
         var installedAppNames: [String] = []
+        /// 进程内哈希缓存（仅用于重复文件扫描；删除前核对绝不使用）。
+        var hashCache: CleanupHashCache? = nil
     }
 
+    /// 局部指纹读取窗口：先比对文件开头和结尾各 64 KB，不一样就不读整个文件。
+    static let partialDigestBytes = 64 * 1024
+
     var options = Options()
+    /// 局部指纹计算函数（可注入用于测试）。
+    var partialHasher: @Sendable (URL, @Sendable () -> Bool) -> String? = CleanupScanner.partialDigest(of:isCancelled:)
+    /// 全文件 SHA-256 计算函数（可注入用于测试）。
+    var hasher: @Sendable (URL, @Sendable () -> Bool) -> String? = CleanupScanner.sha256(of:isCancelled:)
 
     // MARK: 列举
 
@@ -104,12 +154,15 @@ struct CleanupScanner: Sendable {
         let duplicateMap = duplicates(
             among: files.filter { $0.version.size > 0 && !Self.isDownloadIntermediate($0.name) },
             root: input.root,
+            hashCache: input.hashCache,
             isCancelled: isCancelled
         )
         for entry in eligible where reasons[entry.name] == nil {
             if let keeper = duplicateMap[entry.name] { reasons[entry.name] = .duplicate(keeper: keeper) }
         }
         if isCancelled() { return CleanupReport(candidates: [], scannedAt: input.now) }
+        // 扫描未被取消时，清理已不在顶层的文件缓存条目。
+        input.hashCache?.prune(keeping: Set(files.map(\.version)))
 
         for entry in eligible where reasons[entry.name] == nil {
             if let folder = extractedArchiveFolder(entry, root: input.root, folders: folders) {
@@ -199,25 +252,53 @@ struct CleanupScanner: Sendable {
 
     /// 内容逐字节相同的文件：返回「副本名 → 保留的那份」。
     ///
-    /// 先按大小分组（不同大小不可能相同），再算 SHA-256；同组里保留没有「 (1)」这类后缀、最早的那份。
+    /// 先按大小分组（不同大小不可能相同），再比对开头与结尾各 64 KB 的局部指纹，
+    /// 局部指纹相同的才算全文件 SHA-256；同组里保留没有「 (1)」这类后缀、最早的那份。
     /// 超过 `maxHashBytes` 的不比对。读不了的文件不参与（不确定就不动）。
-    func duplicates(among files: [Entry], root: URL, isCancelled: @Sendable () -> Bool) -> [String: String] {
+    func duplicates(
+        among files: [Entry],
+        root: URL,
+        hashCache: CleanupHashCache? = nil,
+        isCancelled: @Sendable () -> Bool
+    ) -> [String: String] {
         var result: [String: String] = [:]
         let bySize = Dictionary(grouping: files.filter { $0.version.size <= options.maxHashBytes }, by: \.version.size)
         for (_, group) in bySize where group.count > 1 {
             // 同一个文件的硬链接不是副本。
             let distinct = Dictionary(grouping: group, by: \.version.identity).compactMap(\.value.first)
             guard distinct.count > 1 else { continue }
-            var byHash: [String: [Entry]] = [:]
+            var byPartial: [String: [Entry]] = [:]
             for entry in distinct {
                 if isCancelled() { return [:] }
-                guard let digest = Self.sha256(of: root.appendingPathComponent(entry.name), isCancelled: isCancelled) else { continue }
-                byHash[digest, default: []].append(entry)
+                let partial: String
+                if let cached = hashCache?.partialDigest(for: entry.version) {
+                    partial = cached
+                } else {
+                    guard let computed = partialHasher(root.appendingPathComponent(entry.name), isCancelled) else { continue }
+                    partial = computed
+                    hashCache?.setPartialDigest(computed, for: entry.version)
+                }
+                byPartial[partial, default: []].append(entry)
             }
-            for (_, same) in byHash where same.count > 1 {
-                let keeper = same.min(by: Self.keeperOrder)!
-                for entry in same where entry.name != keeper.name {
-                    result[entry.name] = keeper.name
+            for (_, maybeSame) in byPartial where maybeSame.count > 1 {
+                var byHash: [String: [Entry]] = [:]
+                for entry in maybeSame {
+                    if isCancelled() { return [:] }
+                    let digest: String
+                    if let cached = hashCache?.digest(for: entry.version) {
+                        digest = cached
+                    } else {
+                        guard let computed = hasher(root.appendingPathComponent(entry.name), isCancelled) else { continue }
+                        digest = computed
+                        hashCache?.setDigest(computed, for: entry.version)
+                    }
+                    byHash[digest, default: []].append(entry)
+                }
+                for (_, same) in byHash where same.count > 1 {
+                    let keeper = same.min(by: Self.keeperOrder)!
+                    for entry in same where entry.name != keeper.name {
+                        result[entry.name] = keeper.name
+                    }
                 }
             }
         }
@@ -238,6 +319,50 @@ struct CleanupScanner: Sendable {
         let stem = (name as NSString).deletingPathExtension
         let patterns = [#" ?\(\d+\)$"#, #" ?（\d+）$"#, #" copy( \d+)?$"#, #" 副本( ?\d+)?$"#, #"-\d$"#]  // l10n:data
         return patterns.contains { stem.range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil }
+    }
+
+    /// 局部指纹：读文件开头和结尾各 64 KB 计算 SHA-256（小文件只读一次，不跟随符号链接）。
+    static func partialDigest(of url: URL, isCancelled: @Sendable () -> Bool) -> String? {
+        guard !isCancelled() else { return nil }
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return nil }
+        let size = max(Int64(0), info.st_size)
+        var hasher = SHA256()
+        func feed(offset: Int64, length: Int) -> Bool {
+            var remaining = length
+            var position = offset
+            var buffer = [UInt8](repeating: 0, count: min(length, partialDigestBytes))
+            while remaining > 0 {
+                if isCancelled() { return false }
+                let count = min(remaining, buffer.count)
+                let readBytes = buffer.withUnsafeMutableBytes { raw in
+                    pread(fd, raw.baseAddress, count, off_t(position))
+                }
+                if readBytes <= 0 {
+                    if readBytes < 0 && errno == EINTR { continue }
+                    return false
+                }
+                buffer.withUnsafeBytes { raw in
+                    hasher.update(bufferPointer: UnsafeRawBufferPointer(start: raw.baseAddress, count: readBytes))
+                }
+                position += Int64(readBytes)
+                remaining -= readBytes
+            }
+            return true
+        }
+        let window = Int64(partialDigestBytes)
+        let prefixLength = Int(min(size, window))
+        if prefixLength > 0, !feed(offset: 0, length: prefixLength) { return nil }
+        if size > window {
+            let suffixOffset = max(window, size - window)
+            let suffixLength = Int(size - suffixOffset)
+            if suffixLength > 0, !feed(offset: suffixOffset, length: suffixLength) { return nil }
+        }
+        if isCancelled() { return nil }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     /// 流式计算 SHA-256（每次 1 MB），可取消。

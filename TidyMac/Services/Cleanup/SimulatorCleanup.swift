@@ -238,7 +238,7 @@ struct SimulatorScanner: Sendable {
         let folders = DevCacheScanner.childDirectories(of: base).filter { Self.isUDID($0.lastPathComponent) }
         let box = SimulatorBox(count: folders.count)
         let scanner = self
-        BoundedParallel.forEach(count: folders.count, maxConcurrent: DiskWalk.maxParallel) { index in
+        BoundedParallel.forEach(count: folders.count, maxConcurrent: DiskWalk.maxParallel, isCancelled: isCancelled) { index in
             guard !isCancelled() else { return }
             let folder = folders[index]
             let (total, breakdown) = scanner.measure(folder, isCancelled: isCancelled)
@@ -258,7 +258,7 @@ struct SimulatorScanner: Sendable {
         let folders = DevCacheScanner.childDirectories(of: base).filter { Self.isUDID($0.lastPathComponent) }
         let box = SimulatorBox(count: folders.count)
         let sizer = sizer
-        BoundedParallel.forEach(count: folders.count, maxConcurrent: DiskWalk.maxParallel) { index in
+        BoundedParallel.forEach(count: folders.count, maxConcurrent: DiskWalk.maxParallel, isCancelled: isCancelled) { index in
             guard !isCancelled() else { return }
             let size = sizer(folders[index], isCancelled)
             guard !isCancelled() else { return }   // 量到一半被取消：大小是截断的，不记

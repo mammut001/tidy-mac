@@ -31,6 +31,7 @@ final class AppModel {
                 || oldValue?.rootIdentity != grant?.rootIdentity {
                 cleanupScopeRevision += 1
                 cleanupReport = .empty
+                cleanupHashCache.clear()
                 cleanupScanFailed = false
                 lastScanIssue = nil
             }
@@ -169,8 +170,10 @@ final class AppModel {
     private let bootstrapsAutomatically: Bool
     /// 注入的时钟。到点重检、扫描完成时间都用它，才能用固定时钟测试而不是真的等。
     private let clock: any DateProviding
-    /// 下载目录清理扫描的实际执行者（默认 `CleanupService.scan`）。
-    private let cleanupScan: CleanupScanRun
+    /// 下载目录清理扫描的自定义执行者（只给测试注入；为空时走带内存缓存的 `CleanupService.scan`）。
+    private let cleanupScan: CleanupScanRun?
+    /// 系统是否正忙（菜单栏面板自动检查用；测试可注入）。
+    private let isSystemBusy: @Sendable () -> Bool
 
     /// 自动整理的停止信号。执行器在每个计划开始时会清掉它自己的停止标志，
     /// 而自动整理一次可能执行好几个计划（每个类别一批）；只靠执行器的标志，
@@ -245,7 +248,8 @@ final class AppModel {
         automaticallyBootstrap: Bool = true,
         mutator: (any FileSystemMutating)? = nil,
         cleanupScan: CleanupScanRun? = nil,
-        archiveReader: FiledArchiveReader? = nil
+        archiveReader: FiledArchiveReader? = nil,
+        isSystemBusy: @escaping @Sendable () -> Bool = { SystemLoad.isBusyNow() }
     ) {
         // archiveReader 只给测试注入（确认归档目录的读取不在主线程、没变化时不重复做）。
         self.archiveReader = archiveReader ?? .live()
@@ -254,7 +258,8 @@ final class AppModel {
         self.bootstrapsAutomatically = automaticallyBootstrap
         self.clock = clock
         // cleanupScan 只给测试注入（例如让扫描卡住，验证取消和优先级）。
-        self.cleanupScan = cleanupScan ?? CleanupService.defaultScanRun
+        self.cleanupScan = cleanupScan
+        self.isSystemBusy = isSystemBusy
         self.repository = repository
         self.access = access
         self.thresholds = thresholds
@@ -2367,6 +2372,8 @@ final class AppModel {
     @ObservationIgnored private var cleanupScopeRevision = 0
     /// 一次只跑一个清理扫描；被取消（切页）的那次收尾时，后来的请求会接着扫，不会白白返回。
     @ObservationIgnored private let cleanupScanGate = ScanGate()
+    /// 进程内重复文件哈希缓存（仅用于扫描；删除前核对绝不使用）。
+    @ObservationIgnored private let cleanupHashCache = CleanupHashCache()
 
     /// 清理范围的标识：授权目录、状态或根目录身份变了就变。清理页用它在换目录、重新授权后自动重新检查。
     var cleanupScopeKey: String {
@@ -2390,11 +2397,13 @@ final class AppModel {
     }
 
     /// 菜单栏面板打开时调用：上次清理检查超过 `maxAge` 才重新检查（只读），
-    /// 面板据此显示「可清理 N 个文件」。忙着扫描、整理或已暂停时不检查。
+    /// 面板据此显示「可清理 N 个文件」。忙着扫描、整理、已暂停或系统高负载时不检查；
+    /// 自动检查用 `.utility` 优先级，不和前台抢磁盘。
     func refreshCleanupSummaryIfStale(maxAge: TimeInterval = 30 * 60) async {
         guard grant != nil, !settings.isPaused, !isScanning, !isExecuting, !isScanningCleanup else { return }
         guard clock.now.timeIntervalSince(cleanupReport.scannedAt) >= maxAge else { return }
-        await scanForCleanup()
+        guard !isSystemBusy() else { return }
+        await scanForCleanup(priority: .utility)
     }
 
     /// 面板里提示用：默认会勾选的那些（理由充分的）。与下载目录清理页页头共用同一口径。
@@ -2425,9 +2434,21 @@ final class AppModel {
         let root = grantAccess.rootURL
         let now = clock.now
         let grantID = grant.id
-        let run = cleanupScan
+        let customRun = cleanupScan
+        let hashCache = cleanupHashCache
         let report = await runCancellable(priority: priority) { isCancelled in
-            run(root, grantID, snapshot, now, isCancelled)
+            if let customRun {
+                return customRun(root, grantID, snapshot, now, isCancelled)
+            }
+            return CleanupService.scan(
+                root: root,
+                grantID: grantID,
+                snapshot: snapshot,
+                now: now,
+                installedAppNames: CleanupScanner.installedApplicationNames(),
+                hashCache: hashCache,
+                isCancelled: isCancelled
+            )
         }
         // 被取消：结果不完整，保留上一次的。
         guard !Task.isCancelled else { return }

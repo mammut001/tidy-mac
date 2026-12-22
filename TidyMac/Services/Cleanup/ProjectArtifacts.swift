@@ -225,11 +225,13 @@ struct ProjectArtifactScanner: Sendable {
     }
 
     /// 项目文件夹：仓库本身和它登记的、还在的工作树。
-    func projects(home: URL) -> [URL] {
+    func projects(home: URL, repositories: [URL]? = nil, isCancelled: () -> Bool = { false }) -> [URL] {
         var seen: Set<String> = []
         var result: [URL] = []
         let worktrees = WorktreeScanner()
-        for repo in repositories(home) {
+        let repos = repositories ?? self.repositories(home)
+        for repo in repos {
+            guard !isCancelled() else { return [] }
             if seen.insert(repo.standardizedFileURL.path).inserted { result.append(repo) }
             for entry in worktrees.worktrees(of: repo) {
                 let url = URL(fileURLWithPath: entry.path, isDirectory: true)
@@ -278,42 +280,41 @@ struct ProjectArtifactScanner: Sendable {
         return CargoTargetSweep.measure(url, now: now, isCancelled: isCancelled)
     }
 
-    func scan(home: URL, now: Date, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [ProjectArtifact] {
+    func scan(home: URL, now: Date, repositories: [URL]? = nil, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [ProjectArtifact] {
         var work: [(project: URL, url: URL, kind: ProjectArtifact.Kind)] = []
         var activities: [String: Date] = [:]
-        for project in projects(home: home) where !isCancelled() {
+        for project in projects(home: home, repositories: repositories, isCancelled: isCancelled) where !isCancelled() {
             let found = artifacts(in: project)
             // 只有真有构建产物的项目才算活动时间。
             if found.contains(where: { $0.1 != .rustTarget }) { activities[project.path] = Self.projectActivity(project) }
             for (url, kind) in found { work.append((project, url, kind)) }
         }
+        guard !isCancelled() else { return [] }
         let items = work
         let activityByProject = activities
         let box = ArtifactBox(count: items.count)
-        let next = IndexCounter()
-        // 最多同时量 3 个（规则 8）：每个工作线程依次领下一项。
-        DispatchQueue.concurrentPerform(iterations: min(Self.sizingWorkers, items.count)) { _ in
-            while !isCancelled(), let index = next.take(below: items.count) {
-                let item = items[index]
-                let building = item.kind == .rustTarget && isBuilding(item.url)
-                let measured = measure(item.url, kind: item.kind, now: now, isCancelled: isCancelled)
-                guard !isCancelled() else { break }   // 量到一半被取消：大小是截断的，不记
-                guard measured.size > 0 else { continue }
-                let built = Self.lastBuilt(item.url)
-                let age = now.timeIntervalSince(built)
-                let recent = age < Self.recentWindow
-                let selectable = item.kind == .rustTarget ? !building : !recent
-                // 项目活动（规则 4）：Rust 的 target 有 cargo 的锁，不看这一条。
-                let activity = activityByProject[item.project.path] ?? .distantPast
-                let projectActive = item.kind != .rustTarget && now.timeIntervalSince(activity) < Self.recentWindow
-                let unpinned = item.kind == .pythonVenv && !Self.hasDependencyManifest(besideVenv: item.url)
-                box.set(index, ProjectArtifact(project: item.project.path, path: item.url.path, kind: item.kind,
-                                               size: measured.size, lastBuilt: built, isRecent: recent,
-                                               isPreselected: selectable && !projectActive && !unpinned && age >= Self.preselectAge,
-                                               isBuilding: building, trimmableSize: measured.trimmable,
-                                               projectActivity: activity, isProjectActive: projectActive,
-                                               lacksDependencyManifest: unpinned))
-            }
+        // 统一走 BoundedParallel，受全进程磁盘遍历上限约束（规则 8）。
+        BoundedParallel.forEach(count: items.count, maxConcurrent: Self.sizingWorkers, isCancelled: isCancelled) { index in
+            guard !isCancelled() else { return }
+            let item = items[index]
+            let building = item.kind == .rustTarget && isBuilding(item.url)
+            let measured = measure(item.url, kind: item.kind, now: now, isCancelled: isCancelled)
+            guard !isCancelled() else { return }   // 量到一半被取消：大小是截断的，不记
+            guard measured.size > 0 else { return }
+            let built = Self.lastBuilt(item.url)
+            let age = now.timeIntervalSince(built)
+            let recent = age < Self.recentWindow
+            let selectable = item.kind == .rustTarget ? !building : !recent
+            // 项目活动（规则 4）：Rust 的 target 有 cargo 的锁，不看这一条。
+            let activity = activityByProject[item.project.path] ?? .distantPast
+            let projectActive = item.kind != .rustTarget && now.timeIntervalSince(activity) < Self.recentWindow
+            let unpinned = item.kind == .pythonVenv && !Self.hasDependencyManifest(besideVenv: item.url)
+            box.set(index, ProjectArtifact(project: item.project.path, path: item.url.path, kind: item.kind,
+                                           size: measured.size, lastBuilt: built, isRecent: recent,
+                                           isPreselected: selectable && !projectActive && !unpinned && age >= Self.preselectAge,
+                                           isBuilding: building, trimmableSize: measured.trimmable,
+                                           projectActivity: activity, isProjectActive: projectActive,
+                                           lacksDependencyManifest: unpinned))
         }
         return box.values.compactMap { $0 }.sorted { $0.size > $1.size }
     }
@@ -435,17 +436,4 @@ private final class ArtifactBox: @unchecked Sendable {
     init(count: Int) { storage = Array(repeating: nil, count: count) }
     func set(_ index: Int, _ value: ProjectArtifact) { lock.withLock { storage[index] = value } }
     var values: [ProjectArtifact?] { lock.withLock { storage } }
-}
-
-/// 几个工作线程依次领下一项。
-private final class IndexCounter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var next = 0
-    func take(below limit: Int) -> Int? {
-        lock.withLock {
-            guard next < limit else { return nil }
-            defer { next += 1 }
-            return next
-        }
-    }
 }

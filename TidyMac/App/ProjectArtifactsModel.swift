@@ -43,7 +43,7 @@ final class ProjectArtifactsModel {
     /// 暂时动不了的：正在编译的 Rust target，三天内构建过的其他产物。
     var blockedSize: Int64 { items.filter { !$0.isSelectable }.reduce(0) { $0 + $1.size } }
 
-    func scan(priority: TaskPriority = .utility) async {
+    func scan(priority: TaskPriority = .utility, repositories: [URL]? = nil) async {
         guard !isCleaning, await scanGate.acquire() else { return }
         var discarded = true
         defer { scanGate.finish(discarded: discarded) }
@@ -52,7 +52,7 @@ final class ProjectArtifactsModel {
         defer { isScanning = false }
         let scanner = scanner
         let found = await runCancellable(priority: priority) { isCancelled in
-            scanner.scan(home: home.url, now: Date(), isCancelled: isCancelled)
+            scanner.scan(home: home.url, now: Date(), repositories: repositories, isCancelled: isCancelled)
         }
         home.end()
         // 被取消：结果不完整，保留上一次的。
