@@ -196,7 +196,7 @@ struct WorktreesView: View {
 /// 清理里的「临时文件」：/tmp 与系统临时文件夹里你自己的、最近没动过的东西（规矩见 TempCleanup.swift）。
 struct TempFilesView: View {
     /// 清理结果那一行。没动的项目要说出来：全部没动时写明「没有移动／删除任何项目」，不能只报 0 项。
-    static func resultText(_ result: (moved: Int, freed: Int64, skipped: Int, permanently: Bool)) -> String {
+    static func resultText(_ result: (moved: Int, freed: Int64, skipped: Int, permanently: Bool, incomplete: Int)) -> String {
         var sentences: [String]
         if result.moved == 0 {
             sentences = [result.permanently
@@ -210,12 +210,15 @@ struct TempFilesView: View {
         if result.skipped > 0 {
             sentences.append(String(localized: "有 \(result.skipped) 项没有动：在确认后发生了变化、还在使用，或没能移动／删除。"))
         }
+        if result.incomplete > 0 {
+            sentences.append(String(localized: "其中 \(result.incomplete) 项没删干净，按实际删掉的算。"))
+        }
         return LocalizedText.sentences(sentences)
     }
 
-    /// 一项都没动、或有的没动：用警告图标，不显示成功的对勾。
-    static func resultSymbol(_ result: (moved: Int, freed: Int64, skipped: Int, permanently: Bool)) -> String {
-        result.moved == 0 || result.skipped > 0 ? "exclamationmark.triangle" : "checkmark.circle"
+    /// 一项都没动、有的没动或没删干净：用警告图标，不显示成功的对勾。
+    static func resultSymbol(_ result: (moved: Int, freed: Int64, skipped: Int, permanently: Bool, incomplete: Int)) -> String {
+        result.moved == 0 || result.skipped > 0 || result.incomplete > 0 ? "exclamationmark.triangle" : "checkmark.circle"
     }
 
     @Environment(TempFilesModel.self) private var model
@@ -281,6 +284,10 @@ struct TempFilesView: View {
             } else {
                 ScrollViewReader { proxy in
                 List {
+                    if model.logSaveFailed {
+                        Label(String(localized: "无法保存清理记录。"), systemImage: "exclamationmark.triangle")
+                            .font(.callout).foregroundStyle(.orange)
+                    }
                     if let result = model.lastResult {
                         Label(Self.resultText(result), systemImage: Self.resultSymbol(result))
                             .font(.callout).foregroundStyle(.tint)
@@ -361,7 +368,7 @@ struct TempFilesView: View {
         LocalizedText.sentences([
             String(localized: "都是最近没动过的临时文件（Claude Code 会话目录一天、其他三天），动之前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。"),
             selectionHasRepository
-                ? String(localized: "选中的里面有 git 仓库，没推送的提交和暂存只在这台电脑上，所以只能移到废纸篓，不提供直接删除；放回原处后才能找回。")
+                ? String(localized: "选中的可能含有 git 仓库，没推送的提交和暂存只在这台电脑上，所以只能移到废纸篓，不提供直接删除；放回原处后才能找回。")
                 : "",
             selectionHasModuleCache
                 ? String(localized: "选中的里面有编译器模块缓存：删掉不影响任何文件，下次编译会自动重建，只是第一次编译会慢一些。")
@@ -414,7 +421,7 @@ struct TempFilesView: View {
         if item.isGitWorktree { return String(localized: "\(kind) · 是 git 工作树，请在「Git 工作树」里清理") }
         if item.isTooLargeToCheck { return String(localized: "\(kind) · 东西太多，查不完是否还在用、有没有 git 工作树，不能选") }
         if item.hasGitRepository, !item.isRecent {
-            return String(localized: "\(kind) · 里面有 git 仓库，没推送的提交只在本地，只能移到废纸篓")
+            return String(localized: "\(kind) · 可能含有 git 仓库，没推送的提交只在本地，只能移到废纸篓")
         }
         if item.isCompilerRunning { return String(localized: "\(kind) · 编译器正在运行，不能选") }
         if item.isRecent, item.isClaudeSession { return String(localized: "\(kind) · 一天内还在用，不能选") }

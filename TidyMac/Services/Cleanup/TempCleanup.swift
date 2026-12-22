@@ -8,14 +8,16 @@ import Foundation
 // 1. 只看这两个文件夹的第一层（Claude Code 的「claude-<uid>」再往下一层，按项目列；
 //    它的会话目录「claude-<uid>/s」再往下一层，每个会话一行，不合成一大行）。
 // 2. 只碰你自己的文件（属主是你）；系统的（com.apple.*、隐藏的、套接字）不碰。
-// 3. 三天内还在改的不能选（可能正在用）；一周没动过的算建议项。
+// 3. 三天内还在改的不能选（可能正在用）；一周没动过的算建议项。看整个目录里最新的改动（最多看 5 万项），
+//    看不完的当作还在用、不能选（新改的可能正好在没看到的那部分）。
 // 4. 移到废纸篓，或经你确认后直接删除；动之前再核对：还在原处、不是符号链接、仍然够旧、里面没有 git 工作树
-//    （核对时查不完，同样不动）。
+//    （核对时查不完，同样不动）。直接删除中途失败的，重新量一遍，按实际删掉的记。
 // 5. 里面有 git 工作树（往下几层有「.git」文件）的一行永远不能选，请到「Git 工作树」里清理：
 //    直接扔掉工作树会丢掉没合并的改动，git 的登记也会错乱。文件夹太多、没找完就停下的，
 //    当作可能有：同样不能选，也不算建议项。
-//    里面有普通 git 仓库（「.git」是文件夹）的，没推送的提交和暂存只在本地：永远不算建议项，
-//    也不能直接删除，只能移到废纸篓（可以「放回原处」）；确认框和这一行都会说明。
+//    里面有普通 git 仓库（「.git」是文件夹）的，或搜索深度之外还有未打开的子文件夹（可能藏着仓库）的，
+//    没推送的提交和暂存只在本地：永远不算建议项，也不能直接删除，只能移到废纸篓（可以「放回原处」）；
+//    确认框和这一行都会说明。
 // 6. Claude Code 的会话目录（claude-<uid>/s/<id>）看整个目录里最新的改动（最多看 5 万项），
 //    一天内改过的算还在用；看不完的当作还在用、不能选（新改的可能正好在没看到的那部分）；
 //    系统重启时本来就会清掉，所以从不算建议项。
@@ -148,6 +150,8 @@ struct TempScanner: Sendable {
     var worktreeBudget: Int = Self.worktreeSearchBudget
     /// 现在有没有编译器在运行；查不出来也当作有（规则 8）。测试里替换。
     var compilerRunning: @Sendable () -> Bool = { TempScanner.isCompilerRunning() }
+    /// 可选的列举替代函数（测试里用来确认每个根只列一次，或模拟列表变化）。
+    var entriesProvider: (@Sendable (URL, TempRoot?) -> [String])? = nil
 
     /// 找 git 工作树的结果。
     enum WorktreeSearch: Sendable, Equatable {
@@ -157,6 +161,8 @@ struct TempScanner: Sendable {
         case found
         /// 没有工作树，但有普通 git 仓库（.git 是文件夹）：只能移到废纸篓，不算建议项。
         case repository
+        /// 到了搜索深度上限，下面还有未打开的非跳过文件夹（可能藏着 git 仓库）：按 `.repository` 对待，只能移到废纸篓，不算建议项。
+        case deeper
         /// 文件夹太多，没找完：当作可能有。
         case unknown
     }
@@ -339,6 +345,7 @@ struct TempScanner: Sendable {
 
     /// 规则 5：往下 `depth` 层里有没有「.git」文件（git 工作树、子模块的标志，`.found`），
     /// 或「.git」文件夹（普通仓库，`.repository`；工作树和没找完的优先）。
+    /// 到了 `depth` 层还有未打开的非跳过子文件夹时返回 `.deeper`（里面可能有普通仓库，按 `.repository` 限制权限）。
     /// 不跟随符号链接，不进依赖和构建输出；最多看 `budget` 个文件夹，超过就是 `.unknown`。
     /// 取消时同样是 `.unknown`（保守：没找完就当作可能有；被取消的扫描结果本来就会被丢掉）。
     static func searchGitWorktree(_ url: URL, depth: Int = worktreeSearchDepth,
@@ -348,6 +355,7 @@ struct TempScanner: Sendable {
         var level: [URL] = [url]
         var visited = 0
         var sawRepository = false
+        var sawDeeper = false
         for current in 0...depth {
             var next: [URL] = []
             for directory in level {
@@ -359,15 +367,20 @@ struct TempScanner: Sendable {
                     let type = try? FileInspection.fileType(at: child)
                     if name == ".git", type == .regular { return .found }
                     if name == ".git", type == .directory { sawRepository = true }
-                    if current < depth, type == .directory, !worktreeSearchSkipped.contains(name) {
-                        next.append(child)
+                    if type == .directory, !worktreeSearchSkipped.contains(name) {
+                        if current < depth {
+                            next.append(child)
+                        } else {
+                            sawDeeper = true
+                        }
                     }
                 }
             }
             level = next
             if level.isEmpty { break }
         }
-        return sawRepository ? .repository : .none
+        if sawRepository { return .repository }
+        return sawDeeper ? .deeper : .none
     }
 
     /// 最近修改时间：文件本身；文件夹看自身和往下两层里最新的（正在用的临时目录里总有新文件）。
@@ -401,23 +414,22 @@ struct TempScanner: Sendable {
             let url = base.appendingPathComponent(relative)
             let session = scanner.isClaudeSession(relative)
             let moduleCache = root == .userCache
-            // 规则 6、8：会话目录和模块缓存看整个文件夹里最新的改动；看不完时当作刚改过（还在用）。
-            let deep = session || moduleCache
-                ? Self.deepLastModified(url, limit: scanner.deepLimit, isCancelled: isCancelled) : nil
-            let modified = session || moduleCache ? deep ?? now : Self.lastModified(url, isCancelled: isCancelled)
+            // 规则 3、6、8：所有临时项都看整个目录里最新的改动；看不完时当作刚改过（还在用）。
+            let deep = Self.deepLastModified(url, limit: scanner.deepLimit, isCancelled: isCancelled)
+            let modified = deep ?? now
             let age = now.timeIntervalSince(modified)
             let size = sizer(url, isCancelled)
             guard size > 0 else { return }
             let search = Self.searchGitWorktree(url, budget: scanner.worktreeBudget, isCancelled: isCancelled)
             guard !isCancelled() else { return }   // 中途被取消：大小、最近改动、工作树结果都可能是截断的，不记
             let worktree = search == .found
-            let tooLarge = ((session || moduleCache) && deep == nil) || search == .unknown
+            let tooLarge = deep == nil || search == .unknown
             let recent = age < (session ? Self.sessionRecentWindow : Self.recentWindow)
             let kind = moduleCache
                 ? TempItem.Kind.compilerModuleCache
                 : Self.kind(of: (relative as NSString).lastPathComponent, inClaudeFolder: relative.hasPrefix(claude + "/"))
-            // 规则 5、6：工作树、没查完的、会话目录从不算建议项。
-            let repository = search == .repository
+            // 规则 5、6：工作树、没查完的、会话目录从不算建议项；普通仓库或深度之外还有未打开目录同样不算建议项、只能移到废纸篓。
+            let repository = search == .repository || search == .deeper
             // 普通 git 仓库里可能有只在本地的提交，同样不算建议项。
             // 模块缓存要 14 天没写过；编译器在运行时一律不算。
             let preselect = !recent && !worktree && !tooLarge && !repository && !session && !(moduleCache && compiling)
@@ -430,23 +442,18 @@ struct TempScanner: Sendable {
         return box.values.compactMap { $0 }.sorted { $0.size > $1.size }
     }
 
-    /// 动之前再核对用的「够旧」：会话目录看整个目录、一天（看不完算不够旧）；其他看两层、三天。
+    /// 动之前再核对用的「够旧」：全部看整个目录（看不完算不够旧）；会话目录一天，其他三天。
     func isStillOld(_ url: URL, relativePath: String, now: Date, root: TempRoot? = nil) -> Bool {
-        if root == .userCache {
-            guard let modified = Self.deepLastModified(url, limit: deepLimit) else { return false }
-            return now.timeIntervalSince(modified) >= Self.recentWindow
-        }
-        guard isClaudeSession(relativePath) else {
-            return now.timeIntervalSince(Self.lastModified(url)) >= Self.recentWindow
-        }
         guard let modified = Self.deepLastModified(url, limit: deepLimit) else { return false }
-        return now.timeIntervalSince(modified) >= Self.sessionRecentWindow
+        let window = root != .userCache && isClaudeSession(relativePath) ? Self.sessionRecentWindow : Self.recentWindow
+        return now.timeIntervalSince(modified) >= window
     }
 
     /// 移动前再核对（规则 4），然后移到废纸篓（`permanently` 时直接删除）。返回动过的项。
     /// `onItem` 在每一项移走（或删除）之后立刻调用，用来马上写进清理记录（中途退出或崩溃时不丢）。
     func trash(_ items: [TempItem], roots: [TempRoot: URL], now: Date, mutator: any FileSystemMutating,
-               permanently: Bool = false, onItem: (@Sendable (TempRemoval) -> Void)? = nil)
+               permanently: Bool = false, onItem: (@Sendable (TempRemoval) -> Void)? = nil,
+               isCancelled: @Sendable () -> Bool = { false })
         -> (moved: [TempRemoval], skipped: Int) {
         var moved: [TempRemoval] = []
         func record(_ removal: TempRemoval) {
@@ -454,25 +461,49 @@ struct TempScanner: Sendable {
             onItem?(removal)
         }
         var skipped = 0
+        // 每个根在本次调用里只列举一次，避免 O(选中数 × 根下总项数) 的重复 lstat。
+        var validByRoot: [TempRoot: Set<String>] = [:]
+        func validEntries(for root: TempRoot, base: URL) -> Set<String> {
+            if let cached = validByRoot[root] { return cached }
+            let listed = entriesProvider?(base, root) ?? entries(in: base, kind: root)
+            let set = Set(listed)
+            validByRoot[root] = set
+            return set
+        }
         // 规则 8：动模块缓存之前再查一次编译器（扫描之后可能又开始编译了）；只在有这类项时才查。
         let compiling = items.contains { $0.root == .userCache } && compilerRunning()
         for item in items {
+            if isCancelled() { break }
             guard item.isSelectable, let base = roots[item.root],
                   !(item.root == .userCache && compiling),
-                  entries(in: base, kind: item.root).contains(item.relativePath) else { skipped += 1; continue }
+                  validEntries(for: item.root, base: base).contains(item.relativePath) else { skipped += 1; continue }
             let url = base.appendingPathComponent(item.relativePath)
             guard DevCacheScanner.isRealDirectoryPath(url.deletingLastPathComponent(), under: base),
+                  let type = try? FileInspection.fileType(at: url),
+                  type == .directory || type == .regular,
+                  isOwned(url),
                   isStillOld(url, relativePath: item.relativePath, now: now, root: item.root)
             else { skipped += 1; continue }
-            // 再查一遍：工作树和没查完的不动；普通仓库只能移到废纸篓，不能直接删除（规则 5）。
+            // 再查一遍：工作树和没查完的不动；普通仓库和深度之外还有未打开目录只能移到废纸篓，不能直接删除（规则 5）。
             switch Self.searchGitWorktree(url, budget: worktreeBudget) {
             case .none: break
-            case .repository where !permanently: break
+            case .repository where !permanently, .deeper where !permanently: break
             default: skipped += 1; continue
             }
             if permanently {
-                guard (try? mutator.removePermanently(url)) != nil else { skipped += 1; continue }
-                record(TempRemoval(item: item, path: url.path, trashPath: ""))
+                do {
+                    try mutator.removePermanently(url)
+                    record(TempRemoval(item: item, path: url.path, trashPath: ""))
+                } catch {
+                    // 删到一半失败：重新量一遍剩下的，按实际删掉的记（规则 4）。
+                    let left = (try? FileInspection.fileType(at: url)) == nil ? 0 : sizer(url, isCancelled)
+                    let freed = max(0, item.size - left)
+                    if freed > 0 {
+                        record(TempRemoval(item: item, path: url.path, trashPath: "", freed: freed, isComplete: false))
+                    } else {
+                        skipped += 1
+                    }
+                }
             } else {
                 guard let destination = try? mutator.moveToTrash(url) else { skipped += 1; continue }
                 record(TempRemoval(item: item, path: url.path, trashPath: destination.path))
@@ -491,6 +522,18 @@ struct TempRemoval: Sendable, Equatable {
     let path: String
     /// 移到废纸篓时系统给出的位置；直接删除时为空。
     let trashPath: String
+    /// 实际腾出（或移走）的大小；删到一半失败时是重新量过、真正删掉的那部分。
+    let freed: Int64
+    /// 删到一半失败、只删了一部分。
+    let isComplete: Bool
+
+    init(item: TempItem, path: String, trashPath: String, freed: Int64? = nil, isComplete: Bool = true) {
+        self.item = item
+        self.path = path
+        self.trashPath = trashPath
+        self.freed = freed ?? item.size
+        self.isComplete = isComplete
+    }
 }
 
 private final class TempBox: @unchecked Sendable {

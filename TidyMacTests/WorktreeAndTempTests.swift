@@ -1493,6 +1493,176 @@ struct TempSessionAndWorktreeTests {
         #expect(tmp.exists("\(claude)/s/b/x/new.bin"))
     }
 
+    @Test("规则 3、4：普通临时文件夹也看整个目录里最新的改动；第 4 层有新文件时不能选、移到废纸篓和直接删除都跳过；超过上限同样不动")
+    func nonSessionRecencyIsDeepAndBounded() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        // job/a/b/c/run.log 在第 4 层：所有目录和文件先调到 10 天前，再只改 run.log 模拟进程追加写日志。
+        try make(tmp.root, "job/a/b/c/run.log", daysAgo: 10)
+        try make(tmp.root, "job/a/b/c/run.log", daysAgo: 0.1)
+        try age(tmp.root, "job/a/b/c", daysAgo: 10)
+        // 对照：整棵树都超过 7 天没动，仍然能选、仍是建议项。
+        try make(tmp.root, "old-job/a/b/c/run.log", daysAgo: 10)
+
+        let scanner = TempScanner()
+        let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
+        let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
+        let job = try #require(byPath["job"])
+        #expect(job.isRecent)
+        #expect(!job.isSelectable)
+        #expect(!job.isPreselected)
+        let oldJob = try #require(byPath["old-job"])
+        #expect(!oldJob.isRecent)
+        #expect(oldJob.isSelectable)
+        #expect(oldJob.isPreselected)
+
+        // 就算伪造为可选，移到废纸篓和直接删除动之前再核对，都会跳过。
+        let forged = TempItem(root: .shared, relativePath: "job", kind: .other, size: job.size,
+                              lastModified: .distantPast, isRecent: false, isPreselected: false)
+        for permanently in [false, true] {
+            let refused = scanner.trash([forged], roots: [.shared: tmp.root], now: Date(),
+                                        mutator: FakeTrashMutator(trash: trash.root), permanently: permanently)
+            #expect(refused.moved.isEmpty, "permanently=\(permanently)")
+            #expect(refused.skipped == 1, "permanently=\(permanently)")
+            #expect(tmp.exists("job/a/b/c/run.log"))
+        }
+
+        // 普通临时文件夹超过 deepLimit：看不完当作还在用，不能选、不算建议项，动之前也跳过。
+        for index in 0..<6 { try make(tmp.root, "huge-dir/f\(index).bin", daysAgo: 20) }
+        var tiny = TempScanner()
+        tiny.deepLimit = 3
+        let huge = try #require(tiny.scan(roots: [.shared: tmp.root], now: Date()).first { $0.relativePath == "huge-dir" })
+        #expect(huge.isTooLargeToCheck)
+        #expect(huge.isRecent)
+        #expect(!huge.isSelectable)
+        #expect(!huge.isPreselected)
+        let forgedHuge = TempItem(root: .shared, relativePath: "huge-dir", kind: .other, size: huge.size,
+                                  lastModified: .distantPast, isRecent: false, isPreselected: false)
+        let refusedHuge = tiny.trash([forgedHuge], roots: [.shared: tmp.root], now: Date(),
+                                     mutator: FakeTrashMutator(trash: trash.root), permanently: true)
+        #expect(refusedHuge.moved.isEmpty)
+        #expect(refusedHuge.skipped == 1)
+        #expect(tmp.exists("huge-dir/f0.bin"))
+    }
+
+    @Test("规则 5：深度边界之外还有未打开文件夹（如第 5 层有普通仓库）返回 .deeper，不算建议项、只能移到废纸篓、不能直接删除；边界内没有剩余目录仍为 .none")
+    func gitSearchDepthGapIsTrashOnly() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        // 第 5 层普通 git 仓库（deep-repo/a/b/c/d/repo/.git/HEAD）。
+        try make(tmp.root, "deep-repo/a/b/c/d/repo/.git/HEAD", daysAgo: 20, bytes: 40)
+        // 同样有 5 层路径，但第 4 层目录里只有文件或被跳过的依赖目录：没有未打开的普通目录。
+        try make(tmp.root, "boundary-files/a/b/c/d/file.txt", daysAgo: 20)
+        try make(tmp.root, "boundary-skipped/a/b/c/d/node_modules/pkg/index.js", daysAgo: 20)
+
+        #expect(TempScanner.searchGitWorktree(tmp.url("deep-repo")) == .deeper)
+        #expect(!TempScanner.containsGitWorktree(tmp.url("deep-repo")), "深度之外未知不是已确认工作树")
+        #expect(TempScanner.searchGitWorktree(tmp.url("boundary-files")) == .none)
+        #expect(TempScanner.searchGitWorktree(tmp.url("boundary-skipped")) == .none)
+
+        let scanner = TempScanner()
+        let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
+        let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
+        let deep = try #require(byPath["deep-repo"])
+        #expect(deep.hasGitRepository)
+        #expect(!deep.isGitWorktree)
+        #expect(!deep.isTooLargeToCheck)
+        #expect(deep.isSelectable, "深度目录仍可选，只能移到废纸篓")
+        #expect(!deep.isPreselected, "不算建议项")
+        #expect(byPath["boundary-files"]?.hasGitRepository == false)
+        #expect(byPath["boundary-files"]?.isPreselected == true)
+        #expect(byPath["boundary-skipped"]?.hasGitRepository == false)
+        #expect(byPath["boundary-skipped"]?.isPreselected == true)
+
+        // 直接删除：即使伪造没有仓库标记也会被拒。
+        let forged = TempItem(root: .shared, relativePath: "deep-repo", kind: .other, size: deep.size,
+                              lastModified: .distantPast, isRecent: false, isPreselected: false)
+        for item in [deep, forged] {
+            let denied = scanner.trash([item], roots: [.shared: tmp.root], now: Date(),
+                                       mutator: FakeTrashMutator(trash: trash.root), permanently: true)
+            #expect(denied.moved.isEmpty)
+            #expect(denied.skipped == 1)
+            #expect(tmp.exists("deep-repo/a/b/c/d/repo/.git/HEAD"))
+        }
+
+        // 移到废纸篓：允许（可放回原处）。
+        let moved = scanner.trash([deep], roots: [.shared: tmp.root], now: Date(),
+                                  mutator: FakeTrashMutator(trash: trash.root))
+        #expect(moved.moved.map(\.item.relativePath) == ["deep-repo"])
+        #expect(!tmp.exists("deep-repo"))
+    }
+
+    @Test("清理多个临时文件时每个根只列举一次；伪造或改名的项仍被跳过；取消后不再继续")
+    func trashListsEachRootOnceAndSupportsCancel() throws {
+        let rootA = try TestDirectory(); defer { rootA.cleanup() }
+        let rootB = try TestDirectory(); defer { rootB.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        for index in 0..<50 { try make(rootA.root, "item-\(index)/a.bin", daysAgo: 20) }
+        try make(rootB.root, "user-0/a.bin", daysAgo: 20)
+        try make(rootB.root, "user-1/a.bin", daysAgo: 20)
+
+        let counts = RootListCounter()
+        let base = TempScanner()
+        var scanner = TempScanner()
+        scanner.entriesProvider = { url, root in
+            if let root { counts.bump(root) }
+            return base.entries(in: url, kind: root)
+        }
+        let roots: [TempRoot: URL] = [.shared: rootA.root, .user: rootB.root]
+        let items = base.scan(roots: roots, now: Date())
+        try #require(items.count == 52)
+        let forged = TempItem(root: .shared, relativePath: "missing-or-renamed", kind: .other, size: 100,
+                              lastModified: .distantPast, isRecent: false, isPreselected: false)
+        let result = scanner.trash(items + [forged], roots: roots, now: Date(),
+                                   mutator: FakeTrashMutator(trash: trash.root))
+        #expect(counts.count(.shared) == 1)
+        #expect(counts.count(.user) == 1)
+        #expect(result.moved.count == 52)
+        #expect(result.skipped == 1)
+
+        // 取消：处理两项后停止，剩余项不动。
+        let cancelDir = try TestDirectory(); defer { cancelDir.cleanup() }
+        let cancelTrash = try TestDirectory(); defer { cancelTrash.cleanup() }
+        for index in 0..<5 { try make(cancelDir.root, "c-\(index)/a.bin", daysAgo: 20) }
+        let cancelItems = base.scan(roots: [.shared: cancelDir.root], now: Date())
+        let seen = TempCancelCounter()
+        let cancelled = base.trash(cancelItems, roots: [.shared: cancelDir.root], now: Date(),
+                                   mutator: FakeTrashMutator(trash: cancelTrash.root),
+                                   onItem: { _ in seen.bump() },
+                                   isCancelled: { seen.count >= 2 })
+        #expect(cancelled.moved.count == 2)
+        #expect(cancelled.skipped == 0)
+    }
+
+    @Test("直接删除临时文件到一半失败：重新量一遍，按实际删掉的记，不算跳过；一点没删掉则算跳过")
+    func tempPartialPermanentDeleteAccountsFreedSize() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        try make(tmp.root, "partial/keep.bin", daysAgo: 20, bytes: 32_768)
+        try make(tmp.root, "partial/drop.bin", daysAgo: 20, bytes: 65_536)
+        try make(tmp.root, "untouched/a.bin", daysAgo: 20, bytes: 32_768)
+        let scanner = TempScanner()
+        let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
+        let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
+        let partial = try #require(byPath["partial"])
+        let untouched = try #require(byPath["untouched"])
+
+        let partialResult = scanner.trash([partial], roots: [.shared: tmp.root], now: Date(),
+                                          mutator: TempPartialMutator(deleteChild: "drop.bin"), permanently: true)
+        #expect(partialResult.skipped == 0)
+        let removal = try #require(partialResult.moved.first)
+        #expect(!removal.isComplete)
+        #expect(removal.trashPath.isEmpty)
+        #expect(removal.freed > 0 && removal.freed < partial.size, "\(removal.freed) vs \(partial.size)")
+        #expect(tmp.exists("partial/keep.bin"))
+        #expect(!tmp.exists("partial/drop.bin"))
+
+        let failedResult = scanner.trash([untouched], roots: [.shared: tmp.root], now: Date(),
+                                         mutator: TempPartialMutator(deleteChild: nil), permanently: true)
+        #expect(failedResult.moved.isEmpty)
+        #expect(failedResult.skipped == 1)
+        #expect(tmp.exists("untouched/a.bin"))
+    }
+
     @Test("规则 5：里面有 git 工作树（.git 文件）的一行永远不能选，也不算建议项；动之前也会再查")
     func worktreeRowsAreNeverOffered() throws {
         let tmp = try TestDirectory(); defer { tmp.cleanup() }
@@ -1691,6 +1861,35 @@ struct TempSessionAndWorktreeTests {
     }
 }
 
+/// 记下每个临时根被列举了几次。
+private final class RootListCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var counts: [TempRoot: Int] = [:]
+    func bump(_ root: TempRoot) { lock.withLock { counts[root, default: 0] += 1 } }
+    func count(_ root: TempRoot) -> Int { lock.withLock { counts[root, default: 0] } }
+}
+
+private final class TempCancelCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func bump() { lock.withLock { value += 1 } }
+    var count: Int { lock.withLock { value } }
+}
+
+/// 直接删除时删掉一个子文件后报错（或什么也不删就报错）。
+private struct TempPartialMutator: FileSystemMutating {
+    let deleteChild: String?
+    func moveWithoutOverwrite(from: URL, to: URL) throws { throw FileSystemMutationError.operationRejected(EPERM) }
+    func createDirectory(at url: URL) throws { throw FileSystemMutationError.operationRejected(EPERM) }
+    func moveToTrash(_ url: URL) throws -> URL { throw FileSystemMutationError.trashUnavailable }
+    func removePermanently(_ url: URL) throws {
+        if let deleteChild {
+            try FileManager.default.removeItem(at: url.appendingPathComponent(deleteChild))
+        }
+        throw FileSystemMutationError.operationRejected(EACCES)
+    }
+}
+
 /// 记下同时在跑的有几个、最多几个、跑过哪些。
 final class ConcurrencyProbe: @unchecked Sendable {
     private let lock = NSLock()
@@ -1705,8 +1904,9 @@ final class ConcurrencyProbe: @unchecked Sendable {
 @Suite("清理结果那一行：没动的项目要说出来")
 @MainActor
 struct CleanupResultLineTests {
-    private func temp(_ moved: Int, _ skipped: Int, permanently: Bool) -> (moved: Int, freed: Int64, skipped: Int, permanently: Bool) {
-        (moved, moved == 0 ? 0 : 2_048, skipped, permanently)
+    private func temp(_ moved: Int, _ skipped: Int, permanently: Bool, incomplete: Int = 0)
+        -> (moved: Int, freed: Int64, skipped: Int, permanently: Bool, incomplete: Int) {
+        (moved, moved == 0 ? 0 : 2_048, skipped, permanently, incomplete)
     }
 
     private func artifact(_ removed: Int, _ skipped: Int, permanently: Bool, incomplete: Int = 0)
@@ -1752,6 +1952,14 @@ struct CleanupResultLineTests {
         #expect(goneText.contains("没有删除任何项目") && goneText.contains("有 3 项没有动"), "\(goneText)")
         #expect(!goneText.contains("已删除"), "\(goneText)")
         #expect(TempFilesView.resultSymbol(gone) == "exclamationmark.triangle")
+    }
+
+    @Test("临时文件：没删干净的提示保留，图标是警告")
+    func tempIncompleteStillShown() {
+        let result = temp(2, 0, permanently: true, incomplete: 1)
+        let text = TempFilesView.resultText(result)
+        #expect(text.contains("已删除 2 项") && text.contains("其中 1 项没删干净"), "\(text)")
+        #expect(TempFilesView.resultSymbol(result) == "exclamationmark.triangle")
     }
 
     @Test("构建产物：全部移动了，对勾；部分没动、全部没动，写明并用警告图标；两种模式都一样")

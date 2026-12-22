@@ -196,6 +196,129 @@ struct DevCleanupFlowTests {
         #expect(model.report.candidates.map(\.homeRelativePath) == [".npm/_cacache"])
     }
 
+    @Test("直接删除开发者缓存到一半失败：重新量一遍，按实际删掉的记，不算跳过；一点没删掉则算跳过")
+    func partialPermanentDeleteReportsActualFreed() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let base = "Library/Developer/Xcode/DerivedData"
+        let partialURL = home.root.appendingPathComponent("\(base)/Partial-abc", isDirectory: true)
+        let untouchedURL = home.root.appendingPathComponent("\(base)/Untouched-abc", isDirectory: true)
+        let old = Date().addingTimeInterval(-30 * 86_400)
+        for (dir, files) in [(partialURL, [("keep.bin", 32_768), ("drop.bin", 65_536)]),
+                             (untouchedURL, [("a.bin", 32_768)])] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            for (name, count) in files {
+                let file = dir.appendingPathComponent(name)
+                try Data(repeating: 7, count: count).write(to: file)
+                try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
+            }
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: dir.path)
+        }
+        let roots: [DevRoot: URL] = [.library: home.root.appendingPathComponent("Library", isDirectory: true)]
+        let scanner = DevCacheScanner()
+        let report = scanner.scan(.init(roots: roots, runningBundleIDs: [], now: Date(), buildRunning: { false }))
+        let partial = try #require(report.candidates.first { $0.homeRelativePath.hasSuffix("Partial-abc") })
+        let untouched = try #require(report.candidates.first { $0.homeRelativePath.hasSuffix("Untouched-abc") })
+
+        let partialResult = DevCleanupService.trash(
+            [partial], permanently: true, roots: roots, runningBundleIDs: [],
+            mutator: DevPartialMutator(deleteChild: "drop.bin"), scanner: scanner, buildRunning: { false }
+        )
+        #expect(partialResult.skipped.isEmpty)
+        #expect(partialResult.incomplete == 1)
+        let entry = try #require(partialResult.moved.first)
+        #expect(entry.isComplete == false)
+        #expect(entry.trashPath.isEmpty)
+        #expect(entry.size > 0 && entry.size < partial.size, "\(entry.size) vs \(partial.size)")
+        #expect(partialResult.freedSize == entry.size)
+        #expect(FileManager.default.fileExists(atPath: partialURL.appendingPathComponent("keep.bin").path))
+        #expect(!FileManager.default.fileExists(atPath: partialURL.appendingPathComponent("drop.bin").path))
+
+        let failedResult = DevCleanupService.trash(
+            [untouched], permanently: true, roots: roots, runningBundleIDs: [],
+            mutator: DevPartialMutator(deleteChild: nil), scanner: scanner, buildRunning: { false }
+        )
+        #expect(failedResult.moved.isEmpty)
+        #expect(failedResult.incomplete == 0)
+        #expect(failedResult.skipped.count == 1)
+        #expect(failedResult.skipped.first?.reason == .trashFailed)
+        #expect(FileManager.default.fileExists(atPath: untouchedURL.appendingPathComponent("a.bin").path))
+    }
+
+    @Test("记录文件损坏：挪到 .corrupt 备份并保留原内容，新记录正常写入；损坏备份最多保留 3 份")
+    func logPreservesCorruptFileAndPrunesBackups() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let url = dir.root.appendingPathComponent("log.json")
+        let log = DevCleanupLog(url: url)
+        let garbage = Data("{not valid json".utf8)
+        try garbage.write(to: url)
+        let first = DevCleanupLogEntry(id: UUID(), at: Date(), homeRelativePath: "a", size: 10, trashPath: "/t")
+        #expect(log.append([first]) == true)
+        #expect(log.load() == [first])
+        let backups = try FileManager.default.contentsOfDirectory(atPath: dir.root.path)
+            .filter { $0.hasPrefix("log.json.corrupt-") }
+        #expect(backups.count == 1)
+        let saved = try Data(contentsOf: dir.root.appendingPathComponent(try #require(backups.first)))
+        #expect(saved == garbage)
+
+        // 再连续损坏 4 次，总共 5 次：最多只留 3 份备份。
+        for i in 0..<4 {
+            try Data("bad-\(i)".utf8).write(to: url)
+            let entry = DevCleanupLogEntry(id: UUID(), at: Date(), homeRelativePath: "p\(i)", size: 1, trashPath: "")
+            #expect(log.append([entry]) == true)
+        }
+        let remaining = try FileManager.default.contentsOfDirectory(atPath: dir.root.path)
+            .filter { $0.hasPrefix("log.json.corrupt-") }
+        #expect(remaining.count == DevCleanupLog.maxCorruptBackups)
+    }
+
+    @Test("记录文件含未知新字段：已有记录正常保留，不当作损坏")
+    func logRoundTripsUnknownExtraField() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let url = dir.root.appendingPathComponent("log.json")
+        let oldID = UUID()
+        let raw = """
+        [{"id":"\(oldID.uuidString)","at":0,"homeRelativePath":"Library/Caches/Foo","size":42,"trashPath":"/trash/foo","futureField":"keep-ok"}]
+        """
+        try Data(raw.utf8).write(to: url)
+        let log = DevCleanupLog(url: url)
+        let added = DevCleanupLogEntry(id: UUID(), at: Date(), homeRelativePath: "Library/Caches/Bar", size: 99, trashPath: "")
+        #expect(log.append([added]) == true)
+        let loaded = log.load()
+        #expect(loaded.count == 2)
+        #expect(loaded.first == added)
+        let kept = try #require(loaded.last)
+        #expect(kept.id == oldID && kept.homeRelativePath == "Library/Caches/Foo" && kept.size == 42 && kept.trashPath == "/trash/foo")
+        let corrupts = try FileManager.default.contentsOfDirectory(atPath: dir.root.path)
+            .filter { $0.hasPrefix("log.json.corrupt-") }
+        #expect(corrupts.isEmpty)
+    }
+
+    @Test("记录目录不可写或原路径不可读：append 返回 false，不覆盖原内容")
+    func logReportsFailureWhenUnwritableOrUnreadable() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let url = dir.root.appendingPathComponent("log.json")
+        let log = DevCleanupLog(url: url)
+        let existing = DevCleanupLogEntry(id: UUID(), at: Date(), homeRelativePath: "old", size: 5, trashPath: "/t")
+        let added = DevCleanupLogEntry(id: UUID(), at: Date(), homeRelativePath: "new", size: 6, trashPath: "")
+
+        // 目录不可写（非 root 用户）。
+        if geteuid() != 0 {
+            #expect(log.append([existing]) == true)
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.root.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.root.path) }
+            #expect(log.append([added]) == false)
+            #expect(log.load() == [existing])
+        }
+
+        // 路径本身是文件夹（读失败且不是不存在）：返回 false，不覆盖。
+        let dir2 = try TestDirectory(); defer { dir2.cleanup() }
+        let folderURL = dir2.root.appendingPathComponent("log.json", isDirectory: true)
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        let folderLog = DevCleanupLog(url: folderURL)
+        #expect(folderLog.append([added]) == false)
+        #expect((try? FileInspection.fileType(at: folderURL)) == .directory)
+    }
+
     @Test func logKeepsNewestFirstAndCaps() throws {
         let dir = try TestDirectory(); defer { dir.cleanup() }
         let log = DevCleanupLog(url: dir.root.appendingPathComponent("log.json"))
@@ -281,13 +404,27 @@ struct DevCleanupFlowTests {
     }
 }
 
+/// 直接删除时删掉一个子文件后报错（或什么也不删就报错）。
+private struct DevPartialMutator: FileSystemMutating {
+    let deleteChild: String?
+    func moveWithoutOverwrite(from: URL, to: URL) throws { throw FileSystemMutationError.operationRejected(EPERM) }
+    func createDirectory(at url: URL) throws { throw FileSystemMutationError.operationRejected(EPERM) }
+    func moveToTrash(_ url: URL) throws -> URL { throw FileSystemMutationError.trashUnavailable }
+    func removePermanently(_ url: URL) throws {
+        if let deleteChild {
+            try FileManager.default.removeItem(at: url.appendingPathComponent(deleteChild))
+        }
+        throw FileSystemMutationError.operationRejected(EACCES)
+    }
+}
+
 /// 开发者空间清理结果那一行：不能把「一项都没删」写成成功，也不能把失败原因都推给「App 正在运行」。
 @MainActor
 @Suite("开发者空间：清理结果文字")
 struct DevCleanupResultTextTests {
-    private func result(_ moved: Int, _ skipped: Int, permanently: Bool)
-        -> (moved: Int, freed: Int64, skipped: Int, permanently: Bool) {
-        (moved, moved == 0 ? 0 : 2_048, skipped, permanently)
+    private func result(_ moved: Int, _ skipped: Int, permanently: Bool, incomplete: Int = 0)
+        -> (moved: Int, freed: Int64, skipped: Int, permanently: Bool, incomplete: Int) {
+        (moved, moved == 0 ? 0 : 2_048, skipped, permanently, incomplete)
     }
 
     @Test("全部移动了：没有「没有动」的提示，对勾；两种模式都一样")
@@ -330,6 +467,14 @@ struct DevCleanupResultTextTests {
         let text = DeveloperCleanupView.resultText(r)
         #expect(text.contains("没有删除任何项目") && text.contains("有 3 项没有动"), "\(text)")
         #expect(!text.contains("已删除"), "\(text)")
+        #expect(DeveloperCleanupView.resultSymbol(r) == "exclamationmark.triangle")
+    }
+
+    @Test("没删干净的提示保留，图标是警告")
+    func incompleteStillShown() {
+        let r = result(2, 0, permanently: true, incomplete: 1)
+        let text = DeveloperCleanupView.resultText(r)
+        #expect(text.contains("已删除 2 项") && text.contains("其中 1 项没删干净"), "\(text)")
         #expect(DeveloperCleanupView.resultSymbol(r) == "exclamationmark.triangle")
     }
 }
