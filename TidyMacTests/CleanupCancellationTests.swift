@@ -515,19 +515,82 @@ struct CleanupCancellationTests {
         #expect(!overview.isChecking)
     }
 
-    @Test("概览检查：定时检查把 .background 传给下载目录扫描，手动检查用 .utility")
+    @Test("概览检查：定时检查把 .background 传给下载目录、模拟器和构建产物，忙碌时推迟，手动检查用 .utility")
     func scheduledCheckScansDownloadsInBackground() async throws {
         let home = try TestDirectory(); defer { home.cleanup() }
-        let seen = PriorityLog()
-        let scheduled = makeTestOverview(home: home.root, homeAccess: true,
-                                         scanDownloads: { priority in seen.add(priority) })
-        await scheduled.runScheduledCheckIfDue()
-        #expect(seen.values == [.background], "定时检查读文件算哈希，不能用最高的用户优先级")
+        let store = try TestDirectory(); defer { store.cleanup() }
+        try makeDirs(home.root, ["Library/Developer/XCTestDevices/11111111-1111-1111-1111-111111111111"])
 
-        let manual = makeTestOverview(home: home.root, homeAccess: true,
-                                      scanDownloads: { priority in seen.add(priority) })
+        func makeOverview(busy: Bool) -> (CleanupOverviewModel, PriorityLog, PriorityLog, PriorityLog) {
+            let downloadPriorities = PriorityLog()
+            let simPriorities = PriorityLog()
+            let artifactPriorities = PriorityLog()
+            let access = FakeHomeAccess(home: home.root)
+            var simScanner = SimulatorScanner()
+            simScanner.sizer = { _, _ in
+                simPriorities.add(Task.currentPriority)
+                return 1
+            }
+            let sims = SimulatorsModel(
+                access: access,
+                scanner: simScanner,
+                defaults: UserDefaults(suiteName: "TidyMacTests.simprio.\(UUID().uuidString)")!,
+                logStore: DevCleanupLog(url: store.url("sim-\(UUID().uuidString).json"))
+            )
+            var artifactScanner = ProjectArtifactScanner()
+            artifactScanner.repositories = { _ in
+                artifactPriorities.add(Task.currentPriority)
+                return []
+            }
+            let artifacts = ProjectArtifactsModel(
+                access: access,
+                scanner: artifactScanner,
+                logStore: DevCleanupLog(url: store.url("art-\(UUID().uuidString).json"))
+            )
+            let dev = DevCleanupModel(
+                access: access,
+                mutator: FakeTrashMutator(trash: store.root),
+                logStore: DevCleanupLog(url: store.url("dev-\(UUID().uuidString).json")),
+                runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false }, requestHome: { false }
+            )
+            let overview = CleanupOverviewModel(
+                dev: dev,
+                simulators: sims,
+                artifacts: artifacts,
+                scanDownloads: { priority in downloadPriorities.add(priority) },
+                store: SpaceBreakdownStore(url: store.url("space-\(UUID().uuidString).json")),
+                defaults: UserDefaults(suiteName: "TidyMacTests.ovprio.\(UUID().uuidString)")!,
+                now: { Date(timeIntervalSince1970: 1_800_000_000) },
+                readCapacity: { nil },
+                isSystemBusy: { busy }
+            )
+            return (overview, downloadPriorities, simPriorities, artifactPriorities)
+        }
+
+        // 忙碌时推迟：三者都不应运行。
+        let (deferred, deferredDL, deferredSim, deferredArt) = makeOverview(busy: true)
+        await deferred.runScheduledCheckIfDue()
+        #expect(deferred.scheduledCheckDeferred)
+        #expect(deferredDL.values.isEmpty)
+        #expect(deferredSim.values.isEmpty)
+        #expect(deferredArt.values.isEmpty)
+
+        // 不忙时定时检查：三者都必须用 .background。
+        let (scheduled, schedDL, schedSim, schedArt) = makeOverview(busy: false)
+        await scheduled.runScheduledCheckIfDue()
+        await scheduled.waitForBreakdown()
+        #expect(!scheduled.scheduledCheckDeferred)
+        #expect(schedDL.values == [.background], "定时检查读文件算哈希，不能用最高的用户优先级")
+        #expect(schedSim.values == [.background])
+        #expect(schedArt.values == [.background])
+
+        // 手动检查：三者都用 .utility。
+        let (manual, manDL, manSim, manArt) = makeOverview(busy: false)
         await manual.check()
-        #expect(seen.values == [.background, .utility])
+        await manual.waitForBreakdown()
+        #expect(manDL.values == [.utility])
+        #expect(manSim.values == [.utility])
+        #expect(manArt.values == [.utility])
     }
 
     // MARK: 视图切换取消扫描后，新打开的页面不能白白返回

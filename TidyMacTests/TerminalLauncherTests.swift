@@ -330,7 +330,7 @@ struct TerminalPermissionTests {
         #expect(!e.keys.contains { $0.hasPrefix("com.apple.security.network") })
     }
 
-    @Test("系统授权弹窗的说明文字：六种语言都有，非中文的不含汉字", arguments: ["zh-Hans", "en", "fr", "ja", "ko", "hi"])
+    @Test("系统授权弹窗的说明文字：六种语言都有，非中文的不含汉字，并说明工作树、模拟器与不可撤销", arguments: ["zh-Hans", "en", "fr", "ja", "ko", "hi"])
     func usageDescriptionIsLocalized(language: String) throws {
         let bundle = Bundle(for: AppModel.self)
         #expect(bundle.object(forInfoDictionaryKey: "NSAppleEventsUsageDescription") != nil)
@@ -339,5 +339,17 @@ struct TerminalPermissionTests {
         let text = try #require(table["NSAppleEventsUsageDescription"])
         #expect(!text.isEmpty)
         if !["zh-Hans", "ja"].contains(language) { #expect(!LocalizationText.containsHan(text)) }
+        let lower = text.lowercased()
+        let required: [String: [String]] = [
+            "zh-Hans": ["工作树", "模拟器", "无法撤销"],
+            "en": ["worktree", "simulator", "cannot be undone"],
+            "fr": ["arbres de travail", "simulateur", "irréversible"],
+            "ja": ["ワークツリー", "シミュレータ", "取り消せません"],
+            "ko": ["워크트리", "시뮬레이터", "되돌릴 수 없습니다"],
+            "hi": ["वर्कट्री", "सिम्युलेटर", "पूर्ववत नहीं"],
+        ]
+        for keyword in try #require(required[language]) {
+            #expect(lower.contains(keyword.lowercased()), "\(language) 缺少「\(keyword)」：\(text)")
+        }
     }
 }

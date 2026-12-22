@@ -377,6 +377,6 @@ struct SnapshotTests {
 
     @Test("使用说明")
     func gettingStarted() {
-        render(GettingStartedView(), name: "help", width: 580, height: 900)
+        render(GettingStartedView(), name: "help", width: 580, height: 1_200)
     }
 }

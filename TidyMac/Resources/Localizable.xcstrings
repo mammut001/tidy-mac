@@ -6211,6 +6211,46 @@
         }
       }
     },
+    "Tidy Mac 正在临时位置或只读磁盘映像中运行，应用内更新已停用。请将它移到「应用程序」后重新打开。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac is running from a temporary or read-only location, so in-app updates are off. Move it to Applications and reopen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac s'exécute depuis un emplacement temporaire ou en lecture seule : les mises à jour intégrées sont désactivées. Déplacez-le dans Applications et rouvrez-le."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac एक अस्थायी या केवल-पठन स्थान से चल रहा है, इसलिए इन-ऐप अपडेट बंद हैं। इसे Applications में ले जाकर फिर से खोलें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac は一時的な場所または読み取り専用ディスクイメージから実行されているため、アプリ内アップデートは無効です。「アプリケーション」に移動してから開き直してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac이 임시 위치나 읽기 전용 디스크 이미지에서 실행 중이어서 앱 내 업데이트가 비활성화되었습니다. ‘응용 프로그램’으로 옮긴 뒤 다시 여세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac 正在临时位置或只读磁盘映像中运行，应用内更新已停用。请将它移到「应用程序」后重新打开。"
+          }
+        }
+      }
+    },
     "Tidy Mac 正在扫描、整理或清理。等它结束后再点「立即重新启动」。": {
       "localizations": {
         "en": {
@@ -7453,42 +7493,42 @@
         }
       }
     },
-    "⌘O 选择目录　⌘R 扫描\n⌘1 整理建议　⌘2 整理记录\n⌘⇧A 勾选可见项　⌘⇧D 清除勾选\n⌘⇧Return 切换当前勾选\n⌘, 设置　⌘⇧P 暂停／恢复\n⌘Q 退出；使用说明位于帮助菜单": {
+    "⌘O 选择目录　⌘R 扫描\n⌘1 整理建议　⌘2 整理记录\n⌘3 文件去向　⌘4 清理\n⌘⇧A 勾选可见项　⌘⇧D 清除勾选\n⌘⇧Return 切换当前勾选\n⌘, 设置　⌘⇧P 暂停／恢复\n⌘Q 退出；使用说明位于帮助菜单": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O Choose folder   ⌘R Scan\n⌘1 Suggestions   ⌘2 History\n⌘⇧A Select visible   ⌘⇧D Clear selection\n⌘⇧Return Toggle current selection\n⌘, Settings   ⌘⇧P Pause/Resume\n⌘Q Quit; help is in the Help menu"
+            "value": "⌘O Choose folder　⌘R Scan\n⌘1 Suggestions　⌘2 History\n⌘3 Whereabouts　⌘4 Cleanup\n⌘⇧A Select visible　⌘⇧D Clear selection\n⌘⇧Return Toggle current selection\n⌘, Settings　⌘⇧P Pause / Resume\n⌘Q Quit; Help guide is in the Help menu"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O Choisir un dossier   ⌘R Analyser\n⌘1 Suggestions de tri   ⌘2 Historique\n⌘⇧A Cocher les éléments visibles   ⌘⇧D Tout décocher\n⌘⇧Return Cocher/décocher l’élément actuel\n⌘, Réglages   ⌘⇧P Pause/reprise\n⌘Q Quitter ; le guide d’utilisation se trouve dans le menu Aide"
+            "value": "⌘O Choisir un dossier　⌘R Analyser\n⌘1 Suggestions　⌘2 Historique\n⌘3 Emplacements　⌘4 Nettoyage\n⌘⇧A Tout sélectionner　⌘⇧D Tout désélectionner\n⌘⇧Return Basculer la sélection\n⌘, Réglages　⌘⇧P Pause / Reprendre\n⌘Q Quitter ; guide disponible dans le menu Aide"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O फ़ोल्डर चुनें　⌘R स्कैन करें\n⌘1 सुझाव　⌘2 इतिहास\n⌘⇧A दिखने वाले आइटम चुनें　⌘⇧D चयन हटाएँ\n⌘⇧Return मौजूदा चयन बदलें\n⌘, सेटिंग्स　⌘⇧P रोकें/फिर शुरू करें\n⌘Q बंद करें; उपयोग गाइड सहायता मेन्यू में है"
+            "value": "⌘O फ़ोल्डर चुनें　⌘R स्कैन\n⌘1 सुझाव　⌘2 इतिहास\n⌘3 फ़ाइल कहाँ गई　⌘4 क्लीनअप\n⌘⇧A दिख रहे आइटम चुनें　⌘⇧D चयन हटाएँ\n⌘⇧Return वर्तमान चयन टॉगल करें\n⌘, सेटिंग्स　⌘⇧P रोकें / फिर से शुरू करें\n⌘Q बंद करें; सहायता मार्गदर्शिका सहायता मेनू में है"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O フォルダを選択　⌘R スキャン\n⌘1 整理の提案　⌘2 整理履歴\n⌘⇧A 表示中の項目をチェック　⌘⇧D チェックを解除\n⌘⇧Return 現在の項目のチェックを切り替え\n⌘, 設定　⌘⇧P 一時停止／再開\n⌘Q 終了。使い方はヘルプメニューにあります"
+            "value": "⌘O フォルダを選択　⌘R スキャン\n⌘1 整理の提案　⌘2 整理履歴\n⌘3 ファイルの行き先　⌘4 クリーンアップ\n⌘⇧A 表示項目を選択　⌘⇧D 選択を解除\n⌘⇧Return 現在の項目の選択を切り替え\n⌘, 設定　⌘⇧P 一時停止／再開\n⌘Q 終了。使い方はヘルプメニューにあります"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O 폴더 선택　⌘R 스캔\n⌘1 정리 제안　⌘2 정리 기록\n⌘⇧A 보이는 항목 선택　⌘⇧D 선택 해제\n⌘⇧Return 현재 항목 선택 전환\n⌘, 설정　⌘⇧P 일시 정지/재개\n⌘Q 종료; 사용 설명서는 도움말 메뉴에 있습니다"
+            "value": "⌘O 폴더 선택　⌘R 스캔\n⌘1 정리 제안　⌘2 정리 기록\n⌘3 파일 위치　⌘4 정리\n⌘⇧A 표시 항목 선택　⌘⇧D 선택 해제\n⌘⇧Return 현재 항목 선택 전환\n⌘, 설정　⌘⇧P 일시 정지 / 재개\n⌘Q 종료. 사용 안내는 도움말 메뉴에 있습니다"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O 选择目录　⌘R 扫描\n⌘1 整理建议　⌘2 整理记录\n⌘⇧A 勾选可见项　⌘⇧D 清除勾选\n⌘⇧Return 切换当前勾选\n⌘, 设置　⌘⇧P 暂停／恢复\n⌘Q 退出；使用说明位于帮助菜单"
+            "value": "⌘O 选择目录　⌘R 扫描\n⌘1 整理建议　⌘2 整理记录\n⌘3 文件去向　⌘4 清理\n⌘⇧A 勾选可见项　⌘⇧D 清除勾选\n⌘⇧Return 切换当前勾选\n⌘, 设置　⌘⇧P 暂停／恢复\n⌘Q 退出；使用说明位于帮助菜单"
           }
         }
       }
@@ -14770,46 +14810,6 @@
         }
       }
     },
-    "可以先选测试目录。只检查顶层文件；手动整理每次移动前由你确认，自动整理需要你另外开启（开启前会先预览）。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You can choose a test folder first. Only top-level files are checked. You confirm every manual move; auto-sort must be turned on separately (with a preview first)."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vous pouvez d’abord choisir un dossier de test. Seuls les fichiers de premier niveau sont examinés ; le tri manuel vous demande confirmation avant chaque déplacement, et le tri automatique doit être activé séparément (avec un aperçu préalable)."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "आप पहले कोई परीक्षण फ़ोल्डर चुन सकते हैं। केवल शीर्ष-स्तर की फ़ाइलें जाँची जाती हैं; मैन्युअल रूप से व्यवस्थित करते समय हर बार ले जाने से पहले आपकी पुष्टि ली जाती है, ऑटो-सॉर्ट आपको अलग से चालू करना होता है (चालू करने से पहले पूर्वावलोकन दिखाया जाता है)।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "まずテスト用のフォルダを選ぶこともできます。最上位のファイルのみ確認します。手動整理は移動のたびにあなたが確認し、自動整理は別途オンにする必要があります（オンにする前にプレビューが表示されます）。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "먼저 테스트 폴더를 선택해도 됩니다. 최상위 파일만 확인합니다. 수동 정리는 이동할 때마다 사용자가 먼저 확인하며, 자동 정리는 따로 켜야 합니다(켜기 전에 미리 보기를 보여 줍니다)."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "可以先选测试目录。只检查顶层文件；手动整理每次移动前由你确认，自动整理需要你另外开启（开启前会先预览）。"
-          }
-        }
-      }
-    },
     "可以放心腾出": {
       "localizations": {
         "en": {
@@ -20097,42 +20097,82 @@
         }
       }
     },
-    "已移除目录授权。文件没有移动或删除。": {
+    "已移除目录授权。文件没有移动或删除；整理记录已保留，重新选择同一目录后会再显示。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Folder access removed. No files were moved or deleted."
+            "value": "Folder authorization removed. No files were moved or deleted; your history is kept and will reappear when you choose the same folder again."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Autorisation du dossier retirée. Aucun fichier n’a été déplacé ni supprimé."
+            "value": "Autorisation du dossier retirée. Aucun fichier n'a été déplacé ni supprimé ; votre historique est conservé et réapparaîtra si vous choisissez à nouveau ce dossier."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "फ़ोल्डर की अनुमति हटा दी गई। कोई फ़ाइल न ले जाई गई, न हटाई गई।"
+            "value": "फ़ोल्डर की अनुमति हटा दी गई है। कोई फ़ाइल स्थानांतरित या हटाई नहीं गई है; आपका इतिहास सुरक्षित है और वही फ़ोल्डर दोबारा चुनने पर फिर से दिखाई देगा।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "フォルダへのアクセス許可を削除しました。ファイルは移動も削除もされていません。"
+            "value": "フォルダの許可を取り消しました。ファイルは移動・削除されていません。整理履歴は保持されており、同じフォルダをもう一度選ぶと再び表示されます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "폴더 접근 권한을 제거했습니다. 파일은 이동되거나 삭제되지 않았습니다."
+            "value": "폴더 권한이 제거되었습니다. 파일은 이동되거나 삭제되지 않았습니다. 정리 기록은 유지되며 같은 폴더를 다시 선택하면 다시 표시됩니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已移除目录授权。文件没有移动或删除。"
+            "value": "已移除目录授权。文件没有移动或删除；整理记录已保留，重新选择同一目录后会再显示。"
+          }
+        }
+      }
+    },
+    "已移除目录授权，整理记录和恢复入口已先隐藏（没有丢失）。重新选择同一个目录后会再次显示。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder authorization was removed, so your history and restore options are hidden (not lost). Choose the same folder again to show them."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'autorisation du dossier a été retirée : votre historique et les options de restauration sont masqués (pas perdus). Choisissez à nouveau ce dossier pour les réafficher."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ोल्डर की अनुमति हटा दी गई है, इसलिए आपका इतिहास और पुनर्स्थापना विकल्प छिपे हुए हैं (हटाए नहीं गए)। उन्हें फिर से देखने के लिए वही फ़ोल्डर दोबारा चुनें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダの許可を取り消したため、整理履歴と復元の入口は非表示になっています（消えてはいません）。同じフォルダをもう一度選ぶと再び表示されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "폴더 권한이 제거되어 정리 기록과 복원 항목이 숨겨져 있습니다(삭제되지 않았습니다). 같은 폴더를 다시 선택하면 다시 표시됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已移除目录授权，整理记录和恢复入口已先隐藏（没有丢失）。重新选择同一个目录后会再次显示。"
           }
         }
       }
@@ -22198,46 +22238,6 @@
         }
       }
     },
-    "当前为本机试用构建。登录项、通知投递、macOS 26 真机和正式分发仍需单独验证。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This is a local trial build. Login items, notification delivery, real macOS 26 hardware, and official distribution still need to be verified separately."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ceci est une version d’essai compilée localement. Les éléments de connexion, l’envoi des notifications, macOS 26 sur un vrai Mac et la distribution officielle restent à vérifier séparément."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "यह इस Mac के लिए परीक्षण बिल्ड है। लॉगिन आइटम, सूचना भेजना, असली macOS 26 डिवाइस और आधिकारिक वितरण की अलग से जाँच बाकी है।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "これはローカルの試用ビルドです。ログイン項目、通知の配信、macOS 26 の実機、正式配布はまだ個別に検証が必要です。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "현재 이 Mac에서 빌드한 체험판입니다. 로그인 항목, 알림 전달, macOS 26 실기기 및 정식 배포는 별도로 검증해야 합니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前为本机试用构建。登录项、通知投递、macOS 26 真机和正式分发仍需单独验证。"
-          }
-        }
-      }
-    },
     "当前条件下没有文件": {
       "localizations": {
         "en": {
@@ -23322,6 +23322,46 @@
         }
       }
     },
+    "扫描、监视和自动整理都会停止（下次授权时会重新询问）；如果正在执行整理，会先停下。你的文件不会被移动或删除。整理记录和恢复入口会先隐藏，但不会丢失；重新选择同一个目录后会再次显示。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scanning, monitoring, and auto-sort will stop (you will be asked again next time you authorize a folder). Any running batch will stop. Your files will not be moved or deleted. Your history and restore options will be hidden until you choose the same folder again (they are kept)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'analyse, la surveillance et le tri automatique s'arrêteront (la question vous sera reposée à la prochaine autorisation). Tout lot en cours s'arrêtera. Vos fichiers ne seront ni déplacés ni supprimés. Votre historique et les options de restauration seront masqués jusqu'à ce que vous choisissiez à nouveau ce dossier (ils sont conservés)."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्कैन, निगरानी और ऑटो-सॉर्ट बंद हो जाएँगे (अगली बार अनुमति देते समय फिर से पूछा जाएगा)। कोई चल रहा बैच पहले रुक जाएगा। आपकी फ़ाइलें न तो स्थानांतरित होंगी और न ही हटाई जाएँगी। आपका इतिहास और पुनर्स्थापना विकल्प सुरक्षित रहेंगे, लेकिन वही फ़ोल्डर दोबारा चुनने तक छिपे रहेंगे।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキャン、監視、自動整理が停止します（次回の許可時に改めて確認します）。実行中の処理がある場合は先に停止します。ファイルは移動・削除されません。整理履歴と復元の入口は一時的に非表示になりますが、消えずに保持され、同じフォルダをもう一度選ぶと再び表示されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스캔, 감시, 자동 정리가 중지됩니다(다음에 다시 권한을 부여할 때 다시 묻습니다). 진행 중인 작업이 있으면 먼저 중지됩니다. 파일은 이동되거나 삭제되지 않습니다. 정리 기록과 복원 항목은 삭제되지 않고 숨겨지며, 같은 폴더를 다시 선택하면 다시 표시됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描、监视和自动整理都会停止（下次授权时会重新询问）；如果正在执行整理，会先停下。你的文件不会被移动或删除。整理记录和恢复入口会先隐藏，但不会丢失；重新选择同一个目录后会再次显示。"
+          }
+        }
+      }
+    },
     "扫描失败：%@": {
       "localizations": {
         "en": {
@@ -23766,42 +23806,42 @@
         }
       }
     },
-    "按 ⌘O 选择下载目录，也可以先选专用测试目录。应用只自动扫描顶层普通文件；应用包、符号链接和下载中的文件会跳过，顶层文件夹可在整理窗口的「文件夹」分类中单独手动处理。": {
+    "按 ⌘O 选择下载目录。应用只自动扫描顶层普通文件；应用包、符号链接和下载中的文件会跳过，顶层文件夹可在整理窗口的「文件夹」分类中单独手动处理。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Press ⌘O to choose your Downloads folder, or pick a dedicated test folder first. The app only scans top-level regular files automatically; packages, symbolic links, and files still downloading are skipped. Top-level folders can be handled manually in the “Folders” category of the sorting window."
+            "value": "Press ⌘O to choose your downloads folder. Only top-level regular files are scanned automatically; app bundles, symlinks, and in-progress downloads are skipped. Top-level folders can be handled manually under Folders."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Appuyez sur ⌘O pour choisir le dossier de téléchargements, ou commencez par un dossier de test dédié. L’app n’analyse automatiquement que les fichiers ordinaires de premier niveau ; les paquets d’app, les liens symboliques et les fichiers en cours de téléchargement sont ignorés. Les dossiers de premier niveau peuvent être traités manuellement dans la catégorie « Dossiers » de la fenêtre de tri."
+            "value": "Appuyez sur ⌘O pour choisir votre dossier de téléchargements. Seuls les fichiers réguliers de premier niveau sont analysés automatiquement ; les paquets d'app, liens symboliques et téléchargements en cours sont ignorés. Les dossiers de premier niveau se gèrent manuellement dans Dossiers."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "डाउनलोड फ़ोल्डर चुनने के लिए ⌘O दबाएँ, या पहले कोई अलग परीक्षण फ़ोल्डर चुनें। ऐप केवल शीर्ष-स्तर की सामान्य फ़ाइलें अपने-आप स्कैन करता है; ऐप पैकेज, सिम्बॉलिक लिंक और डाउनलोड हो रही फ़ाइलें छोड़ दी जाती हैं, और शीर्ष-स्तर के फ़ोल्डरों को व्यवस्थित करने वाली विंडो की “फ़ोल्डर” श्रेणी में अलग से मैन्युअल रूप से संभाला जा सकता है।"
+            "value": "अपना डाउनलोड फ़ोल्डर चुनने के लिए ⌘O दबाएँ। केवल शीर्ष-स्तरीय सामान्य फ़ाइलें अपने-आप स्कैन होती हैं; ऐप बंडल, सिमलिंग और चल रहे डाउनलोड छोड़ दिए जाते हैं। शीर्ष-स्तरीय फ़ोल्डर ‘फ़ोल्डर’ अनुभाग में मैनुअल रूप से संभाले जा सकते हैं।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O でダウンロードフォルダを選択します。まずテスト専用のフォルダを選ぶこともできます。アプリが自動でスキャンするのは最上位の通常のファイルだけです。アプリケーションパッケージ、シンボリックリンク、ダウンロード中のファイルはスキップされます。最上位のフォルダは整理ウインドウの「フォルダ」カテゴリで個別に手動で処理できます。"
+            "value": "⌘O を押してダウンロードフォルダを選びます。自動スキャンの対象は最上位の通常ファイルのみで、アプリバンドル、シンボリックリンク、ダウンロード中のファイルはスキップされます。最上位のフォルダは「フォルダ」分類で個別に手動処理できます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O를 눌러 다운로드 폴더를 선택하거나, 먼저 전용 테스트 폴더를 선택할 수 있습니다. 앱은 최상위 일반 파일만 자동으로 스캔하며, 앱 번들, 심볼릭 링크 및 다운로드 중인 파일은 건너뜁니다. 최상위 폴더는 정리 창의 ‘폴더’ 카테고리에서 따로 직접 처리할 수 있습니다."
+            "value": "⌘O를 눌러 다운로드 폴더를 선택하세요. 최상위 일반 파일만 자동으로 스캔하며, 앱 번들, 심볼릭 링크, 다운로드 중인 파일은 건너뜁니다. 최상위 폴더는 ‘폴더’ 분류에서 수동으로 처리할 수 있습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "按 ⌘O 选择下载目录，也可以先选专用测试目录。应用只自动扫描顶层普通文件；应用包、符号链接和下载中的文件会跳过，顶层文件夹可在整理窗口的「文件夹」分类中单独手动处理。"
+            "value": "按 ⌘O 选择下载目录。应用只自动扫描顶层普通文件；应用包、符号链接和下载中的文件会跳过，顶层文件夹可在整理窗口的「文件夹」分类中单独手动处理。"
           }
         }
       }
@@ -25623,6 +25663,46 @@
         }
       }
     },
+    "整理只移动文件；删除只发生在「清理」窗口。可通过菜单栏面板「清理…」、菜单「整理 › 清理…」（⌘4）或主窗口侧栏打开。打开页面不会默认勾选任何项，删什么都由你决定；移到废纸篓不会立即释放磁盘空间，清空废纸篓后才会腾出空间。各页面分别处理：概览（只读，显示磁盘占用、可腾出空间和最大的几项）；下载目录（重复副本、安装包、压缩包等，移到废纸篓）；开发者空间（目录表里写明的缓存和更新包，移到废纸篓或直接删除）；模拟器（缓存和日志直接删除，抹掉内容或删除设备在终端运行确认后的脚本）；项目构建产物（依赖和编译输出，移到废纸篓或直接删除，Rust target 也可精简）；AI 会话（本机对话记录，移到废纸篓）；Git 工作树（已合并且无改动的工作树，在终端运行确认后的脚本）；临时文件（/tmp 和系统临时文件夹里的陈旧文件，移到废纸篓或直接删除）。涉及终端的操作都会先请你确认，且无法撤销。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sorting only moves files; deletion happens only in Cleanup. Open it from Cleanup… in the menu bar panel, Organize › Cleanup… (⌘4), or the main window sidebar. Nothing is pre-checked when a page opens, so you decide every item. Moving to Trash does not free disk space until you empty Trash. Pages: Overview (read-only disk usage, reclaimable space, and largest items); Downloads (duplicates, installers, archives, moved to Trash); Developer (cataloged caches and update packages, moved to Trash or deleted directly); Simulators (caches and logs deleted directly; erasing or deleting devices runs a confirmed script in Terminal); Build Artifacts (dependencies and build output, moved to Trash or deleted directly, with Rust target trimming); AI Sessions (local chat logs, moved to Trash); Git Worktrees (merged, clean worktrees removed via a confirmed script in Terminal); Temp Files (old files in /tmp and the system temp folder, moved to Trash or deleted directly). Terminal actions ask for confirmation first and cannot be undone."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le tri ne fait que déplacer les fichiers ; la suppression a lieu uniquement dans Nettoyage. Ouvrez-le depuis Nettoyage… dans la barre des menus, Organiser › Nettoyage… (⌘4) ou la barre latérale de la fenêtre principale. Rien n'est précoché à l'ouverture : vous choisissez chaque élément. Placer dans la Corbeille ne libère de l'espace qu'après avoir vidé la Corbeille. Pages : Aperçu (lecture seule : espace utilisé, récupérable et plus gros éléments) ; Téléchargements (doublons, installateurs, archives, vers la Corbeille) ; Espace développeur (caches et paquets de mise à jour répertoriés, vers la Corbeille ou supprimés directement) ; Simulateurs (caches et journaux supprimés directement ; effacer ou supprimer des appareils lance un script confirmé dans Terminal) ; Artefacts de compilation (dépendances et sorties de build, vers la Corbeille ou supprimés directement, avec allègement de target Rust) ; Sessions IA (journaux de discussion locaux, vers la Corbeille) ; Arbres de travail Git (arbres fusionnés et propres retirés via un script confirmé dans Terminal) ; Fichiers temporaires (anciens fichiers dans /tmp et le dossier temporaire système, vers la Corbeille ou supprimés directement). Les actions dans Terminal demandent confirmation et sont irréversibles."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सॉर्टिंग केवल फ़ाइलें स्थानांतरित करती है; हटाना केवल ‘क्लीनअप’ में होता है। इसे मेनू बार पैनल के ‘क्लीनअप…’, मेनू ‘सॉर्ट करें › क्लीनअप…’ (⌘4), या मुख्य विंडो के साइडबार से खोलें। पेज खुलने पर कुछ भी पहले से चुना हुआ नहीं होता; हर आइटम आप तय करते हैं। ट्रैश में ले जाने से तब तक जगह खाली नहीं होती जब तक आप ट्रैश खाली न करें। पेज: अवलोकन (केवल-पठन: डिस्क उपयोग, खाली की जा सकने वाली जगह और सबसे बड़े आइटम); डाउनलोड (डुप्लिकेट, इंस्टॉलर, आर्काइव — ट्रैश में); डेवलपर स्पेस (सूचीबद्ध कैश और अपडेट पैकेज — ट्रैश में या सीधे हटाना); सिम्युलेटर (कैश और लॉग सीधे हटाना; मिटाना या हटाना पुष्टि के बाद टर्मिनल स्क्रिप्ट चलाकर); बिल्ड आर्टिफैक्ट्स (डिपेंडेंसी और बिल्ड आउटपुट — ट्रैश में या सीधे हटाना, Rust target ट्रिम करने के विकल्प सहित); AI सत्र (स्थानीय चैट लॉग — ट्रैश में); Git वर्कट्री (मर्ज और साफ़ वर्कट्री पुष्टि के बाद टर्मिनल स्क्रिप्ट से); अस्थायी फ़ाइलें (/tmp और सिस्टम टेम्प फ़ोल्डर की पुरानी फ़ाइलें — ट्रैश में या सीधे हटाना)। टर्मिनल कार्रवाइयों से पहले पुष्टि ली जाती है और वे पूर्ववत नहीं की जा सकतीं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理はファイルを移動するだけです。削除は「クリーンアップ」画面でのみ行います。メニューバーパネルの「クリーンアップ…」、メニュー「整理 › クリーンアップ…」（⌘4）、またはメインウィンドウのサイドバーから開けます。ページを開いても何も事前選択されません。ゴミ箱に移動しても、ゴミ箱を空にするまで空き容量は増えません。各ページ：概要（読み取り専用でディスク使用量・空き容量候補・大きな項目を表示）、ダウンロード（重複・インストーラ・アーカイブなどをゴミ箱へ）、開発者領域（カタログ記載のキャッシュと更新パッケージをゴミ箱へ、または直接削除）、シミュレータ（キャッシュとログを直接削除。消去・削除は確認後にターミナルでスクリプトを実行）、ビルド成果物（依存関係やビルド出力をゴミ箱へ、または直接削除。Rust の target はスリム化も可）、AI セッション（ローカルの会話履歴をゴミ箱へ）、Git ワークツリー（マージ済み・変更なしのものを確認後にターミナルでスクリプト実行）、一時ファイル（/tmp やシステム一時フォルダの古いファイルをゴミ箱へ、または直接削除）。ターミナル操作は必ず確認を求め、取り消せません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리는 파일만 이동하며 삭제는 ‘정리(클린업)’ 화면에서만 이루어집니다. 메뉴 막대 패널의 ‘정리…’, 메뉴 ‘정리 › 정리…’(⌘4), 또는 기본 창 사이드바에서 열 수 있습니다. 페이지를 열 때 아무 항목도 미리 체크되지 않습니다. 휴지통으로 옮겨도 휴지통을 비우기 전에는 디스크 공간이 확보되지 않습니다. 각 페이지: 개요(읽기 전용으로 디스크 사용량, 확보 가능 공간, 큰 항목 표시), 다운로드(중복, 설치 파일, 압축 파일 등을 휴지통으로), 개발자 공간(목록에 명시된 캐시와 업데이트 패키지를 휴지통으로 또는 직접 삭제), 시뮬레이터(캐시와 로그는 직접 삭제, 지우기·삭제는 확인 후 터미널에서 스크립트 실행), 프로젝트 빌드 산출물(의존성 및 빌드 출력을 휴지통으로 또는 직접 삭제, Rust target 슬림화 가능), AI 세션(로컬 대화 기록을 휴지통으로), Git 워크트리(병합되고 변경 사항 없는 워크트리를 확인 후 터미널에서 스크립트 실행), 임시 파일(/tmp 및 시스템 임시 폴더의 오래된 파일을 휴지통으로 또는 직접 삭제). 터미널 작업은 먼저 확인을 요청하며 되돌릴 수 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理只移动文件；删除只发生在「清理」窗口。可通过菜单栏面板「清理…」、菜单「整理 › 清理…」（⌘4）或主窗口侧栏打开。打开页面不会默认勾选任何项，删什么都由你决定；移到废纸篓不会立即释放磁盘空间，清空废纸篓后才会腾出空间。各页面分别处理：概览（只读，显示磁盘占用、可腾出空间和最大的几项）；下载目录（重复副本、安装包、压缩包等，移到废纸篓）；开发者空间（目录表里写明的缓存和更新包，移到废纸篓或直接删除）；模拟器（缓存和日志直接删除，抹掉内容或删除设备在终端运行确认后的脚本）；项目构建产物（依赖和编译输出，移到废纸篓或直接删除，Rust target 也可精简）；AI 会话（本机对话记录，移到废纸篓）；Git 工作树（已合并且无改动的工作树，在终端运行确认后的脚本）；临时文件（/tmp 和系统临时文件夹里的陈旧文件，移到废纸篓或直接删除）。涉及终端的操作都会先请你确认，且无法撤销。"
+          }
+        }
+      }
+    },
     "整理后用动画显示文件去向": {
       "localizations": {
         "en": {
@@ -25899,6 +25979,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "整理记录文件暂时无法读取，为避免覆盖旧记录，这次只能查看、不能整理。你的文件没有被改动。请重启应用再试。"
+          }
+        }
+      }
+    },
+    "整理记录文件由更新版本的 Tidy Mac 写入。为避免丢失新版本的数据，这次只能查看、不能整理，请先更新应用。你的文件没有被改动。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your history file was written by a newer version of Tidy Mac. To avoid losing newer data, this session is read-only until you update. Your files were not touched."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre fichier d'historique a été écrit par une version plus récente de Tidy Mac. Pour éviter de perdre des données, cette session est en lecture seule jusqu'à la mise à jour. Vos fichiers n'ont pas été modifiés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आपकी इतिहास फ़ाइल Tidy Mac के नए संस्करण द्वारा लिखी गई थी। नए डेटा के नुकसान से बचने के लिए अपडेट करने तक यह सत्र केवल-पठन रहेगा। आपकी फ़ाइलों को छुआ नहीं गया है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理履歴ファイルはより新しいバージョンの Tidy Mac で作成されています。データの損失を防ぐため、アップデートするまで読み取り専用になります。ファイルは変更されていません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리 기록 파일이 더 최신 버전의 Tidy Mac에서 작성되었습니다. 데이터 손실을 막기 위해 앱을 업데이트하기 전까지 읽기 전용으로 열립니다. 파일은 변경되지 않았습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理记录文件由更新版本的 Tidy Mac 写入。为避免丢失新版本的数据，这次只能查看、不能整理，请先更新应用。你的文件没有被改动。"
           }
         }
       }
@@ -32814,6 +32934,46 @@
         }
       }
     },
+    "正式版本通过 Sparkle 自动检查并更新（可在设置中调整）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Release builds check for updates automatically via Sparkle (configurable in Settings)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les versions publiées vérifient automatiquement les mises à jour via Sparkle (configurable dans Réglages)."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "रिलीज़ बिल्ड Sparkle के ज़रिए अपने-आप अपडेट की जाँच करते हैं (सेटिंग्स में बदला जा सकता है)।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リリース版は Sparkle で自動的にアップデートを確認します（設定で変更できます）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정식 버전은 Sparkle을 통해 자동으로 업데이트를 확인합니다(설정에서 변경 가능)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正式版本通过 Sparkle 自动检查并更新（可在设置中调整）。"
+          }
+        }
+      }
+    },
     "此系统版本不提供本地模型": {
       "localizations": {
         "en": {
@@ -38643,6 +38803,86 @@
         }
       }
     },
+    "移除「%@」的授权？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove authorization for “%@”?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer l'autorisation pour « %@ » ?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” की अनुमति हटाएँ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」の許可を取り消しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”의 권한을 제거할까요?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除「%@」的授权？"
+          }
+        }
+      }
+    },
+    "移除授权": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove authorization"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer l'autorisation"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अनुमति हटाएँ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可を取り消す"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "권한 제거"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除授权"
+          }
+        }
+      }
+    },
     "移除记录（时间、仓库、分支、提交）已追加到 {path}": {
       "localizations": {
         "en": {
@@ -38683,42 +38923,42 @@
         }
       }
     },
-    "移除这个目录的授权": {
+    "移除这个目录的授权…": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove access to this folder"
+            "value": "Remove authorization for this folder…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retirer l’autorisation de ce dossier"
+            "value": "Retirer l'autorisation pour ce dossier…"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "इस फ़ोल्डर की अनुमति हटाएँ"
+            "value": "इस फ़ोल्डर की अनुमति हटाएँ…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このフォルダへのアクセス許可を削除"
+            "value": "このフォルダの許可を取り消す…"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 폴더의 접근 권한 제거"
+            "value": "이 폴더의 권한 제거…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "移除这个目录的授权"
+            "value": "移除这个目录的授权…"
           }
         }
       }
@@ -44221,6 +44461,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "退出 Tidy Mac (⌘Q)"
+          }
+        }
+      }
+    },
+    "选一个下载目录开始。只检查顶层文件；手动整理每次移动前由你确认，自动整理需要你另外开启（开启前会先预览）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a downloads folder to begin. Only top-level files are checked. Manual sorting asks before every move, and auto-sort stays off until you enable it after a preview."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez un dossier de téléchargements pour commencer. Seuls les fichiers de premier niveau sont vérifiés. Le tri manuel demande confirmation avant chaque déplacement, et le tri automatique reste désactivé jusqu'à ce que vous l'activiez après aperçu."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "शुरू करने के लिए कोई डाउनलोड फ़ोल्डर चुनें। केवल शीर्ष-स्तरीय फ़ाइलें जाँची जाती हैं। मैनुअल सॉर्ट हर मूव से पहले पुष्टि मांगता है, और ऑटो-सॉर्ट प्रीव्यू के बाद आपके चालू करने तक बंद रहता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロードフォルダを選んで始めます。チェック対象は最上位のファイルのみです。手動整理は移動のたびに確認を求め、自動整理はプレビュー後に有効にするまでオフのままです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시작하려면 다운로드 폴더를 선택하세요. 최상위 파일만 검사합니다. 수동 정리는 이동하기 전에 매번 확인을 요청하며, 자동 정리는 미리 보기를 거친 뒤 직접 켜기 전까지 꺼져 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选一个下载目录开始。只检查顶层文件；手动整理每次移动前由你确认，自动整理需要你另外开启（开启前会先预览）。"
           }
         }
       }

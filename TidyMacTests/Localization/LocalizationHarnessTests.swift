@@ -231,6 +231,20 @@ struct LocalizationHarnessTests {
 
     // MARK: 规矩 4：不留死条目
 
+    @Test("字符串目录不含过时的「测试目录」或「试用构建」文案")
+    func catalogHasNoPrototypeTestFolderWording() throws {
+        let allowedTrialKeys: Set<String> = [
+            "这是本机构建的试用版，没有带发布签名公钥，应用内更新未启用。",
+        ]
+        let offenders = try Self.loadCatalog().entries.map(\.key).filter { key in
+            // 注意「测试用」里也包含连续两字「试用」，须排除模拟器测试副本和 Playwright 文案。
+            let hasTrialWording = key.replacingOccurrences(of: "测试用", with: "").contains("试用")
+            return key.contains("测试目录") || key.contains("试用构建")
+                || (hasTrialWording && !allowedTrialKeys.contains(key))
+        }
+        #expect(offenders.isEmpty, "字符串目录里残留过时原型措辞：\n\(offenders.joined(separator: "\n"))")
+    }
+
     @Test("目录里没有源码已经不用的条目")
     func catalogHasNoStaleEntries() throws {
         let stale = try Self.loadCatalog().entries

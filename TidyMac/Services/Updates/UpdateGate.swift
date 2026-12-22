@@ -34,6 +34,35 @@ enum UpdateGate {
         return key != placeholderPublicKey && !key.contains("$(")
     }
 
+    enum InstallLocationIssue: Equatable, Sendable {
+        /// 从下载的压缩包直接打开，被系统隔离开关放在 AppTranslocation 随机目录里。
+        case translocated
+        /// 从挂载的磁盘映像或其他只读卷里直接运行。
+        case mountedVolume
+    }
+
+    static func installLocationIssue(
+        bundleURL: URL?,
+        resolveSymlinks: (URL) -> URL = { $0.resolvingSymlinksInPath() }
+    ) -> InstallLocationIssue? {
+        guard let url = bundleURL else { return nil }
+        let path = url.standardizedFileURL.path
+        if path.contains("/AppTranslocation/") {
+            return .translocated
+        }
+        if path.hasPrefix("/Volumes/") {
+            let components = url.standardizedFileURL.pathComponents
+            if components.count >= 3 {
+                let volumeRoot = URL(fileURLWithPath: "/" + components[1] + "/" + components[2], isDirectory: true)
+                if resolveSymlinks(volumeRoot).standardizedFileURL.path == "/" {
+                    return nil
+                }
+            }
+            return .mountedVolume
+        }
+        return nil
+    }
+
     static func shouldStartUpdater(
         bundleURL: URL?,
         infoDictionary: [String: Any]?,

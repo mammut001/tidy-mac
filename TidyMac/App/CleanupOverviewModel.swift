@@ -139,9 +139,9 @@ final class CleanupOverviewModel {
         guard !Task.isCancelled else { return }
         await tempFiles?.scan(priority: priority)
         guard !Task.isCancelled else { return }
-        await simulators?.scan()
+        await simulators?.scan(priority: priority)
         guard !Task.isCancelled else { return }
-        await artifacts?.scan()
+        await artifacts?.scan(priority: priority)
         // 检查中途被取消：各页保留上一次的结果，这次不算「检查过」。
         guard !Task.isCancelled else { return }
         discarded = false
