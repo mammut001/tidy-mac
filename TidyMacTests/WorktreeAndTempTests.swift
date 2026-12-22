@@ -185,8 +185,8 @@ struct WorktreeTests {
     private static let testMessages = WorktreeCleanupScript.Messages(
         removed: "REMOVED", dirty: "DIRTY", unmerged: "UNMERGED", failed: "FAILED", pruned: "P", done: "DONE",
         removedPushed: "REMOVED_PUSHED", unpushed: "UNPUSHED", unverified: "UNVERIFIED", fetching: "FETCHING",
-        offline: "OFFLINE", inUse: "INUSE", recent: "RECENT", restoreHint: "RESTORE branch={branch} sha={sha}", logNote: "LOGGED {path}",
-        ignored: "IGNORED {path}")
+        offline: "OFFLINE", inUse: "INUSE", recent: "RECENT", ignored: "IGNORED {path}",
+        restoreHint: "RESTORE branch={branch} sha={sha}", logNote: "LOGGED {path}")
 
     /// 在同一个仓库里建几个工作树、各跑一段准备命令，生成脚本并运行，返回输出和「名字 → 路径」。
     private func runPrepared(_ dir: TestDirectory, base: String, _ steps: [(name: String, prepare: String)]) throws
