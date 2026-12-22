@@ -380,7 +380,8 @@ enum DevCleanupService {
                 result.skipped.append((candidate, .recentlyUsed)); continue
             }
             if target.guardsAVDLock,
-               DevCacheScanner.isAVDInUse(at: url.deletingLastPathComponent(), now: now) {
+               DevCacheScanner.isEmulatorRunning(among: runningProcesses())
+                   || DevCacheScanner.isAVDInUse(at: url.deletingLastPathComponent(), now: now) {
                 result.skipped.append((candidate, .avdInUse)); continue
             }
             if target.guardsParentProcessName {

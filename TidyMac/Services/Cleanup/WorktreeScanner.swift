@@ -144,8 +144,7 @@ struct WorktreeScanner: Sendable {
     // l10n:data-end
 
     /// 个人文件夹下的 git 仓库（有 .git 文件夹的）。
-    /// 找到仓库后不再往它的子目录（如 src/）里钻，只继续看 `hiddenAllowed` 里的工作树目录；
-    /// `~` 本身是仓库（dotfiles）时仍照常遍历其子目录。
+    /// 找到仓库后仍往下找：外层文件夹随手 `git init` 过、真正的仓库在里面，是常见的摆法。
     /// 每个目录查一次 `isCancelled()`，取消后立即停下（返回不完整结果，调用者需自行丢弃）。
     func repositories(home: URL, isCancelled: () -> Bool = { false }) -> [URL] {
         var found: [URL] = []
@@ -165,12 +164,7 @@ struct WorktreeScanner: Sendable {
             for name in names.sorted() {
                 if cancelled { return }
                 guard !Self.skippedNames.contains(name), name != ".git" else { continue }
-                if isRepo && depth > 0 {
-                    // 已经是仓库了：不再进 src/ 等源码目录，只看 AI 助手放工作树的隐藏目录。
-                    guard Self.hiddenAllowed.contains(name) else { continue }
-                } else if name.hasPrefix("."), !Self.hiddenAllowed.contains(name) {
-                    continue
-                }
+                if name.hasPrefix("."), !Self.hiddenAllowed.contains(name) { continue }
                 let child = url.appendingPathComponent(name, isDirectory: true)
                 guard (try? FileInspection.fileType(at: child)) == .directory else { continue }
                 visit(child, depth: depth + 1)

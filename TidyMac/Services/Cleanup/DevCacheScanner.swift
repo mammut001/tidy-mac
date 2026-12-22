@@ -107,7 +107,8 @@ struct DevCacheScanner: Sendable {
                     blocked = DevTarget.buildRunningBlock
                 }
                 if blocked == nil, target.guardsAVDLock,
-                   Self.isAVDInUse(at: item.url.deletingLastPathComponent(), now: input.now) {
+                   Self.isEmulatorRunning(among: runningProcessNames())
+                       || Self.isAVDInUse(at: item.url.deletingLastPathComponent(), now: input.now) {
                     blocked = DevTarget.avdInUseBlock
                 }
                 if blocked == nil, target.guardsParentProcessName {
@@ -303,6 +304,11 @@ struct DevCacheScanner: Sendable {
     // l10n:data-end
     /// Android 模拟器锁文件或硬件配置在一小时内改过，保守地当作正在使用。
     static let avdRecentActivityWindow: TimeInterval = 3_600
+
+    /// 有没有 Android 模拟器的进程（qemu-system-…）；进程表读不出来当作有。
+    static func isEmulatorRunning(among names: [String]?) -> Bool {
+        names?.contains { $0.hasPrefix("qemu-system") } ?? true // l10n:data
+    }
 
     /// Android 模拟器是否正在使用（或无法确认没有在用）：
     /// 1. `multiinstance.lock` 和 `hardware-qemu.ini` 任一是符号链接、异常或一小时内改过（`lstat`，不跟随链接）；

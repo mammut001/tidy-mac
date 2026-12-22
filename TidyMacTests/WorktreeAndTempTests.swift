@@ -1145,8 +1145,8 @@ struct WorktreeTests {
         #expect(checks == 4)
     }
 
-    @Test("仓库查找：找到仓库后不再进入 src/ 等子目录，但仍检查 hiddenAllowed 里的工作树目录")
-    func repositoryDiscoverySkipsNestedSourceInsideRepo() throws {
+    @Test("仓库查找：仓库里嵌着的仓库也要找到（外层文件夹随手 git init 过）")
+    func repositoryDiscoveryFindsNestedRepositories() throws {
         let home = try TestDirectory(); defer { home.cleanup() }
         let app = home.root.appendingPathComponent("app", isDirectory: true)
         let nested = app.appendingPathComponent("src/nested", isDirectory: true)
@@ -1162,9 +1162,8 @@ struct WorktreeTests {
             return try? FileManager.default.contentsOfDirectory(atPath: url.path)
         }
         let found = Set(scanner.repositories(home: home.root).map(\.standardizedFileURL.path))
-        #expect(found == [app.standardizedFileURL.path, extra.standardizedFileURL.path])
-        #expect(!recorder.paths.contains { $0.hasSuffix("/app/src") || $0.contains("/app/src/") }, "\(recorder.paths)")
-        #expect(recorder.paths.contains { $0.hasSuffix("/app/.claude") })
+        #expect(found == Set([app, nested, extra].map(\.standardizedFileURL.path)))
+        #expect(Set(recorder.paths).count == recorder.paths.count, "每个文件夹只列一次")
     }
 
     @Test("概览检查：工作树与项目构建产物共用同一次仓库查找，不走两遍个人文件夹")
