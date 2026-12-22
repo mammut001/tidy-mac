@@ -118,6 +118,11 @@ struct CleanupLogDurabilityTests {
             try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-40 * 86_400)],
                                                   ofItemAtPath: url.path)
         }
+        // 附件文件夹里任何一层刚改过都算会话还在用：文件夹的时间也改旧。
+        for folder in ["\(base)/\(id)/subagents", "\(base)/\(id)", ".claude/file-history/\(id)"] {
+            try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-40 * 86_400)],
+                                                  ofItemAtPath: home.url(folder).path)
+        }
         let session = try #require(AgentSessionScanner().scan(home: home.root, now: Date(), running: []).sessions.first)
         #expect(session.allPaths.count == 3)
 

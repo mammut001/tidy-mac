@@ -32,7 +32,14 @@ struct AgentSessionTests {
         let url = home.appendingPathComponent(path)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try lines.joined(separator: "\n").appending("\n").write(to: url, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-daysAgo * 86_400)], ofItemAtPath: url.path)
+        let stamp = Date().addingTimeInterval(-daysAgo * 86_400)
+        try FileManager.default.setAttributes([.modificationDate: stamp], ofItemAtPath: url.path)
+        // 装着它的文件夹也是那时候改的：附件文件夹里任何一层刚改过，扫描都会当作会话还在用。
+        var folder = url.deletingLastPathComponent()
+        while folder.path.count > home.path.count {
+            try FileManager.default.setAttributes([.modificationDate: stamp], ofItemAtPath: folder.path)
+            folder.deleteLastPathComponent()
+        }
     }
 
     private static let claudeLines: [String] = [
@@ -674,7 +681,11 @@ extension AgentSessionTests {
 
     private func ageDirectory(_ home: URL, _ relative: String, daysAgo: Double = 40) throws {
         let date = Date().addingTimeInterval(-daysAgo * 86_400)
-        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: home.appendingPathComponent(relative).path)
+        let root = home.appendingPathComponent(relative)
+        for case let item as URL in FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) ?? .init() {
+            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: item.path)
+        }
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: root.path)
     }
 
     @Test("Codex 会话附件（visualizations、generated_images、attachments）：计入大小、一并移到废纸篓和恢复；其他 UUID 或 .. 被拒")
@@ -784,11 +795,14 @@ extension AgentSessionTests {
         let mutator = FakeTrashMutator(trash: trashRoot)
         // 检查之后才在里面建了工作树：整个会话都不动。
         let late = brainA + "/scratch/late/.git"
-        try write(home.root, late, ["gitdir: /somewhere/.git/worktrees/late"])
+        // 不用 write：它会连 brain 文件夹本身的时间一起改，那就不是「只有深处变了」。
+        try FileManager.default.createDirectory(at: home.url(late).deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("gitdir: /somewhere/.git/worktrees/late\n".utf8).write(to: home.url(late))
         let refused = AgentSessionCleanupService.trash([sessionA], home: home.root, running: [], mutator: mutator)
         #expect(refused.moved.isEmpty && refused.skipped.count == 1)
         #expect(home.exists(dbA) && home.exists(late))
         try FileManager.default.removeItem(at: home.url(brainA + "/scratch/late"))
+        try ageDirectory(home.root, brainA + "/scratch", daysAgo: 41)
 
         let movedA = AgentSessionCleanupService.trash([sessionA], home: home.root, running: [], mutator: mutator)
         let entryA = try #require(movedA.moved.first)

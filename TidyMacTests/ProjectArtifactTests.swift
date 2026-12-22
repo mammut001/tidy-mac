@@ -2,6 +2,15 @@ import Foundation
 import Testing
 @testable import TidyMac
 
+/// 不看这台 Mac 上真的在跑什么：测试本身就是 xcodebuild 拉起来的，默认的检查会当作「正在构建」。
+private func quietScanner(cargoLocks: @escaping @Sendable (URL) -> CargoLockHold? = CargoBuildLock.acquire) -> ProjectArtifactScanner {
+    var scanner = ProjectArtifactScanner()
+    scanner.cargoLocks = cargoLocks
+    scanner.buildRunning = { false }
+    scanner.runningProcessPaths = { [] }
+    return scanner
+}
+
 @Suite("项目构建产物：查找与删除")
 struct ProjectArtifactTests {
     private static let now = Date()
@@ -45,7 +54,7 @@ struct ProjectArtifactTests {
     }
 
     private func scanArtifacts(_ home: URL) -> [String: ProjectArtifact] {
-        Dictionary(uniqueKeysWithValues: ProjectArtifactScanner().scan(home: home, now: Self.now)
+        Dictionary(uniqueKeysWithValues: quietScanner().scan(home: home, now: Self.now)
             .map { ($0.relativePath, $0) })
     }
 
@@ -93,7 +102,7 @@ struct ProjectArtifactTests {
     func findsArtifacts() throws {
         let home = try TestDirectory(); defer { home.cleanup() }
         _ = try setup(home.root)
-        let found = ProjectArtifactScanner().scan(home: home.root, now: Self.now)
+        let found = quietScanner().scan(home: home.root, now: Self.now)
         let byPath = Dictionary(uniqueKeysWithValues: found.map { ($0.relativePath + "@" + $0.projectName, $0) })
         #expect(Set(byPath.keys) == ["src-tauri/target@app", "web/node_modules@app", ".venv@app", "target@feature"],
                 "\(byPath.keys.sorted())")
@@ -117,7 +126,7 @@ struct ProjectArtifactTests {
     func removesWithRecheck() throws {
         let home = try TestDirectory(); defer { home.cleanup() }
         let repo = try setup(home.root)
-        let scanner = ProjectArtifactScanner()
+        let scanner = quietScanner()
         let found = scanner.scan(home: home.root, now: Self.now)
         // 扫描之后：工作树的 Cargo.toml 被删了（不再是 Rust 项目）。
         let worktree = home.root.appendingPathComponent("Documents/GitHub/app-wt/feature")
@@ -210,7 +219,7 @@ struct ProjectArtifactTests {
         calm(worktree, gitDir: admin)
         #expect(ProjectArtifactScanner.gitDirectory(of: worktree)?.standardizedFileURL.path == admin.standardizedFileURL.path)
         func item() throws -> ProjectArtifact {
-            try #require(ProjectArtifactScanner().scan(home: home.root, now: Self.now)
+            try #require(quietScanner().scan(home: home.root, now: Self.now)
                 .first { $0.projectName == "feature" })
         }
         let quiet = try item()
@@ -269,7 +278,7 @@ struct ProjectArtifactTests {
             RustFixture.setTimes(repo.appendingPathComponent(path), modified: 30)
         }
         calm(repo)
-        let scanner = ProjectArtifactScanner()
+        let scanner = quietScanner()
         let found = scanner.scan(home: home.root, now: Self.now)
         #expect(found.count == 2)
         #expect(found.allSatisfy { $0.isPreselected }, Comment(rawValue: "\(found.map { ($0.relativePath, $0.isPreselected) })"))
@@ -300,7 +309,7 @@ struct ProjectArtifactTests {
         try make(repo, "node_modules", daysAgo: 30)
         calm(repo)
         try "x".write(to: repo.appendingPathComponent(".git/index"), atomically: true, encoding: .utf8)
-        let scanner = ProjectArtifactScanner()
+        let scanner = quietScanner()
         let found = scanner.scan(home: home.root, now: Self.now)
         #expect(found.first?.isProjectActive == true)
         let done = scanner.remove(found, home: home.root, now: Self.now, mutator: POSIXFileSystemMutator(), permanently: true)
@@ -323,7 +332,7 @@ struct ProjectArtifactTests {
         let home = try TestDirectory(); defer { home.cleanup() }
         let trash = try TestDirectory(); defer { trash.cleanup() }
         let repo = try setup(home.root)
-        let scanner = ProjectArtifactScanner()
+        let scanner = quietScanner()
         let found = scanner.scan(home: home.root, now: Self.now)
         let mutator = FakeTrashMutator(trash: trash.root)
         let result = scanner.remove(found, home: home.root, now: Self.now, mutator: mutator)
@@ -340,7 +349,7 @@ struct ProjectArtifactTests {
         let trash = try TestDirectory(); defer { trash.cleanup() }
         _ = try setup(home.root)
         let model = ProjectArtifactsModel(
-            access: FakeHomeAccess(home: home.root),
+            access: FakeHomeAccess(home: home.root), scanner: quietScanner(),
             mutator: FakeTrashMutator(trash: trash.root),
             logStore: DevCleanupLog(url: trash.root.appendingPathComponent("artifacts-log.json"))
         )
@@ -661,7 +670,7 @@ struct RustTargetArtifactTests {
         // 量的时候读了 json，不能把它们读成「刚用过」：再量一次还是一样多。
         #expect(CargoTargetSweep.measure(target, now: now).trimmable == expected)
 
-        let scanner = ProjectArtifactScanner()
+        let scanner = quietScanner()
         let item = try #require(scanner.scan(home: home.root, now: now).first { $0.kind == .rustTarget })
         #expect(item.trimmableSize == expected)
         #expect(item.canTrim)
@@ -784,7 +793,7 @@ struct RustTargetArtifactTests {
         let deps = target.appendingPathComponent("debug/deps")
         chmod(deps.path, 0o555)
         defer { chmod(deps.path, 0o755); home.cleanup() }
-        let scanner = ProjectArtifactScanner()
+        let scanner = quietScanner()
         let item = try #require(scanner.scan(home: home.root, now: now).first { $0.kind == .rustTarget })
         guard case let .trimmed(freed, complete) = scanner.trim(item, home: home.root, now: now) else {
             Issue.record("应该精简了一部分"); return
@@ -804,7 +813,7 @@ struct RustTargetArtifactTests {
         try "{}".write(to: repo.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
         try RustFixture.write(repo.appendingPathComponent("node_modules/x/index.js"))
 
-        let found = ProjectArtifactScanner().scan(home: home.root, now: now)
+        let found = quietScanner().scan(home: home.root, now: now)
         let rust = try #require(found.first { $0.kind == .rustTarget })
         #expect(rust.isRecent && rust.isSelectable && !rust.isPreselected && !rust.isBuilding)
         let node = try #require(found.first { $0.kind == .nodeModules })
@@ -812,16 +821,16 @@ struct RustTargetArtifactTests {
 
         // 一个月没编译的 Rust target 是建议项。
         RustFixture.backdate(target, days: 30)
-        #expect(ProjectArtifactScanner().scan(home: home.root, now: now).first { $0.kind == .rustTarget }?.isPreselected == true)
+        #expect(quietScanner().scan(home: home.root, now: now).first { $0.kind == .rustTarget }?.isPreselected == true)
 
         // 正在编译（真的有人锁着）：不能选、不能精简、不是建议项。
         let cargo = try #require(FakeCargo(target.appendingPathComponent("debug/.cargo-lock")))
-        let building = try #require(ProjectArtifactScanner().scan(home: home.root, now: now).first { $0.kind == .rustTarget })
+        let building = try #require(quietScanner().scan(home: home.root, now: now).first { $0.kind == .rustTarget })
         #expect(building.isBuilding && !building.isSelectable && !building.canTrim && !building.isPreselected)
-        #expect(ProjectArtifactScanner().trim(rust, home: home.root, now: now) == .building)
+        #expect(quietScanner().trim(rust, home: home.root, now: now) == .building)
         cargo.stop()
         // 换成注入的探针也一样。
-        let probe = ProjectArtifactScanner(cargoLocks: { _ in nil })
+        let probe = quietScanner(cargoLocks: { _ in nil })
         #expect(probe.scan(home: home.root, now: now).first { $0.kind == .rustTarget }?.isBuilding == true)
     }
 
@@ -830,23 +839,23 @@ struct RustTargetArtifactTests {
         let home = try TestDirectory(); defer { home.cleanup() }
         let (target, _) = try RustFixture.makeTarget(home: home.root)
         let lock = target.appendingPathComponent("debug/.cargo-lock")
-        let item = try #require(ProjectArtifactScanner().scan(home: home.root, now: now).first { $0.kind == .rustTarget })
+        let item = try #require(quietScanner().scan(home: home.root, now: now).first { $0.kind == .rustTarget })
         #expect(item.isSelectable)
 
         // 扫描之后 cargo 开始编译了：跳过。
         let cargo = try #require(FakeCargo(lock))
-        let blocked = ProjectArtifactScanner().remove([item], home: home.root, now: now, mutator: POSIXFileSystemMutator(),
+        let blocked = quietScanner().remove([item], home: home.root, now: now, mutator: POSIXFileSystemMutator(),
                                                       permanently: true)
         #expect(blocked.removed.isEmpty && blocked.skipped == 1)
         cargo.stop()
         #expect(RustFixture.exists(target))
-        let probe = ProjectArtifactScanner(cargoLocks: { _ in nil })
+        let probe = quietScanner(cargoLocks: { _ in nil })
         #expect(probe.remove([item], home: home.root, now: now, mutator: POSIXFileSystemMutator(), permanently: true).skipped == 1)
         #expect(RustFixture.exists(target))
 
         // 没在编译：删掉，删的时候锁在我们手里，删完就放了。
         let mutator = LockCheckingMutator(lockFile: lock)
-        let result = ProjectArtifactScanner().remove([item], home: home.root, now: now, mutator: mutator, permanently: true)
+        let result = quietScanner().remove([item], home: home.root, now: now, mutator: mutator, permanently: true)
         #expect(result.removed.count == 1)
         #expect(mutator.lockHeldWhileRemoving == [true])
         #expect(!RustFixture.exists(target))
@@ -887,7 +896,7 @@ struct RustTargetArtifactTests {
         RustFixture.backdate(repo, days: 30)
 
         #expect(!ProjectArtifactScanner.isXcodeDerivedData(repo.appendingPathComponent("build"), project: repo))
-        let scanner = ProjectArtifactScanner()
+        let scanner = quietScanner()
         let found = scanner.scan(home: home.root, now: now).filter { $0.kind == .xcodeDerivedData }
         #expect(Set(found.map(\.relativePath)) == ["build/TestDerivedData", "dist/build", "DerivedData", "build/agents/app"],
                 "\(found.map(\.relativePath).sorted())")
@@ -909,7 +918,7 @@ struct RustTargetArtifactTests {
         let dd = repo.appendingPathComponent("build/DevDerivedData")
         try RustFixture.write(dd.appendingPathComponent("Build/Intermediates.noindex/x.o"))
         try RustFixture.write(dd.appendingPathComponent("info.plist"), bytes: 100)
-        let scanner = ProjectArtifactScanner()
+        let scanner = quietScanner()
         let fresh = try #require(scanner.scan(home: home.root, now: now).first { $0.kind == .xcodeDerivedData })
         #expect(fresh.isRecent && !fresh.isSelectable)
 
@@ -932,7 +941,7 @@ struct RustTargetArtifactTests {
         try "{}".write(to: repo.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
         try RustFixture.write(repo.appendingPathComponent("node_modules/x/index.js"))
         let model = ProjectArtifactsModel(
-            access: FakeHomeAccess(home: home.root),
+            access: FakeHomeAccess(home: home.root), scanner: quietScanner(),
             mutator: FakeTrashMutator(trash: trash.root),
             logStore: DevCleanupLog(url: trash.root.appendingPathComponent("artifacts-log.json"))
         )
@@ -958,7 +967,7 @@ struct RustTargetArtifactTests {
         let home = try TestDirectory(); defer { home.cleanup() }
         let (target, _) = try RustFixture.makeTarget(home: home.root)
         RustFixture.backdate(target, days: 30)
-        let scanner = ProjectArtifactScanner()
+        let scanner = quietScanner()
         let item = try #require(scanner.scan(home: home.root, now: now).first { $0.kind == .rustTarget })
         let result = scanner.remove([item], home: home.root, now: now, mutator: HalfwayMutator(), permanently: true)
         #expect(result.skipped == 0)
@@ -1020,7 +1029,7 @@ struct ProjectArtifactsPriorityTests {
         try RustFixture.makeTarget(home: home.root)
         let probe = PriorityProbe()
         let model = ProjectArtifactsModel(
-            access: FakeHomeAccess(home: home.root),
+            access: FakeHomeAccess(home: home.root), scanner: quietScanner(),
             mutator: TaskPriorityRecordingMutator(trash: trash.root, probe: probe),
             logStore: DevCleanupLog(url: trash.root.appendingPathComponent("artifacts-log.json"))
         )
@@ -1040,7 +1049,7 @@ struct ProjectArtifactsPriorityTests {
         let (_, expected) = try RustFixture.makeTarget(home: home.root)
         let probe = PriorityProbe()
         let armed = StopFlag()
-        var scanner = ProjectArtifactScanner()
+        var scanner = quietScanner()
         // 扫描时也会拿 cargo 锁；只记精简那一次（精简之后的重新扫描不算）。
         scanner.cargoLocks = { url in
             if armed.isSet, probe.count == 0 { probe.record() }
@@ -1077,6 +1086,7 @@ struct ProjectArtifactsPriorityTests {
         }
         let repo = home.root.appendingPathComponent("Documents/GitHub/app", isDirectory: true)
         try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/worktrees"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/logs"), withIntermediateDirectories: true)
         for file in [".git/index", ".git/HEAD", ".git/logs/HEAD", "Package.swift", "package.json", "requirements.txt"] {
             let u = repo.appendingPathComponent(file)
             try Data("x".utf8).write(to: u)
@@ -1103,7 +1113,7 @@ struct ProjectArtifactsPriorityTests {
         ageAll(repo)
 
         // 1. 构建中：Xcode、Swift 跳过，原因明确。
-        var buildingScanner = ProjectArtifactScanner()
+        var buildingScanner = quietScanner()
         buildingScanner.buildRunning = { true }
         buildingScanner.runningProcessPaths = { [] }
         let items = buildingScanner.scan(home: home.root, now: now)
@@ -1123,7 +1133,7 @@ struct ProjectArtifactsPriorityTests {
         #expect(buildText.contains("编译器") || buildText.contains("构建工具"), "\(buildText)")
 
         // 2. 进程路径读不出（nil）：.venv、node_modules 不作为建议项，但不挡住手动删除。
-        var unknownProcScanner = ProjectArtifactScanner()
+        var unknownProcScanner = quietScanner()
         unknownProcScanner.buildRunning = { false }
         unknownProcScanner.runningProcessPaths = { nil }
         let unknownItems = unknownProcScanner.scan(home: home.root, now: now)
@@ -1133,7 +1143,7 @@ struct ProjectArtifactsPriorityTests {
         #expect(!unknownNode.isPreselected && unknownNode.isSelectable)
 
         // 3. 有进程可执行文件在 .venv 内：跳过并给出说明；确认框始终提示停掉服务。
-        var busyProcScanner = ProjectArtifactScanner()
+        var busyProcScanner = quietScanner()
         busyProcScanner.buildRunning = { false }
         busyProcScanner.runningProcessPaths = { [py.path] }
         let busyRemoved = busyProcScanner.remove([venvItem], home: home.root, now: now,
@@ -1157,7 +1167,7 @@ struct ProjectArtifactsPriorityTests {
         let now = Date()
         let (target, _) = try RustFixture.makeTarget(home: home.root)
         RustFixture.backdate(target, days: 30)
-        let scanner = ProjectArtifactScanner()
+        let scanner = quietScanner()
         let item = try #require(scanner.scan(home: home.root, now: now).first { $0.kind == .rustTarget })
 
         // 扫描后 target 里多出一个比原来还大的旧文件。
@@ -1179,7 +1189,7 @@ struct ProjectArtifactsPriorityTests {
         let (target, _) = try RustFixture.makeTarget(home: home.root)
         RustFixture.backdate(target, days: 30)
         let model = ProjectArtifactsModel(
-            access: FakeHomeAccess(home: home.root),
+            access: FakeHomeAccess(home: home.root), scanner: quietScanner(),
             mutator: HalfwayMutator(),
             logStore: DevCleanupLog(url: trash.root.appendingPathComponent("artifacts-log.json"))
         )
