@@ -1335,6 +1335,52 @@ struct DevCacheScannerTests {
 
     // MARK: Antigravity brain/*/scratch 中的 Xcode DerivedData
 
+    @Test("Playwright 浏览器：有进程正从这个文件夹里运行（浏览器、MCP 服务器）时不能选、也不能移走；进程表读不出同样不动")
+    func playwrightBlocksRunningProcesses() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let pw = "Library/Caches/ms-playwright"
+        let orphan = try home.folder("\(pw)/chromium-1234", daysAgo: 30, bytes: 4_096)
+        let links = home.url.appendingPathComponent("\(pw)/.links", isDirectory: true)
+        try FileManager.default.createDirectory(at: links, withIntermediateDirectories: true)
+        // `.links` 里只剩失效链接（临时工作树被删掉了）：没有活链接引用 1234，但浏览器可能正被别的项目跑着。
+        try Data(home.url.appendingPathComponent("Projects/gone/node_modules/playwright-core").path.utf8)
+            .write(to: links.appendingPathComponent("link-dead"))
+
+        let scanner = DevCacheScanner()
+        func report(paths: [String]?) -> DevCleanupReport {
+            scanner.scan(.init(roots: home.roots(), runningBundleIDs: [], now: Date(),
+                               buildRunning: { false }, runningProcesses: { [] },
+                               runningProcessPaths: { paths }, homeURL: home.url))
+        }
+
+        // 没有进程从这个文件夹里运行：照旧可选。
+        #expect(candidate(report(paths: []), "\(pw)/chromium-1234")?.blockedBy == nil)
+
+        // 有进程的可执行文件在浏览器文件夹里（Playwright 的 Chromium 就在这儿）：不能选。
+        let running = try #require(candidate(report(paths: [orphan.appendingPathComponent("chrome-mac/Chromium.app/Contents/MacOS/Chromium").path]),
+                                             "\(pw)/chromium-1234"))
+        #expect(running.isProcessRunning && running.blockedBy == DevTarget.processRunningBlock)
+
+        // 进程表读不出来（nil）：保守地当作在用。
+        #expect(candidate(report(paths: nil), "\(pw)/chromium-1234")?.isProcessRunning == true)
+
+        // 清理前也要再查一次：扫描之后启动的浏览器同样挡得住。
+        let trashDir = try TestDirectory(); defer { trashDir.cleanup() }
+        let mutator = FakeTrashMutator(trash: trashDir.root)
+        let chromiumPath = orphan.appendingPathComponent("chrome-mac/Chromium.app/Contents/MacOS/Chromium").path
+        let blocked = DevCleanupService.trash([running], roots: home.roots(), runningBundleIDs: [],
+                                              mutator: mutator, runningProcessPaths: { [chromiumPath] },
+                                              homeURL: home.url)
+        #expect(blocked.moved.isEmpty && blocked.skipped.map(\.reason) == [.processRunning])
+        #expect(mutator.trashed.isEmpty && home.dir.exists("\(pw)/chromium-1234"))
+
+        let unknown = DevCleanupService.trash([running], roots: home.roots(), runningBundleIDs: [],
+                                              mutator: mutator, runningProcessPaths: { nil },
+                                              homeURL: home.url)
+        #expect(unknown.moved.isEmpty && unknown.skipped.map(\.reason) == [.processRunning])
+        #expect(home.dir.exists("\(pw)/chromium-1234"))
+    }
+
     @Test("Antigravity scratch DerivedData：只认 DerivedData 结构；忽略普通 scratch 与含 .git 的；所属对话 1 小时内活跃则阻止；仅废纸篓")
     func antigravityScratchDerivedData() throws {
         let home = try FakeHome(); defer { home.dir.cleanup() }
@@ -1391,5 +1437,68 @@ struct DevCacheScannerTests {
                                              runningBundleIDs: [], mutator: FakeTrashMutator(trash: trashDir.root),
                                              buildRunning: { false }, runningProcesses: { [] }, runningProcessPaths: { [] })
         #expect(noPerm.moved.isEmpty && noPerm.skipped.map(\.reason) == [.noLongerEligible])
+    }
+
+    @Test("Antigravity scratch DerivedData：清理前只核对这一条路径（形状、每一层是真文件夹、DerivedData 结构、没有 .git），不重走所有 scratch")
+    func antigravityCandidateCheckIsSinglePath() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let brain = ".gemini/antigravity/brain"
+        let idleID = "11111111-1111-1111-1111-111111111111"
+        let otherID = "33333333-3333-3333-3333-333333333333"
+
+        func makeDD(_ path: String, withGit: Bool = false) throws -> URL {
+            let url = home.url.appendingPathComponent(path, isDirectory: true)
+            try FileManager.default.createDirectory(at: url.appendingPathComponent("Build/Intermediates.noindex"), withIntermediateDirectories: true)
+            try Data(repeating: 1, count: 4_096).write(to: url.appendingPathComponent("info.plist"))
+            if withGit {
+                try Data("gitdir: /somewhere\n".utf8).write(to: url.appendingPathComponent(".git"))
+            }
+            return url
+        }
+
+        let direct = try makeDD("\(brain)/\(idleID)/scratch/ios-dev-dd")
+        let nested = try makeDD("\(brain)/\(idleID)/scratch/nested/ios-sim-dd")
+        let withGit = try makeDD("\(brain)/\(idleID)/scratch/with-git-dd", withGit: true)
+        try makeDD("\(brain)/\(otherID)/scratch/other-dd")   // 同一份 scratch 下的别的项：核对这一项时不该碰它
+
+        let roots = home.roots()
+        let root = try #require(roots[.gemini])
+        #expect(DevCacheScanner.isAntigravityScratchDerivedDataCandidate(direct, root: root))
+        #expect(DevCacheScanner.isAntigravityScratchDerivedDataCandidate(nested, root: root))
+        #expect(!DevCacheScanner.isAntigravityScratchDerivedDataCandidate(withGit, root: root), "含 .git 的跳过")
+        // 太浅或太深的路径、不是 scratch 的路径都不算。
+        #expect(!DevCacheScanner.isAntigravityScratchDerivedDataCandidate(home.url.appendingPathComponent("\(brain)/\(idleID)/scratch"),
+                                                                        root: root))
+        let deep = try makeDD("\(brain)/\(idleID)/scratch/a/b/deep-dd")
+        #expect(!DevCacheScanner.isAntigravityScratchDerivedDataCandidate(deep, root: root))
+        #expect(!DevCacheScanner.isAntigravityScratchDerivedDataCandidate(home.url.appendingPathComponent("Library/Caches/Homebrew"),
+                                                                        root: root))
+        // 被取消：保守地当作还在用（false），不继续走。
+        let cancelled = StopFlag()
+        cancelled.set()
+        let whileCancelled = DevCacheScanner.isAntigravityScratchDerivedDataCandidate(direct, root: root,
+                                                                                    isCancelled: { cancelled.isSet })
+        #expect(!whileCancelled)
+        // 中间一层是符号链接：路径其实不在 scratch 下面，不算。
+        let escapedLink = home.url.appendingPathComponent("\(brain)/\(otherID)/scratch/escape")
+        try FileManager.default.createSymbolicLink(
+            at: escapedLink,
+            withDestinationURL: home.url.appendingPathComponent("\(brain)/\(idleID)/scratch/nested"))
+        let escaped = escapedLink.appendingPathComponent("ios-sim-dd")
+        #expect(!DevCacheScanner.isAntigravityScratchDerivedDataCandidate(escaped, root: root))
+
+        // 真的清理一项：只看这一条路径也能核对通过，别的项不受影响。
+        let scanner = DevCacheScanner()
+        let report = scanner.scan(.init(roots: roots, runningBundleIDs: [], now: Date(),
+                                        buildRunning: { false }, runningProcesses: { [] }, runningProcessPaths: { [] }))
+        let target = try #require(candidate(report, "\(brain)/\(idleID)/scratch/ios-dev-dd"))
+        let trashDir = try TestDirectory(); defer { trashDir.cleanup() }
+        let result = DevCleanupService.trash([target], roots: roots, runningBundleIDs: [],
+                                             mutator: FakeTrashMutator(trash: trashDir.root),
+                                             buildRunning: { false }, runningProcesses: { [] }, runningProcessPaths: { [] })
+        #expect(result.moved.count == 1)
+        #expect(!home.dir.exists("\(brain)/\(idleID)/scratch/ios-dev-dd"))
+        #expect(home.dir.exists("\(brain)/\(idleID)/scratch/nested/ios-sim-dd"))
+        #expect(home.dir.exists("\(brain)/\(otherID)/scratch/other-dd"))
     }
 }

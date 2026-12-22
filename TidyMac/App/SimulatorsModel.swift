@@ -80,8 +80,10 @@ final class SimulatorsModel {
         kept = keepList.load()
     }
 
-    func scan(priority: TaskPriority = .utility) async {
-        guard !isCleaning, await scanGate.acquire() else { return }
+    /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
+    /// `requireFresh`：刚在终端里删过模拟器，必须扫一次请求之后才开始的结果（见 `ScanGate`）。
+    func scan(priority: TaskPriority = .utility, requireFresh: Bool = false) async {
+        guard !isCleaning, await scanGate.acquire(requireFresh: requireFresh) else { return }
         var discarded = true
         defer { scanGate.finish(discarded: discarded) }
         guard let home = access.beginHome() else { return }

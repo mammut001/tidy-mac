@@ -26,8 +26,9 @@ final class WorktreesModel {
     var totalSize: Int64 { worktrees.filter { !$0.isOutsideHome }.reduce(0) { $0 + $1.size } }
 
     /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
-    func scan(priority: TaskPriority = .utility, repositories: [URL]? = nil) async {
-        guard await scanGate.acquire() else { return }
+    /// `requireFresh`：刚授权了新位置或刚在终端里删过东西，必须扫一次请求之后才开始的结果（见 `ScanGate`）。
+    func scan(priority: TaskPriority = .utility, repositories: [URL]? = nil, requireFresh: Bool = false) async {
+        guard await scanGate.acquire(requireFresh: requireFresh) else { return }
         var discarded = true
         defer { scanGate.finish(discarded: discarded) }
         guard let home = access.beginHome() else { return }
@@ -93,7 +94,8 @@ final class TempFilesModel {
     func grant(_ root: TempRoot) async {
         guard requestAccess(root) else { return }
         grantedRoots = access.grantedRoots()
-        await scan()
+        // 新授权的位置必须真的扫一次：正在跑的那次扫描是在授权之前开始的，看不到它。
+        await scan(requireFresh: true)
     }
 
     private func beginAll() -> (roots: [TempRoot: URL], end: () -> Void) {
@@ -109,9 +111,10 @@ final class TempFilesModel {
     }
 
     /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
-    func scan(priority: TaskPriority = .utility) async {
+    /// `requireFresh`：刚授权了新位置，必须扫一次请求之后才开始的结果（见 `ScanGate`）。
+    func scan(priority: TaskPriority = .utility, requireFresh: Bool = false) async {
         // 正在扫就等它：它是被取消（比如切走又切回）而作废的，就由这次接着扫。
-        guard !isCleaning, await scanGate.acquire() else { return }
+        guard !isCleaning, await scanGate.acquire(requireFresh: requireFresh) else { return }
         var discarded = true
         defer { scanGate.finish(discarded: discarded) }
         guard !isCleaning else { return }

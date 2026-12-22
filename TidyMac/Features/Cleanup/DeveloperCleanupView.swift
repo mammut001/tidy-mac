@@ -79,7 +79,8 @@ struct DeveloperCleanupView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             // 确认框开着时重查会让里面的数量和大小在眼皮底下变：等关掉再说（这一次机会留着）。
             guard !confirming, rescanState.consume() else { return }
-            Task { await dev.scan() }
+            // 终端里的删除是在刚才那次扫描之后发生的：必须扫一次之后才开始的结果，不能接上旧的那次。
+            Task { await dev.scan(requireFresh: true) }
         }
         .sheet(isPresented: $showingFullLog) {
             DevCleanupLogSheet(

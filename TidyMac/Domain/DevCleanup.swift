@@ -474,11 +474,14 @@ enum DevTargetCatalog {
         DevTarget(id: "uv.cache", root: .dotCache, path: "uv", layout: .directory, owner: .uv,
                   handling: .cleanable(preselect: false, minimumAge: 3_600)),
         // 模型文件受保护；Playwright 浏览器按 `.links/*/browsers.json` 判断孤儿修订版（不预勾、仅移到废纸篓，拿不准全当在用）。
+        // `.links` 只在 `playwright install` 时写，项目 B 复用已有浏览器时不会再写：没有活链接不等于没人用。
+        // 所以再看一遍有没有进程正从这个文件夹里运行（浏览器、Playwright MCP 服务器），有就不动。
         DevTarget(id: "huggingface.models", root: .dotCache, path: "huggingface", layout: .directory, owner: .huggingface,
                   handling: .protected),
         DevTarget(id: "playwright.browsers", root: .library, path: "Caches/ms-playwright",
                   layout: .playwrightBrowsers, owner: .playwright,
-                  handling: .cleanable(preselect: false, minimumAge: 0), trashOnly: true),
+                  handling: .cleanable(preselect: false, minimumAge: 0),
+                  guardsProcessExecutablePath: true, trashOnly: true),
 
         // AI 工具（来自 Kanjo 的规则：缓存随时可删；会话在「AI 会话」页确认后才移走；记忆永远不删）
         // Electron／Chromium App 的磁盘缓存（规则 7），每个 App 由它自己的 bundle ID 守着。

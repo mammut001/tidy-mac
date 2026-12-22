@@ -28,6 +28,80 @@ final class SpinningSizer: @unchecked Sendable {
     }
 }
 
+/// 第一次被调用时卡住，直到 `release()`；之后不再卡。
+/// 用来把扫描停在「正在跑」的状态，再让它**正常结束**（不是被取消），复现「新请求接上了旧扫描」的竞态。
+final class FirstCallBlocker: @unchecked Sendable {
+    private let semaphore = DispatchSemaphore(value: 0)
+    let entered = StopFlag()
+    private let lock = NSLock()
+    private var used = false
+
+    func blockIfFirst() {
+        let first = lock.withLock { defer { used = true }; return !used }
+        guard first else { return }
+        entered.set()
+        semaphore.wait()
+    }
+
+    func release() { semaphore.signal() }
+
+    func waitUntilEntered() async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while !entered.isSet, Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(entered.isSet)
+    }
+}
+
+/// 可以中途多授权一个位置的临时文件夹访问层（模拟用户点「授权系统临时文件夹」）。
+final class GrantingTempAccess: TempRootAccessing, @unchecked Sendable {
+    let shared: URL
+    let user: URL
+    private let lock = NSLock()
+    private var granted: Set<TempRoot> = [.shared]
+
+    init(shared: URL, user: URL) {
+        self.shared = shared
+        self.user = user
+    }
+
+    func allow(_ root: TempRoot) { lock.withLock { _ = granted.insert(root) } }
+    func grantedRoots() -> Set<TempRoot> { lock.withLock { granted } }
+
+    func begin(_ root: TempRoot) -> (url: URL, end: @Sendable () -> Void)? {
+        guard lock.withLock({ granted.contains(root) }) else { return nil }
+        switch root {
+        case .shared: return (shared, {})
+        case .user: return (user, {})
+        default: return nil
+        }
+    }
+}
+
+/// 可以中途授权整个个人文件夹的开发者空间访问层（模拟用户点「授权个人文件夹」）。
+final class GrantingDevAccess: DevRootAccessing, @unchecked Sendable {
+    let home: URL
+    private let lock = NSLock()
+    private var granted: Set<DevRoot>
+
+    init(home: URL, granted: Set<DevRoot>) {
+        self.home = home
+        self.granted = granted
+    }
+
+    func grantAll() { lock.withLock { granted = Set(DevRoot.allCases) } }
+    var hasHomeAccess: Bool { lock.withLock { granted == Set(DevRoot.allCases) } }
+    func grantedRoots() -> Set<DevRoot> { lock.withLock { granted } }
+
+    func beginHome() -> (url: URL, end: @Sendable () -> Void)? {
+        hasHomeAccess ? (home, {}) : nil
+    }
+
+    func begin(_ root: DevRoot) -> (url: URL, end: @Sendable () -> Void)? {
+        guard lock.withLock({ granted.contains(root) }) else { return nil }
+        return (home.appendingPathComponent(root.homeRelativePath, isDirectory: true), {})
+    }
+}
+
 /// 记下后台工作里读到的任务优先级。运行时在「高优先级任务等低优先级分离任务」时会把后者提级，
 /// 所以 `await Task.detached(priority: .utility) { }.value` 里读到的是 userInitiated；用 runDetached / runCancellable 才是 utility。
 final class PriorityProbe: @unchecked Sendable {
@@ -47,6 +121,43 @@ final class PriorityProbe: @unchecked Sendable {
 @MainActor
 @Suite("清理扫描：取消真的传到磁盘遍历")
 struct CleanupCancellationTests {
+    @Test("扫描名额：两个人都要「请求之后才开始」的扫描时，后一个要等它跑完；它被取消了就自己接着扫")
+    func freshWaitersShareOnlyACompletedScan() async throws {
+        func settle() async { for _ in 0..<50 { await Task.yield() } }
+        let gate = ScanGate()
+        #expect(await gate.acquire())                      // 请求之前就在跑的那次
+        var answers: [Bool] = []
+        let waiters = (0..<2).map { _ in
+            Task { @MainActor in answers.append(await gate.acquire(requireFresh: true)) }
+        }
+        await settle()
+        #expect(answers.isEmpty)
+
+        gate.finish(discarded: false)                      // 旧的跑完了，不能拿来当结果：第一个去扫
+        await settle()
+        #expect(answers == [true], "第二个还得等：新的那次刚开始，还没跑完")
+
+        gate.finish(discarded: true)                       // 新的那次被取消：轮到第二个自己扫
+        await settle()
+        #expect(answers == [true, true])
+        gate.finish(discarded: false)
+        for waiter in waiters { await waiter.value }
+
+        // 新的那次正常跑完时，几个人共用它，不重复扫。
+        #expect(await gate.acquire())
+        answers = []
+        let sharing = (0..<3).map { _ in
+            Task { @MainActor in answers.append(await gate.acquire(requireFresh: true)) }
+        }
+        await settle()
+        gate.finish(discarded: false)
+        await settle()
+        #expect(answers == [true])
+        gate.finish(discarded: false)
+        for waiter in sharing { await waiter.value }
+        #expect(answers == [true, false, false])
+    }
+
     private func makeDirs(_ home: URL, _ paths: [String]) throws {
         for path in paths {
             let url = home.appendingPathComponent(path, isDirectory: true)
@@ -709,6 +820,117 @@ struct CleanupCancellationTests {
         #expect(overview.lastCheckedAt == stamp)
         #expect(dev.report.candidates.count == 1)
         #expect(!overview.isChecking)
+    }
+
+    // MARK: 授权与终端命令之后：必须扫一次「我请求之后才开始」的扫描
+
+    @Test("临时文件：扫描进行中授权了另一个位置，那个位置也要扫进来，不能接上旧的那次扫描")
+    func tempGrantDuringScanScansTheNewRoot() async throws {
+        let shared = try TestDirectory(); defer { shared.cleanup() }
+        let user = try TestDirectory(); defer { user.cleanup() }
+        let log = try TestDirectory(); defer { log.cleanup() }
+        try makeDirs(shared.root, ["old-build.abc"])
+        try makeDirs(user.root, ["new-build.def"])
+
+        let access = GrantingTempAccess(shared: shared.root, user: user.root)
+        let blocker = FirstCallBlocker()
+        var scanner = TempScanner()
+        scanner.sizer = { _, _ in blocker.blockIfFirst(); return 5 }
+        let requested = StopFlag()
+        let model = TempFilesModel(
+            access: access,
+            requestAccess: { root in access.allow(root); requested.set(); return true },
+            mutator: FakeTrashMutator(trash: log.root), scanner: scanner,
+            logStore: DevCleanupLog(url: log.url("log.json")))
+
+        let first = Task { await model.scan() }          // 只授权了 /tmp 时开始的那次扫描
+        try await blocker.waitUntilEntered()
+        let granting = Task { await model.grant(.user) } // 扫描还没结束时授权系统临时文件夹
+        let deadline = Date().addingTimeInterval(5)
+        while !requested.isSet, Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(requested.isSet)
+        blocker.release()
+        await granting.value
+        await first.value
+
+        #expect(model.grantedRoots == [.shared, .user])
+        #expect(Set(model.items.map(\.name)) == ["old-build.abc", "new-build.def"],
+                "旧扫描看不到刚授权的位置，必须再扫一次，否则那一页只有 /tmp 的内容")
+    }
+
+    @Test("开发者空间：扫描进行中授权整个个人文件夹，新能访问的缓存也要扫进来")
+    func devGrantHomeDuringScanScansNewRoots() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        try makeDirs(home.root, ["Library/Developer/Xcode/DerivedData/Old-abc"])
+        try makeDirs(home.root, [".npm/_cacache"])
+
+        let access = GrantingDevAccess(home: home.root, granted: [.library])
+        let blocker = FirstCallBlocker()
+        var scanner = DevCacheScanner()
+        scanner.sizer = { _, _ in blocker.blockIfFirst(); return 7 }
+        let requested = StopFlag()
+        let model = DevCleanupModel(
+            access: access,
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("log.json")),
+            runningApps: { [] }, buildRunning: { false },
+            requestAccess: { _ in false },
+            requestHome: { access.grantAll(); requested.set(); return true },
+            scanner: scanner)
+
+        let first = Task { await model.scan() }             // 只授权了 Library 时开始的那次扫描
+        try await blocker.waitUntilEntered()
+        let granting = Task { await model.grantHome() }
+        let deadline = Date().addingTimeInterval(5)
+        while !requested.isSet, Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(requested.isSet)
+        blocker.release()
+        await granting.value
+        await first.value
+
+        #expect(model.hasHomeAccess)
+        #expect(Set(model.report.candidates.map(\.homeRelativePath))
+                == ["Library/Developer/Xcode/DerivedData/Old-abc", ".npm/_cacache"],
+                "接上授权之前开始的那次扫描，会漏掉刚能访问的 .npm")
+    }
+
+    @Test("开发者空间：扫描被取消时，保留的结果里还没算完大小的行要接着补算，不能一直停在「计算中」")
+    func cancelledScanResumesNoticeSizing() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        try makeDirs(home.root, [".cache/huggingface"])
+        let noticeSpin = SpinningSizer()
+        let candidateSpin = SpinningSizer()
+        var scanner = DevCacheScanner()
+        scanner.sizer = { url, isCancelled in
+            switch url.lastPathComponent {
+            case "huggingface": return noticeSpin.spinIfArmed(isCancelled) ? 999 : 7
+            case "Old-abc": return candidateSpin.spinIfArmed(isCancelled) ? 999 : 7
+            default: return 7
+            }
+        }
+        let model = devModel(home: home, store: store, scanner: scanner)
+
+        // 第一次扫描：出结果后补算「模型文件」的大小，卡在那里（模拟切页后补算仍在后台跑）。
+        noticeSpin.armed.set()
+        await model.scan()
+        try await noticeSpin.waitUntilEntered()
+        #expect(model.isMeasuringNotices)
+        #expect(model.report.notices.first { $0.targetID == "huggingface.models" }?.size == nil)
+
+        // 第二次扫描：一开头就停掉了补算；这次自己又被取消，于是保留旧结果。
+        try makeDirs(home.root, ["Library/Developer/Xcode/DerivedData/Old-abc"])
+        candidateSpin.armed.set()
+        let second = Task { await model.scan() }
+        try await candidateSpin.waitUntilEntered()
+        second.cancel()
+        await second.value
+
+        await model.waitForNoticeSizes()
+        #expect(model.report.notices.first { $0.targetID == "huggingface.models" }?.size == 7,
+                "补算被停掉后没人接着算，那一行会一直显示「计算中」，也不进「最大的几项」")
+        #expect(!model.isMeasuringNotices)
     }
 }
 

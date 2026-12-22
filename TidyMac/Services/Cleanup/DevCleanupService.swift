@@ -374,6 +374,12 @@ enum DevCleanupService {
                       !known.contains(url.lastPathComponent.uppercased()) else {
                     result.skipped.append((candidate, .noLongerEligible)); continue
                 }
+            } else if target.layout == .antigravityScratchDerivedData {
+                // 只核对这一条路径：调 locations(of:) 会把每份 scratch 下的 DerivedData 全部重走一遍，
+                // 选 K 项、共 N 个文件夹时就是 K×N 次整树遍历（每项最多 5 万项）。
+                guard DevCacheScanner.isAntigravityScratchDerivedDataCandidate(url, root: root, isCancelled: isCancelled) else {
+                    result.skipped.append((candidate, .noLongerEligible)); continue
+                }
             } else {
                 let current = Set(scanner.locations(of: target, root: root, now: now).map { $0.standardizedFileURL.path })
                 guard current.contains(url.standardizedFileURL.path) else {

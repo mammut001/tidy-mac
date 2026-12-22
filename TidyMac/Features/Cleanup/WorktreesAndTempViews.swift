@@ -142,7 +142,8 @@ struct WorktreesView: View {
             // 确认框开着时重查会让里面的数量和大小在眼皮底下变：等关掉再说（这一次机会留着）。
             guard !confirming, rescanState.consume() else { return }
             // 不清勾选：扫完以后已经不在列表里的 id 会被 selectable 过滤掉，用户在这期间勾的不白勾。
-            Task { await model.scan() }
+            // 终端里的删除是在刚才那次扫描之后发生的：必须扫一次之后才开始的结果，不能接上旧的那次。
+            Task { await model.scan(requireFresh: true) }
         }
         .confirmationDialog(String(localized: "在「终端」里清理 \(effective.count) 个工作树？"),
                             isPresented: $confirming, titleVisibility: .visible) {

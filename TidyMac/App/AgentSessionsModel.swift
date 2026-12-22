@@ -74,11 +74,12 @@ final class AgentSessionsModel {
     }
 
     /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
-    func scan(priority: TaskPriority = .utility) async {
+    /// `requireFresh`：刚授权了个人文件夹，必须扫一次请求之后才开始的结果（见 `ScanGate`）。
+    func scan(priority: TaskPriority = .utility, requireFresh: Bool = false) async {
         // 切页会取消上一页的 .task；被取消的扫描还在收尾时，新页面的 scan() 要排在它后面，
         // 它的结果被丢掉了就轮到自己扫（见 ScanGate），不能因为「正在扫」就白白返回。
         // 调用它的任务已经被取消（比如页面已离开）：不要再开一次整盘解析。
-        guard !Task.isCancelled, !isCleaning, await scanGate.acquire() else { return }
+        guard !Task.isCancelled, !isCleaning, await scanGate.acquire(requireFresh: requireFresh) else { return }
         var discarded = true
         defer { scanGate.finish(discarded: discarded) }
         // 排队等待期间可能开始了清理或授权没了：这时不扫。
