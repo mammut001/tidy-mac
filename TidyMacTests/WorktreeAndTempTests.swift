@@ -3,6 +3,13 @@ import Foundation
 import Testing
 @testable import TidyMac
 
+/// 这一次测试进程自己的「个人文件夹」。
+private let isolatedHome: URL = {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("TidyMacTests-home-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
+}()
+
 @discardableResult
 private func shell(_ command: String, in directory: URL) throws -> (status: Int32, output: String) {
     let process = Process()
@@ -11,6 +18,7 @@ private func shell(_ command: String, in directory: URL) throws -> (status: Int3
     process.currentDirectoryURL = directory
     var environment = ProcessInfo.processInfo.environment
     environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
+    environment["HOME"] = isolatedHome.path   // 清理脚本会往 ~ 里写记录：绝不能写进真实的个人文件夹
     environment["GIT_AUTHOR_NAME"] = "t"; environment["GIT_AUTHOR_EMAIL"] = "t@t"
     environment["GIT_COMMITTER_NAME"] = "t"; environment["GIT_COMMITTER_EMAIL"] = "t@t"
     process.environment = environment
@@ -186,6 +194,7 @@ struct WorktreeTests {
         removed: "REMOVED", dirty: "DIRTY", unmerged: "UNMERGED", failed: "FAILED", pruned: "P", done: "DONE",
         removedPushed: "REMOVED_PUSHED", unpushed: "UNPUSHED", unverified: "UNVERIFIED", fetching: "FETCHING",
         offline: "OFFLINE", inUse: "INUSE", recent: "RECENT", ignored: "IGNORED {path}", special: "SPECIAL",
+        locked: "LOCKED", branchLeft: "BRANCH_LEFT {branch}", partial: "PARTIAL",
         restoreHint: "RESTORE branch={branch} sha={sha}", logNote: "LOGGED {path}")
 
     /// 在同一个仓库里建几个工作树、各跑一段准备命令，生成脚本并运行，返回输出和「名字 → 路径」。
@@ -382,6 +391,37 @@ struct WorktreeTests {
         #expect(output.contains("wt-done: REMOVED") && output.contains("BRANCH_LEFT done"), "\(output)")
         #expect(try shell("git rev-parse --verify --quiet refs/heads/done", in: repo).status == 0, "指纹只是很像，分支要留着")
         #expect(output.contains("wt-more: UNMERGED"), "\(output)")
+    }
+
+    @Test("查「在用」时遇到认不出的字节：当作在用；扫描后变成游离 HEAD 的不靠指纹认；Xcode 下载的依赖不算嵌着的仓库")
+    func undecodableLsofDetachedPatchAndSourcePackages() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (repo, _, real) = try remoteSetup(dir)
+        let setup = try shell("""
+        printf 'build/\\n' > .gitignore && git add . && git commit -qm ignore &&
+        git worktree add -q -b spm ../wt-spm && mkdir -p ../wt-spm/build/SourcePackages/checkouts/Dep && git init -q ../wt-spm/build/SourcePackages/checkouts/Dep &&
+        git worktree add -q -b det ../wt-det && (cd ../wt-det && echo det > det.txt && git add . && git commit -qm det) &&
+        git merge -q --squash det && git commit -qm 'squash det' && echo later > det.txt && git commit -qam later &&
+        (cd ../wt-det && git checkout -q --detach && git commit -q --amend -m only-here)
+        """, in: repo)
+        #expect(setup.status == 0, "\(setup.output)")
+        let trees = ["spm", "det"].map { (name: String) -> Worktree in
+            Worktree(repository: repo.resolvingSymlinksInPath().path, path: real("wt-" + name), branch: name,
+                     isLocked: false, isMissing: false, size: 1, lastModified: .now)
+        }
+        let script = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make(trees, messages: Self.testMessages, recentWindow: 0).write(to: script, atomically: true, encoding: .utf8)
+        // lsof 的替身：前面有一条认不出的路径，后面才是真的在工作树里的进程。
+        let bin = dir.root.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try "#!/bin/bash\nprintf 'n/bad\\xff\\xfe\\n'\necho 'n\(real("wt-spm"))'\n"
+            .write(to: bin.appendingPathComponent("lsof"), atomically: true, encoding: .utf8)
+        let busy = try shell("chmod +x bin/lsof && PATH=\"$PWD/bin:$PATH\" bash '\(script.path)'", in: dir.root).output
+        #expect(busy.contains("wt-spm: INUSE"), "\(busy)")
+        let output = try shell("bash '\(script.path)'", in: dir.root).output
+        #expect(output.contains("wt-spm: REMOVED"), "\(output)")
+        #expect(output.contains("wt-det: UNMERGED"), "\(output)")
+        #expect(FileManager.default.fileExists(atPath: real("wt-det") + "/det.txt"))
     }
 
     @Test("更新远程信息：不删本地标签；只跟踪 main 的仓库也认得出远程分支已经删了")
@@ -743,7 +783,7 @@ struct WorktreeTests {
     }
 
     @Test("工作树显示名：按 Codex、Claude、Antigravity scratch 和普通目录区分；分离头指针给出提示和短提交")
-    func worktreeDisplayNameAndDetachedDetail() {
+    @MainActor func worktreeDisplayNameAndDetachedDetail() {
         #expect(Worktree.displayName(forPath: "/Users/x/.codex/worktrees/workers-cards/Conveyor") == "workers-cards")
         #expect(Worktree.displayName(forPath: "/Users/x/Documents/GitHub/tcf-canada/.claude/worktrees/vigorous-mestorf-0eecc7") == "vigorous-mestorf-0eecc7")
         #expect(Worktree.displayName(forPath: "/Users/x/.gemini/antigravity/brain/12345678-abcd-ef01-2345-6789abcdef01/scratch/wt") == "12345678/wt")
@@ -1519,7 +1559,7 @@ struct ModuleCacheCleanupTests {
     }
 
     @Test("详情和确认说明：写明在编译、不能选；删了会自动重建")
-    func detailText() {
+    @MainActor func detailText() {
         let base = TempItem(root: .userCache, relativePath: "clang/ModuleCache/OLD", kind: .compilerModuleCache,
                             size: 10, lastModified: Date(), isRecent: false, isPreselected: false)
         #expect(TempFilesView.detail(base).contains("编译器模块缓存"))

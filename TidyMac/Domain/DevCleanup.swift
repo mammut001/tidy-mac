@@ -97,7 +97,7 @@ struct DevTarget: Sendable, Identifiable, Equatable {
         case matchingChildren(prefixes: [String], subpath: String)
         /// 名字以某后缀结尾的子文件夹，每个一项（Caches 里的「*-updater」「*.ShipIt」）。
         case childrenWithSuffix(String)
-        /// 名字以某后缀结尾的子文件夹里的同名子目录（.android/avd/*.avd/snapshots）。
+        /// 名字以某后缀结尾的子文件夹里的同名子目录（.android/avd/*.avd/snapshots/default_boot）。
         case childrenWithSuffixSubpath(suffix: String, subpath: String)
         /// 名字是标准 UUID、且不在指定目录集合里的子文件夹（Logs/CoreSimulator 里已不存在设备的日志）。
         /// 只读那些目录里的文件夹名（不解析 plist）；任一目录是符号链接或无法读取时保守地返回空（不确定就不动）。
@@ -443,10 +443,11 @@ enum DevTargetCatalog {
         // Android 模拟器：里面装着模拟器里的 App 和数据，只给每台的命令（或用 Android Studio 的 Device Manager 删除）。
         DevTarget(id: "android.avd", root: .android, path: "avd", layout: .childrenWithSuffix(".avd"), owner: .android,
                   handling: .advisory(command: nil), itemCommandTemplate: "avdmanager delete avd -n {name}"),
-        // Android 模拟器的快速启动快照（<avd>/snapshots）：纯启动加速，删掉只是下次冷启动慢一两分钟，
-        // 关闭模拟器时会自动重新生成。userdata 和 sdcard 不碰；只列出不建议，拿不准是否在用就不能选。
+        // Android 模拟器的快速启动快照（<avd>/snapshots/default_boot）：纯启动加速，删掉只是下次冷启动慢一两分钟，
+        // 关闭模拟器时会自动重新生成。同一个文件夹里别的快照是用户自己存的，不列出；userdata 和 sdcard 不碰；
+        // 只列出不建议，拿不准是否在用就不能选。
         DevTarget(id: "android.avdSnapshots", root: .android, path: "avd",
-                  layout: .childrenWithSuffixSubpath(suffix: ".avd", subpath: "snapshots"), owner: .android,
+                  layout: .childrenWithSuffixSubpath(suffix: ".avd", subpath: "snapshots/default_boot"), owner: .android,
                   handling: .cleanable(preselect: false, minimumAge: 86_400),
                   guardsAVDLock: true),
         // uv 的虚拟环境常常和缓存共用硬链接：删了腾出的空间可能远小于显示的大小，重新下载也慢。只列出。

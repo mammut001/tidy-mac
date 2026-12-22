@@ -515,8 +515,10 @@ struct CleanupScannerTests {
     @Test("重复文件扫描：未变动的文件复用缓存不重算哈希，改过的文件会重新算")
     func duplicatesMemoizeUnchangedAndRehashChanged() throws {
         let dir = try TestDirectory(); defer { dir.cleanup() }
-        try write(dir, "a.bin", "same content")
-        try write(dir, "a (1).bin", "same content")
+        // 比头尾两段加起来还大：只改中间时，头尾看不出来，必须重算整个文件。
+        let content = String(repeating: "x", count: 200 * 1024)
+        try write(dir, "a.bin", content)
+        try write(dir, "a (1).bin", content)
 
         let cache = CleanupHashCache()
         let counter = HashCallCounter()
@@ -549,7 +551,9 @@ struct CleanupScannerTests {
         // 改掉副本的内容（同样大小，连修改时间也还原），只有被改过的那个会重算。
         let copyURL = dir.root.appendingPathComponent("a (1).bin")
         let oldDate = try #require(try FileManager.default.attributesOfItem(atPath: copyURL.path)[.modificationDate] as? Date)
-        try Data("same contenX".utf8).write(to: copyURL)
+        var changed = Data(content.utf8)
+        changed[changed.count / 2] = 0x79
+        try changed.write(to: copyURL)
         try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: copyURL.path)
 
         counter.reset()

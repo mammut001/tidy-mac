@@ -349,7 +349,7 @@ enum WorktreeCleanupScript {
                 special: String(localized: "跳过：里面有子模块、别的 git 仓库，或没做完的合并／变基"),
                 recordBusy: String(localized: "跳过：登记里还有暂存的内容，或没做完的合并／变基"),
                 locked: String(localized: "跳过：工作树已被锁住"),
-                branchLeft: String(localized: "分支 {branch} 保留没删（不能完全确认它的改动都在主分支里）"),
+                branchLeft: String(localized: "分支 {branch} 保留没删（改动可能没全进主分支，或者别处还在用它）"),
                 partial: String(localized: "只移除了一部分：git 的登记已经没了，剩下的文件夹请自己查看后删除；分支没有删"),
                 unmounted: String(localized: "跳过：它所在的磁盘没有连接"),
                 branchKept: String(localized: "工作树已移除；这是主分支，分支保留没删"),
@@ -481,11 +481,11 @@ enum WorktreeCleanupScript {
             #"}"#,
             // 文件夹在、里面有东西（读不了也算有）。
             #"tidy_filled() { [ -d "$1" ] || return 1; local n; n=$(ls -A "$1" 2>/dev/null) || return 0; [ -n "$n" ]; }"#,
-            // 名字像构建产物的文件夹里往下几层有没有别的 git 仓库。node_modules、.build 这类只由工具写的不查；CMake 的 _deps 是下载的。
+            // 名字像构建产物的文件夹里往下几层有没有别的 git 仓库。node_modules、.build 这类只由工具写的不查；CMake 的 _deps、Xcode 的 SourcePackages 是下载的。
             #"tidy_nested_repo() {"#,
             #"  [ -L "$1" ] && return 1; [ -e "$1/.git" ] && return 0"#,
             #"  case "${1##*/}" in build|dist|out|target|.cache|coverage) ;; *) return 1;; esac"#,
-            #"  local n; n=$(find "$1" -maxdepth 4 -name _deps -prune -o -name node_modules -prune -o -name .git -print 2>/dev/null) || return 0; [ -n "$n" ]"#,
+            #"  local n; n=$(find "$1" -maxdepth 4 -name _deps -prune -o -name SourcePackages -prune -o -name node_modules -prune -o -name .git -print 2>/dev/null) || return 0; [ -n "$n" ]"#,
             #"}"#,
             // 登记目录里有没有没做完的合并、变基、拣选、二分查找。
             #"tidy_unfinished() {"#,
@@ -579,6 +579,8 @@ enum WorktreeCleanupScript {
             #"  phys=$(cd "$1" 2>/dev/null && /bin/pwd -P) || return 0"#,
             #"  out=$(LC_ALL=en_US.UTF-8 "$lsof" -a -d cwd -Fn 2>/dev/null); [ -n "$out" ] || return 0"#,
             #"  printf '%s\n' "$out" | while IFS= read -r line; do printf '%b\n' "$line"; done | WT="$1" PHYS="$phys" LC_ALL=en_US.UTF-8 awk 'BEGIN { w = tolower(ENVIRON["WT"]); p = tolower(ENVIRON["PHYS"]); r = 1 } /^n/ { d = tolower(substr($0, 2)); if (d == w || d == p || index(d, w "/") == 1 || index(d, p "/") == 1) r = 0 } END { exit r }'"#,
+            // awk 只有正常看完、确实没找到才返回 1；遇到认不出的字节会中途退出（2），当作在用。
+            #"  case $? in 1) return 1;; *) return 0;; esac"#,
             #"}"#,
             // 最新的文件改动时间（秒）：已跟踪的和没被忽略的未跟踪文件，加上工作树文件夹本身（新建的工作树靠它）。查不出来返回 1。
             #"tidy_newest() {"#,
@@ -612,7 +614,8 @@ enum WorktreeCleanupScript {
             #"    tree=$(git -C "$repo" rev-parse "$base^{commit}" 2>/dev/null); case " $tried " in *" $tree "*) continue;; esac; tried="$tried $tree""#,
             // squash 合并：把它合进主分支，主分支的内容一点不变。
             "    if tree=$(git -C \"$repo\" merge-tree --write-tree \"$base\" \"$head\" 2>/dev/null) && [ \"$(printf '%s\\n' \"$tree\" | head -n1)\" = \"$(git -C \"$repo\" rev-parse \"$base^{tree}\")\" ]; then merged=squash; break; fi",
-            #"    [ -n "$branch" ] && tidy_squashed "$repo" "$base" "$head" && { merged=patch; break; }"#,
+            // 指纹认出来的分支会留着，所以只用于现在确实停在那个分支上的（扫描之后可能变成了游离 HEAD，提交只剩这里有）。
+            #"    [ -n "$branch" ] && [ "$(git -C "$wt" symbolic-ref --quiet HEAD 2>/dev/null)" = "refs/heads/$branch" ] && tidy_squashed "$repo" "$base" "$head" && { merged=patch; break; }"#,
             "  done",
             "  if [ \"$merged\" = no ]; then",
             "    if [ \"$INCLUDE_PUSHED\" != 1 ]; then echo \"– $wt: $M_UNMERGED\"; return; fi",
@@ -634,6 +637,7 @@ enum WorktreeCleanupScript {
             #"  if [ "$(git -C "$wt" rev-parse HEAD 2>/dev/null)" != "$head" ]; then echo "– $wt: $M_RECENT"; return; fi"#,
             // 检查之后换过分支：只移除工作树，不删任何分支。
             #"  [ "$(git -C "$wt" symbolic-ref --quiet HEAD 2>/dev/null)" = "refs/heads/$branch" ] || branch="""#,
+            #"  if [ "$merged" = patch ] && [ -z "$branch" ]; then echo "– $wt: $M_RECENT"; return; fi"#,
             // 移除前记下分支现在停在哪个提交：移除后这是找回的唯一线索。
             "  local tip; tip=$(git -C \"$repo\" rev-parse --verify --quiet \"refs/heads/$branch^{commit}\" 2>/dev/null) || tip=\"\"",
             "  if [ -z \"$branch\" ] || [ -z \"$tip\" ]; then tip=\"$head\"; fi",

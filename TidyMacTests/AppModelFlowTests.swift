@@ -185,7 +185,7 @@ struct AppModelFlowTests {
         #expect(byName["photo.png"]?.categoryID == FileKind.images.categoryID)
         #expect(byName["invoice.pdf"]?.categoryID == FileKind.documents.categoryID)
 
-        let destinations = Whereabouts.destinations(from: records, grantID: directory.grantID)
+        let destinations = Whereabouts.destinations(from: records, grantID: records.first?.grantID)
         let kindByFolder = Dictionary(uniqueKeysWithValues: destinations.map { ($0.relativePath, $0.kind) })
         #expect(kindByFolder[FileKind.images.directoryName] == .images)
         #expect(kindByFolder[FileKind.documents.directoryName] == .documents)

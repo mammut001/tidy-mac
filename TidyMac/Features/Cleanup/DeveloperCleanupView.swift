@@ -534,7 +534,7 @@ struct DeveloperCleanupView: View {
         case "antigravity.cache": String(localized: "Antigravity 缓存")
         case "simulator.orphanLogs": String(localized: "已删除模拟器的日志：\(String(candidate.name.prefix(8)))")
         case "android.avdSnapshots":
-            String(localized: "Android 模拟器快照：\(candidate.parentDirectoryName.replacingOccurrences(of: ".avd", with: ""))")
+            String(localized: "Android 模拟器快照：\(candidate.avdName)")
         default: String(localized: "\(ownerName(candidate.owner)) 缓存")
         }
     }
@@ -716,6 +716,12 @@ private extension DevCandidate {
     var profileAndName: String {
         let parts = homeRelativePath.split(separator: "/")
         return parts.suffix(2).joined(separator: "/")
+    }
+
+    /// 「.android/avd/Pixel_9.avd/snapshots/default_boot」→「Pixel_9」。
+    var avdName: String {
+        let folder = URL(fileURLWithPath: "/" + homeRelativePath).deletingLastPathComponent().deletingLastPathComponent()
+        return folder.deletingPathExtension().lastPathComponent
     }
 
     /// 「Library/Caches/probe/com.apple.e5rt.e5bundlecache」→「probe」。

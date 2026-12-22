@@ -12958,42 +12958,42 @@
         }
       }
     },
-    "分支 {branch} 保留没删（不能完全确认它的改动都在主分支里）": {
+    "分支 {branch} 保留没删（改动可能没全进主分支，或者别处还在用它）": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "branch {branch} was kept (can't be fully sure all its changes are in the main branch)"
+            "value": "Branch {branch} was kept (its changes may not all be in the main branch, or it is still used elsewhere)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "la branche {branch} est conservée (impossible de garantir que toutes ses modifications sont dans la branche principale)"
+            "value": "La branche {branch} a été conservée (ses modifications ne sont peut-être pas toutes dans la branche principale, ou elle est encore utilisée ailleurs)"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "ब्रांच {branch} रखी गई (पक्का नहीं कि इसके सभी बदलाव मुख्य ब्रांच में हैं)"
+            "value": "शाखा {branch} नहीं हटाई गई (शायद इसके सभी बदलाव मुख्य शाखा में नहीं हैं, या यह कहीं और अब भी इस्तेमाल हो रही है)"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ブランチ {branch} は残しました（変更がすべてメインブランチにあると確認しきれません）"
+            "value": "ブランチ {branch} は残しました（変更がすべてメインブランチに入っていないか、ほかで使用中の可能性があります）"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "브랜치 {branch}은(는) 남겨 두었습니다(모든 변경이 메인 브랜치에 있는지 완전히 확인할 수 없음)"
+            "value": "브랜치 {branch}는 삭제하지 않았습니다(변경 사항이 메인 브랜치에 모두 없거나 다른 곳에서 아직 사용 중일 수 있습니다)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "分支 {branch} 保留没删（不能完全确认它的改动都在主分支里）"
+            "value": "分支 {branch} 保留没删（改动可能没全进主分支，或者别处还在用它）"
           }
         }
       }

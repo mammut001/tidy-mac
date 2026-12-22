@@ -123,6 +123,8 @@ struct DevCacheScannerTests {
         let guarded = DevTargetCatalog.all.filter { if case .cleanable = $0.handling { false } else { true } }
         for a in cleanable {
             for b in guarded {
+                // 唯一的例外：每台 Android 模拟器只给命令，但它里面的 snapshots/default_boot 可以单独清。
+                if a.id == "android.avdSnapshots", b.id == "android.avd" { continue }
                 let pb = b.root.homeRelativePath + "/" + b.path
                 #expect(!Self.couldSelect(a, protectedPath: pb), "\(a.id) 可能选中 \(b.id)")
             }
@@ -962,15 +964,16 @@ struct DevCacheScannerTests {
 
     // MARK: Android AVD 快速启动快照
 
-    @Test("Android AVD 快照：只列 snapshots 文件夹且不预勾；不碰 userdata/sdcard；保留 android.avd 建议项；锁住、缺锁、近期活跃、符号链接都拒绝")
+    @Test("Android AVD 快照：只列 default_boot 且不预勾，用户自己存的快照不列；不碰 userdata/sdcard；保留 android.avd 建议项；锁住、缺锁、近期活跃、符号链接都拒绝")
     func androidAVDSnapshots() throws {
         let home = try FakeHome(); defer { home.dir.cleanup() }
         let avd = ".android/avd/Medium_Phone.avd"
         try home.folder("\(avd)/snapshots/default_boot", daysAgo: 5, bytes: 8_192)
         try FileManager.default.setAttributes(
             [.modificationDate: Date().addingTimeInterval(-5 * 86_400)],
-            ofItemAtPath: home.url.appendingPathComponent("\(avd)/snapshots").path
+            ofItemAtPath: home.url.appendingPathComponent("\(avd)/snapshots/default_boot").path
         )
+        try home.folder("\(avd)/snapshots/before-upgrade", daysAgo: 5, bytes: 8_192)   // 用户自己存的快照：不列出
         try home.marker("\(avd)/multiinstance.lock", daysAgo: 5)
         try home.marker("\(avd)/hardware-qemu.ini", daysAgo: 5)
         try home.marker("\(avd)/userdata-qemu.img.qcow2", daysAgo: 5)
@@ -990,7 +993,7 @@ struct DevCacheScannerTests {
         try home.folder("\(noLockAVD)/snapshots/default_boot", daysAgo: 5, bytes: 4_096)
         try FileManager.default.setAttributes(
             [.modificationDate: Date().addingTimeInterval(-5 * 86_400)],
-            ofItemAtPath: home.url.appendingPathComponent("\(noLockAVD)/snapshots").path
+            ofItemAtPath: home.url.appendingPathComponent("\(noLockAVD)/snapshots/default_boot").path
         )
 
         // 最近一小时改过 hardware-qemu.ini 的 AVD：不能选。
@@ -998,7 +1001,7 @@ struct DevCacheScannerTests {
         try home.folder("\(recentAVD)/snapshots/default_boot", daysAgo: 5, bytes: 4_096)
         try FileManager.default.setAttributes(
             [.modificationDate: Date().addingTimeInterval(-5 * 86_400)],
-            ofItemAtPath: home.url.appendingPathComponent("\(recentAVD)/snapshots").path
+            ofItemAtPath: home.url.appendingPathComponent("\(recentAVD)/snapshots/default_boot").path
         )
         try home.marker("\(recentAVD)/multiinstance.lock", daysAgo: 5)
         try home.marker("\(recentAVD)/hardware-qemu.ini", daysAgo: 0.01)
@@ -1008,7 +1011,7 @@ struct DevCacheScannerTests {
         try home.folder("\(symlinkLockAVD)/snapshots/default_boot", daysAgo: 5, bytes: 4_096)
         try FileManager.default.setAttributes(
             [.modificationDate: Date().addingTimeInterval(-5 * 86_400)],
-            ofItemAtPath: home.url.appendingPathComponent("\(symlinkLockAVD)/snapshots").path
+            ofItemAtPath: home.url.appendingPathComponent("\(symlinkLockAVD)/snapshots/default_boot").path
         )
         let outsideLock = try home.marker("elsewhere/real.lock", daysAgo: 5)
         try FileManager.default.createSymbolicLink(
@@ -1019,20 +1022,20 @@ struct DevCacheScannerTests {
         let report = scan(home)
         let snaps = report.candidates.filter { $0.targetID == "android.avdSnapshots" }
         #expect(Set(snaps.map(\.homeRelativePath)) == [
-            "\(avd)/snapshots",
-            "\(noLockAVD)/snapshots",
-            "\(recentAVD)/snapshots",
-            "\(symlinkLockAVD)/snapshots",
+            "\(avd)/snapshots/default_boot",
+            "\(noLockAVD)/snapshots/default_boot",
+            "\(recentAVD)/snapshots/default_boot",
+            "\(symlinkLockAVD)/snapshots/default_boot",
         ])
         #expect(!report.candidates.contains { $0.homeRelativePath.contains("userdata") || $0.homeRelativePath.contains("sdcard") })
         #expect(report.notices.contains { $0.targetID == "android.avd" && $0.name == "Medium_Phone.avd" })
 
-        let good = try #require(candidate(report, "\(avd)/snapshots"))
+        let good = try #require(candidate(report, "\(avd)/snapshots/default_boot"))
         #expect(!good.isPreselected && good.blockedBy == nil && good.size >= 8_192)
-        #expect(candidate(report, "\(noLockAVD)/snapshots")?.isAVDInUse == true)
-        #expect(candidate(scan(home, processes: ["qemu-system-aarch64"]), "\(avd)/snapshots")?.isAVDInUse == true, "有模拟器进程")
-        #expect(candidate(report, "\(recentAVD)/snapshots")?.isAVDInUse == true)
-        #expect(candidate(report, "\(symlinkLockAVD)/snapshots")?.isAVDInUse == true)
+        #expect(candidate(report, "\(noLockAVD)/snapshots/default_boot")?.isAVDInUse == true)
+        #expect(candidate(scan(home, processes: ["qemu-system-aarch64"]), "\(avd)/snapshots/default_boot")?.isAVDInUse == true, "有模拟器进程")
+        #expect(candidate(report, "\(recentAVD)/snapshots/default_boot")?.isAVDInUse == true)
+        #expect(candidate(report, "\(symlinkLockAVD)/snapshots/default_boot")?.isAVDInUse == true)
 
         // 真实持有 flock(LOCK_EX)：扫描标记为正在用，清理前复核也会跳过。
         let lockPath = home.url.appendingPathComponent("\(avd)/multiinstance.lock").path
@@ -1042,7 +1045,7 @@ struct DevCacheScannerTests {
         try #require(flock(fd, LOCK_EX | LOCK_NB) == 0)
 
         let lockedReport = scan(home)
-        let lockedSnap = try #require(candidate(lockedReport, "\(avd)/snapshots"))
+        let lockedSnap = try #require(candidate(lockedReport, "\(avd)/snapshots/default_boot"))
         #expect(lockedSnap.blockedBy == DevTarget.avdInUseBlock && lockedSnap.isAVDInUse && lockedSnap.isInUseBlock)
 
         let trashDir = try TestDirectory(); defer { trashDir.cleanup() }
