@@ -6,6 +6,10 @@
 #   轮询线上 appcast → 单次下载 zip → 校验长度、sha256、EdDSA 公钥签名、codesign、stapler。
 #
 # 用法：scripts/publish-release.sh <X.Y.Z> <build> [--notes-file PATH] [--publish]
+#
+# 预检还会核对 build/release/BUILD-SOURCE.json（make-release.sh 写入）：记录的提交必须是 HEAD、
+# zip 的 sha256 必须对得上，否则拒绝发布——防止把别的提交构建的包打到新 tag 上。
+# 打 tag 之后某一步失败（推送、gh release create）时，tag 已经指向 HEAD，直接重跑同一条命令即可从失败处继续。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -103,14 +107,39 @@ if [[ "$HEAD_SHA" != "$ORIGIN_SHA" ]]; then
 fi
 
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-    echo "本地已存在 tag ${TAG}，请换新的版本号" >&2
-    exit 1
+    LOCAL_TAG_COMMIT="$(git rev-parse -q --verify "refs/tags/$TAG^{commit}")"
+else
+    LOCAL_TAG_COMMIT=""
 fi
 
-REMOTE_TAG="$(git ls-remote --tags origin "refs/tags/$TAG" || true)"
-if [[ -n "$REMOTE_TAG" ]]; then
-    echo "远端已存在 tag ${TAG}，请换新的版本号" >&2
+# 远端 tag 可能指向 annotated tag 对象，取解引用后的提交（ls-remote 的 ^{} 行）。
+# 注意要用通配符模式，git ls-remote 传精确 ref 时不输出 ^{} 行；awk 里再按完整 ref 名过滤。
+REMOTE_TAGS="$(git ls-remote --tags origin "refs/tags/${TAG}*" || true)"
+REMOTE_TAG_COMMIT="$(awk -v t="refs/tags/$TAG" '$2 == t "^{}" {print $1; exit}' <<<"$REMOTE_TAGS")"
+if [[ -z "$REMOTE_TAG_COMMIT" ]]; then
+    REMOTE_TAG_COMMIT="$(awk -v t="refs/tags/$TAG" '$2 == t {print $1; exit}' <<<"$REMOTE_TAGS")"
+fi
+
+# 上次在打 tag 之后失败（例如 gh release create 断了）时，允许从失败的那一步继续：
+# tag 必须已经指向 HEAD_SHA，且线上确实还没有这个 release。
+RESUME=0
+if [[ -n "$LOCAL_TAG_COMMIT" && "$LOCAL_TAG_COMMIT" != "$HEAD_SHA" ]]; then
+    echo "本地已存在 tag ${TAG}（指向 ${LOCAL_TAG_COMMIT}，不是 HEAD ${HEAD_SHA}），请换新的版本号" >&2
     exit 1
+fi
+if [[ -n "$REMOTE_TAG_COMMIT" && "$REMOTE_TAG_COMMIT" != "$HEAD_SHA" ]]; then
+    echo "远端已存在 tag ${TAG}（指向 ${REMOTE_TAG_COMMIT}，不是 HEAD ${HEAD_SHA}），请换新的版本号" >&2
+    exit 1
+fi
+if [[ -n "$LOCAL_TAG_COMMIT" || -n "$REMOTE_TAG_COMMIT" ]]; then
+    if gh release view "$TAG" --repo "$REPO_SLUG" >/dev/null 2>&1; then
+        echo "tag ${TAG} 与 GitHub release 都已经存在：这个版本已发布过，请换新的版本号和 build 号。" >&2
+        echo "  如果上次是在上传资产的中途断掉（release 只建了一半），先运行 gh release view $TAG --repo $REPO_SLUG 确认，" >&2
+        echo "  删掉这个不完整的 release（gh release delete $TAG --repo $REPO_SLUG --yes，保留 tag）后再重跑本脚本。" >&2
+        exit 1
+    fi
+    RESUME=1
+    echo "==> tag ${TAG} 已存在且指向 HEAD（${HEAD_SHA}），但还没有 GitHub release：从失败的那一步继续"
 fi
 
 "${CHECKS[@]}" project --version "$VERSION" --build "$BUILD_NUMBER"
@@ -119,10 +148,17 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 # 校验 build 号严格大于线上 appcast 的 sparkle:version。
+# 续跑时线上 appcast 可能已经是这一版（上次上传到一半），此时放行。
 LIVE_PRE_APPCAST="$TMP_DIR/live-pre-appcast.xml"
 curl -sSLf "$FEED_URL" -o "$LIVE_PRE_APPCAST" \
     || { echo "无法读取线上 appcast：$FEED_URL" >&2; exit 1; }
-"${CHECKS[@]}" appcast-info --appcast "$LIVE_PRE_APPCAST" --require-live-build-lt "$BUILD_NUMBER"
+LIVE_PRE_VERSION="$("${CHECKS[@]}" appcast-info --appcast "$LIVE_PRE_APPCAST" --print-field shortVersionString)"
+LIVE_PRE_BUILD="$("${CHECKS[@]}" appcast-info --appcast "$LIVE_PRE_APPCAST" --print-field version)"
+if [[ "$RESUME" == 1 && "$LIVE_PRE_VERSION" == "$VERSION" && "$LIVE_PRE_BUILD" == "$BUILD_NUMBER" ]]; then
+    echo "==> 线上 appcast 已经是 $VERSION ($BUILD_NUMBER)，续跑不再要求 build 号更大"
+else
+    "${CHECKS[@]}" appcast-info --appcast "$LIVE_PRE_APPCAST" --require-live-build-lt "$BUILD_NUMBER"
+fi
 
 # 校验 HEAD 的 verify 工作流已 completed/success。
 CI_JSON="$TMP_DIR/ci-runs.json"
@@ -131,32 +167,48 @@ gh run list --repo "$REPO_SLUG" --commit "$HEAD_SHA" --workflow verify.yml \
     || { echo "无法读取 GitHub Actions 运行记录" >&2; exit 1; }
 "${CHECKS[@]}" ci-run --json-file "$CI_JSON" --workflow verify.yml
 
-# 校验 build/release 里只有本次要上传的 zip 和 appcast，且 EdDSA 签名与本地 zip 匹配。
+# 校验 build/release 里只有本次要上传的 zip 和 appcast，且 EdDSA 签名与本地 zip 匹配；
+# BUILD-SOURCE.json 必须记录 HEAD_SHA，zip 的 sha256 也要对得上（防止上传别的提交构建的包）。
 "${CHECKS[@]}" release-dir --dir "$OUT" --version "$VERSION" --build "$BUILD_NUMBER" \
-    --repo-slug "$REPO_SLUG" --public-key "$PUBLIC_KEY"
+    --repo-slug "$REPO_SLUG" --public-key "$PUBLIC_KEY" --expect-commit "$HEAD_SHA"
 
 echo "==> 预检通过（HEAD=${HEAD_SHA}）"
 
 if [[ "$PUBLISH" != 1 ]]; then
     echo
     echo "[DRY-RUN] 未传入 --publish，不执行任何写入操作。正式发布将执行："
-    echo "  1. git tag -a $TAG -m \"Release $TAG (build $BUILD_NUMBER)\" $HEAD_SHA"
-    echo "  2. git push origin refs/tags/$TAG"
+    if [[ "$RESUME" != 1 ]]; then
+        echo "  1. git tag -a $TAG -m \"Release $TAG (build $BUILD_NUMBER)\" $HEAD_SHA"
+    fi
+    if [[ -z "$REMOTE_TAG_COMMIT" ]]; then
+        echo "  2. git push origin refs/tags/$TAG"
+    fi
     echo "  3. gh release create $TAG --repo $REPO_SLUG --verify-tag --title \"Tidy Mac $TAG\" --notes-file $NOTES_FILE $ZIP $APPCAST"
     echo "  4. 轮询 $FEED_URL 直到出现 $VERSION ($BUILD_NUMBER)"
     echo "  5. 下载一次线上 zip 并校验：长度、sha256、EdDSA 公钥签名、sign_update --verify（若可用）、codesign、stapler validate"
     exit 0
 fi
 
-# ---- 正式发布 ----
-echo "==> 创建 annotated tag $TAG 并推送到 origin"
-git tag -a "$TAG" -m "Release $TAG (build $BUILD_NUMBER)" "$HEAD_SHA"
-git push origin "refs/tags/$TAG"
+# ---- 正式发布（续跑时跳过已经完成的步骤） ----
+if [[ "$RESUME" != 1 ]]; then
+    echo "==> 创建 annotated tag $TAG 并推送到 origin"
+    git tag -a "$TAG" -m "Release $TAG (build $BUILD_NUMBER)" "$HEAD_SHA"
+elif [[ -z "$LOCAL_TAG_COMMIT" ]]; then
+    echo "==> 远端已有 tag ${TAG}，补建本地 tag"
+    git tag -a "$TAG" -m "Release $TAG (build $BUILD_NUMBER)" "$HEAD_SHA"
+fi
+if [[ -z "$REMOTE_TAG_COMMIT" ]]; then
+    git push origin "refs/tags/$TAG" \
+        || { echo "推送 tag 失败；修好后重跑同一条命令会从这一步继续（tag $TAG 已指向 ${HEAD_SHA}）。" >&2; exit 1; }
+fi
 
 echo "==> 创建 GitHub release 并上传两个显式文件"
-gh release create "$TAG" --repo "$REPO_SLUG" --verify-tag \
+if ! gh release create "$TAG" --repo "$REPO_SLUG" --verify-tag \
     --title "Tidy Mac $TAG" --notes-file "$NOTES_FILE" \
-    "$ZIP" "$APPCAST"
+    "$ZIP" "$APPCAST"; then
+    echo "gh release create 失败；tag $TAG 已经指向 ${HEAD_SHA}，修好后重跑同一条命令会从这一步继续，不用换版本号。" >&2
+    exit 1
+fi
 
 # ---- 发布后复核（绝不在上传完成前请求资源 URL） ----
 echo "==> 轮询线上 appcast：$FEED_URL"

@@ -13,7 +13,7 @@ cd "$HOME/Documents/ChatGPT/tidy mac/Untitled"
 bash scripts/build-local.sh
 ```
 
-脚本构建、验证签名和沙盒权限，再更新固定应用；默认不嵌入 Sparkle 更新公钥（避免未发布的试用构建被线上正式版自动覆盖），需要测试应用内更新时显式加 `--with-updates`（不能与 `--dev`、`--validation`、`--preview` 同用）。如果目标路径正在运行、是团队签名（Developer ID）正式包，或者其 build 号不低于新构建，脚本会拒绝覆盖，确需覆盖请加 `--force`。脚本不会启动应用、注册登录项或请求通知。运行中的旧应用应先按 ⌘Q（或菜单栏底部「退出」）退出，再打开新构建。构建记录保存在 `build/LOCAL-BUILD.json`（含被替换应用的签名与版本），完整日志保存在 `build/LOCAL-BUILD.log`。
+脚本构建、验证签名和沙盒权限，再更新固定应用；默认不嵌入 Sparkle 更新公钥（避免未发布的试用构建被线上正式版自动覆盖），需要测试应用内更新时显式加 `--with-updates`（不能与 `--dev`、`--validation`、`--preview` 同用）。如果目标路径正在运行、是团队签名（Developer ID）正式包，或者其 build 号高于新构建，脚本会拒绝覆盖（这三项检查在 `xcodebuild` 之前先跑一遍，装好前还会再核对一次），确需覆盖请加 `--force`。build 号相同不算降级：`project.yml` 的 build 号在发布前不变，改了源码直接重跑同一条命令即可，正式发布包由团队签名检查拦住。脚本不会启动应用、注册登录项或请求通知。运行中的旧应用应先按 ⌘Q（或菜单栏底部「退出」）退出，再打开新构建。构建记录保存在 `build/LOCAL-BUILD.json`（含被替换应用的签名与版本），完整日志保存在 `build/LOCAL-BUILD.log`。
 
 ## 第一次整理
 
@@ -132,9 +132,10 @@ bash scripts/build-local.sh
 - 应用本体仍然没有网络权限：下载和安装走 Sparkle 自带的 Downloader / Installer XPC 服务（Info.plist 的 `SUEnableDownloaderService`、`SUEnableInstallerLauncherService`，entitlements 里只多了 `-spks`/`-spki` 两个 mach-lookup 名字）。
 - `config/sparkle-public-ed-key.txt` 还是占位符时，更新整套不启动，设置里只显示「本机试用版，应用内更新未启用」。
 - 第一次发布：`generate_keys --account tidymac` 生成密钥 → 公钥写进 `config/sparkle-public-ed-key.txt` → 建 GitHub 仓库 `mammut001/tidy-mac`（或改 `project.yml` 的 `TIDYMAC_SPARKLE_FEED_URL` 与脚本里的 `REPO_SLUG`）→ `bash scripts/make-release.sh 0.2.0 2` → 把 zip 和 appcast.xml 上传到 v0.2.0 release。
-- 发布流程：`scripts/make-release.sh <版本> <build> [notes-file]` 使用 Developer ID（Hardened Runtime + 时间戳）签名、由内向外重签 Sparkle 嵌套组件并校验其 entitlements、用 `notarytool` 公证并 `staple`、生成含内嵌发布说明的 `appcast.xml`（`minimumSystemVersion` 取自包内 `Info.plist`），并额外核对：工作区干净、HEAD 已在 `origin/main` 上、`v<版本>` tag 还不存在、`project.yml` 的版本/build 号与参数一致、`Package.resolved` 锁定版本与包内 `Sparkle.framework` 一致、钥匙串私钥与 `config/sparkle-public-ed-key.txt` 一致、最终 zip 解开重新验签/`stapler validate`/`spctl` 并通过独立 EdDSA 公钥验签、dSYM 与最终二进制全架构 UUID 一致（归档至 `build/release/dSYMs/`，仅本机留存，不要上传到公开 release）。
+- 发布流程：`scripts/make-release.sh <版本> <build> [notes-file]` 使用 Developer ID（Hardened Runtime + 时间戳）签名、由内向外重签 Sparkle 嵌套组件并校验其 entitlements、用 `notarytool` 公证并 `staple`、生成含内嵌发布说明的 `appcast.xml`（`minimumSystemVersion` 取自包内 `Info.plist`），并额外核对：工作区干净、HEAD 已在 `origin/main` 上、`v<版本>` tag 还不存在、`project.yml` 的版本/build 号与参数一致、`Package.resolved` 锁定版本与包内 `Sparkle.framework` 一致、钥匙串私钥与 `config/sparkle-public-ed-key.txt` 一致、最终 zip 解开重新验签/`stapler validate`/`spctl` 并通过独立 EdDSA 公钥验签、dSYM 与最终二进制全架构 UUID 一致（归档至 `build/release/dSYMs/`，仅本机留存，不要上传到公开 release）。构建一开始记下当时的 HEAD，最后写成 `build/release/BUILD-SOURCE.json`（`{commit, version, build, zipSha256}`），每次运行开头会删掉旧的。
 - 密钥备份提醒：Sparkle EdDSA 私钥只存在本机钥匙串账号 `tidymac` 中，务必将其备份到本机以外的安全位置（一旦丢失，已安装的老版本无法再通过自动更新升级）。
-- 上传与发布复核：运行 `scripts/publish-release.sh <版本> <build>` 先执行 dry-run 预检（确认 CI `verify.yml` 通过、HEAD == `origin/main`、build 高于线上 appcast、`build/release` 无旧 zip），确认后加 `--publish` 创建 annotated tag、仅推送该 tag、`gh release create --verify-tag` 显式上传 zip 与 appcast.xml，并轮询线上 appcast、单次下载校验 sha256/长度/EdDSA/codesign/stapler。
+- 上传与发布复核：运行 `scripts/publish-release.sh <版本> <build>` 先执行 dry-run 预检（确认 CI `verify.yml` 通过、HEAD == `origin/main`、build 高于线上 appcast、`build/release` 无旧 zip、`BUILD-SOURCE.json` 记录的提交就是 HEAD 且 zip 的 sha256 对得上），确认后加 `--publish` 创建 annotated tag、仅推送该 tag、`gh release create --verify-tag` 显式上传 zip 与 appcast.xml，并轮询线上 appcast、单次下载校验 sha256/长度/EdDSA/codesign/stapler。**`BUILD-SOURCE.json` 的提交必须等于 HEAD**：构建之后 main 上又合了别的提交（哪怕版本号和 build 号没变）时预检会拒绝，此时重新跑一次 `make-release.sh`。
+- 发布失败重跑：`--publish` 在打了 tag 之后失败（推送失败、`gh release create` 因 token 过期或断网失败）时，tag 已经指向 HEAD，**直接重跑同一条命令**即可从失败的那一步继续，不用换版本号；只有 tag 指向别的提交、或线上已经有这个 release 时才拒绝。
 - 试验构建：`TIDYMAC_ALLOW_DIRTY=1` 可跳过 git 检查，但会改成只签名不公证并留下 `build/release/UNPUBLISHABLE`，产物不能发布。纯逻辑核对与单测在 `scripts/release_checks.py`、`scripts/release_appcast.py`、`scripts/ed25519_verify.py`、`scripts/build_local_helper.py` 及对应 `test_*.py`，由 `verify.sh` 运行。
 - 默认每 6 小时检查一次并自动下载；空闲时（没有扫描、移动文件、清理检查，也没有打开的窗口）自动安装并重新打开，菜单栏面板顶部显示「已自动更新到 X」。设置 › 通用 › 更新里可以关掉自动安装，回到「只提醒」。
 - 正式发布包已启用 Developer ID 签名与 Apple 公证（`build/release/TidyMac-<版本>-macos.zip`）；`scripts/build-local.sh` 生成的仍是 ad-hoc 本地试用构建，两者请勿混淆。

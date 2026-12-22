@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """scripts/release_checks.py 的单元测试：python3 scripts/test_release_checks.py"""
+import base64
 import json
 import os
 import plistlib
+import re
 import sys
 import tempfile
 import unittest
@@ -12,6 +14,35 @@ import release_checks as rc  # noqa: E402
 
 FEED = "https://github.com/mammut001/tidy-mac/releases/latest/download/appcast.xml"
 KEY = "gPw+qEU3HDbcrMWpBouiMW9Pkwcy4JSKDIsiOiduYrw="
+
+# RFC 8032 测试向量 #3：固定字节串当作 zip 内容，测试无需私钥即可做真实 Ed25519 验签。
+PUB_HEX = "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025"
+MSG_BYTES = bytes.fromhex("af82")
+SIG_HEX = (
+    "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac"
+    "18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a"
+)
+PUB_B64 = base64.b64encode(bytes.fromhex(PUB_HEX)).decode("ascii")
+SIG_B64 = base64.b64encode(bytes.fromhex(SIG_HEX)).decode("ascii")
+
+
+def write_signed_release_dir(d: str) -> str:
+    """在 d 里写一份签名自洽的 zip + appcast.xml，返回 zip 路径。"""
+    zip_path = os.path.join(d, "TidyMac-0.3.3-macos.zip")
+    with open(zip_path, "wb") as f:
+        f.write(MSG_BYTES)
+    appcast = f"""<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>
+<item>
+  <sparkle:version>8</sparkle:version>
+  <sparkle:shortVersionString>0.3.3</sparkle:shortVersionString>
+  <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+  <enclosure url="https://github.com/mammut001/tidy-mac/releases/download/v0.3.3/TidyMac-0.3.3-macos.zip" length="{len(MSG_BYTES)}" sparkle:edSignature="{SIG_B64}" type="application/octet-stream" />
+</item>
+</channel></rss>"""
+    with open(os.path.join(d, "appcast.xml"), "w", encoding="utf-8") as f:
+        f.write(appcast)
+    return zip_path
 
 GOOD_PLIST = {
     "CFBundleShortVersionString": "0.3.3",
@@ -231,6 +262,61 @@ class PublishChecks(unittest.TestCase):
             errs = rc.check_release_dir(d, "0.3.3", "8", "mammut001/tidy-mac", KEY)
             self.assertTrue(any("UNPUBLISHABLE" in e for e in errs))
 
+    def test_build_source_requires_head_commit_and_matching_zip(self):
+        head = "a" * 40
+        other = "b" * 40
+        with tempfile.TemporaryDirectory() as d:
+            zip_path = os.path.join(d, "TidyMac-0.3.3-macos.zip")
+            with open(zip_path, "wb") as f:
+                f.write(b"new")
+            source_path = os.path.join(d, "BUILD-SOURCE.json")
+            # 没有 BUILD-SOURCE.json：无法确认 zip 来自 HEAD
+            errs = rc.check_build_source(d, expect_commit=head, version="0.3.3", build="8", zip_path=zip_path)
+            self.assertTrue(any("BUILD-SOURCE.json" in e and "make-release.sh" in e for e in errs))
+            # 记录的是别的提交（fix B 合进来、zip 却还是 A 构建的）：拒绝
+            with open(source_path, "w", encoding="utf-8") as f:
+                json.dump({"commit": other, "version": "0.3.3", "build": "8",
+                           "zipSha256": rc.sha256_file(zip_path)}, f)
+            errs = rc.check_build_source(d, expect_commit=head, version="0.3.3", build="8", zip_path=zip_path)
+            self.assertTrue(any(other in e and head in e for e in errs))
+            # 记录对得上：通过
+            with open(source_path, "w", encoding="utf-8") as f:
+                json.dump({"commit": head, "version": "0.3.3", "build": "8",
+                           "zipSha256": rc.sha256_file(zip_path)}, f)
+            self.assertEqual(
+                rc.check_build_source(d, expect_commit=head, version="0.3.3", build="8", zip_path=zip_path), []
+            )
+            # zip 在构建后被换过：sha256 对不上
+            with open(zip_path, "wb") as f:
+                f.write(b"tampered")
+            errs = rc.check_build_source(d, expect_commit=head, version="0.3.3", build="8", zip_path=zip_path)
+            self.assertTrue(any("sha256" in e for e in errs))
+
+    def test_release_dir_with_expect_commit_rejects_zip_from_another_commit(self):
+        head = "c" * 40
+        with tempfile.TemporaryDirectory() as d:
+            zip_path = write_signed_release_dir(d)
+            with open(os.path.join(d, "BUILD-SOURCE.json"), "w", encoding="utf-8") as f:
+                json.dump({"commit": "d" * 40, "version": "0.3.3", "build": "8",
+                           "zipSha256": rc.sha256_file(zip_path)}, f)
+            # 不带 --expect-commit 时只看 zip 与 appcast 自身是否自洽
+            self.assertEqual(rc.check_release_dir(d, "0.3.3", "8", "mammut001/tidy-mac", PUB_B64), [])
+            errs = rc.check_release_dir(d, "0.3.3", "8", "mammut001/tidy-mac", PUB_B64, expect_commit=head)
+            self.assertTrue(any(head in e for e in errs))
+
+    def test_release_dir_cli_passes_expect_commit(self):
+        head = "e" * 40
+        with tempfile.TemporaryDirectory() as d:
+            zip_path = write_signed_release_dir(d)
+            with open(os.path.join(d, "BUILD-SOURCE.json"), "w", encoding="utf-8") as f:
+                json.dump({"commit": head, "version": "0.3.3", "build": "8",
+                           "zipSha256": rc.sha256_file(zip_path)}, f)
+            args = ["release-dir", "--dir", d, "--version", "0.3.3", "--build", "8",
+                    "--repo-slug", "mammut001/tidy-mac", "--public-key", PUB_B64, "--expect-commit", head]
+            self.assertEqual(rc.main(args), 0)
+            args[-1] = "f" * 40
+            self.assertEqual(rc.main(args), 1)
+
     def test_zip_match(self):
         with tempfile.TemporaryDirectory() as d:
             a = os.path.join(d, "a.zip")
@@ -242,6 +328,41 @@ class PublishChecks(unittest.TestCase):
             self.assertEqual(rc.check_zip_match(a, b, 5), [])
             self.assertTrue(rc.check_zip_match(a, c, 5))
             self.assertTrue(rc.check_zip_match(a, b, 6))
+
+
+class VerifyWorkflow(unittest.TestCase):
+    """verify.yml 的超时设置：job 级超时会被 GitHub 当成取消，failure() 为假，日志就不会上传。"""
+
+    WORKFLOW = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            ".github", "workflows", "verify.yml")
+
+    def steps(self) -> list[tuple[int, str]]:
+        """返回 [(行号, 步骤文本)]，步骤之间用 `- name:` 切分。"""
+        with open(self.WORKFLOW, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        starts = [i for i, line in enumerate(lines) if line.lstrip().startswith("- name:")]
+        chunks = []
+        for idx, start in enumerate(starts):
+            end = starts[idx + 1] if idx + 1 < len(starts) else len(lines)
+            chunks.append((start + 1, "\n".join(lines[start:end])))
+        return chunks
+
+    def test_verify_step_has_its_own_timeout(self):
+        # 跑测试的步骤必须有步骤级超时，而且要比 job 级超时短，给上传日志留时间。
+        with open(self.WORKFLOW, encoding="utf-8") as f:
+            text = f.read()
+        job_timeout = [int(v) for v in re.findall(r"^    timeout-minutes:\s*(\d+)\s*$", text, re.M)]
+        self.assertEqual(len(job_timeout), 1, "job 级 timeout-minutes 应该只有一个")
+        verify_steps = [body for _, body in self.steps() if "bash scripts/verify.sh" in body]
+        self.assertEqual(len(verify_steps), 1)
+        step_timeout = re.search(r"^\s+timeout-minutes:\s*(\d+)\s*$", verify_steps[0], re.M)
+        self.assertIsNotNone(step_timeout, "跑测试的步骤缺少步骤级 timeout-minutes")
+        self.assertLess(int(step_timeout.group(1)), job_timeout[0])
+
+    def test_failure_upload_still_guarded_by_failure(self):
+        upload = [body for _, body in self.steps() if "upload-artifact" in body]
+        self.assertEqual(len(upload), 1)
+        self.assertIn("if: failure()", upload[0])
 
 
 if __name__ == "__main__":
