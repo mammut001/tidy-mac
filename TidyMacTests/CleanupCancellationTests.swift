@@ -478,11 +478,13 @@ struct CleanupCancellationTests {
         try await spin.waitUntilEntered()
         first.cancel()
         #expect(model.isScanningCleanup)
+        #expect(model.isBusyForRestart, "清理检查进行中不能自动安装更新")
         await model.scanForCleanup()      // 新页面的 .task：不能因为「正在扫」就白白返回
         await first.value
 
         #expect(model.cleanupReport.scannedAt == done)
         #expect(!model.isScanningCleanup)
+        #expect(!model.isBusyForRestart)
     }
 
     @Test("概览检查：取消检查会停掉下载目录的扫描，不记为检查过，下载目录保留上一次的报告")

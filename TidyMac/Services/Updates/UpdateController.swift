@@ -45,7 +45,7 @@ final class UpdateController: NSObject, ObservableObject {
     /// 刚被自动更新到的版本（这次启动前是旧版本）；面板里显示一行，关掉后不再显示。
     @Published private(set) var justUpdatedVersion: String?
 
-    /// 应用是否正忙（扫描、移动文件）。由 App 在创建模型后设置；静态的，免得提前创建更新器。
+    /// 应用是否正忙（扫描、移动、撤销、清理）。由 App 在创建模型后设置；静态的，免得提前创建更新器。
     static var isAppBusy: @MainActor () -> Bool = { false }
 
     private var immediateInstall: (() -> Void)?
@@ -154,7 +154,8 @@ final class UpdateController: NSObject, ObservableObject {
     private func tryInstallNow() -> Bool {
         guard let install = immediateInstall else { return true }
         let hasVisibleWindow = NSApp.windows.contains { $0.isVisible && $0.canBecomeMain }
-        guard UpdateInstallPolicy.canInstallNow(isBusy: Self.isAppBusy(), hasVisibleWindow: hasVisibleWindow) else {
+        guard UpdateInstallPolicy.canInstallNow(isBusy: Self.isAppBusy(), hasVisibleWindow: hasVisibleWindow,
+                                                autoInstall: automaticallyDownloadsUpdates) else {
             return false
         }
         immediateInstall = nil

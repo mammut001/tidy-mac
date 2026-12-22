@@ -80,8 +80,10 @@ enum UpdateFormatting {
 /// 所以下载好以后我们主动安装（退出 → 替换 → 重新打开），但只在不打扰的时候：
 /// 没有在扫描或移动文件（移动到一半被打断会留下待核对项），也没有打开的窗口（你可能正在看、正在勾选）。
 enum UpdateInstallPolicy {
-    static func canInstallNow(isBusy: Bool, hasVisibleWindow: Bool) -> Bool {
-        !isBusy && !hasVisibleWindow
+    /// `autoInstall`：设置里「自动下载并安装更新」还开着。下载好之后才关掉的，不再替你重启；
+    /// 重新打开就继续等空闲，不然等你自己退出时由 Sparkle 装上。
+    static func canInstallNow(isBusy: Bool, hasVisibleWindow: Bool, autoInstall: Bool = true) -> Bool {
+        autoInstall && !isBusy && !hasVisibleWindow
     }
 
     /// 上次运行的版本与这次不同：刚被更新过（第一次运行、或同一版本重开都不算）。

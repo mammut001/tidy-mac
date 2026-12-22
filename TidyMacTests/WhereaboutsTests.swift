@@ -255,6 +255,16 @@ struct AutoUpdatePolicyTests {
         #expect(UpdateInstallPolicy.canInstallNow(isBusy: false, hasVisibleWindow: false))
         #expect(!UpdateInstallPolicy.canInstallNow(isBusy: true, hasVisibleWindow: false), "正在扫描或移动文件时不能打断")
         #expect(!UpdateInstallPolicy.canInstallNow(isBusy: false, hasVisibleWindow: true), "有打开的窗口时不能突然重启")
+        #expect(!UpdateInstallPolicy.canInstallNow(isBusy: false, hasVisibleWindow: false, autoInstall: false),
+                "下载好之后关掉了自动安装，就不能再替用户重启")
+    }
+
+    @Test("换语言后的「立即重新启动」：正忙时只说明原因，不启动新的")
+    @MainActor func relaunchWaitsForBusyWork() {
+        var events: [String] = []
+        InterfaceLanguage.relaunch(isBusy: true, warn: { events.append("warn") }, open: { events.append("open") })
+        InterfaceLanguage.relaunch(isBusy: false, warn: { events.append("warn") }, open: { events.append("open") })
+        #expect(events == ["warn", "open"])
     }
 
     @Test func detectsJustUpdated() {

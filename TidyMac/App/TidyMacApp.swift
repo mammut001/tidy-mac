@@ -82,10 +82,9 @@ struct TidyMacApp: App {
         _agentSessions = State(initialValue: cleanup.sessions)
         _worktrees = State(initialValue: cleanup.worktrees)
         _tempFiles = State(initialValue: cleanup.tempFiles)
-        // 自动更新只在空闲时安装：正在扫描、移动文件或清理检查时不打断。
+        // 自动更新只在空闲时安装：扫描、自动整理、撤销和核对记录、任何一种清理进行中都不打断。
         UpdateController.isAppBusy = { [weak appModel] in
-            guard let appModel else { return false }
-            return appModel.isScanning || appModel.isExecuting || appModel.isScanningCleanup
+            CleanupActivity.isBusy || (appModel?.isBusyForRestart ?? false)
         }
         if !AppDelegate.isProbe {
             BackgroundWake.start(for: appModel)

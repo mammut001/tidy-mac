@@ -74,7 +74,23 @@ enum InterfaceLanguage: String, CaseIterable, Identifiable, Sendable {
 
     /// 重新启动 Tidy Mac（换语言后用）。先启动新实例，再退出自己。
     @MainActor
-    static func relaunch() {
+    /// 正在整理或清理时不重新启动，只说明原因：文件可能移到一半，退出还会被拦下，留下两个 Tidy Mac。
+    static func relaunch(isBusy: Bool = UpdateController.isAppBusy(),
+                         warn: () -> Void = presentBusyAlert,
+                         open: () -> Void = openNewInstance) {
+        if isBusy { warn() } else { open() }
+    }
+
+    private static func presentBusyAlert() {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = String(localized: "现在还不能重新启动")
+        alert.informativeText = String(localized: "Tidy Mac 正在扫描、整理或清理。等它结束后再点「立即重新启动」。")
+        alert.addButton(withTitle: String(localized: "好"))
+        alert.runModal()
+    }
+
+    private static func openNewInstance() {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
         configuration.arguments = [SingleInstance.relaunchArgument]

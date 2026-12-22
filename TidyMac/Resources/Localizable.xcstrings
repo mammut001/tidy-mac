@@ -6211,6 +6211,46 @@
         }
       }
     },
+    "Tidy Mac 正在扫描、整理或清理。等它结束后再点「立即重新启动」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac is scanning, sorting or cleaning up. Click “Relaunch Now” again when it finishes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac est en train d'analyser, de ranger ou de nettoyer. Réessayez une fois l'opération terminée."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac अभी स्कैन, व्यवस्थित या सफ़ाई कर रहा है। काम पूरा होने के बाद फिर से शुरू करें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac がスキャン、整理、またはクリーンアップ中です。終わってからもう一度再起動してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac이 스캔, 정리 또는 삭제 작업을 하고 있습니다. 끝난 뒤 다시 시작해 주세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac 正在扫描、整理或清理。等它结束后再点「立即重新启动」。"
+          }
+        }
+      }
+    },
     "Tidy Mac 正在整理": {
       "localizations": {
         "en": {
@@ -36625,6 +36665,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "现在没有符合条件的文件，不会立刻移动任何东西。"
+          }
+        }
+      }
+    },
+    "现在还不能重新启动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't relaunch right now"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redémarrage impossible pour le moment"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अभी फिर से शुरू नहीं किया जा सकता"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今は再起動できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지금은 다시 시작할 수 없습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在还不能重新启动"
           }
         }
       }

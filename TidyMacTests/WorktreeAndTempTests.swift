@@ -923,7 +923,6 @@ struct WorktreeTests {
         #expect(FileManager.default.fileExists(atPath: repo.path + "/.git/worktrees/det-lost/HEAD"))
         #expect(FileManager.default.fileExists(atPath: dir.root.path + "/wts/back/a.txt"))
     }
-    }
 }
 
 @Suite("临时文件：查找与清理")

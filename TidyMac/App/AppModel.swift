@@ -211,6 +211,12 @@ final class AppModel {
             && scansStarted == scansCompleted
     }
 
+    /// 现在重新启动会不会打断正在做的事（自动安装更新用）：扫描、移动、排队中的自动整理、
+    /// 撤销和核对记录、换授权、清理检查，都算。还没启动完也算。
+    var isBusyForRestart: Bool {
+        !isIdle || isUpdatingHistory || grantTransitionInProgress || isScanningCleanup
+    }
+
     /// 等到空闲。主要给测试与验收脚本用。超时就直接返回，由调用方的断言报告问题。
     func waitUntilIdle(timeout: TimeInterval = 10) async {
         let deadline = Date().addingTimeInterval(timeout)
