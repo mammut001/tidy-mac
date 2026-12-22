@@ -103,6 +103,14 @@ enum UpdateFormatting {
         default: return date.formatted(date: .abbreviated, time: .shortened)
         }
     }
+
+    /// 设置里「已下载的更新」那一行。关掉「自动下载并安装更新」后，关窗口不会再装
+    /// （`UpdateInstallPolicy.canInstallNow` 此时返回 false），所以不能说成空闲时安装。
+    static func stagedUpdateDescription(version: String, autoInstall: Bool) -> String {
+        autoInstall
+            ? String(localized: "Tidy Mac \(version) 已下载，关闭窗口后会在空闲时安装。")
+            : String(localized: "Tidy Mac \(version) 已下载，退出 Tidy Mac 时安装；也可以点菜单栏面板里的「现在更新」马上安装。")
+    }
 }
 
 /// 自动更新什么时候真正安装。

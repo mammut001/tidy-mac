@@ -66,6 +66,11 @@ struct SimulatorsView: View {
                     if let note {
                         Label(note, systemImage: "terminal").font(.callout).foregroundStyle(.tint)
                     }
+                    if model?.logSaveFailed == true {
+                        Label(String(localized: "无法保存清理记录。"), systemImage: "exclamationmark.triangle")
+                            .font(.callout)
+                            .foregroundStyle(.orange)
+                    }
                     if let result = model?.lastCacheResult { cacheResultLabel(result) }
                     if let result = model?.lastPosterResult { posterResultLabel(result) }
                     if let result = model?.lastMobileAssetsResult { mobileAssetsResultLabel(result) }
@@ -109,11 +114,9 @@ struct SimulatorsView: View {
             if overview.dev.hasHomeAccess, let model, model.scannedAt == .distantPast { await model.scan() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            guard rescanState.consume() else { return }
-            if !rescanState.isArmed {
-                chosen = nil
-                clonesChosen = nil
-            }
+            // 确认框开着时重查会让里面的数量和大小在眼皮底下变：等关掉再说（这一次机会留着）。
+            guard pending == nil, rescanState.consume() else { return }
+            // 不清勾选：扫完以后已经不在列表里的 id 会被 selectable 过滤掉，用户在这期间勾的不白勾。
             Task { await model?.scan() }
         }
         .sheet(isPresented: $showingFullLog) {
@@ -548,12 +551,12 @@ struct SimulatorsView: View {
         switch outcome {
         case .ranInTerminal:
             note = rescan
-                ? String(localized: "已在「终端」中运行。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。")
+                ? String(localized: "已在「终端」中运行。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。")
                 : String(localized: "已在「终端」中打开。按提示逐个回答，直接回车就是不删。")
             if rescan { rescanState.arm() }
         case .copiedAndOpenedTerminal:
             note = rescan
-                ? String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。")
+                ? String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。")
                 : String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车，再按提示逐个回答。")
             if rescan { rescanState.arm() }
         case .refused:

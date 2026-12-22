@@ -347,6 +347,28 @@ struct SimulatorCleanupTests {
         await model.clearCaches(udids: [Self.ids[0]])
         #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("data/Library/Caches/com.apple.coresymbolicationd/blob").path))
         #expect(model.log.isEmpty)
+        #expect(!model.logSaveFailed, "什么都没删，不该提示记录保存失败")
+    }
+
+    @Test("清缓存和日志：清理记录写不进去（权限、磁盘满）时要说出来，不能悄悄没记下")
+    @MainActor
+    func reportsFailedLogWrite() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1, caches: 10_000)
+        let suite = "TidyMacTests.simulators.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // 记录文件的位置被一个普通文件占着，写不进去。
+        let blocked = home.root.appendingPathComponent("log-dir")
+        try Data("not a folder".utf8).write(to: blocked)
+        let model = SimulatorsModel(access: FakeHomeAccess(home: home.root), defaults: defaults,
+                                    logStore: DevCleanupLog(url: blocked.appendingPathComponent("log.json")),
+                                    isSimulatorAppRunning: { false })
+        await model.scan()
+        await model.clearCaches(udids: [Self.ids[0]])
+        #expect(model.lastCacheResult?.devices == 1, "缓存照常清掉了")
+        #expect(model.log.isEmpty)
+        #expect(model.logSaveFailed, "记录没写成必须提示")
     }
 
     @Test("清缓存和日志：从 userInitiated 的主线程任务发起，清理工作仍在 utility 里跑")

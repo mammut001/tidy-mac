@@ -18,6 +18,14 @@ struct CleanupListVisibility: Equatable, Sendable {
     }
 }
 
+/// 终端命令后回到前台自动重查时，勾选怎么办：保留。
+/// 已经不在列表里的 id 由各页的 selectable 过滤掉；用户在这期间新勾的（以及确认框里的数量和大小）不该被清掉。
+enum RescanSelectionPolicy {
+    static func selectionAfterRescan(_ selection: Set<String>, selectable: Set<String>) -> Set<String> {
+        selection.intersection(selectable)
+    }
+}
+
 /// 清理里的「Git 工作树」：列出来由你勾选，删除交给终端里的 git（只删已进主分支、没改动的；
 /// 你另外打开开关时，没进主分支但已推送到远程的也删）。
 struct WorktreesView: View {
@@ -39,6 +47,12 @@ struct WorktreesView: View {
     static func isSelectable(_ worktree: Worktree, now: Date = Date()) -> Bool { worktree.isSelectable(now: now) }
 
     static func isRecent(_ worktree: Worktree, now: Date = Date()) -> Bool { worktree.isRecent(now: now) }
+
+    /// 「勾选一天没改过的」勾哪些：在个人文件夹外的工作树读不到最近改动（isRecent 永远是 false），
+    /// 不能算「一天没改过」，留给手动勾；只剩登记的不受影响。
+    static func bulkSelectableIDs(_ worktrees: [Worktree]) -> Set<String> {
+        Set(worktrees.filter { !$0.isOutsideHome || $0.isMissing }.map(\.id))
+    }
 
     private var selectable: [Worktree] { model.worktrees.filter { Self.isSelectable($0) } }
     private var effective: [Worktree] { selectable.filter { selection.contains($0.id) } }
@@ -108,10 +122,11 @@ struct WorktreesView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button(String(localized: "勾选一天没改过的")) {
-                    selection.formUnion(selectable.map(\.id))
+                    // 在个人文件夹外的工作树读不到最近改动（isRecent 永远是 false），不能算「一天没改过」：留给手动勾。
+                    selection.formUnion(Self.bulkSelectableIDs(selectable))
                 }
                 .buttonStyle(.borderless)
-                .help(String(localized: "只是勾上一天内没改动过的；清理时 git 还会逐个核对，没合并、有改动或没推送的会跳过。"))
+                .help(String(localized: "只是勾上一天内没改动过的（在个人文件夹外、读不到最近改动的不勾）；清理时 git 还会逐个核对，没合并、有改动或没推送的会跳过。"))
                 Button(String(localized: "重新检查")) { Task { await model.scan() } }
                     .disabled(model.isScanning || !overview.dev.hasHomeAccess)
                 Button(String(localized: "在终端中清理…")) { confirming = true }
@@ -124,10 +139,9 @@ struct WorktreesView: View {
         }
         .task { if overview.dev.hasHomeAccess, model.scannedAt == .distantPast { await model.scan() } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            guard rescanState.consume() else { return }
-            if !rescanState.isArmed {
-                selection.removeAll()
-            }
+            // 确认框开着时重查会让里面的数量和大小在眼皮底下变：等关掉再说（这一次机会留着）。
+            guard !confirming, rescanState.consume() else { return }
+            // 不清勾选：扫完以后已经不在列表里的 id 会被 selectable 过滤掉，用户在这期间勾的不白勾。
             Task { await model.scan() }
         }
         .confirmationDialog(String(localized: "在「终端」里清理 \(effective.count) 个工作树？"),
@@ -252,10 +266,10 @@ struct WorktreesView: View {
         switch TerminalLauncher.runWorktreeCleanup(effective, includePushed: includePushed,
                                                     staging: model.terminalStaging) {
         case .ranInTerminal:
-            note = String(localized: "已在「终端」中运行。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。")
+            note = String(localized: "已在「终端」中运行。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。")
             rescanState.arm()
         case .copiedAndOpenedTerminal:
-            note = String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。")
+            note = String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。")
             rescanState.arm()
         case .refused:
             note = nil
@@ -297,7 +311,7 @@ struct TempFilesView: View {
     @State private var confirming = false
     /// 从概览「去处理」过来的那一项：高亮、勾上（是你点的）。
     @State private var focusedID: String?
-    /// 点「去处理」时正在扫描：扫完再勾一次（扫完会清空勾选）。
+    /// 点「去处理」时正在扫描：扫完勾上那一项（和原来一样，会替换掉之前的勾选）。
     @State private var reapplyFocus: String?
     @State private var showingFullLog = false
 
@@ -426,8 +440,13 @@ struct TempFilesView: View {
         }
         .task { if !model.grantedRoots.isEmpty, model.scannedAt == .distantPast { await model.scan() } }
         .onChange(of: model.scannedAt) { _, _ in
-            chosen = reapplyFocus.map { [$0] }
-            reapplyFocus = nil
+            // 重查不清空勾选：已经不在列表里的会被 selectable 过滤掉，用户刚勾的不白勾。
+            if let focus = reapplyFocus {
+                chosen = selectable.contains(focus) ? [focus] : nil
+                reapplyFocus = nil
+            } else if let current = chosen {
+                chosen = RescanSelectionPolicy.selectionAfterRescan(current, selectable: selectable)
+            }
         }
         .sheet(isPresented: $showingFullLog) {
             DevCleanupLogSheet(
@@ -458,16 +477,31 @@ struct TempFilesView: View {
 
     /// 确认框的说明；磁盘快满时加一句：移到废纸篓腾不出空间。
     private var confirmMessage: String {
-        LocalizedText.sentences([
-            String(localized: "都是最近没动过的临时文件（Claude Code 会话目录一天、其他三天），动之前会再核对一遍。直接删除会马上腾出空间；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。"),
-            selectionHasRepository
-                ? String(localized: "选中的可能含有 git 仓库，没推送的提交和暂存只在这台电脑上，所以只能移到废纸篓，不提供直接删除；放回原处后才能找回。")
-                : "",
-            selectionHasModuleCache
-                ? String(localized: "选中的里面有编译器模块缓存：删掉不影响任何文件，下次编译会自动重建，只是第一次编译会慢一些。")
-                : "",
-            overview.isDiskLow ? CleanupOverviewView.lowDiskWarning : "",
-        ])
+        Self.confirmMessage(hasRepository: selectionHasRepository, hasModuleCache: selectionHasModuleCache,
+                            diskLow: overview.isDiskLow)
+    }
+
+    static func confirmMessage(hasRepository: Bool, hasModuleCache: Bool, diskLow: Bool = false) -> String {
+        // 选了可能有 git 仓库的项就不提供直接删除（见确认框的按钮）。
+        let canDeleteDirectly = !hasRepository
+        var sentences: [String] = []
+        if canDeleteDirectly {
+            sentences.append(String(localized: "都是最近没动过的临时文件（Claude Code 会话目录一天、其他三天），动之前会再核对一遍。直接删除会马上腾出空间，不能恢复；移到废纸篓的话，要清空废纸篓后才腾出空间，清空之前可以「放回原处」。"))
+        } else {
+            // 不提供直接删除时，开头不能还说「直接删除会马上腾出空间」。
+            sentences.append(String(localized: "都是最近没动过的临时文件（Claude Code 会话目录一天、其他三天），动之前会再核对一遍。"))
+        }
+        if hasRepository {
+            sentences.append(String(localized: "选中的可能含有 git 仓库，没推送的提交和暂存只在这台电脑上，所以只能移到废纸篓，不提供直接删除；放回原处后才能找回。"))
+        }
+        if hasModuleCache {
+            sentences.append(String(localized: "选中的里面有编译器模块缓存：删掉不影响任何文件，下次编译会自动重建，只是第一次编译会慢一些。"))
+        }
+        if diskLow {
+            // 没有直接删除可选时，不能还劝人直接删除腾空间。
+            sentences.append(canDeleteDirectly ? CleanupOverviewView.lowDiskWarning : CleanupOverviewView.lowDiskTrashWarning)
+        }
+        return LocalizedText.sentences(sentences)
     }
 
     private func row(_ item: TempItem) -> some View {

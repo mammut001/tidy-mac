@@ -15,6 +15,8 @@ final class ProjectArtifactsModel {
     private(set) var lastSkipReasons: [ProjectArtifactSkipReason: Int] = [:]
     /// 上次精简：哪个文件夹、结果如何。
     private(set) var lastTrim: (path: String, outcome: ProjectArtifactTrimOutcome)?
+    /// 上一次写清理记录失败了：界面上要提示，不能让永久删除悄悄没记下来。
+    private(set) var logSaveFailed = false
     /// 动过哪些构建产物、去了哪里（直接删除的不可恢复）。
     private(set) var log: [DevCleanupLogEntry] = []
 
@@ -85,7 +87,10 @@ final class ProjectArtifactsModel {
                            onItem: { logStore.append([entry($0)]) })
         }
         home.end()
-        logStore.append(result.removed.map(entry))
+        // 记录写不进去（权限、磁盘满）要说出来：永久删除的东西不能悄悄没记下。
+        if !result.removed.isEmpty {
+            logSaveFailed = !logStore.append(result.removed.map(entry))
+        }
         log = logStore.load()
         lastResult = (result.removed.count, result.removed.reduce(0) { $0 + $1.freed }, result.skipped, permanently,
                       result.removed.filter { !$0.isComplete }.count)
@@ -106,9 +111,10 @@ final class ProjectArtifactsModel {
         }
         home.end()
         if case let .trimmed(freed, _) = outcome, freed > 0 {
-            logStore.append([DevCleanupLogEntry(id: UUID(), at: Date(),
-                                                homeRelativePath: Self.logPath(item.path, home: home.url),
-                                                size: freed, trashPath: "", trimmed: true)])
+            // 精简也是直接删除：记录写不进去同样要提示。
+            logSaveFailed = !logStore.append([DevCleanupLogEntry(id: UUID(), at: Date(),
+                                                                 homeRelativePath: Self.logPath(item.path, home: home.url),
+                                                                 size: freed, trashPath: "", trimmed: true)])
             log = logStore.load()
         }
         lastTrim = (item.path, outcome)

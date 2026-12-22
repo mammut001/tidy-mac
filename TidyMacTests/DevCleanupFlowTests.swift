@@ -479,6 +479,160 @@ struct DevCleanupResultTextTests {
     }
 }
 
+/// 清理确认框的说明：能不能恢复、为什么没有直接删除、磁盘快满时劝什么，都必须和真正的按钮一致。
+@MainActor
+@Suite("开发者空间：清理确认框的说明")
+struct DevConfirmMessageTests {
+    private func candidate(_ targetID: String, path: String, owner: DevTarget.Owner,
+                           trashOnly: Bool = false) -> DevCandidate {
+        DevCandidate(targetID: targetID, root: .library, homeRelativePath: path, owner: owner, size: 1_024,
+                     modifiedAt: Date(), blockedBy: nil, isPreselected: false, trashOnly: trashOnly)
+    }
+
+    private var npm: DevCandidate { candidate("npm.cache", path: ".npm/_cacache", owner: .npm) }
+    private var pip: DevCandidate { candidate("pip.cache", path: "Library/Caches/pip", owner: .pip) }
+    private var playwright: DevCandidate {
+        candidate("playwright.browsers", path: "Library/Caches/ms-playwright/chromium-1", owner: .playwright, trashOnly: true)
+    }
+    private var bundleMigration: DevCandidate {
+        candidate("updates.bundleMigration", path: "Library/Caches/com.example.app.BundleMigration", owner: .appUpdates)
+    }
+    private var agentVersions: DevCandidate {
+        candidate("cursor.agentVersions", path: ".local/share/cursor-agent/versions/2026.1.1", owner: .cursor)
+    }
+
+    @Test("一般缓存：写明直接删除不能恢复")
+    func permanentDeletionIsIrreversible() {
+        let text = DeveloperCleanupView.confirmMessage(selected: [npm, pip])
+        #expect(text.contains("不能恢复"), "\(text)")
+        #expect(text.contains("废纸篓") && text.contains("放回原处"), "\(text)")
+    }
+
+    @Test("混选里有一项只能移到废纸篓：说出是哪几项、取消勾选后其余可以直接删除")
+    func mixedSelectionNamesTrashOnlyItems() {
+        let text = DeveloperCleanupView.confirmMessage(selected: [npm, pip, playwright])
+        #expect(text.contains("其中 1 项（Playwright 浏览器：chromium-1）只能移到废纸篓"), "\(text)")
+        #expect(text.contains("取消勾选它们后可以直接删除其余的"), "\(text)")
+        #expect(!text.contains("选中的项目只能移到废纸篓"), "不能把整批都说成只能移到废纸篓：\(text)")
+    }
+
+    @Test("整批都只能移到废纸篓：不说「这些都会自己重建」，也不提供直接删除")
+    func trashOnlySelectionStaysSafe() {
+        let text = DeveloperCleanupView.confirmMessage(selected: [playwright])
+        #expect(text.contains("选中的项目只能移到废纸篓"), "\(text)")
+        #expect(!text.contains("直接删除会马上腾出空间"), "\(text)")
+    }
+
+    @Test("待安装的 App 更新、旧版本不是「会自己重建的缓存」：改用中性说法，并说明更新会被取消")
+    func downloadedUpdatesAreNotCalledRebuiltCaches() {
+        let migration = DeveloperCleanupView.confirmMessage(selected: [bundleMigration])
+        #expect(!migration.contains("工具下次用到时会自己重建"), "\(migration)")
+        #expect(migration.contains("待安装的更新会被取消"), "\(migration)")
+        #expect(migration.contains("不能恢复"), "\(migration)")
+
+        let versions = DeveloperCleanupView.confirmMessage(selected: [agentVersions])
+        #expect(!versions.contains("工具下次用到时会自己重建"), "\(versions)")
+
+        // 全都是真的会重建的缓存时才这么说。
+        #expect(DeveloperCleanupView.confirmMessage(selected: [npm, pip]).contains("工具下次用到时会自己重建"))
+    }
+
+    @Test("磁盘快满、又没有直接删除可选：劝的是清空废纸篓，不是直接删除")
+    func lowDiskAdviceMatchesAvailableButtons() {
+        let trashOnly = DeveloperCleanupView.confirmMessage(selected: [npm, playwright], diskLow: true)
+        #expect(trashOnly.contains("磁盘快满了：移到废纸篓后，要清空废纸篓才会腾出空间。"), "\(trashOnly)")
+        #expect(!trashOnly.contains("直接删除才会"), "\(trashOnly)")
+
+        let plain = DeveloperCleanupView.confirmMessage(selected: [npm], diskLow: true)
+        #expect(plain.contains("直接删除才会"), "\(plain)")
+    }
+
+    @Test("临时文件：选了可能有 git 仓库的项时，开头不再说直接删除会马上腾出空间")
+    func tempMessageDoesNotAdvertiseMissingButton() {
+        let repository = TempFilesView.confirmMessage(hasRepository: true, hasModuleCache: false, diskLow: true)
+        #expect(!repository.contains("直接删除会马上腾出空间"), "\(repository)")
+        #expect(repository.contains("只能移到废纸篓") && repository.contains("放回原处"), "\(repository)")
+        #expect(repository.contains("磁盘快满了：移到废纸篓后，要清空废纸篓才会腾出空间。"), "\(repository)")
+        #expect(!repository.contains("直接删除才会"), "\(repository)")
+
+        let plain = TempFilesView.confirmMessage(hasRepository: false, hasModuleCache: true)
+        #expect(plain.contains("直接删除会马上腾出空间") && plain.contains("不能恢复"), "\(plain)")
+        #expect(plain.contains("编译器模块缓存"), "\(plain)")
+    }
+
+    @Test("cursor-agent 旧版本：说明移到废纸篓可以放回，只有直接删除才不能恢复")
+    func agentVersionsRowMentionsPutBack() {
+        let text = DeveloperCleanupView.detail(for: agentVersions)
+        #expect(text.contains("移到废纸篓可以放回"), "\(text)")
+        #expect(text.contains("直接删除不能恢复"), "\(text)")
+        #expect(!text.contains("删除后无法恢复"), "\(text)")
+    }
+
+    @Test("Playwright 浏览器：只说没有登记过的项目在用，留有余地")
+    func playwrightRowHedges() {
+        let text = DeveloperCleanupView.detail(for: playwright)
+        #expect(text.contains("没有登记过的项目在用这个版本"), "\(text)")
+        #expect(!text.contains("没有项目引用这个版本"), "\(text)")
+    }
+}
+
+/// 从 UserDefaults 里读回上次的更新检查状态（重启后设置里不能回到「还没检查过」）。
+@MainActor
+@Suite("自动更新：健康状态跨启动保存")
+struct UpdateHealthPersistenceTests {
+    private func defaults() throws -> (UserDefaults, String) {
+        let name = "TidyMacTests.updateHealth.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        return (defaults, name)
+    }
+
+    @Test("上次成功检查的时间存进 UserDefaults，重启后读回来；失败记录也留着")
+    func healthSurvivesRelaunch() throws {
+        let (defaults, name) = try defaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let success = Date(timeIntervalSince1970: 1_800_000_000)
+        let failure = success.addingTimeInterval(600)
+        var health = UpdateHealth()
+        health.recordSuccess(at: success)
+        UpdateController.save(health, defaults: defaults)
+        #expect(UpdateController.loadHealth(defaults: defaults).lastSuccessfulCheck == success)
+
+        health.recordFailure(message: "appcast 404", at: failure)
+        UpdateController.save(health, defaults: defaults)
+        let loaded = UpdateController.loadHealth(defaults: defaults)
+        #expect(loaded.lastSuccessfulCheck == success)
+        #expect(loaded.lastFailure?.message == "appcast 404")
+        #expect(loaded.lastFailure?.date == failure)
+    }
+
+    @Test("还没成功过时不写日期；成功一次后旧的失败记录被清掉")
+    func failureClearsAfterSuccess() throws {
+        let (defaults, name) = try defaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        UpdateController.save(UpdateHealth(), defaults: defaults)
+        #expect(UpdateController.loadHealth(defaults: defaults).lastSuccessfulCheck == nil)
+
+        var failed = UpdateHealth()
+        failed.recordFailure(message: "offline", at: Date(timeIntervalSince1970: 1_800_000_000))
+        UpdateController.save(failed, defaults: defaults)
+        failed.recordSuccess(at: Date(timeIntervalSince1970: 1_800_000_600))
+        UpdateController.save(failed, defaults: defaults)
+        let loaded = UpdateController.loadHealth(defaults: defaults)
+        #expect(loaded.lastFailure == nil)
+        #expect(loaded.lastSuccessfulCheck == Date(timeIntervalSince1970: 1_800_000_600))
+    }
+
+    @Test("设置里「已下载」那一行：关掉自动下载并安装后，不再说空闲时安装")
+    func stagedUpdateTextFollowsAutoInstall() {
+        let auto = UpdateFormatting.stagedUpdateDescription(version: "0.3.3", autoInstall: true)
+        #expect(auto.contains("关闭窗口后会在空闲时安装"), "\(auto)")
+
+        let manual = UpdateFormatting.stagedUpdateDescription(version: "0.3.3", autoInstall: false)
+        #expect(!manual.contains("空闲"), "\(manual)")
+        #expect(manual.contains("退出 Tidy Mac 时安装") && manual.contains("现在更新"), "\(manual)")
+    }
+}
+
 /// 删除前重新核对文件夹修改时间与工具使用记录（如 Cargo `.global-cache`）。
 @Suite("开发者空间：删除前重查年龄与活动标记")
 struct DevCleanupRecheckTests {
