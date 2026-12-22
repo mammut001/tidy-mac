@@ -604,6 +604,230 @@ extension AgentSessionTests {
         #expect(!home.exists(zst))
         #expect(home.exists(archived))
     }
+
+    private final class ParseRecorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var storage: [String] = []
+        private var sized = 0
+        func record(_ path: String) { lock.withLock { storage.append(path) } }
+        func bumpSized() -> Int {
+            lock.withLock {
+                sized += 1
+                return sized
+            }
+        }
+        var paths: Set<String> { lock.withLock { Set(storage) } }
+        func reset() { lock.withLock { storage.removeAll(); sized = 0 } }
+    }
+
+    @Test("扫描中途取消：已解析完成的条目会合并进缓存，保留旧条目，下次只解析剩余会话")
+    func cancellingScanSavesParsedCacheAndReusesOnNextScan() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let total = 8
+        var allPaths: Set<String> = []
+        for index in 0..<total {
+            let relative = String(format: ".codex/sessions/2026/12/13/rollout-2026-12-13T10-00-%02d-01a272b5-4fec-7322-bf7c-87690cb8fe0%d.jsonl", index, index)
+            try write(home.root, relative, Self.codexLines)
+            allPaths.insert(relative)
+        }
+        let cache = AgentSessionCache(url: home.url("cache.json"))
+        // 预先写入一条这次扫描不会碰到的旧缓存，验证取消时不会丢失未扫描的旧条目。
+        let untouched = ".codex/sessions/untouched.jsonl"
+        var untouchedStats = AgentSessionStats()
+        untouchedStats.title = "旧缓存"
+        let untouchedEntry = AgentSessionCache.Entry(versions: [:], stats: untouchedStats)
+        cache.merge([untouched: untouchedEntry])
+
+        let recorder = ParseRecorder()
+        let stop = StopFlag()
+        var scanner = AgentSessionScanner(agents: [.codex])
+        scanner.checkpointInterval = 0 // 仅测取消时的合并落盘路径
+        scanner.parser = { item, _, _, _ in
+            recorder.record(item.main)
+            var stats = AgentSessionStats()
+            stats.title = item.sessionID
+            return stats
+        }
+        scanner.sizer = { _, _ in
+            if recorder.bumpSized() == 2 { stop.set() }
+            return 10
+        }
+
+        let cancelledReport = scanner.scan(home: home.root, now: Date(), running: [], cache: cache, isCancelled: { stop.isSet })
+        #expect(cancelledReport == .empty)
+        let savedAfterCancel = cache.load()
+        #expect(savedAfterCancel[untouched]?.stats.title == "旧缓存")
+        let cachedNew = Set(savedAfterCancel.keys).subtracting([untouched])
+        #expect(cachedNew.count >= 2)
+        #expect(cachedNew.count < total)
+
+        // 第二次不取消地扫同一缓存：只解析上次没完成的部分，完整扫描结束后会清掉已不存在的旧条目。
+        recorder.reset()
+        scanner.sizer = { _, _ in 10 }
+        let completed = scanner.scan(home: home.root, now: Date(), running: [], cache: cache)
+        #expect(completed.sessions.count == total)
+        #expect(recorder.paths.isDisjoint(with: cachedNew))
+        #expect(recorder.paths == allPaths.subtracting(cachedNew))
+        #expect(cache.load()[untouched] == nil)
+        #expect(Set(cache.load().keys) == allPaths)
+    }
+
+    private func ageDirectory(_ home: URL, _ relative: String, daysAgo: Double = 40) throws {
+        let date = Date().addingTimeInterval(-daysAgo * 86_400)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: home.appendingPathComponent(relative).path)
+    }
+
+    @Test("Codex 会话附件（visualizations、generated_images、attachments）：计入大小、一并移到废纸篓和恢复；其他 UUID 或 .. 被拒")
+    func codexArtifactsIncludedTrashedAndRestored() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let trashRoot = trash.url(".Trash")
+        try FileManager.default.createDirectory(at: trashRoot, withIntermediateDirectories: true)
+
+        let uuid = "01a272b5-4fec-7322-bf7c-87690cb8fec6"
+        let id = "rollout-2026-12-13T10-20-30-\(uuid)"
+        let main = ".codex/sessions/2026/12/13/\(id).jsonl"
+        let vis = ".codex/visualizations/2026/12/14/\(uuid)"
+        let img = ".codex/generated_images/\(uuid)"
+        let att = ".codex/attachments/\(uuid)"
+        let otherVis = ".codex/visualizations/2026/12/14/\(Self.idB)"
+
+        try write(home.root, main, Self.codexLines)
+        try write(home.root, vis + "/preview.mp4", [String(repeating: "v", count: 8_192)])
+        try write(home.root, img + "/cover.png", [String(repeating: "i", count: 4_096)])
+        try write(home.root, att + "/note.txt", [String(repeating: "a", count: 2_048)])
+        try write(home.root, otherVis + "/orphan.mp4", ["other"])
+        for dir in [vis, img, att, otherVis] { try ageDirectory(home.root, dir) }
+
+        let report = AgentSessionScanner(agents: [.codex]).scan(home: home.root, now: Date(), running: [])
+        let session = try #require(report.sessions.first { $0.sessionID == id })
+        #expect(Set(session.extraPaths) == [vis, img, att])
+        let expectedSize = [main, vis, img, att].reduce(Int64(0)) { $0 + AgentSessionScanner.allocatedSize(home.url($1)) }
+        #expect(session.size == expectedSize)
+        #expect(session.size > AgentSessionScanner.allocatedSize(home.url(main)))
+        #expect(!session.isActive)
+
+        #expect(AgentSessionCleanupService.isAllowedPath(vis, for: session))
+        #expect(AgentSessionCleanupService.isAllowedPath(img, for: session))
+        #expect(AgentSessionCleanupService.isAllowedPath(att, for: session))
+        #expect(!AgentSessionCleanupService.isAllowedPath(otherVis, for: session))
+        #expect(!AgentSessionCleanupService.isAllowedPath(".codex/generated_images/\(Self.idB)", for: session))
+        #expect(!AgentSessionCleanupService.isAllowedPath(".codex/attachments/\(Self.idB)", for: session))
+        #expect(!AgentSessionCleanupService.isAllowedPath(".codex/visualizations/2026/12/../\(uuid)", for: session))
+        #expect(!AgentSessionCleanupService.isAllowedPath(vis + "/preview.mp4", for: session))
+        #expect(!AgentSessionCleanupService.isAllowedPath(".codex/visualizations/abcd/12/14/\(uuid)", for: session))
+
+        let mutator = FakeTrashMutator(trash: trashRoot)
+        let trashed = AgentSessionCleanupService.trash([session], home: home.root, running: [], mutator: mutator)
+        let entry = try #require(trashed.moved.first)
+        #expect(entry.wasPartial == false)
+        #expect(entry.trashPaths.count == 4)
+        for path in [main, vis, img, att] { #expect(!home.exists(path)) }
+        #expect(home.exists(otherVis))
+
+        let restored = AgentSessionCleanupService.restore(entry.itemsToRestore, home: home.root, mutator: mutator)
+        #expect(restored.failures.isEmpty)
+        #expect(Set(restored.restored) == [main, vis, img, att])
+        for path in [main, vis, img, att] { #expect(home.exists(path)) }
+    }
+
+    @MainActor
+    @Test("Antigravity brain 目录：无 git 工作树时一并移到废纸篓和恢复；含 .git 文件时排除；其他会话 ID 一律拒绝")
+    func antigravityBrainExtraAndWorktreeExclusion() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let trashRoot = trash.url(".Trash")
+        try FileManager.default.createDirectory(at: trashRoot, withIntermediateDirectories: true)
+
+        let root = ".gemini/antigravity"
+        let dbA = "\(root)/conversations/\(Self.idA).db"
+        let brainA = "\(root)/brain/\(Self.idA)"
+        let dbB = "\(root)/conversations/\(Self.idB).db"
+        let brainB = "\(root)/brain/\(Self.idB)"
+        let knowledge = "\(root)/knowledge/note.md"
+
+        try write(home.root, dbA, ["sqlite"])
+        try write(home.root, brainA + "/scratch/report.md", [String(repeating: "r", count: 8_192)])
+        try write(home.root, dbB, ["sqlite"])
+        try write(home.root, brainB + "/scratch/wt/.git", ["gitdir: /somewhere/.git/worktrees/wt"])
+        try write(home.root, knowledge, ["shared knowledge"])
+        try ageDirectory(home.root, brainA)
+        try ageDirectory(home.root, brainB)
+
+        let report = AgentSessionScanner(agents: [.antigravity]).scan(home: home.root, now: Date(), running: [])
+        let sessionA = try #require(report.sessions.first { $0.sessionID == Self.idA })
+        let sessionB = try #require(report.sessions.first { $0.sessionID == Self.idB })
+
+        #expect(sessionA.extraPaths == [brainA])
+        #expect(sessionA.excludedWorktreePaths == nil)
+        let expectedBrainA = AgentSessionScanner.allocatedSize(home.url(brainA))
+        #expect(sessionA.brainSize == expectedBrainA)
+        #expect(sessionA.size == AgentSessionScanner.allocatedSize(home.url(dbA)) + expectedBrainA)
+
+        let confirmA = AgentSessionsView.confirmationMessage(
+            AgentSessionTrashSelection(report: report, selectedIDs: [sessionA.id], agent: .antigravity)
+        )
+        #expect(confirmA.contains(FileInspection.formatBytes(expectedBrainA)))
+
+        #expect(sessionB.extraPaths.isEmpty)
+        #expect(sessionB.excludedWorktreePaths == [brainB])
+        #expect(sessionB.brainSize == nil)
+
+        #expect(AgentSessionCleanupService.isAllowedPath(brainA, for: sessionA))
+        #expect(!AgentSessionCleanupService.isAllowedPath(brainB, for: sessionA))
+        #expect(!AgentSessionCleanupService.isAllowedPath(brainA, for: sessionB))
+        #expect(!AgentSessionCleanupService.isAllowedPath(".gemini/antigravity-cli/brain/\(Self.idA)", for: sessionA))
+        #expect(!AgentSessionCleanupService.isAllowedPath(brainA + "/scratch/report.md", for: sessionA))
+        #expect(!AgentSessionCleanupService.isAllowedPath(knowledge, for: sessionA))
+        #expect(!AgentSessionCleanupService.isAllowedPath("\(root)/brain/../knowledge", for: sessionA))
+
+        let mutator = FakeTrashMutator(trash: trashRoot)
+        let movedA = AgentSessionCleanupService.trash([sessionA], home: home.root, running: [], mutator: mutator)
+        let entryA = try #require(movedA.moved.first)
+        #expect(entryA.trashPaths.count == 2)
+        #expect(!home.exists(dbA))
+        #expect(!home.exists(brainA))
+        #expect(home.exists(knowledge))
+
+        let restoredA = AgentSessionCleanupService.restore(entryA.itemsToRestore, home: home.root, mutator: mutator)
+        #expect(restoredA.failures.isEmpty)
+        #expect(home.exists(dbA))
+        #expect(home.exists(brainA))
+
+        let movedB = AgentSessionCleanupService.trash([sessionB], home: home.root, running: [], mutator: mutator)
+        #expect(movedB.moved.count == 1)
+        #expect(!home.exists(dbB))
+        #expect(home.exists(brainB + "/scratch/wt/.git"))
+    }
+
+    @MainActor
+    @Test("Codex thread_history 数据库：只列出大小，不进入任何会话可移走路径，确认文案提醒")
+    func codexThreadHistoryDatabaseIsListedOnly() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let rollout = ".codex/sessions/2026/12/13/rollout-2026-12-13T10-20-30-\(Self.idA).jsonl"
+        let db = ".codex/thread_history_1.sqlite"
+        let wal = ".codex/thread_history_1.sqlite-wal"
+        let shm = ".codex/thread_history_1.sqlite-shm"
+        try write(home.root, rollout, Self.codexLines)
+        try write(home.root, db, [String(repeating: "d", count: 8_192)])
+        try write(home.root, wal, [String(repeating: "w", count: 2_048)])
+        try write(home.root, shm, [String(repeating: "s", count: 1_024)])
+        // 符号链接不应被列出。
+        try FileManager.default.createSymbolicLink(at: home.url(".codex/thread_history_2.sqlite"), withDestinationURL: home.url(db))
+
+        let report = AgentSessionScanner(agents: [.codex]).scan(home: home.root, now: Date(), running: [])
+        #expect(report.databases.map(\.name) == ["Codex"])
+        #expect(report.databases.map(\.homeRelativePath) == [db])
+        let expectedSize = [db, wal, shm].reduce(Int64(0)) { $0 + AgentSessionScanner.allocatedSize(home.url($1)) }
+        #expect(report.databases.first?.size == expectedSize)
+        #expect(!report.sessions.flatMap(\.allPaths).contains { $0.contains("thread_history_") })
+        let session = try #require(report.sessions.first)
+        #expect(!AgentSessionCleanupService.isAllowedPath(db, for: session))
+        let message = AgentSessionsView.confirmationMessage(
+            AgentSessionTrashSelection(report: report, selectedIDs: [session.id], agent: .codex)
+        )
+        #expect(message.contains("Codex 还会在历史数据库里保留一份对话副本，清理会话不会移除它。"))
+    }
 }
 
 @MainActor

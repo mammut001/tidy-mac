@@ -5,7 +5,9 @@ import Foundation
 //
 // 规矩（每条都有测试，见 AgentSessionTests）：
 // 1. 只处理会话本身的文件：Claude Code 的「<会话>.jsonl」和同名附件文件夹、对应的文件历史；
-//    Codex 的「rollout-*.jsonl」和它压缩存档的「rollout-*.jsonl.zst」。项目记忆（memory/）、设置、技能、插件一律不碰。
+//    Codex 的「rollout-*.jsonl」和它压缩存档的「rollout-*.jsonl.zst」，以及对应的 visualizations、generated_images、attachments；
+//    Antigravity 的「conversations/<会话>.db」(-wal/-shm) 和不含 git 工作树的「brain/<会话>」。
+//    项目记忆（memory/）、知识库（knowledge/）、设置、技能、插件一律不碰。
 // 2. 正在进行的会话不能选：Claude Code 登记为运行中的，或者一小时内还在写的。
 // 3. 默认一个都不勾选：先让你看清每个会话聊了什么、聊了多少，再由你决定。
 // 4. 移动前再核对：文件在扫描后变过（大小或修改时间不同）就不动。
@@ -82,6 +84,7 @@ struct AgentDatabase: Sendable, Equatable, Identifiable {
         ("Hermes", ".hermes/state.db"),
         ("MiMo Code", "Library/Application Support/mimocode/data/mimocode.db"),
         ("Copilot CLI", ".copilot/session-store.db"),
+        ("Codex", ".codex/thread_history_*.sqlite"),
     ]
     // l10n:data-end
 }
@@ -135,10 +138,23 @@ struct AgentSession: Identifiable, Sendable, Equatable, Codable {
     let statisticsVersions: [String: FileVersion]
     let lastActiveAt: Date
     let stats: AgentSessionStats
+    /// 扫描后被跳过、不纳入清理的会话附件目录（例如含 git 工作树的 brain 目录）。
+    var excludedWorktreePaths: [String]? = nil
+    /// 未能确认是否含 git 工作树（搜索超限）而未纳入清理的附件目录。
+    var uncheckedExtraPaths: [String]? = nil
+    /// 每个附件目录或文件的占用大小（相对个人文件夹路径 → 字节数）。
+    var extraSizes: [String: Int64]? = nil
     /// 不能选的原因（正在进行）。
     var isActive: Bool
 
     var allPaths: [String] { [mainPath] + extraPaths }
+
+    /// Antigravity 随会话一起移走的 `brain/<id>` 文件夹大小。
+    var brainSize: Int64? {
+        guard agent == .antigravity else { return nil }
+        let suffix = "/brain/" + sessionID // l10n:data
+        return extraSizes?.first { $0.key.hasSuffix(suffix) }?.value
+    }
 
     /// 压缩存档的会话（规则 6）：读不出提问和用量。
     var isCompressed: Bool { mainPath.hasSuffix(".zst") }
@@ -205,10 +221,15 @@ struct AgentSessionTrashSelection: Sendable {
     let ids: Set<String>
     let size: Int64
     let scannedAt: Date
+    let brainSize: Int64
+    let includesCodex: Bool
 
     init(report: AgentSessionReport, selectedIDs: Set<String>, agent: AgentKind?, matching query: String = "") {
         ids = selectedIDs.intersection(report.selectableIDs(for: agent, matching: query))
-        size = report.totalSize(of: ids)
+        let chosen = report.sessions.filter { ids.contains($0.id) }
+        size = chosen.reduce(0) { $0 + $1.size }
+        brainSize = chosen.reduce(0) { $0 + ($1.brainSize ?? 0) }
+        includesCodex = chosen.contains { $0.agent == .codex }
         scannedAt = report.scannedAt
     }
 }

@@ -1233,7 +1233,7 @@ struct MoreAgentsTests {
 
     private static let id = "9a7c5af1-cd44-4c42-9a34-5563146c29da"
 
-    @Test("WorkBuddy、Grok、Antigravity：标题、提问、用量；数据库型只列出；记忆（brain、memory）不碰")
+    @Test("WorkBuddy、Grok、Antigravity：标题、提问、用量；数据库型只列出；记忆（memory）不碰")
     func moreAgents() throws {
         let home = try TestDirectory(); defer { home.cleanup() }
         let id = Self.id
@@ -1275,13 +1275,14 @@ struct MoreAgentsTests {
         let ag = try #require(byAgent[.antigravity]?.first)
         #expect(ag.displayTitle == #"Full-Stack "Refactor" Plan"#)
         #expect(!ag.stats.countsKnown)
-        #expect(ag.extraPaths == [".gemini/antigravity/conversations/\(id).db-wal"])
+        #expect(ag.extraPaths == [".gemini/antigravity/conversations/\(id).db-wal", ".gemini/antigravity/brain/\(id)"])
         // -wal 刚写过：正在进行。
         #expect(ag.isActive)
-        #expect(!AgentSessionCleanupService.isAllowedPath(".gemini/antigravity/brain/\(id)", for: ag))
+        #expect(AgentSessionCleanupService.isAllowedPath(".gemini/antigravity/brain/\(id)", for: ag))
+        #expect(!AgentSessionCleanupService.isAllowedPath(".gemini/antigravity/brain/11111111-2222-3333-4444-555555555555", for: ag))
 
         #expect(report.databases.map(\.name) == ["MiniMax"])
-        #expect(!report.sessions.flatMap(\.allPaths).contains { $0.contains("memory") || $0.contains("brain") })
+        #expect(!report.sessions.flatMap(\.allPaths).contains { $0.contains("memory") })
     }
 }
 

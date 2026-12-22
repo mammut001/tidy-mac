@@ -270,6 +270,25 @@ enum AgentSessionParser {
         }
         return stats
     }
+
+    static func parse(item: AgentSessionScanner.Found, home: URL, annotationURL: URL?,
+                      isCancelled: () -> Bool = { false }) -> AgentSessionStats {
+        let versionURL = home.appendingPathComponent(item.version)
+        switch item.agent {
+        case .codex where item.main.hasSuffix(".zst"):
+            return codexCompressed(fileName: versionURL.lastPathComponent)
+        case .codex:
+            return codex(versionURL, isCancelled: isCancelled)
+        case .grok:
+            return grok(home.appendingPathComponent(item.main, isDirectory: true), isCancelled: isCancelled)
+        case .cursor:
+            return cursor(home.appendingPathComponent(item.main, isDirectory: true))
+        case .antigravity:
+            return antigravity(annotation: annotationURL)
+        default:
+            return claudeCode(versionURL, isCancelled: isCancelled)
+        }
+    }
 }
 
 /// 找出各个 AI 助手的会话并读出统计。只读。
@@ -280,6 +299,13 @@ struct AgentSessionScanner: Sendable {
     var agents: [AgentKind] = AgentKind.allCases
 
     var sizer: @Sendable (URL, @Sendable () -> Bool) -> Int64 = Self.allocatedSize
+
+    var parser: @Sendable (Found, URL, URL?, @Sendable () -> Bool) -> AgentSessionStats = { item, home, annotationURL, isCancelled in
+        AgentSessionParser.parse(item: item, home: home, annotationURL: annotationURL, isCancelled: isCancelled)
+    }
+
+    /// 每新解析完这么多条会话就合并保存一次缓存，避免中途退出或取消时白读。
+    var checkpointInterval: Int = 50
 
     static func allocatedSize(_ url: URL, isCancelled: @Sendable () -> Bool = { false }) -> Int64 {
         guard !isCancelled() else { return 0 }
@@ -297,14 +323,18 @@ struct AgentSessionScanner: Sendable {
         let version: String
         /// Antigravity：标题所在的文件。
         var annotation: String? = nil
+        /// 含 git 工作树或仓库而未纳入清理的附件目录。
+        var excludedWorktreePaths: [String]? = nil
+        /// 搜索超限、未能确认是否含 git 工作树而未纳入清理的附件目录。
+        var uncheckedExtraPaths: [String]? = nil
     }
 
-    func find(_ agent: AgentKind, home: URL) -> [Found] {
+    func find(_ agent: AgentKind, home: URL, isCancelled: @Sendable () -> Bool = { false }) -> [Found] {
         switch agent.layout {
         case let .projectFiles(roots): roots.flatMap { findProjectFiles(agent, root: $0, home: home) }
         case .codexRollouts: findCodex(home: home)
         case .grokFolders: findGrok(home: home)
-        case let .antigravityDatabases(roots): roots.flatMap { findAntigravity(root: $0, home: home) }
+        case let .antigravityDatabases(roots): roots.flatMap { findAntigravity(root: $0, home: home, isCancelled: isCancelled) }
         case .cursorChats: findCursor(home: home)
         }
     }
@@ -348,6 +378,59 @@ struct AgentSessionScanner: Sendable {
         return String(name.dropLast(suffix.count))
     }
 
+    /// 固定位数的 ASCII 数字（用于校验 visualizations/<yyyy>/<mm>/<dd>/）。
+    static func isDigits(_ text: String, count: Int) -> Bool {
+        text.count == count && text.allSatisfy { $0.isASCII && $0.isNumber }
+    }
+
+    /// Codex 会话 ID 是 `rollout-<日期>-<UUID>`，取出末尾 36 位线程 UUID。
+    static func codexThreadUUID(from sessionID: String) -> String? {
+        guard sessionID.count >= 36 else { return nil }
+        let tail = String(sessionID.suffix(36))
+        guard isSessionID(tail) else { return nil }
+        if sessionID.count > 36 {
+            let separator = sessionID.index(sessionID.endIndex, offsetBy: -37)
+            guard sessionID[separator] == "-" else { return nil }
+        }
+        return tail
+    }
+
+    /// 一次性列出 Codex 按线程 UUID 存放的真实附件目录：
+    /// `visualizations/<yyyy>/<mm>/<dd>/<uuid>`、`generated_images/<uuid>`、`attachments/<uuid>`。
+    private func codexArtifactPaths(home: URL) -> [String: [String]] {
+        var map: [String: [String]] = [:]
+        let visualizations = home.appendingPathComponent(".codex/visualizations", isDirectory: true)
+        if DevCacheScanner.isRealDirectoryPath(visualizations, under: home) {
+            for year in SpaceAnalyzer.children(of: visualizations) where Self.isDigits(year, count: 4) {
+                let yearURL = visualizations.appendingPathComponent(year, isDirectory: true)
+                guard DevCacheScanner.isRealDirectoryPath(yearURL, under: home) else { continue }
+                for month in SpaceAnalyzer.children(of: yearURL) where Self.isDigits(month, count: 2) {
+                    let monthURL = yearURL.appendingPathComponent(month, isDirectory: true)
+                    guard DevCacheScanner.isRealDirectoryPath(monthURL, under: home) else { continue }
+                    for day in SpaceAnalyzer.children(of: monthURL) where Self.isDigits(day, count: 2) {
+                        let dayURL = monthURL.appendingPathComponent(day, isDirectory: true)
+                        guard DevCacheScanner.isRealDirectoryPath(dayURL, under: home) else { continue }
+                        for uuid in SpaceAnalyzer.children(of: dayURL) where Self.isSessionID(uuid) {
+                            let target = dayURL.appendingPathComponent(uuid, isDirectory: true)
+                            guard DevCacheScanner.isRealDirectoryPath(target, under: home) else { continue }
+                            map[uuid, default: []].append(".codex/visualizations/\(year)/\(month)/\(day)/\(uuid)")
+                        }
+                    }
+                }
+            }
+        }
+        for folder in ["generated_images", "attachments"] {
+            let base = home.appendingPathComponent(".codex/" + folder, isDirectory: true)
+            guard DevCacheScanner.isRealDirectoryPath(base, under: home) else { continue }
+            for uuid in SpaceAnalyzer.children(of: base) where Self.isSessionID(uuid) {
+                let target = base.appendingPathComponent(uuid, isDirectory: true)
+                guard DevCacheScanner.isRealDirectoryPath(target, under: home) else { continue }
+                map[uuid, default: []].append(".codex/\(folder)/\(uuid)")
+            }
+        }
+        return map
+    }
+
     /// Codex：「.codex/sessions」和「.codex/archived_sessions」里的「rollout-*.jsonl」和「rollout-*.jsonl.zst」。
     func findCodex(home: URL) -> [Found] {
         var found: [Found] = []
@@ -369,7 +452,14 @@ struct AgentSessionScanner: Sendable {
         }
         // 规则 6：同一个会话两种都有时只列明文的（ID 不能重复）。
         let plain = Set(found.filter { !$0.main.hasSuffix(".zst") }.map(\.sessionID))
-        return found.filter { !$0.main.hasSuffix(".zst") || !plain.contains($0.sessionID) }
+        let unique = found.filter { !$0.main.hasSuffix(".zst") || !plain.contains($0.sessionID) }
+        guard !unique.isEmpty else { return [] }
+        let artifacts = codexArtifactPaths(home: home)
+        return unique.map { item in
+            guard let uuid = Self.codexThreadUUID(from: item.sessionID),
+                  let extras = artifacts[uuid], !extras.isEmpty else { return item }
+            return Found(agent: item.agent, sessionID: item.sessionID, main: item.main, extras: extras, version: item.version)
+        }
     }
 
     /// Grok：「.grok/sessions/<目录>/<会话 ID>/」，有 summary.json 的才算。
@@ -412,21 +502,39 @@ struct AgentSessionScanner: Sendable {
         return found
     }
 
-    /// Antigravity：「<根>/conversations/<会话 ID>.db」和它的 -wal、-shm。「brain」是记忆，不碰。
-    func findAntigravity(root: String, home: URL) -> [Found] {
+    /// Antigravity：「<根>/conversations/<会话 ID>.db」和它的 -wal、-shm，以及不含 git 工作树/仓库的「<根>/brain/<会话 ID>」。
+    /// 共享的「knowledge」「memory」等目录一律不碰。
+    func findAntigravity(root: String, home: URL, isCancelled: @Sendable () -> Bool = { false }) -> [Found] {
         let base = home.appendingPathComponent(root + "/conversations", isDirectory: true)
         guard DevCacheScanner.isRealDirectoryPath(base, under: home) else { return [] }
         let names = (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? []
         var found: [Found] = []
         for name in names.sorted() where name.hasSuffix(".db") {
+            guard !isCancelled() else { return [] }
             let id = String(name.dropLast(".db".count))
             let main = "\(root)/conversations/\(name)"
             guard Self.isSessionID(id),
                   (try? FileInspection.fileType(at: home.appendingPathComponent(main))) == .regular else { continue }
-            let extras = ["-wal", "-shm"].map { main + $0 }
+            var extras = ["-wal", "-shm"].map { main + $0 }
                 .filter { (try? FileInspection.fileType(at: home.appendingPathComponent($0))) == .regular }
+            var excludedWorktreePaths: [String]? = nil
+            var uncheckedExtraPaths: [String]? = nil
+            let brain = "\(root)/brain/\(id)"
+            let brainURL = home.appendingPathComponent(brain, isDirectory: true)
+            if DevCacheScanner.isRealDirectoryPath(brainURL, under: home) {
+                switch TempScanner.searchGitWorktree(brainURL, isCancelled: isCancelled) {
+                case .none:
+                    extras.append(brain)
+                case .found, .repository:
+                    excludedWorktreePaths = [brain]
+                case .unknown:
+                    uncheckedExtraPaths = [brain]
+                }
+            }
             found.append(Found(agent: .antigravity, sessionID: id, main: main, extras: extras, version: main,
-                               annotation: "\(root)/annotations/\(id).pbtxt"))
+                               annotation: "\(root)/annotations/\(id).pbtxt",
+                               excludedWorktreePaths: excludedWorktreePaths,
+                               uncheckedExtraPaths: uncheckedExtraPaths))
         }
         return found
     }
@@ -467,12 +575,50 @@ struct AgentSessionScanner: Sendable {
         return try? FileInspection.version(at: url)
     }
 
+    /// 展开 `AgentDatabase.known` 里的路径：支持文件名里的单个「*」（例如 `.codex/thread_history_*.sqlite`），
+    /// 只匹配真实目录下的普通文件，不跟随符号链接。
+    private func matchingDatabases(entry: (name: String, path: String), home: URL,
+                                   isCancelled: @Sendable () -> Bool) -> [AgentDatabase] {
+        guard entry.path.contains("*") else {
+            guard let url = try? PathSafety.resolve(relative: entry.path, under: home),
+                  DevCacheScanner.isRealDirectoryPath(url.deletingLastPathComponent(), under: home),
+                  (try? FileInspection.fileType(at: url)) == .regular else { return [] }
+            return [AgentDatabase(name: entry.name, homeRelativePath: entry.path,
+                                  size: databaseSize(url, isCancelled: isCancelled))]
+        }
+        let parentRelative = (entry.path as NSString).deletingLastPathComponent
+        let pattern = (entry.path as NSString).lastPathComponent
+        let parts = pattern.split(separator: "*", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2,
+              let parent = try? PathSafety.resolve(relative: parentRelative, under: home),
+              DevCacheScanner.isRealDirectoryPath(parent, under: home) else { return [] }
+        let prefix = String(parts[0])
+        let suffix = String(parts[1])
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []
+        return names.sorted().compactMap { name in
+            guard name.hasPrefix(prefix), name.hasSuffix(suffix), name.count >= prefix.count + suffix.count else { return nil }
+            let url = parent.appendingPathComponent(name)
+            guard (try? FileInspection.fileType(at: url)) == .regular else { return nil }
+            let relative = parentRelative.isEmpty ? name : "\(parentRelative)/\(name)"
+            return AgentDatabase(name: entry.name, homeRelativePath: relative,
+                                 size: databaseSize(url, isCancelled: isCancelled))
+        }
+    }
+
+    private func databaseSize(_ url: URL, isCancelled: @Sendable () -> Bool) -> Int64 {
+        ["", "-wal", "-shm"].reduce(Int64(0)) { total, suffix in
+            let sidecar = URL(fileURLWithPath: url.path + suffix)
+            guard (try? FileInspection.fileType(at: sidecar)) == .regular else { return total }
+            return total + sizer(sidecar, isCancelled)
+        }
+    }
+
     // MARK: 扫描
 
     func scan(home: URL, now: Date, running: Set<String>, cache: AgentSessionCache? = nil,
               isCancelled: @escaping @Sendable () -> Bool = { false },
               onProgress: (@Sendable (AgentSessionScanProgress) -> Void)? = nil) -> AgentSessionReport {
-        let found = agents.flatMap { isCancelled() ? [] : find($0, home: home) }
+        let found = agents.flatMap { isCancelled() ? [] : find($0, home: home, isCancelled: isCancelled) }
         guard !isCancelled() else { return .empty }
         let attachmentReferences = found.flatMap(\.extras).reduce(into: [String: Int]()) { counts, path in
             counts[path, default: 0] += 1
@@ -483,6 +629,8 @@ struct AgentSessionScanner: Sendable {
         let progressStep = max(1, total / 100)
         if total > 0 { onProgress?(AgentSessionScanProgress(checked: 0, total: total)) }
         let sizer = sizer
+        let parser = parser
+        let checkpointInterval = checkpointInterval
         let cached = cache?.load() ?? [:]
         BoundedParallel.forEach(count: total, maxConcurrent: DiskWalk.maxParallel) { index in
             guard !isCancelled() else { return }
@@ -495,7 +643,7 @@ struct AgentSessionScanner: Sendable {
                 }
             }
             let item = found[index]
-            // 会话 ID 相同的副本可能共用文件历史。只有一个会话引用时才把它加入可移动项。
+            // 会话 ID 相同的副本可能共用文件历史或附件。只有一个会话引用时才把它加入可移动项。
             let extras = item.extras.filter { !sharedPaths.contains($0) }
             let shared = item.extras.filter { sharedPaths.contains($0) }
             let versionURL = home.appendingPathComponent(item.version)
@@ -535,48 +683,56 @@ struct AgentSessionScanner: Sendable {
                 return home.appendingPathComponent(path)
             }
             let activityPaths: [String] = switch item.agent {
-            case .antigravity: [item.main] + extras
+            case .antigravity, .codex: [item.main] + extras
             case .grok, .cursor: Array(versions.keys)
             default: [item.main]
             }
             let lastActive = activityPaths.compactMap { versions[$0]?.modifiedAt }.max() ?? mainVersion.modifiedAt
             let stats: AgentSessionStats
+            let isCacheHit: Bool
             if let hit = cached[item.main], hit.versions == statisticsVersions {
                 stats = hit.stats
+                isCacheHit = true
             } else {
-                switch item.agent {
-                case .codex where item.main.hasSuffix(".zst"):
-                    stats = AgentSessionParser.codexCompressed(fileName: versionURL.lastPathComponent)
-                case .codex: stats = AgentSessionParser.codex(versionURL, isCancelled: isCancelled)
-                case .grok: stats = AgentSessionParser.grok(home.appendingPathComponent(item.main, isDirectory: true), isCancelled: isCancelled)
-                case .cursor: stats = AgentSessionParser.cursor(home.appendingPathComponent(item.main, isDirectory: true))
-                case .antigravity:
-                    stats = AgentSessionParser.antigravity(annotation: annotationURL)
-                default: stats = AgentSessionParser.claudeCode(versionURL, isCancelled: isCancelled)
-                }
+                stats = parser(item, home, annotationURL, isCancelled)
+                isCacheHit = false
             }
             guard !isCancelled() else { return }
-            let size = ([item.main] + extras).reduce(Int64(0)) {
-                $0 + sizer(home.appendingPathComponent($1), isCancelled)
+            if !isCacheHit {
+                let parsedCount = box.recordParsed(mainPath: item.main, versions: statisticsVersions, stats: stats)
+                if checkpointInterval > 0, parsedCount.isMultiple(of: checkpointInterval) {
+                    box.flushParsed(to: cache)
+                }
             }
+            let mainSize = sizer(home.appendingPathComponent(item.main), isCancelled)
+            var extraSizes: [String: Int64] = [:]
+            for extra in extras {
+                guard !isCancelled() else { return }
+                extraSizes[extra] = sizer(home.appendingPathComponent(extra), isCancelled)
+            }
+            guard !isCancelled() else { return }
+            let size = mainSize + extraSizes.values.reduce(0, +)
             let active = (item.agent == .claudeCode && running.contains(item.sessionID))
                 || now.timeIntervalSince(lastActive) < Self.activeWindow
             box.set(index, AgentSession(agent: item.agent, sessionID: item.sessionID, mainPath: item.main,
                                         extraPaths: extras, sharedPaths: shared, size: size, versionPath: item.version,
                                         scannedVersions: versions, statisticsVersions: statisticsVersions,
-                                        lastActiveAt: lastActive, stats: stats, isActive: active))
+                                        lastActiveAt: lastActive, stats: stats,
+                                        excludedWorktreePaths: item.excludedWorktreePaths,
+                                        uncheckedExtraPaths: item.uncheckedExtraPaths,
+                                        extraSizes: extraSizes.isEmpty ? nil : extraSizes,
+                                        isActive: active))
         }
-        guard !isCancelled() else { return .empty }
+        guard !isCancelled() else {
+            box.flushParsed(to: cache)
+            return .empty
+        }
         let sessions = box.values.compactMap { $0 }.sorted { $0.size > $1.size }
-        let databases = AgentDatabase.known.compactMap { entry -> AgentDatabase? in
-            let url = home.appendingPathComponent(entry.path)
-            guard (try? FileInspection.fileType(at: url)) == .regular else { return nil }
-            let size = ["", "-wal", "-shm"].reduce(Int64(0)) {
-                $0 + sizer(URL(fileURLWithPath: url.path + $1), isCancelled)
-            }
-            return AgentDatabase(name: entry.name, homeRelativePath: entry.path, size: size)
+        let databases = AgentDatabase.known.flatMap { matchingDatabases(entry: $0, home: home, isCancelled: isCancelled) }
+        guard !isCancelled() else {
+            box.flushParsed(to: cache)
+            return .empty
         }
-        guard !isCancelled() else { return .empty }
         cache?.save(sessions)
         return AgentSessionReport(sessions: sessions, databases: databases, scannedAt: now)
     }
@@ -603,23 +759,61 @@ struct AgentSessionCache: Sendable {
         return (try? JSONDecoder().decode([String: Entry].self, from: data)) ?? [:]
     }
 
+    /// 完整扫描完成后全量替换缓存（清掉已删除的会话）。
     func save(_ sessions: [AgentSession]) {
         var entries: [String: Entry] = [:]
         for session in sessions {
             entries[session.mainPath] = Entry(versions: session.statisticsVersions, stats: session.stats)
         }
+        write(entries)
+    }
+
+    /// 扫描中断或阶段性保存时，只把新解析完成的条目合并进现有缓存，保留没扫到的旧条目。
+    func merge(_ newEntries: [String: Entry]) {
+        guard !newEntries.isEmpty else { return }
+        var entries = load()
+        for (path, entry) in newEntries { entries[path] = entry }
+        write(entries)
+    }
+
+    private func write(_ entries: [String: Entry]) {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(entries) { try? data.write(to: url, options: .atomic) }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        if let data = try? encoder.encode(entries) { try? data.write(to: url, options: .atomic) }
     }
 }
 
 private final class AgentSessionBox: @unchecked Sendable {
     private let lock = NSLock()
+    /// 锁顺序固定为 flushLock -> lock，保证阶段性合并写入单调不倒退。
+    private let flushLock = NSLock()
     private var storage: [AgentSession?]
+    private var parsed: [String: AgentSessionCache.Entry] = [:]
+    private var parsedCount = 0
+    private var flushedCount = 0
     private var finished = 0
 
     init(count: Int) { storage = Array(repeating: nil, count: count) }
     func set(_ index: Int, _ value: AgentSession) { lock.withLock { storage[index] = value } }
+    func recordParsed(mainPath: String, versions: [String: FileVersion], stats: AgentSessionStats) -> Int {
+        lock.withLock {
+            parsed[mainPath] = AgentSessionCache.Entry(versions: versions, stats: stats)
+            parsedCount += 1
+            return parsedCount
+        }
+    }
+    func flushParsed(to cache: AgentSessionCache?) {
+        guard let cache else { return }
+        flushLock.withLock {
+            let snapshot: [String: AgentSessionCache.Entry]? = lock.withLock {
+                guard parsedCount > flushedCount else { return nil }
+                flushedCount = parsedCount
+                return parsed
+            }
+            if let snapshot { cache.merge(snapshot) }
+        }
+    }
     func finishOne() -> Int {
         lock.withLock {
             finished += 1
@@ -648,8 +842,9 @@ enum AgentSessionCleanupService {
     /// 允许移走的路径：只能是会话文件本身和它的附件（规则 1）。
     static func isAllowedPath(_ path: String, for session: AgentSession) -> Bool {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        guard !parts.contains(".."), !parts.contains("."), !parts.contains(""), !parts.contains("memory"),
-              !parts.contains("brain") else { return false }
+        guard !parts.contains(".."), !parts.contains("."), !parts.contains(""), !parts.contains("memory") else {
+            return false
+        }
         let id = session.sessionID
         switch session.agent.layout {
         case let .projectFiles(roots):
@@ -661,20 +856,39 @@ enum AgentSessionCleanupService {
                 return rest == ["file-history", id]
             }
         case .codexRollouts:
-            return (path.hasPrefix(".codex/sessions/") || path.hasPrefix(".codex/archived_sessions/"))
-                && AgentSessionScanner.codexSuffixes.contains { parts.last == id + $0 }
+            if (path.hasPrefix(".codex/sessions/") || path.hasPrefix(".codex/archived_sessions/"))
+                && AgentSessionScanner.codexSuffixes.contains(where: { parts.last == id + $0 }) {
+                return true
+            }
+            guard let uuid = AgentSessionScanner.codexThreadUUID(from: id) else { return false }
+            if parts.count == 6, parts[0] == ".codex", parts[1] == "visualizations",
+               AgentSessionScanner.isDigits(parts[2], count: 4),
+               AgentSessionScanner.isDigits(parts[3], count: 2),
+               AgentSessionScanner.isDigits(parts[4], count: 2),
+               parts[5] == uuid {
+                return true
+            }
+            return parts.count == 3 && parts[0] == ".codex"
+                && (parts[1] == "generated_images" || parts[1] == "attachments")
+                && parts[2] == uuid
         case .grokFolders:
             return parts.count == 4 && parts[0] == ".grok" && parts[1] == "sessions" && parts[3] == id
         case .cursorChats:
             return parts.count == 4 && parts[0] == ".cursor" && parts[1] == "chats" && parts[3] == id
         case let .antigravityDatabases(roots):
-            return roots.contains { root in
+            let mainParts = session.mainPath.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+            guard let root = roots.first(where: { root in
                 let rootParts = root.split(separator: "/").map(String.init)
-                guard parts.starts(with: rootParts) else { return false }
-                let rest = Array(parts.dropFirst(rootParts.count))
-                return rest.count == 2 && rest[0] == "conversations"
-                    && [id + ".db", id + ".db-wal", id + ".db-shm"].contains(rest[1])
+                return mainParts.starts(with: rootParts)
+            }) else { return false }
+            let rootParts = root.split(separator: "/").map(String.init)
+            guard parts.starts(with: rootParts) else { return false }
+            let rest = Array(parts.dropFirst(rootParts.count))
+            if rest.count == 2, rest[0] == "conversations" {
+                return [id + ".db", id + ".db-wal", id + ".db-shm"].contains(rest[1])
             }
+            return rest.count == 2 && rest[0] == "brain" && rest[1] == id
+                && AgentSessionScanner.isSessionID(id)
         }
     }
 
