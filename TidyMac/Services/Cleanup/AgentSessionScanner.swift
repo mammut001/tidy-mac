@@ -502,6 +502,11 @@ struct AgentSessionScanner: Sendable {
         return found
     }
 
+    /// Antigravity 的会话文件夹比临时文件嵌得深，往下多找几层。
+    static func searchBrain(_ url: URL, isCancelled: @Sendable () -> Bool = { false }) -> TempScanner.WorktreeSearch {
+        TempScanner.searchGitWorktree(url, depth: 12, isCancelled: isCancelled)
+    }
+
     /// Antigravity：「<根>/conversations/<会话 ID>.db」和它的 -wal、-shm，以及不含 git 工作树/仓库的「<根>/brain/<会话 ID>」。
     /// 共享的「knowledge」「memory」等目录一律不碰。
     func findAntigravity(root: String, home: URL, isCancelled: @Sendable () -> Bool = { false }) -> [Found] {
@@ -522,12 +527,12 @@ struct AgentSessionScanner: Sendable {
             let brain = "\(root)/brain/\(id)"
             let brainURL = home.appendingPathComponent(brain, isDirectory: true)
             if DevCacheScanner.isRealDirectoryPath(brainURL, under: home) {
-                switch TempScanner.searchGitWorktree(brainURL, isCancelled: isCancelled) {
+                switch Self.searchBrain(brainURL, isCancelled: isCancelled) {
                 case .none:
                     extras.append(brain)
                 case .found, .repository:
                     excludedWorktreePaths = [brain]
-                case .unknown:
+                case .unknown, .deeper:
                     uncheckedExtraPaths = [brain]
                 }
             }
@@ -906,6 +911,14 @@ enum AgentSessionCleanupService {
             if (session.agent == .claudeCode && running.contains(session.sessionID))
                 || now.timeIntervalSince(session.lastActiveAt) < AgentSessionScanner.activeWindow {
                 result.skipped.append((session, .active)); continue
+            }
+
+            // 检查之后那个会话文件夹里可能又建了 git 工作树：整个会话都不动，请重新检查。
+            if session.agent == .antigravity, session.extraPaths.contains(where: { path in
+                path.hasSuffix("/brain/" + session.sessionID) // l10n:data
+                    && AgentSessionScanner.searchBrain(home.appendingPathComponent(path, isDirectory: true)) != .none
+            }) {
+                result.skipped.append((session, .changed)); continue
             }
 
             var trashed: [String] = []
