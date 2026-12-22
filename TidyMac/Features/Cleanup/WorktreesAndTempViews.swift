@@ -128,7 +128,8 @@ struct WorktreesView: View {
             if !rescanState.isArmed {
                 selection.removeAll()
             }
-            Task { await model.scan() }
+            // 终端里的清理是在刚才那次扫描之后发生的：必须扫一次之后才开始的结果，不能接上旧的那次。
+            Task { await model.scan(requireFresh: true) }
         }
         .confirmationDialog(String(localized: "在「终端」里清理 \(effective.count) 个工作树？"),
                             isPresented: $confirming, titleVisibility: .visible) {

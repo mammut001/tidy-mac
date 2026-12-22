@@ -71,16 +71,28 @@ typealias DeviceSizer = @Sendable (URL, [String], @Sendable () -> Bool) -> (tota
 final class ScanGate {
     private var running = false
     private var lastDiscarded = false
+    /// 已经开始过的扫描数：`requireFresh` 的调用者据此判断「我请求之后才开始的那次」跑完了没有。
+    private var starts = 0
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
     /// true：拿到了名额，调用者去扫，扫完必须调 `finish`。false：别人已经扫完了，或者自己也被取消了，什么都不用做。
-    func acquire() async -> Bool {
+    ///
+    /// `requireFresh`：调用者刚改了这次扫描要看的东西（刚授权了一个位置、刚在终端里删过东西）。
+    /// 正在跑的那次扫描是在改动之前开始的，看不到新位置、还会列出已经删掉的东西，不能拿它当结果：
+    /// 等它结束，再自己扫一次。已经是「我请求之后才开始」的扫描正常跑完了，就不用再扫
+    /// （几个这样的请求可以共用同一次扫描）。
+    func acquire(requireFresh: Bool = false) async -> Bool {
+        // 请求这一刻已经开始的扫描数：只有编号大于它的扫描才是在我的请求之后开始的。
+        let floor = starts
         while running {
             await withCheckedContinuation { waiters.append($0) }
             if Task.isCancelled { return false }
-            if !lastDiscarded { return false }
+            guard !lastDiscarded else { continue }   // 它被取消了，结果不算：接着等或自己扫
+            if !requireFresh { return false }        // 正常跑完的那次就是我要的
+            if starts > floor { return false }       // 已经是请求之后才开始的一次：几个人可以共用它
         }
         running = true
+        starts += 1
         return true
     }
 

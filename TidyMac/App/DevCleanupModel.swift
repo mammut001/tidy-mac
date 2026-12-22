@@ -65,7 +65,8 @@ final class DevCleanupModel {
     func grantHome() async -> Bool {
         guard requestHome() else { return false }
         refreshGrants()
-        await scan()
+        // 正在跑的那次扫描是在授权之前开始的，看不到刚能访问的位置：必须再扫一次。
+        await scan(requireFresh: true)
         return true
     }
 
@@ -78,7 +79,8 @@ final class DevCleanupModel {
     func grant(_ root: DevRoot) async {
         guard requestAccess(root) else { return }
         refreshGrants()
-        await scan()
+        // 正在跑的那次扫描是在授权之前开始的，看不到这个位置：必须再扫一次。
+        await scan(requireFresh: true)
     }
 
     /// 开始访问所有已授权的位置；返回位置表和结束访问的闭包。
@@ -95,8 +97,9 @@ final class DevCleanupModel {
     }
 
     /// 扫描默认在 .utility 优先级跑：电脑卡的时候不跟前台抢磁盘（定时检查传 .background）。
-    func scan(priority: TaskPriority = .utility) async {
-        guard !isCleaning, await scanGate.acquire() else { return }
+    /// `requireFresh`：刚授权了新位置，必须扫一次请求之后才开始的结果（见 `ScanGate`）。
+    func scan(priority: TaskPriority = .utility, requireFresh: Bool = false) async {
+        guard !isCleaning, await scanGate.acquire(requireFresh: requireFresh) else { return }
         var discarded = true
         isScanning = true
         defer {
@@ -125,7 +128,12 @@ final class DevCleanupModel {
             scanner.scan(.init(roots: roots, runningBundleIDs: running, now: Date(), buildRunning: buildRunning, homeURL: homeURL), sizeNotices: false, isCancelled: isCancelled)
         }
         // 被取消：扫描器返回的是空的、不完整的结果，保留上一次的。
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else {
+            // 上一次的结果留着，但它的补算刚被上面停掉了：没算完大小的行不能一直停在「计算中」。
+            // 这里接着补算保留的那些（只挑还没有大小的；没有就什么也不做）。
+            measureNotices(generation: current, priority: priority)
+            return
+        }
         discarded = false
         report = scanned
         measureNotices(generation: current, priority: priority)

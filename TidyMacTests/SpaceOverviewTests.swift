@@ -537,6 +537,51 @@ struct OverviewHonestyTests {
         #expect(probe.seen.sorted() == Array(0..<count))
         #expect(analyzer.maxParallel == 3)
     }
+
+    @Test("规则 7：后台优先级量空间分布最多用 2 个名额，留一个给用户发起的扫描")
+    @MainActor
+    func backgroundBreakdownLeavesOnePermit() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let count = 24
+        for index in 0..<count {
+            try FileManager.default.createDirectory(at: home.url(String(format: "folder-%02d", index)),
+                                                    withIntermediateDirectories: true)
+        }
+        let probe = ConcurrencyProbe()
+        var analyzer = SpaceAnalyzer()
+        analyzer.sizer = { _, _ in
+            probe.enter()
+            usleep(10_000)
+            probe.leave(0)
+            return 1
+        }
+        let name = "TidyMacTests.bgbreakdown.\(UUID().uuidString)"
+        let overview = CleanupOverviewModel(
+            dev: DevCleanupModel(
+                access: FakeHomeAccess(home: home.root),
+                mutator: FakeTrashMutator(trash: store.root),
+                logStore: DevCleanupLog(url: store.url("log.json")),
+                runningApps: { [] }, buildRunning: { false },
+                requestAccess: { _ in false }, requestHome: { false }),
+            scanDownloads: { _ in },
+            analyzer: analyzer,
+            store: SpaceBreakdownStore(url: store.url("space.json")),
+            defaults: UserDefaults(suiteName: name)!,
+            now: { Date(timeIntervalSince1970: 1_800_000_000) },
+            readCapacity: { nil }, isSystemBusy: { false })
+
+        // 定时检查用 .background：三个名额全占了，用户这时点「重新检查」只能干等一整棵树量完。
+        overview.measureBreakdown(priority: .background)
+        await overview.waitForBreakdown()
+
+        #expect(overview.breakdown.items.count == count)
+        #expect(probe.peak <= DiskWalk.maxParallel - 1,
+                "后台量空间分布最多 \(DiskWalk.maxParallel - 1) 个名额，实际 peak=\(probe.peak)")
+        if ProcessInfo.processInfo.activeProcessorCount >= 2 {
+            #expect(probe.peak >= 2, "仍然并行，只是少一个，实际 peak=\(probe.peak)")
+        }
+    }
 }
 
 @MainActor

@@ -342,16 +342,21 @@ final class AppModel {
                 .max { ($0.lastVerifiedAt ?? $0.createdAt) < ($1.lastVerifiedAt ?? $1.createdAt) }
         }
         settings = settingsStore.load()
-        if startupNotice != nil {
-            // 整理记录丢了（状态文件无法读取）：「始终忽略」等决定也跟着没了。
-            // 这时继续按原来的同意自动整理，会在没有预览的情况下搬走用户保护过的文件。再问一次。
-            resetAutoSortConsent()
-        } else if let grant, grant.status != .removed {
-            adoptLegacyAutoSortChoice(for: grant.displayPath)
-        } else if settings.autoSortDecided, settings.autoSortConsentPath == nil {
-            // 旧设置里只有无目录的「已选择」，而启动时又没有任何可用授权：
-            // 清掉它，免得之后首次授权某个目录时跳过预览直接整理。
-            resetAutoSortConsent()
+        // 只能查看时什么都不动：记录还在（只是这次不能写），「始终忽略」等决定也都在，不该当成记录丢了。
+        // 同意清掉之后要用户重新走一遍询问，而且它单独存在设置里，会留到下一次正常启动。
+        // 自动整理本来就因为 storageIssue 走不动（见 startScan 与 makePlan），这里不用为安全做什么。
+        if storageIssue == nil {
+            if startupNotice != nil {
+                // 整理记录丢了（状态文件无法读取）：「始终忽略」等决定也跟着没了。
+                // 这时继续按原来的同意自动整理，会在没有预览的情况下搬走用户保护过的文件。再问一次。
+                resetAutoSortConsent()
+            } else if let grant, grant.status != .removed {
+                adoptLegacyAutoSortChoice(for: grant.displayPath)
+            } else if settings.autoSortDecided, settings.autoSortConsentPath == nil {
+                // 旧设置里只有无目录的「已选择」，而启动时又没有任何可用授权：
+                // 清掉它，免得之后首次授权某个目录时跳过预览直接整理。
+                resetAutoSortConsent()
+            }
         }
         // 上次访问失败（外接盘没插、权限一时失效）不应让目录永久停用：启动时再试一次。
         await retryAccessIfNeeded()
@@ -534,6 +539,10 @@ final class AppModel {
             banner = Banner(level: .info, text: String(localized: "先选择一个下载目录。"))
             return
         }
+        // 只能查看时不要扫：扫描要把结果写回记录，只读的仓储每次都会写失败，
+        // 失败提示会盖掉「只能查看，请更新」的说明，而定时检查每分钟又会再扫一次。
+        // 启动、定时检查、目录事件、回到前台和开启前预览都从这里进来，一并挡住。
+        guard storageIssue == nil else { return }
         guard !grantTransitionInProgress, !isUpdatingHistory, !isScanning, !isExecuting, !settings.isPaused else { return }
         // 访问曾经失败的目录：先试一次能否重新访问。以前失败一次就永久停用，
         // 而目录监视还在不停触发扫描、每次都失败。
@@ -1720,6 +1729,8 @@ final class AppModel {
     func prepareAutoSortPreview() async -> AutoSortPreviewReadiness {
         guard !settings.isPaused else { return .paused }
         guard let grant, grant.status == .active else { return .noActiveGrant }
+        // 只能查看时扫不了（见 `startScan`）：等下去也不会完成，直接说「还没扫描完」，不要白等一分钟。
+        guard storageIssue == nil else { return .scanIncomplete }
         await waitUntilIdle(timeout: 30)
         guard !settings.isPaused else { return .paused }
         guard let currentGrant = self.grant, currentGrant.id == grant.id, currentGrant.status == .active else {
@@ -1760,7 +1771,8 @@ final class AppModel {
     /// - 兜底：目录事件可能丢失（例如扫描期间到来的），超过 30 分钟没扫描或当前目录还没扫完过就补扫一次。
     /// 如果 Mac 在睡眠，这里自然不会运行；醒来后（唤醒通知与下一次定时）会立刻补上。
     func runScheduledScanIfNeeded() {
-        guard isBootstrapped, !settings.isPaused, !isScanning, !isExecuting else { return }
+        // 只能查看时扫不了：没有写入能力，扫描结果无处可存，每分钟重扫只会反复失败。
+        guard isBootstrapped, storageIssue == nil, !settings.isPaused, !isScanning, !isExecuting else { return }
         let now = clock.now
         // 访问失败过的目录：每 5 分钟试一次能否恢复（外接盘插回、权限恢复）。
         if let status = grant?.status, status == .stale || status == .denied {

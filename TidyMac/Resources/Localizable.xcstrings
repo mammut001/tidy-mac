@@ -8211,42 +8211,42 @@
         }
       }
     },
-    "~/%@ · 没有项目引用这个版本，只移到废纸篓；需要时可运行 npx playwright install 重新下载": {
+    "~/%@ · 没有记录显示有项目在用这个版本，只移到废纸篓；需要时可运行 npx playwright install 重新下载": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · Not referenced by any project; Trash only. Run npx playwright install to download it again if needed"
+            "value": "~/%@ · No recorded project is using this version; Trash only. Run npx playwright install to download it again if needed"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · Non référencé par aucun projet ; vers la Corbeille uniquement. Exécutez npx playwright install pour le retélécharger si besoin"
+            "value": "~/%@ · Aucun projet enregistré n'utilise cette version ; vers la Corbeille uniquement. Exécutez npx playwright install pour le retélécharger si besoin"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · किसी भी प्रोजेक्ट द्वारा उपयोग नहीं किया जा रहा; केवल ट्रैश में ले जाया जाता है। ज़रूरत हो तो npx playwright install चलाकर दोबारा डाउनलोड करें"
+            "value": "~/%@ · किसी प्रोजेक्ट के इस वर्शन का उपयोग करने का रिकॉर्ड नहीं है; केवल ट्रैश में ले जाया जाता है। ज़रूरत हो तो npx playwright install चलाकर दोबारा डाउनलोड करें"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · どのプロジェクトからも参照されていません（ゴミ箱へ移動のみ）。必要なら npx playwright install で再ダウンロードできます"
+            "value": "~/%@ · このバージョンを使っているプロジェクトの記録がありません（ゴミ箱へ移動のみ）。必要なら npx playwright install で再ダウンロードできます"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · 어떤 프로젝트도 참조하지 않습니다(휴지통으로만 이동). 필요하면 npx playwright install로 다시 내려받을 수 있습니다"
+            "value": "~/%@ · 이 버전을 사용 중인 프로젝트 기록이 없습니다(휴지통으로만 이동). 필요하면 npx playwright install로 다시 내려받을 수 있습니다"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · 没有项目引用这个版本，只移到废纸篓；需要时可运行 npx playwright install 重新下载"
+            "value": "~/%@ · 没有记录显示有项目在用这个版本，只移到废纸篓；需要时可运行 npx playwright install 重新下载"
           }
         }
       }

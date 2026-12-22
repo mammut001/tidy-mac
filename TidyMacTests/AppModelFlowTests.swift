@@ -86,6 +86,71 @@ struct AppModelFlowTests {
         #expect(directory.contents(of: "keep.txt") == "must remain intact")
     }
 
+    @Test("只能查看时（记录来自更新版本）：不扫描、不反复失败，也不会把「只能查看」的说明换成扫描失败")
+    func readOnlyStorageDoesNotScan() async throws {
+        let directory = try TestDirectory(name: "readonly-scan-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("keep.txt", daysAgo: 30)
+        var snapshot = RepositorySnapshot()
+        snapshot.grants = [makeGrant(for: directory)]
+        let repository = InMemoryRepository(snapshot)
+        let notice = "整理记录文件由更新版本的 Tidy Mac 写入。为避免丢失新版本的数据，这次只能查看、不能整理，请先更新应用。你的文件没有被改动。"
+        var thresholds = AppThresholds.default
+        thresholds.stabilityObservationInterval = .milliseconds(1)
+        let model = AppModel(
+            repository: repository, access: TemporaryDirectoryAccess(), thresholds: thresholds,
+            settingsStore: InMemorySettingsStore(Self.autoSortOff()), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            storageIssue: notice, startupNotice: notice, automaticallyBootstrap: false
+        )
+
+        await model.bootstrap()
+        await model.waitUntilIdle()
+
+        // 扫描会把结果写回记录：只读时每次都会失败，失败提示还会盖掉「只能查看」的说明。
+        #expect(model.scansStarted == 0, "只读时不该启动会写库的扫描")
+        #expect(model.banner?.text == notice)
+        #expect(model.lastScanIssue == nil, "不能留下「扫描失败」")
+
+        // 定时检查每分钟调用一次：同样不能再启动扫描。
+        model.runScheduledScanIfNeeded()
+        await model.waitUntilIdle()
+        #expect(model.scansStarted == 0)
+        #expect(model.banner?.text == notice)
+
+        // 开启前的预览要基于一次已完成的扫描：只读时它永远完成不了，直接说「还没扫描完」，不要白等。
+        #expect(await model.prepareAutoSortPreview() == .scanIncomplete)
+        #expect(model.scansStarted == 0)
+    }
+
+    @Test("只读启动（记录来自更新版本）不能清掉用户的自动整理同意：下次正常启动时它还应该在")
+    func readOnlyStartKeepsAutoSortConsent() async throws {
+        let directory = try TestDirectory(name: "readonly-consent-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        var snapshot = RepositorySnapshot()
+        snapshot.grants = [makeGrant(for: directory)]
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+        let store = InMemorySettingsStore(settings)
+        let notice = "整理记录文件由更新版本的 Tidy Mac 写入。为避免丢失新版本的数据，这次只能查看、不能整理，请先更新应用。你的文件没有被改动。"
+        let model = AppModel(
+            repository: InMemoryRepository(snapshot), access: TemporaryDirectoryAccess(),
+            settingsStore: store, watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            storageIssue: notice, startupNotice: notice, automaticallyBootstrap: false
+        )
+
+        await model.bootstrap()
+        await model.waitUntilIdle()
+
+        // 记录还在（只是这次不能写），「始终忽略」等决定也都在：不该当成记录丢了再问一遍。
+        #expect(store.load().autoSortDecided, "只读启动不是记录丢失，不能把同意清掉")
+        #expect(store.load().autoSortEnabled)
+        #expect(store.load().autoSortConsentPath == directory.root.path)
+    }
+
     @Test("窗口 ID 勾选能创建归档计划并真实移动，未勾选文件不变")
     func windowSelectionArchivesOnlySelectedIDs() async throws {
         let directory = try TestDirectory(name: "window-selection-\(UUID().uuidString)")

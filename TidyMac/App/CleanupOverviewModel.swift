@@ -212,12 +212,20 @@ final class CleanupOverviewModel {
     }
 
     /// 在后台量空间分布；量完一项就显示一项。
+    ///
+    /// 定时检查传 `.background`：那时没人看着，用的是电脑空下来的时间。量一个位置要占一个全进程的磁盘名额
+    /// （DerivedData、模拟器这类是一整棵树，一个名额能占几十秒）。后台任务把名额全占了，
+    /// 用户这时点「重新检查」就只能干等。所以后台最多用 `maxParallel - 1` 个，始终留一个给用户发起的扫描。
     func measureBreakdown(priority: TaskPriority = .utility) {
         guard !isMeasuring, let home = dev.rootAccess.beginHome() else { return }
         isMeasuring = true
         generation += 1
         let current = generation
-        let analyzer = analyzer
+        var configured = self.analyzer
+        if priority == .background {
+            configured.maxParallel = max(1, min(configured.maxParallel, DiskWalk.maxParallel - 1))
+        }
+        let analyzer = configured
         let stamp = now()
         let previous = breakdown
         // 边量边显示：先清空本次的结果，旧结果还在磁盘上，量完再覆盖。

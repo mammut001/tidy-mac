@@ -114,7 +114,8 @@ struct SimulatorsView: View {
                 chosen = nil
                 clonesChosen = nil
             }
-            Task { await model?.scan() }
+            // 终端里的删除是在刚才那次扫描之后发生的：必须扫一次之后才开始的结果，不能接上旧的那次。
+            Task { await model?.scan(requireFresh: true) }
         }
         .sheet(isPresented: $showingFullLog) {
             DevCleanupLogSheet(

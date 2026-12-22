@@ -72,7 +72,8 @@ struct DeveloperCleanupView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             guard rescanState.consume() else { return }
-            Task { await dev.scan() }
+            // 终端里的删除是在刚才那次扫描之后发生的：必须扫一次之后才开始的结果，不能接上旧的那次。
+            Task { await dev.scan(requireFresh: true) }
         }
         .sheet(isPresented: $showingFullLog) {
             DevCleanupLogSheet(
@@ -628,7 +629,7 @@ struct DeveloperCleanupView: View {
             return String(localized: "~/\(candidate.homeRelativePath) · 未被 cursor-agent 链接指向的旧版本或半成品下载；删除后无法恢复，可用 cursor-agent update 重新下载")
         }
         if candidate.targetID == "playwright.browsers" {
-            return String(localized: "~/\(candidate.homeRelativePath) · 没有项目引用这个版本，只移到废纸篓；需要时可运行 npx playwright install 重新下载")
+            return String(localized: "~/\(candidate.homeRelativePath) · 没有记录显示有项目在用这个版本，只移到废纸篓；需要时可运行 npx playwright install 重新下载")
         }
         if candidate.targetID == "antigravity.scratchDerivedData" {
             return String(localized: "~/\(candidate.homeRelativePath) · Antigravity 对话 scratch 里的 Xcode 构建数据，只移到废纸篓；下次构建会重新生成")

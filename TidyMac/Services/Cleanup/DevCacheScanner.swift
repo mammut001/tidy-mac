@@ -39,7 +39,21 @@ struct DevCacheScanner: Sendable {
         var collected: [Work] = []
         for target in input.catalog {
             guard let root = input.roots[target.root] else { continue }
-            for url in locations(of: target, root: root, now: input.now) {
+            let urls: [URL]
+            if target.layout == .antigravityScratchDerivedData {
+                // 这一种要逐层找 DerivedData、再在每个候选项里查 `.git`（每项最多 5 万项）：算真正的磁盘遍历。
+                // 和量大小一样受全进程名额约束（不能绕过上限），取消后立刻停下（返回空，下面的结果会被丢掉）。
+                let base = target.path == "." ? root : root.appendingPathComponent(target.path, isDirectory: true)
+                var found: [URL] = []
+                DiskWalk.withPermit(isCancelled: isCancelled) {
+                    guard Self.isRealDirectoryPath(base, under: root) else { return }
+                    found = Self.antigravityScratchDerivedData(in: base, under: root, isCancelled: isCancelled)
+                }
+                urls = found
+            } else {
+                urls = locations(of: target, root: root, now: input.now)
+            }
+            for url in urls {
                 collected.append(Work(target: target, root: root, url: url, relative: homeRelativePath(url, root: root, target: target)))
             }
         }
@@ -623,22 +637,27 @@ struct DevCacheScanner: Sendable {
     /// 所属对话数据库在这么久内改过就认为对话仍活跃，不让清理。
     static let antigravityConversationActiveWindow: TimeInterval = 3_600
 
-    static func antigravityScratchDerivedData(in geminiRoot: URL, under root: URL) -> [URL] {
+    static func antigravityScratchDerivedData(in geminiRoot: URL, under root: URL,
+                                              isCancelled: @Sendable () -> Bool = { false }) -> [URL] {
         var found: [URL] = []
         for toolDir in childDirectories(of: geminiRoot)
         where toolDir.lastPathComponent.hasPrefix("antigravity") {
+            if isCancelled() { return [] }
             let brain = toolDir.appendingPathComponent("brain", isDirectory: true)
             guard isRealDirectoryPath(brain, under: root) else { continue }
             for session in childDirectories(of: brain) {
+                if isCancelled() { return [] }
                 let scratch = session.appendingPathComponent("scratch", isDirectory: true)
                 guard isRealDirectoryPath(scratch, under: root) else { continue }
                 for child in childDirectories(of: scratch) {
+                    if isCancelled() { return [] }
                     if ProjectArtifactScanner.isXcodeDerivedData(child, project: scratch) {
-                        if !containsGitEntry(child) { found.append(child) }
+                        if !containsGitEntry(child, isCancelled: isCancelled) { found.append(child) }
                     } else {
                         for grand in childDirectories(of: child) {
+                            if isCancelled() { return [] }
                             if ProjectArtifactScanner.isXcodeDerivedData(grand, project: scratch),
-                               !containsGitEntry(grand) {
+                               !containsGitEntry(grand, isCancelled: isCancelled) {
                                 found.append(grand)
                             }
                         }
@@ -649,8 +668,37 @@ struct DevCacheScanner: Sendable {
         return found.sorted { $0.path < $1.path }
     }
 
-    /// 检查目录内是否包含任何 `.git` 文件或文件夹；走不完或出错时保守返回 true（跳过）。
-    static func containsGitEntry(_ directory: URL, limit: Int = TempScanner.deepScanLimit) -> Bool {
+    /// 单个候选项是否仍然符合 Antigravity scratch DerivedData 的条件（清理前逐项核对用）。
+    ///
+    /// 不能再调 `antigravityScratchDerivedData(in:under:)`：那会把每一份 scratch 下的 DerivedData 都重走一遍，
+    /// 选 K 项、总共有 N 个文件夹时就是 K×N 次整树遍历。这里只看这一个路径：
+    /// `<root>/<antigravity*>/brain/<id>/scratch[/<中间一层>]/<DerivedData>`，每一层都是真正的文件夹，
+    /// 结构像 Xcode 的 DerivedData，而且里面没有 `.git`。
+    static func isAntigravityScratchDerivedDataCandidate(_ url: URL, root: URL,
+                                                        isCancelled: @Sendable () -> Bool = { false }) -> Bool {
+        let rootPath = root.standardizedFileURL.path
+        let path = url.standardizedFileURL.path
+        guard path.hasPrefix(rootPath + "/") else { return false }
+        let parts = path.dropFirst(rootPath.count + 1).split(separator: "/").map(String.init)
+        // <antigravity*>/brain/<id>/scratch/<项> 或 <antigravity*>/brain/<id>/scratch/<中间一层>/<项>
+        guard parts.count == 5 || parts.count == 6,
+              parts[0].hasPrefix("antigravity"), parts[1] == "brain", parts[3] == "scratch" else { return false }
+        guard isRealDirectoryPath(url, under: root) else { return false }
+        let scratch = root.appendingPathComponent(parts[0], isDirectory: true)
+            .appendingPathComponent(parts[1], isDirectory: true)
+            .appendingPathComponent(parts[2], isDirectory: true)
+            .appendingPathComponent(parts[3], isDirectory: true)
+        guard ProjectArtifactScanner.isXcodeDerivedData(url, project: scratch) else { return false }
+        if parts.count == 6 {
+            // 多出来的一层也必须是真正的文件夹（不是符号链接），否则这条路径其实不在 scratch 下面。
+            guard isRealDirectoryPath(url.deletingLastPathComponent(), under: root) else { return false }
+        }
+        return !containsGitEntry(url, isCancelled: isCancelled)
+    }
+
+    /// 检查目录内是否包含任何 `.git` 文件或文件夹；走不完、出错或中途被取消时保守返回 true（跳过）。
+    static func containsGitEntry(_ directory: URL, limit: Int = TempScanner.deepScanLimit,
+                                 isCancelled: @Sendable () -> Bool = { false }) -> Bool {
         guard let enumerator = FileManager.default.enumerator(
             at: directory,
             includingPropertiesForKeys: [.nameKey],
@@ -659,6 +707,7 @@ struct DevCacheScanner: Sendable {
         ) else { return true }
         var seen = 0
         for case let url as URL in enumerator {
+            if isCancelled() { return true }
             seen += 1
             if seen > limit { return true }
             if url.lastPathComponent == ".git" { return true }

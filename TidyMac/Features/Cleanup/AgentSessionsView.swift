@@ -46,6 +46,8 @@ struct AgentSessionsView: View {
                 } actions: {
                     Button(String(localized: "授权个人文件夹…")) {
                         Task {
+                            // grantHome 之后会完整检查一遍（包括 AI 会话）；这次扫描只是补上检查被中途取消的情况，
+                            // 所以不必强制重扫。
                             await overview.grantHome()
                             await sessions.scan()
                         }
