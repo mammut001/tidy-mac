@@ -100,18 +100,46 @@ class ReplaceGuardTests(unittest.TestCase):
             errs_force, _ = bh.inspect_existing_destination(dest, "9", force=True, ps_runner=ps, codesign_runner=cs)
             self.assertEqual(errs_force, [])
 
-    def test_refuses_downgrade_or_equal_build(self):
+    def test_allows_equal_build_but_refuses_downgrade(self):
+        # project.yml 的 build 号在发布前不变，同一版本号重复构建（build 相等）必须放行；
+        # 目标若是正式发布包，由团队签名检查拦住。
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             dest = make_fake_app(root, "Tidy Mac.app", version="0.3.2", build="7")
             ps = lambda: ""
             cs = lambda _: "Signature=adhoc\nTeamIdentifier=not set\n"
             errs_eq, _ = bh.inspect_existing_destination(dest, "7", force=False, ps_runner=ps, codesign_runner=cs)
-            self.assertTrue(any("等于" in e for e in errs_eq))
+            self.assertEqual(errs_eq, [])
             errs_down, _ = bh.inspect_existing_destination(dest, "6", force=False, ps_runner=ps, codesign_runner=cs)
             self.assertTrue(any("高于" in e for e in errs_down))
             errs_up, _ = bh.inspect_existing_destination(dest, "8", force=False, ps_runner=ps, codesign_runner=cs)
             self.assertEqual(errs_up, [])
+
+    def test_equal_build_still_refused_for_team_signed_destination(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            dest = make_fake_app(root, "Tidy Mac.app", version="0.3.2", build="7")
+            ps = lambda: ""
+            cs = lambda _: "Authority=Developer ID Application: Test\nTeamIdentifier=Z5D5N7CU6L\n"
+            errs, _ = bh.inspect_existing_destination(dest, "7", force=False, ps_runner=ps, codesign_runner=cs)
+            self.assertTrue(any("Z5D5N7CU6L" in e for e in errs))
+
+    def test_preflight_destination_reports_before_build(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            dest = make_fake_app(root, "Tidy Mac.app", version="0.3.2", build="7")
+            ps = lambda: f"12345 {dest}/Contents/MacOS/TidyMac\n"
+            cs = lambda _: "Signature=adhoc\nTeamIdentifier=not set\n"
+            errs = bh.preflight_destination(dest, "7", force=False, ps_runner=ps, codesign_runner=cs)
+            self.assertTrue(any("正在运行" in e for e in errs))
+            self.assertEqual(bh.preflight_destination(dest, "7", force=True, ps_runner=ps, codesign_runner=cs), [])
+            self.assertEqual(bh.preflight_destination(root / "missing.app", "7", force=False, ps_runner=ps,
+                                                      codesign_runner=cs), [])
+
+    def test_project_build_number(self):
+        self.assertEqual(bh.project_build_number('        CURRENT_PROJECT_VERSION: "7"\n'), "7")
+        self.assertEqual(bh.project_build_number("  CURRENT_PROJECT_VERSION: 7  # 每次发布变大\n"), "7")
+        self.assertIsNone(bh.project_build_number("name: X\n"))
 
     def test_install_rewrites_manifest_with_replaced_signature(self):
         with tempfile.TemporaryDirectory() as d:

@@ -27,6 +27,9 @@ jobs:
           xcodebuild -version
 
       - name: 工程一致性、构建与全量测试
+        # 步骤级超时（不是 job 级）：超时算失败，failure() 才为真，下面的日志上传才会跑；
+        # job 级超时会被 GitHub 当成取消，failure() 为假，卡住的测试就拿不到日志。
+        timeout-minutes: 25
         run: bash scripts/verify.sh
 
       - name: 上传失败日志与测试结果

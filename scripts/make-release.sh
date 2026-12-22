@@ -12,8 +12,9 @@
 #      把打印出的公钥写进 config/sparkle-public-ed-key.txt，并把私钥备份到本机以外的安全位置（丢失后老用户无法自动更新）。
 #   2. 在 GitHub 上建好 mammut001/tidy-mac（或改下面的 REPO_SLUG 与 project.yml 的 TIDYMAC_SPARKLE_FEED_URL）。
 #
-# 产物：build/release/TidyMac-<version>-macos.zip 与 build/release/appcast.xml，
-# 由 scripts/publish-release.sh <version> <build-number>（先 dry-run，确认后加 --publish）打 tag 并上传。
+# 产物：build/release/TidyMac-<version>-macos.zip 与 build/release/appcast.xml（外加记录构建提交与 zip sha256 的
+# build/release/BUILD-SOURCE.json），由 scripts/publish-release.sh <version> <build-number>（先 dry-run，确认后加 --publish）
+# 打 tag 并上传。
 # 另存符号文件：build/release/dSYMs/TidyMac-<version>-<build>.dSYM.zip（不要上传到公开 release，也不要删除）。
 #
 # 签名：Developer ID（Hardened Runtime + 时间戳），Sparkle 的嵌套组件由内向外重签；
@@ -96,6 +97,10 @@ else
         exit 1
     fi
 fi
+
+# 记下这次构建对应的提交，最后写进 BUILD-SOURCE.json：publish-release.sh 靠它确认 zip 来自它要打 tag 的那个提交。
+# 放在 git 检查之后、构建之前——之后 main 上再合别的提交，产物就和 HEAD 对不上了。
+SOURCE_COMMIT="$(git rev-parse HEAD)"
 "${CHECKS[@]}" project --version "$VERSION" --build "$BUILD_NUMBER"
 "${CHECKS[@]}" sparkle-pin
 # 在删除旧产物之前读旧 appcast（同版本号的旧条目会被忽略）。
@@ -110,7 +115,7 @@ NOTARY_PROFILE="${TIDYMAC_NOTARY_PROFILE:-kanjo-notary}"
 
 mkdir -p "$OUT"
 # 清掉上一次（可能失败的）运行留下的产物，免得旧 appcast / 别的版本的 zip 被误传。screenshots 和 dSYMs/ 不动。
-rm -f "$OUT"/appcast.xml "$OUT"/notary.json "$OUT"/UNPUBLISHABLE "$OUT"/TidyMac-*-macos.zip
+rm -f "$OUT"/appcast.xml "$OUT"/notary.json "$OUT"/UNPUBLISHABLE "$OUT"/BUILD-SOURCE.json "$OUT"/TidyMac-*-macos.zip
 if [[ "$UNPUBLISHABLE" == 1 || "${TIDYMAC_SKIP_NOTARIZE:-0}" == 1 ]]; then
     echo "未公证 / 未核对 git 状态的试验产物，不能发布。" > "$OUT/UNPUBLISHABLE"
 fi
@@ -243,6 +248,24 @@ python3 scripts/release_appcast.py \
     --repo-slug "$REPO_SLUG" \
     --output "$OUT/appcast.xml"
 xmllint --noout "$OUT/appcast.xml"
+
+# 记录这份产物的来源：publish-release.sh 会要求这里的 commit 等于它要打 tag 的 HEAD，
+# 并核对 zip 的 sha256，避免把别的提交构建的 zip 发布到新 tag 上。
+python3 - "$OUT" "$SOURCE_COMMIT" "$VERSION" "$BUILD_NUMBER" "$ZIP" <<'PY'
+import hashlib, json, os, sys
+
+out, commit, version, build, zip_path = sys.argv[1:6]
+h = hashlib.sha256()
+with open(zip_path, "rb") as f:
+    for chunk in iter(lambda: f.read(1024 * 1024), b""):
+        h.update(chunk)
+source = {"commit": commit, "version": version, "build": build, "zipSha256": h.hexdigest()}
+tmp = os.path.join(out, "BUILD-SOURCE.json.tmp")
+with open(tmp, "w", encoding="utf-8") as f:
+    json.dump(source, f, ensure_ascii=False, indent=2, sort_keys=True)
+    f.write("\n")
+os.replace(tmp, os.path.join(out, "BUILD-SOURCE.json"))
+PY
 rm -rf "$VERIFY_DIR"; trap - EXIT
 
 echo

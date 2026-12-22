@@ -7,7 +7,9 @@
       显式传 --with-updates 且不是上述模式时，返回真实公钥。
   install --source APP --dest APP --manifest JSON [--expect-updates] [--expected-key KEY] [--force]
       校验新构建的签名、沙盒、网络权限和 SUPublicEDKey；检查目标路径是否正在运行、
-      是否是 Developer ID 签名、或 build 号是否不低于新构建；通过后原子替换并重写 manifest。
+      是否是 Developer ID 签名、或 build 号是否高于新构建；通过后原子替换并重写 manifest。
+  preflight --dest APP --build N [--force]
+      只做安装前的目标检查（正在运行 / 团队签名 / build 号更高），供 build-local.sh 在 xcodebuild 之前调用。
 """
 from __future__ import annotations
 
@@ -165,7 +167,9 @@ def inspect_existing_destination(
             f"{dest} 当前是团队签名/正式发布包（{sig_info['kind']}），拒绝用本地试用构建覆盖；确需覆盖可加 --force"
         )
 
-    # 3) 检查 CFBundleVersion，拒绝降级或覆盖同 build 号（除非 --force）
+    # 3) 检查 CFBundleVersion，拒绝降级（除非 --force）。
+    #    相等不算降级：project.yml 的 build 号在发布前不变，本机重复构建同一个版本号是常态；
+    #    目标若是正式发布包，上面的团队签名检查已经拦住了。
     plist_path = dest / "Contents/Info.plist"
     if plist_path.is_file():
         try:
@@ -178,14 +182,38 @@ def inspect_existing_destination(
         replaced["build"] = str(old_build) if old_build is not None else None
         old_parsed = _parse_build_version(old_build)
         new_parsed = _parse_build_version(new_build_raw)
-        if old_parsed is not None and new_parsed is not None and old_parsed >= new_parsed and not force:
-            relation = "高于" if old_parsed > new_parsed else "等于"
+        if old_parsed is not None and new_parsed is not None and old_parsed > new_parsed and not force:
             errors.append(
-                f"{dest} 当前 build 号 {old_build}（版本 {old_ver or '未知'}）{relation}新构建的 {new_build_raw}，"
-                "拒绝降级或覆盖；确需覆盖可加 --force"
+                f"{dest} 当前 build 号 {old_build}（版本 {old_ver or '未知'}）高于新构建的 {new_build_raw}，"
+                "拒绝降级；确需覆盖可加 --force"
             )
 
     return errors, replaced
+
+
+def project_build_number(project_yml_text: str) -> str | None:
+    """从 project.yml 读取 CURRENT_PROJECT_VERSION（build-local.sh 不覆盖它，构建出来的就是这个值）。"""
+    m = re.search(r'^\s*CURRENT_PROJECT_VERSION\s*:\s*"?([^"\s#]+)"?\s*(?:#.*)?$', project_yml_text, re.M)
+    return m.group(1).strip() if m else None
+
+
+def preflight_destination(
+    dest: Path,
+    new_build_raw: str | None,
+    *,
+    force: bool,
+    ps_runner: Callable[[], str] | None = None,
+    codesign_runner: Callable[[Path], str] | None = None,
+) -> list[str]:
+    """构建之前先做一遍目标检查，免得等 xcodebuild 跑完才拒绝。"""
+    errors, _ = inspect_existing_destination(
+        dest,
+        new_build_raw,
+        force=force,
+        ps_runner=ps_runner,
+        codesign_runner=codesign_runner,
+    )
+    return errors
 
 
 def verify_source_bundle(source: Path, *, expect_updates: bool, expected_key: str | None) -> dict:
@@ -308,7 +336,27 @@ def main(argv: list[str]) -> int:
     ins.add_argument("--expected-key")
     ins.add_argument("--force", action="store_true")
 
+    pre = sub.add_parser("preflight")
+    pre.add_argument("--dest", required=True)
+    pre.add_argument("--build", help="新构建的 build 号；省略时读 project.yml 的 CURRENT_PROJECT_VERSION")
+    pre.add_argument("--project-yml", default="project.yml")
+    pre.add_argument("--force", action="store_true")
+
     args = parser.parse_args(argv)
+    if args.cmd == "preflight":
+        new_build = args.build
+        if new_build is None:
+            try:
+                with open(args.project_yml, encoding="utf-8") as fh:
+                    new_build = project_build_number(fh.read())
+            except FileNotFoundError:
+                print(f"找不到 {args.project_yml}，请用 --build 指定 build 号", file=sys.stderr)
+                return 2
+        errors = preflight_destination(Path(args.dest).resolve(), new_build, force=args.force)
+        if errors:
+            print("\n".join(errors), file=sys.stderr)
+            return 1
+        return 0
     if args.cmd == "decide-key":
         try:
             key = decide_sparkle_key(

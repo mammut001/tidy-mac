@@ -16,9 +16,10 @@
       核对 Package.resolved 锁定了 Sparkle 且满足 project.yml 的 from 范围，并可选核对包内框架版本。
   sparkle-entitlements --name NAME --xml-file PATH
       核对重签后的 Sparkle 嵌套组件没有 get-task-allow；Downloader.xpc 若带沙盒则必须带 network.client。
-  release-dir --dir build/release --version X.Y.Z --build N --repo-slug SLUG --public-key KEY
+  release-dir --dir build/release --version X.Y.Z --build N --repo-slug SLUG --public-key KEY [--expect-commit SHA]
       发布前核对 build/release 里只有目标 zip 和 appcast.xml（无 UNPUBLISHABLE、无旧版本 zip），
-      且 appcast 字段与本地 zip、EdDSA 签名一致。
+      且 appcast 字段与本地 zip、EdDSA 签名一致；传了 --expect-commit 时还要求 BUILD-SOURCE.json
+      记录的提交等于它、zip 的 sha256 与记录一致（证明 zip 是由当前 HEAD 构建的）。
   appcast-info --appcast PATH [--print-field FIELD | --expect-version V --expect-build B --expect-url U --expect-length N --expect-signature S | --require-live-build-lt N]
       解析并核对线上或本地 appcast.xml 的最新条目。
   ci-run --json-file PATH [--workflow verify.yml]
@@ -272,12 +273,61 @@ def check_appcast_item(
     return errors
 
 
+def check_build_source(
+    release_dir: str,
+    *,
+    expect_commit: str,
+    version: str,
+    build: str,
+    zip_path: str,
+) -> list[str]:
+    """核对 make-release.sh 留下的 BUILD-SOURCE.json：zip 必须由 expect_commit 构建，且内容没被换过。"""
+    path = os.path.join(release_dir, "BUILD-SOURCE.json")
+    if not os.path.isfile(path):
+        return [
+            f"缺少 {path}：无法确认 {os.path.basename(zip_path)} 是由当前 HEAD 构建的，"
+            "请重新运行 scripts/make-release.sh"
+        ]
+    try:
+        with open(path, encoding="utf-8") as f:
+            source = json.load(f)
+    except (OSError, json.JSONDecodeError) as exc:
+        return [f"{path} 读取失败：{exc}"]
+    if not isinstance(source, dict):
+        return [f"{path} 不是 JSON 对象"]
+    errors: list[str] = []
+    commit = str(source.get("commit", "")).strip()
+    if not commit:
+        errors.append(f"{path} 没有记录 commit")
+    elif commit != expect_commit:
+        errors.append(
+            f"{path} 记录的构建提交是 {commit}，不是当前 HEAD {expect_commit}："
+            "zip 来自别的提交，重新运行 scripts/make-release.sh"
+        )
+    for key, want in (("version", version), ("build", build)):
+        got = str(source.get(key, "")).strip()
+        if got != want:
+            errors.append(f"{path} 记录的 {key} 是 {got!r}，应为 {want!r}")
+    recorded_sha = str(source.get("zipSha256", "")).strip().lower()
+    if not recorded_sha:
+        errors.append(f"{path} 没有记录 zipSha256")
+    else:
+        actual_sha = sha256_file(zip_path)
+        if actual_sha != recorded_sha:
+            errors.append(
+                f"{os.path.basename(zip_path)} 的 sha256（{actual_sha}）与 {path} 记录的（{recorded_sha}）不一致："
+                "zip 在构建后被换过，重新运行 scripts/make-release.sh"
+            )
+    return errors
+
+
 def check_release_dir(
     release_dir: str,
     version: str,
     build: str,
     repo_slug: str,
     public_key_b64: str,
+    expect_commit: str | None = None,
 ) -> list[str]:
     errors: list[str] = []
     if not os.path.isdir(release_dir):
@@ -329,6 +379,16 @@ def check_release_dir(
                 errors.append("本地 zip 未通过 appcast 里的 EdDSA 签名校验")
         except (OSError, ValueError) as exc:
             errors.append(f"EdDSA 签名校验出错：{exc}")
+    if expect_commit:
+        errors.extend(
+            check_build_source(
+                release_dir,
+                expect_commit=expect_commit,
+                version=version,
+                build=build,
+                zip_path=zip_path,
+            )
+        )
     return errors
 
 
@@ -447,6 +507,7 @@ def main(argv: list[str]) -> int:
     g.add_argument("--build", required=True)
     g.add_argument("--repo-slug", required=True)
     g.add_argument("--public-key", required=True)
+    g.add_argument("--expect-commit", help="要求 BUILD-SOURCE.json 记录的构建提交等于该值（通常是 HEAD）")
 
     h = sub.add_parser("appcast-info")
     h.add_argument("--appcast", required=True)
@@ -507,7 +568,9 @@ def main(argv: list[str]) -> int:
         with open(args.xml_file, "rb") as fh:
             return report(check_sparkle_component_entitlements(args.name, fh.read()))
     if args.cmd == "release-dir":
-        return report(check_release_dir(args.dir, args.version, args.build, args.repo_slug, args.public_key))
+        return report(check_release_dir(
+            args.dir, args.version, args.build, args.repo_slug, args.public_key, args.expect_commit
+        ))
     if args.cmd == "appcast-info":
         try:
             with open(args.appcast, encoding="utf-8") as fh:

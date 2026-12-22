@@ -76,6 +76,12 @@ fi
 
 mkdir -p build
 build_log="build/${manifest_name%.json}.log"
+# 先在 xcodebuild 之前检查目标：正在运行、团队签名、build 号更高的目标会被拒绝，
+# 免得等整轮构建跑完才失败。安装时还会再核对一次。
+preflight_args=(--dest "build/$app_name")
+[[ "$force" == 1 ]] && preflight_args+=(--force)
+python3 scripts/build_local_helper.py preflight "${preflight_args[@]}"
+
 if ! xcodebuild -project TidyMac.xcodeproj -scheme TidyMac -configuration Debug \
     -destination 'platform=macOS' -derivedDataPath "$derived" \
     -onlyUsePackageVersionsFromResolvedFile \
