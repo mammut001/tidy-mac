@@ -15,11 +15,17 @@ import Foundation
 //    你另外选了「已推送的也清理」时：没进主分支、但提交都在远程分支上的，也移除工作树并删本地分支
 //    （远程分支不动）；有还没推送的提交的，跳过。不满足的跳过并说明原因。
 //    开始前先 `git fetch --prune origin`，连不上就用本地已有的远程记录。
+//    「合进主分支后主分支又改了同几行」的 squash 合并，用补丁指纹（git patch-id）再认一次。
+//    从不用 `git worktree remove --force`：先只删掉核对过的依赖、构建产物，剩下的交给 git 自己再把一次关。
+//    下面这些 `git status` 看不出来，脚本单独查，有就跳过：标了 skip-worktree／assume-unchanged 的文件、子模块、
+//    里面嵌着的别的 git 仓库或工作树、没做完的合并／变基（自动暂存的改动只在它的登记里）。
+//    移除前的最后一刻再从头核对一遍，和第一次不一样就不动。
 // 3. 锁住的工作树（git worktree lock）不能选；一天内改动过的也不能选（可能有 AI 助手、编辑器正在里面干活）。
 //    脚本自己在移除前再核对一次：有终端或程序的当前目录在工作树里（lsof），或者最新的文件改动不到一天
 //    （已跟踪的和没被忽略的未跟踪文件），就跳过；查不出来（没有 lsof、读不到修改时间）同样跳过——拿不准就不删。
 // 4. 工作树文件夹已经不在的登记，用 `git worktree remove` 逐个清掉。不用 `git worktree prune`：
 //    它没有「只清这一个」的选项，会把没选中的失效登记（例如在没挂载的外接盘上的）一起清掉。
+//    它所在的磁盘没连接、登记里还有暂存的内容或没做完的合并／变基，都不清：文件夹可能只是暂时不在。
 // 5. 「空壳」：文件夹还在，但里面没有 `.git`（文件被清理工具删光，只剩空的目录树）。git 认为这种登记已失效
 //    （prunable），文件夹在时 `git worktree remove` 也拒绝处理。只在 git 自己列为 prunable、里面没有任何文件
 //    （也没有链接）时，才先删掉空目录树，再按规则 4 清掉这一个登记。
@@ -247,6 +253,12 @@ enum WorktreeCleanupScript {
         var hollowUnreachable = ""
         /// 有被忽略、只在这里有的文件；{path} 由脚本替换成其中一个。
         var ignored = ""
+        /// 有子模块、嵌着别的 git 仓库，或没做完的合并／变基。
+        var special = ""
+        /// 失效的登记里还有暂存的内容，或没做完的合并／变基。
+        var recordBusy = ""
+        /// 工作树所在的磁盘没有连接。
+        var unmounted = ""
         var branchKept = ""
         /// 删掉分支后的提示，{branch}、{sha} 由脚本替换。
         var restoreHint = ""
@@ -273,6 +285,9 @@ enum WorktreeCleanupScript {
                 hollowHasFiles: String(localized: "跳过：文件夹里还有文件，不是空壳"),
                 hollowUnreachable: String(localized: "跳过：它的提交不在任何分支、远程或标签上，清掉登记会让这些提交找不回来"),
                 ignored: String(localized: "跳过：有被 git 忽略、只在这里有的文件（例如 {path}）"),
+                special: String(localized: "跳过：里面有子模块、别的 git 仓库，或没做完的合并／变基"),
+                recordBusy: String(localized: "跳过：登记里还有暂存的内容，或没做完的合并／变基"),
+                unmounted: String(localized: "跳过：它所在的磁盘没有连接"),
                 branchKept: String(localized: "工作树已移除；这是主分支，分支保留没删"),
                 restoreHint: String(localized: "  分支 {branch} 删除前停在 {sha}；要找回：git branch {branch} {sha}"),
                 logNote: String(localized: "移除记录（时间、仓库、分支、提交）已追加到 {path}")
@@ -324,6 +339,8 @@ enum WorktreeCleanupScript {
         var lines = [
             "#!/bin/bash",
             "set -u",
+            // 从别的 git 命令里带来的环境变量会让 git -C 读到别的仓库。
+            "unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_NAMESPACE",
             "export GIT_TERMINAL_PROMPT=0",
             // 不让 ssh 卡在问密码、问主机指纹上。
             "export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=10'",
@@ -346,6 +363,9 @@ enum WorktreeCleanupScript {
             "M_HOLLOW_HASFILES=\(quote(messages.hollowHasFiles))",
             "M_HOLLOW_UNREACHABLE=\(quote(messages.hollowUnreachable))",
             "M_IGNORED=\(quote(messages.ignored))",
+            "M_SPECIAL=\(quote(messages.special))",
+            "M_RECORD_BUSY=\(quote(messages.recordBusy))",
+            "M_UNMOUNTED=\(quote(messages.unmounted))",
             "M_BRANCH_KEPT=\(quote(messages.branchKept))",
             // 主干分支（origin/HEAD 指向的、main、master、develop、dev、trunk、release/*）：移除工作树后也不删分支。
             #"tidy_is_trunk() {"#,
@@ -367,57 +387,120 @@ enum WorktreeCleanupScript {
             // 只有这次从 origin 成功更新过的仓库，才信它的远程分支记录（「已推送」的核对靠这个）。
             // 没有 origin、连不上，都不记：本地缓存的 origin/xxx 可能早就在远程被删、被强推走了。
             "FETCHED_OK=''",
+            // 写明要更新哪些：不受用户设置影响——不删本地标签（fetch.pruneTags），也不会漏掉已在远程删掉的分支（只跟踪 main 的仓库）。
             "tidy_fetch() {",
             "  git -C \"$1\" remote get-url origin >/dev/null 2>&1 || return 1",
-            "  if git -C \"$1\" fetch --quiet --prune origin >/dev/null 2>&1; then FETCHED_OK=\"$FETCHED_OK\"$'\\n'\"$1\"; return 0; fi",
+            "  if git -C \"$1\" fetch --quiet --prune --no-prune-tags origin '+refs/heads/*:refs/remotes/origin/*' >/dev/null 2>&1; then FETCHED_OK=\"$FETCHED_OK\"$'\\n'\"$1\"; return 0; fi",
             "  echo \"– $(basename \"$1\"): $M_OFFLINE\"; return 1",
             "}",
             "REGENERABLE=\(quote(regenerablePattern))",
             "IGNORED_OK=\(quote(ignoredPattern))",
-            #"tidy_match() { printf '%s\n' "$1" | grep -qE -- "$2"; }"#,
-            // 被忽略的 $3（相对路径）能不能随工作树删：可重新生成的、符号链接、或里面每个文件都和主仓库同一位置的一样。
+            // 名字里有换行的一律不算匹配（grep 逐行看，会只看到其中一行）。
+            #"tidy_match() { case "$1" in *$'\n'*) return 1;; esac; printf '%s\n' "$1" | grep -qE -- "$2"; }"#,
+            // 被忽略的 $3（相对路径）能不能随工作树删：符号链接、或里面每个文件都和主仓库同一位置的一样
+            // （-ef：主仓库那边其实就是这里的同一个文件时不算，删了两边都没了）。
             // 不能时把那个文件的相对路径放进 T_PATH，返回 1。读不了的当作不能。
             #"tidy_ignored_ok() {"#,
             #"  local repo="$1" wt="$2" rel="$3" list f"#,
             #"  T_PATH="$rel""#,
             #"  [ -L "$wt/${rel%/}" ] && return 0"#,
-            #"  tidy_match "$rel" "$IGNORED_OK" && return 0"#,
-            #"  if [ ! -d "$wt/$rel" ]; then [ -f "$wt/$rel" ] && [ ! -L "$repo/$rel" ] && cmp -s -- "$wt/$rel" "$repo/$rel"; return; fi"#,
+            #"  if [ ! -d "$wt/$rel" ]; then [ -f "$wt/$rel" ] && [ ! -L "$repo/$rel" ] && [ ! "$wt/$rel" -ef "$repo/$rel" ] && cmp -s -- "$wt/$rel" "$repo/$rel"; return; fi"#,
             #"  list=$(mktemp) || return 1"#,
             #"  if ! (cd "$wt" && find "./$rel" ! -type d ! -type l ! -name .DS_Store -print0) >"$list" 2>/dev/null; then rm -f "$list"; return 1; fi"#,
             #"  while IFS= read -r -d '' f; do"#,
-            #"    if [ ! -f "$wt/$f" ] || [ -L "$repo/$f" ] || ! cmp -s -- "$wt/$f" "$repo/$f"; then T_PATH="${f#./}"; rm -f "$list"; return 1; fi"#,
+            #"    if [ ! -f "$wt/$f" ] || [ -L "$repo/$f" ] || [ "$wt/$f" -ef "$repo/$f" ] || ! cmp -s -- "$wt/$f" "$repo/$f"; then T_PATH="${f#./}"; rm -f "$list"; return 1; fi"#,
             #"  done <"$list""#,
             #"  rm -f "$list"; return 0"#,
             #"}"#,
+            // 登记目录里有没有没做完的合并、变基、拣选、二分查找。
+            #"tidy_unfinished() {"#,
+            #"  local f; for f in rebase-merge rebase-apply sequencer MERGE_HEAD MERGE_AUTOSTASH CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do [ -e "$1/$f" ] && return 0; done; return 1"#,
+            #"}"#,
+            // git status 看不出来、但删了就没了的东西。返回 0 表示没有；T_STATE 是 dirty 或 special 或 failed。
+            #"tidy_hidden_ok() {"#,
+            #"  local repo="$1" wt="$2" list gitdir entry p"#,
+            #"  T_STATE=failed"#,
+            #"  gitdir=$(git -C "$wt" rev-parse --absolute-git-dir 2>/dev/null) || return 1"#,
+            #"  if tidy_unfinished "$gitdir"; then T_STATE=special; return 1; fi"#,
+            #"  list=$(mktemp) || return 1"#,
+            // 标了 skip-worktree（S）、assume-unchanged（小写）的文件：改了 git 也不说。在磁盘上就当作改过。
+            #"  if ! git -C "$wt" ls-files -v -z >"$list" 2>/dev/null; then rm -f "$list"; return 1; fi"#,
+            #"  while IFS= read -r -d '' entry; do"#,
+            #"    case "$entry" in [Sabcdefghijklmnopqrstuvwxyz]' '*) if [ -e "$wt/${entry:2}" ] || [ -L "$wt/${entry:2}" ]; then T_STATE=dirty; rm -f "$list"; return 1; fi;; esac"#,
+            #"  done <"$list""#,
+            // 取出来过的子模块：它的分支、没推送的提交在这个工作树的登记目录里，会一起被删。
+            #"  if ! git -C "$wt" ls-files -s -z >"$list" 2>/dev/null; then rm -f "$list"; return 1; fi"#,
+            #"  while IFS= read -r -d '' entry; do"#,
+            #"    case "$entry" in 160000*) p="${entry#*$'\t'}"; if [ -e "$wt/$p/.git" ]; then T_STATE=special; rm -f "$list"; return 1; fi;; esac"#,
+            #"  done <"$list""#,
+            #"  rm -f "$list""#,
+            // 里面还有这个仓库的别的工作树。
+            #"  while IFS= read -r p; do"#,
+            #"    case "$p" in "$wt"/*) if [ -e "$p" ]; then T_STATE=special; return 1; fi;; esac"#,
+            #"  done < <(git -C "$repo" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')"#,
+            #"  return 0"#,
+            #"}"#,
             // 逐条看 git 列出的东西（-z：路径原样，不加引号）。结果放进 T_STATE：
-            // clean 没有东西 / junk 只有可以随工作树删的未跟踪文件夹 / dirty 真改动 / ignored 只在这里有的忽略文件 / failed。
-            // 明确写 --untracked-files：用户的 git 设置可能让 status 不列未跟踪文件。
+            // clean 可以移除 / dirty 真改动 / ignored 只在这里有的忽略文件 / special 子模块、别的仓库、没做完的合并 / failed。
+            // 可以随工作树删的依赖、构建产物写进文件 $3（以 NUL 分隔的相对路径），移除前先删它们。
+            // 明确写 --untracked-files、--ignore-submodules：用户的 git 设置可能让 status 少列东西。
             #"tidy_state() {"#,
-            #"  local repo="$1" wt="$2" list entry rel found="""#,
-            #"  T_STATE=failed; T_PATH="""#,
-            #"  list=$(mktemp) || return"#,
-            #"  if ! git -C "$wt" status --porcelain=v1 -z --untracked-files=normal --ignored=traditional >"$list" 2>/dev/null; then rm -f "$list"; return; fi"#,
+            #"  local repo="$1" wt="$2" junk="$3" list entry rel found="""#,
+            #"  T_PATH=""; : >"$junk" || { T_STATE=failed; return; }"#,
+            #"  tidy_hidden_ok "$repo" "$wt" || return"#,
+            #"  T_STATE=failed; list=$(mktemp) || return"#,
+            #"  if ! git -C "$wt" status --porcelain=v1 -z --untracked-files=normal --ignored=traditional --ignore-submodules=none >"$list" 2>/dev/null; then rm -f "$list"; return; fi"#,
             #"  T_STATE=clean"#,
             #"  while IFS= read -r -d '' entry; do"#,
             #"    rel="${entry:3}""#,
             #"    case "$entry" in"#,
-            #"      '!! '*) [ -n "$found" ] || tidy_ignored_ok "$repo" "$wt" "$rel" || found="$T_PATH";;"#,
+            #"      '!! '*)"#,
+            #"        if [ ! -L "$wt/${rel%/}" ] && tidy_match "$rel" "$IGNORED_OK"; then"#,
+            #"          if [ -e "$wt/${rel%/}/.git" ]; then T_STATE=special; break; fi"#,
+            #"          printf '%s\0' "$rel" >>"$junk""#,
+            #"        else [ -n "$found" ] || tidy_ignored_ok "$repo" "$wt" "$rel" || found="$T_PATH"; fi;;"#,
             #"      '?? '*)"#,
-            #"        if tidy_match "$rel" "$REGENERABLE" || { [ -L "$wt/$rel" ] && tidy_match "$rel/" "$REGENERABLE"; }; then T_STATE=junk; else T_STATE=dirty; break; fi;;"#,
+            #"        if tidy_match "$rel" "$REGENERABLE" || tidy_match "$rel" '(^|/)\.DS_Store$' || { [ -L "$wt/$rel" ] && tidy_match "$rel/" "$REGENERABLE"; }; then"#,
+            #"          if [ ! -L "$wt/${rel%/}" ] && [ -e "$wt/${rel%/}/.git" ]; then T_STATE=special; break; fi"#,
+            #"          printf '%s\0' "$rel" >>"$junk""#,
+            #"        else T_STATE=dirty; break; fi;;"#,
             #"      *) T_STATE=dirty; break;;"#,
             #"    esac"#,
             #"  done <"$list""#,
             #"  rm -f "$list""#,
-            #"  if [ "$T_STATE" != dirty ] && [ -n "$found" ]; then T_STATE=ignored; T_PATH="$found"; fi"#,
+            #"  if [ "$T_STATE" = clean ] && [ -n "$found" ]; then T_STATE=ignored; T_PATH="$found"; fi"#,
+            #"}"#,
+            // 不能移除时说明原因，返回 1。
+            #"tidy_state_report() {"#,
+            #"  case "$T_STATE" in"#,
+            #"    clean) return 0;;"#,
+            #"    dirty) echo "– $1: $M_DIRTY";;"#,
+            #"    ignored) echo "– $1: ${M_IGNORED//'{path}'/$T_PATH}";;"#,
+            #"    special) echo "– $1: $M_SPECIAL";;"#,
+            #"    *) echo "– $1: $M_FAILED";;"#,
+            #"  esac"#,
+            #"  return 1"#,
+            #"}"#,
+            // squash 合并后主分支又改了同几行：主分支上有没有一个提交，补丁和这个分支的全部改动一模一样。
+            // --verbatim：空白也要一样。有二进制文件的认不准，不用这个办法。
+            #"tidy_squashed() {"#,
+            #"  local repo="$1" base="$2" head="$3" mb want"#,
+            #"  mb=$(git -C "$repo" merge-base "$base" "$head" 2>/dev/null) || return 1"#,
+            #"  git -C "$repo" diff-tree -r --numstat --no-renames "$mb" "$head" 2>/dev/null | grep -q '^-' && return 1"#,
+            #"  want=$(git -C "$repo" diff-tree -r -p --no-renames --no-ext-diff --no-textconv "$mb" "$head" 2>/dev/null | git patch-id --verbatim | cut -d' ' -f1)"#,
+            #"  [ -n "$want" ] || return 1"#,
+            #"  git -C "$repo" log --no-merges -n 800 -p --no-renames --no-ext-diff --no-textconv --no-color --format='commit %H' "$mb..$base" 2>/dev/null | git patch-id --verbatim | cut -d' ' -f1 | grep -qxF -- "$want""#,
             #"}"#,
             // 有进程的当前目录在工作树里（终端、AI 助手、编辑器的终端）：返回 0。没有 lsof 或没读到任何输出，
             // 说明查不出来，也返回 0（当作在用）。路径走环境变量，不被 awk 当转义或正则解释；同时比对原路径和真实路径。
             #"tidy_in_use() {"#,
-            #"  local lsof out phys; lsof=$(command -v lsof || echo /usr/sbin/lsof); [ -x "$lsof" ] || return 0"#,
+            // lsof 会把反斜杠写成两个、把当前语言认不出的字写成 \x…，所以固定用 UTF-8，路径也照样写；不分大小写。
+            #"  local lsof out phys w p; case "$1" in *[[:cntrl:]]*) return 0;; esac"#,
+            #"  lsof=$(command -v lsof || echo /usr/sbin/lsof); [ -x "$lsof" ] || return 0"#,
             #"  phys=$(cd "$1" 2>/dev/null && pwd -P) || return 0"#,
-            #"  out=$("$lsof" -a -d cwd -Fn 2>/dev/null); [ -n "$out" ] || return 0"#,
-            #"  printf '%s\n' "$out" | WT="$1" PHYS="$phys" awk 'BEGIN { w = ENVIRON["WT"]; p = ENVIRON["PHYS"]; r = 1 } /^n/ { d = substr($0, 2); if (d == w || d == p || index(d, w "/") == 1 || index(d, p "/") == 1) r = 0 } END { exit r }'"#,
+            #"  w="${1//\\/\\\\}"; p="${phys//\\/\\\\}""#,
+            #"  out=$(LC_ALL=en_US.UTF-8 "$lsof" -a -d cwd -Fn 2>/dev/null); [ -n "$out" ] || return 0"#,
+            #"  printf '%s\n' "$out" | WT="$w" PHYS="$p" LC_ALL=en_US.UTF-8 awk 'BEGIN { w = tolower(ENVIRON["WT"]); p = tolower(ENVIRON["PHYS"]); r = 1 } /^n/ { d = tolower(substr($0, 2)); if (d == w || d == p || index(d, w "/") == 1 || index(d, p "/") == 1) r = 0 } END { exit r }'"#,
             #"}"#,
             // 最新的文件改动时间（秒）：已跟踪的和没被忽略的未跟踪文件，加上工作树文件夹本身（新建的工作树靠它）。查不出来返回 1。
             #"tidy_newest() {"#,
@@ -429,18 +512,19 @@ enum WorktreeCleanupScript {
             #"  printf '%s\n' "$newest""#,
             #"}"#,
             "tidy_clean() {",
-            "  local repo=\"$1\" wt=\"$2\" branch=\"$3\"",
+            #"  local junk; junk=$(mktemp) || { echo "– $2: $M_FAILED"; return; }"#,
+            #"  tidy_clean_checked "$1" "$2" "$3" "$junk"; rm -f "$junk""#,
+            "}",
+            "tidy_clean_checked() {",
+            "  local repo=\"$1\" wt=\"$2\" branch=\"$3\" junk=\"$4\"",
             // 沙盒里的应用读不到授权文件夹以外的路径（/private/tmp 等），认不出那里的空壳；脚本自己再认一次：
             // 文件夹在、没有 .git（连链接也没有）就走空壳的核对，不运行 status（空文件夹里 git -C 会往上读到别的仓库）。
             "  if [ -d \"$wt\" ] && [ ! -e \"$wt/.git\" ] && [ ! -L \"$wt/.git\" ]; then tidy_hollow \"$repo\" \"$wt\"; return; fi",
-            #"  local T_STATE T_PATH force=""; tidy_state "$repo" "$wt""#,
-            #"  case "$T_STATE" in"#,
-            #"    clean) ;;"#,
-            #"    junk) force="--force";;"#,
-            #"    dirty) echo "– $wt: $M_DIRTY"; return;;"#,
-            #"    ignored) echo "– $wt: ${M_IGNORED//'{path}'/$T_PATH}"; return;;"#,
-            #"    *) echo "– $wt: $M_FAILED"; return;;"#,
-            #"  esac"#,
+            // 登记的路径本身是链接：git 会清空链接指向的真文件夹，不动。
+            #"  if [ -L "$wt" ]; then echo "– $wt: $M_FAILED"; return; fi"#,
+            #"  local T_STATE T_PATH rel"#,
+            #"  tidy_state "$repo" "$wt" "$junk""#,
+            #"  tidy_state_report "$wt" || return"#,
             "  local head; head=$(git -C \"$wt\" rev-parse HEAD 2>/dev/null) || { echo \"– $wt: $M_FAILED\"; return; }",
             "  local merged=no base tree",
             "  for base in $(git -C \"$repo\" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) origin/main origin/master main master; do",
@@ -448,6 +532,7 @@ enum WorktreeCleanupScript {
             "    if git -C \"$repo\" merge-base --is-ancestor \"$head\" \"$base\"; then merged=yes; break; fi",
             // squash 合并：把它合进主分支，主分支的内容一点不变。
             "    if tree=$(git -C \"$repo\" merge-tree --write-tree \"$base\" \"$head\" 2>/dev/null) && [ \"$(printf '%s\\n' \"$tree\" | head -n1)\" = \"$(git -C \"$repo\" rev-parse \"$base^{tree}\")\" ]; then merged=squash; break; fi",
+            #"    if tidy_squashed "$repo" "$base" "$head"; then merged=squash; break; fi"#,
             "  done",
             "  if [ \"$merged\" = no ]; then",
             "    if [ \"$INCLUDE_PUSHED\" != 1 ]; then echo \"– $wt: $M_UNMERGED\"; return; fi",
@@ -464,17 +549,25 @@ enum WorktreeCleanupScript {
             "    case \"$newest\" in ''|*[!0-9]*) echo \"– $wt: $M_INUSE\"; return;; esac",
             "    if [ $(( $(date +%s) - newest )) -lt \"$RECENT_SECONDS\" ]; then echo \"– $wt: $M_RECENT\"; return; fi",
             "  fi",
+            // 从第一次核对到现在，里面可能又多了东西（被忽略的文件 git 自己不会拦）：再从头核对一遍。
+            #"  tidy_state "$repo" "$wt" "$junk"; tidy_state_report "$wt" || return"#,
+            #"  if [ "$(git -C "$wt" rev-parse HEAD 2>/dev/null)" != "$head" ]; then echo "– $wt: $M_RECENT"; return; fi"#,
+            // 检查之后换过分支：只移除工作树，不删任何分支。
+            #"  [ "$(git -C "$wt" symbolic-ref --quiet --short HEAD 2>/dev/null)" = "$branch" ] || branch="""#,
             // 移除前记下分支现在停在哪个提交：移除后这是找回的唯一线索。
             "  local tip; tip=$(git -C \"$repo\" rev-parse --verify --quiet \"refs/heads/$branch^{commit}\" 2>/dev/null) || tip=\"\"",
             "  if [ -z \"$branch\" ] || [ -z \"$tip\" ]; then tip=\"$head\"; fi",
-            "  if git -C \"$repo\" worktree remove $force \"$wt\"; then",
+            // 先删核对过的依赖、构建产物，再让 git 不带 --force 移除：这期间冒出来的改动 git 会拦下。
+            #"  while IFS= read -r -d '' rel; do"#,
+            #"    rm -rf -- "$wt/${rel%/}" 2>/dev/null || { echo "– $wt: $M_FAILED"; return; }"#,
+            #"  done <"$junk""#,
+            #"  if git -C "$repo" worktree remove "$wt"; then"#,
             "    if [ \"$merged\" = pushed ]; then echo \"✓ $wt: $M_REMOVED_PUSHED\"; else echo \"✓ $wt: $M_REMOVED\"; fi",
             "    local gone=0",
             "    if [ -n \"$branch\" ] && tidy_is_trunk \"$repo\" \"$branch\"; then echo \"  $branch: $M_BRANCH_KEPT\"",
             "    elif [ -n \"$branch\" ]; then",
-            "      if [ \"$merged\" = yes ]; then git -C \"$repo\" branch -d \"$branch\" >/dev/null 2>&1 && gone=1",
-            // 分支就停在核对过的提交上，才强制删（git 认不出 squash 合并）。
-            "      elif [ \"$(git -C \"$repo\" rev-parse --verify --quiet \"refs/heads/$branch\")\" = \"$head\" ]; then git -C \"$repo\" branch -D \"$branch\" >/dev/null 2>&1 && gone=1; fi",
+            // 分支就停在核对过的提交上才删。用 -D：-d 只和本地 main 比，本地 main 没更新时会拒绝；这里已经核对过了。
+            #"      if [ "$tip" = "$head" ]; then git -C "$repo" branch -D "$branch" >/dev/null 2>&1 && gone=1; fi"#,
             "    fi",
             "    if [ -n \"$M_RESTORE\" ] && [ \"$gone\" = 1 ]; then",
             "      local hint=\"${M_RESTORE//'{branch}'/$branch}\"; hint=\"${hint//'{sha}'/$tip}\"; echo \"$hint\"",
@@ -495,6 +588,20 @@ enum WorktreeCleanupScript {
             #"  refs=$(git -C "$repo" for-each-ref --count=1 --contains "$head" --format='%(refname)' refs/heads refs/remotes refs/tags 2>/dev/null) || { echo "– $wt: $M_FAILED"; return 1; }"#,
             #"  [ -n "$refs" ] || { echo "– $wt: $M_HOLLOW_UNREACHABLE"; return 1; }"#,
             #"}"#,
+            // 登记目录里还有不能丢的东西：暂存的内容（和 HEAD 不一样）、没做完的合并／变基。找不到登记目录也算有。
+            #"tidy_record_ok() {"#,
+            #"  local repo="$1" wt="$2" common dir head"#,
+            #"  common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1"#,
+            #"  head=$(tidy_wt_head "$repo" "$wt")"#,
+            #"  for dir in "$common"/worktrees/*/; do"#,
+            #"    [ "$(cat "${dir}gitdir" 2>/dev/null)" = "$wt/.git" ] || continue"#,
+            #"    tidy_unfinished "${dir%/}" && return 1"#,
+            #"    [ -e "${dir}index" ] || return 0"#,
+            #"    [ -n "${head//0/}" ] || return 1"#,
+            #"    GIT_INDEX_FILE="${dir}index" git -C "$repo" diff-index --cached --quiet "$head" -- 2>/dev/null; return"#,
+            #"  done"#,
+            #"  return 1"#,
+            #"}"#,
             // 只清这一个登记。文件夹必须真的不在：在的话 git 会去删它。
             #"tidy_drop_record() {"#,
             #"  if [ -e "$2" ] || [ -L "$2" ]; then return 1; fi"#,
@@ -503,7 +610,9 @@ enum WorktreeCleanupScript {
             #"tidy_missing() {"#,
             #"  local repo="$1" wt="$2""#,
             #"  if [ -e "$wt" ] || [ -L "$wt" ] || ! tidy_prunable "$repo" "$wt"; then echo "– $wt: $M_HOLLOW_SKIPPED"; return; fi"#,
+            #"  case "$wt" in /Volumes/*) local v="${wt#/Volumes/}"; if [ ! -d "/Volumes/${v%%/*}" ]; then echo "– $wt: $M_UNMOUNTED"; return; fi;; esac"#,
             #"  tidy_reachable "$repo" "$wt" || return"#,
+            #"  tidy_record_ok "$repo" "$wt" || { echo "– $wt: $M_RECORD_BUSY"; return; }"#,
             #"  if tidy_drop_record "$repo" "$wt"; then echo "✓ $wt: $M_PRUNED"; else echo "– $wt: $M_FAILED"; fi"#,
             #"}"#,
             #"tidy_hollow() {"#,
@@ -516,6 +625,7 @@ enum WorktreeCleanupScript {
             #"  leftover=$(find "$wt" ! -type d -print -quit 2>/dev/null) || { echo "– $wt: $M_HOLLOW_HASFILES"; return; }"#,
             #"  if [ -n "$leftover" ]; then echo "– $wt: $M_HOLLOW_HASFILES"; return; fi"#,
             #"  tidy_reachable "$repo" "$wt" || return"#,
+            #"  tidy_record_ok "$repo" "$wt" || { echo "– $wt: $M_RECORD_BUSY"; return; }"#,
             // 只删空目录；这期间冒出文件的话文件夹会留下，登记也就不动。
             #"  find "$wt" -depth -type d -empty -delete 2>/dev/null"#,
             #"  if [ -e "$wt" ]; then echo "– $wt: $M_HOLLOW_HASFILES"; return; fi"#,
@@ -528,7 +638,8 @@ enum WorktreeCleanupScript {
         }
         if !fetchRepos.isEmpty { lines.append("echo \(quote(messages.fetching))") }
         for repo in fetchRepos { lines.append("tidy_fetch \(quote(repo))") }
-        for worktree in worktrees where !worktree.isLocked {
+        // 一个工作树嵌在另一个里面时，先处理里面的。
+        for worktree in worktrees.sorted(by: { $0.path.utf8.count > $1.path.utf8.count }) where !worktree.isLocked {
             let target = quote(worktree.repository) + " " + quote(worktree.path)
             if worktree.isMissing {
                 lines.append("tidy_missing \(target)")

@@ -42215,6 +42215,46 @@
         }
       }
     },
+    "跳过：它所在的磁盘没有连接": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "skipped: the disk it is on is not connected"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ignoré : le disque qui le contient n'est pas connecté"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा: जिस डिस्क पर यह है वह जुड़ी नहीं है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：保存先のディスクが接続されていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: 들어 있는 디스크가 연결되어 있지 않습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：它所在的磁盘没有连接"
+          }
+        }
+      }
+    },
     "跳过：它的提交不在任何分支、远程或标签上，清掉登记会让这些提交找不回来": {
       "localizations": {
         "en": {
@@ -42615,6 +42655,46 @@
         }
       }
     },
+    "跳过：登记里还有暂存的内容，或没做完的合并／变基": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "skipped: its record still holds staged changes or an unfinished merge or rebase"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ignoré : son entrée contient encore des modifications indexées, ou une fusion ou un rebase inachevé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा: इसके रिकॉर्ड में अब भी स्टेज किए बदलाव या अधूरा मर्ज/रीबेस है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：登録にステージ済みの内容、または途中のマージ／リベースが残っています"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: 등록에 스테이징된 내용이나 끝나지 않은 병합/리베이스가 남아 있습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：登记里还有暂存的内容，或没做完的合并／变基"
+          }
+        }
+      }
+    },
     "跳过：还没合并进主分支": {
       "localizations": {
         "en": {
@@ -42651,6 +42731,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "跳过：还没合并进主分支"
+          }
+        }
+      }
+    },
+    "跳过：里面有子模块、别的 git 仓库，或没做完的合并／变基": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "skipped: contains a submodule, another git repository, or an unfinished merge or rebase"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ignoré : contient un sous-module, un autre dépôt git, ou une fusion ou un rebase inachevé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा: अंदर सबमॉड्यूल, कोई दूसरी git रिपॉज़िटरी, या अधूरा मर्ज/रीबेस है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：サブモジュール、別の git リポジトリ、または途中のマージ／リベースがあります"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: 서브모듈, 다른 git 저장소 또는 끝나지 않은 병합/리베이스가 있습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：里面有子模块、别的 git 仓库，或没做完的合并／变基"
           }
         }
       }
