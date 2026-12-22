@@ -264,12 +264,15 @@ struct WorktreeTests {
             ("assume", "git update-index --assume-unchanged a.txt && echo SECRET > a.txt"),
             ("submodule", "git -c protocol.file.allow=always submodule --quiet update --init && (cd sub && git switch -qc work && git commit -q --allow-empty -m only-here && git switch -q --detach main) && mkdir node_modules && echo m > node_modules/m"),
             ("nested", "mkdir build && cd build && git init -q && echo x > x && git add . && git commit -qm only-here"),
+            ("nesteddeep", "mkdir -p build/work/r && cd build/work/r && git init -q && echo x > x && git add . && git commit -qm only-here"),
+            ("subfiles", "echo note > sub/note"),
             ("nestedignored", "mkdir out && cd out && git init -q && echo x > x && git add . && git commit -qm only-here"),
             ("rebase", "echo edited >> a.txt && (GIT_SEQUENCE_EDITOR='printf break\\\\n >' git rebase -q -i --autostash main || true) && test -d \"$(git rev-parse --git-dir)/rebase-merge\" && git diff --quiet"),
             ("newline", "touch \"$(printf 'notes\\nbuild')\" && mkdir \"$(printf 'x\\nbuild')\" && echo p > \"$(printf 'x\\nbuild')/p\""),
             ("plain", "mkdir -p node_modules/x && echo m > node_modules/x/m && echo d > .DS_Store"),
         ])
         for (name, want) in [("skip", "DIRTY"), ("assume", "DIRTY"), ("submodule", "SPECIAL"), ("nested", "SPECIAL"),
+                             ("nesteddeep", "SPECIAL"), ("subfiles", "SPECIAL"),
                              ("nestedignored", "SPECIAL"), ("rebase", "SPECIAL"), ("newline", "DIRTY")] {
             #expect(output.contains("wt-\(name): \(want)"), "\(name)\n\(output)")
             #expect(FileManager.default.fileExists(atPath: real("wt-" + name) + "/a.txt"), "\(name)")
@@ -317,6 +320,44 @@ struct WorktreeTests {
         #expect(FileManager.default.fileExists(atPath: real("wt-late2") + "/node_modules/m"), "核对没过，依赖也不先删")
     }
 
+    @Test("删依赖的那段时间里：新写的忽略文件保住；新提交的分支不删；检查后才锁上的一点都不碰")
+    func changesWhileDeletingJunkAreKept() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let (repo, _, real) = try remoteSetup(dir)
+        let setup = try shell("""
+        printf '*.env\\nnode_modules/\\n' > .gitignore && git add . && git commit -qm ignore &&
+        for n in env commit locked; do git worktree add -q -b $n ../wt-$n && mkdir ../wt-$n/node_modules && echo m > ../wt-$n/node_modules/m || exit 1; done
+        git worktree lock ../wt-locked
+        """, in: repo)
+        #expect(setup.status == 0, "\(setup.output)")
+        // rm 的替身：先照常删，再往工作树里写东西；git 的替身：开始移除的那一刻，那个分支多了一个提交。
+        let bin = dir.root.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try """
+        #!/bin/bash
+        /bin/rm "$@"
+        case "$*" in *wt-env/node_modules*) echo late > '\(real("wt-env"))/new.env';; esac
+        """.write(to: bin.appendingPathComponent("rm"), atomically: true, encoding: .utf8)
+        try """
+        #!/bin/bash
+        case "$*" in *"worktree remove"*wt-commit) /usr/bin/git -C '\(real("wt-commit"))' commit -q --allow-empty -m late;; esac
+        exec /usr/bin/git "$@"
+        """.write(to: bin.appendingPathComponent("git"), atomically: true, encoding: .utf8)
+        let trees = ["env", "commit", "locked"].map { (name: String) -> Worktree in
+            Worktree(repository: repo.resolvingSymlinksInPath().path, path: real("wt-" + name), branch: name,
+                     isLocked: false, isMissing: false, size: 1, lastModified: .now)
+        }
+        let script = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make(trees, messages: Self.testMessages, recentWindow: 0).write(to: script, atomically: true, encoding: .utf8)
+        let output = try shell("chmod +x bin/* && PATH=\"$PWD/bin:$PATH\" bash '\(script.path)'", in: dir.root).output
+        #expect(output.contains("wt-env: IGNORED new.env"), "\(output)")
+        #expect(FileManager.default.fileExists(atPath: real("wt-env") + "/new.env"))
+        #expect(output.contains("wt-commit: REMOVED") && output.contains("BRANCH_LEFT commit"), "\(output)")
+        #expect(try shell("git log -1 --format=%s refs/heads/commit", in: repo).output.contains("late"))
+        #expect(output.contains("wt-locked: LOCKED"), "\(output)")
+        #expect(FileManager.default.fileExists(atPath: real("wt-locked") + "/node_modules/m"))
+    }
+
     @Test("squash 合并后主分支又改了同一行：照样认得出；squash 之后又多了一个提交的不算")
     func squashIsRecognizedAfterMainMovesOn() throws {
         let dir = try TestDirectory(); defer { dir.cleanup() }
@@ -338,7 +379,8 @@ struct WorktreeTests {
         let script = dir.root.appendingPathComponent("clean.sh")
         try WorktreeCleanupScript.make(trees, messages: Self.testMessages, recentWindow: 0).write(to: script, atomically: true, encoding: .utf8)
         let output = try shell("bash '\(script.path)'", in: dir.root).output
-        #expect(output.contains("wt-done: REMOVED"), "\(output)")
+        #expect(output.contains("wt-done: REMOVED") && output.contains("BRANCH_LEFT done"), "\(output)")
+        #expect(try shell("git rev-parse --verify --quiet refs/heads/done", in: repo).status == 0, "指纹只是很像，分支要留着")
         #expect(output.contains("wt-more: UNMERGED"), "\(output)")
     }
 
@@ -777,7 +819,8 @@ struct WorktreeTests {
     private static let hollowMessages = WorktreeCleanupScript.Messages(
         removed: "REMOVED", dirty: "DIRTY", unmerged: "UNMERGED", failed: "FAILED", pruned: "P", done: "DONE",
         hollowDone: "HOLLOW_DONE", hollowSkipped: "HOLLOW_SKIPPED",
-        hollowHasFiles: "HAS_FILES", hollowUnreachable: "UNREACHABLE", recordBusy: "RECORD_BUSY",
+        hollowHasFiles: "HAS_FILES", hollowUnreachable: "UNREACHABLE", recordBusy: "RECORD_BUSY", locked: "LOCKED",
+        branchLeft: "BRANCH_LEFT {branch}", partial: "PARTIAL",
         unmounted: "UNMOUNTED")
 
     /// 把工作树按路径取出来，生成脚本并运行，返回输出。

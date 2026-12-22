@@ -12838,6 +12838,46 @@
         }
       }
     },
+    "分支 {branch} 保留没删（不能完全确认它的改动都在主分支里）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "branch {branch} was kept (can't be fully sure all its changes are in the main branch)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "la branche {branch} est conservée (impossible de garantir que toutes ses modifications sont dans la branche principale)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ब्रांच {branch} रखी गई (पक्का नहीं कि इसके सभी बदलाव मुख्य ब्रांच में हैं)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブランチ {branch} は残しました（変更がすべてメインブランチにあると確認しきれません）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "브랜치 {branch}은(는) 남겨 두었습니다(모든 변경이 메인 브랜치에 있는지 완전히 확인할 수 없음)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分支 {branch} 保留没删（不能完全确认它的改动都在主分支里）"
+          }
+        }
+      }
+    },
     "分析失败，已回退到人工判断": {
       "localizations": {
         "en": {
@@ -15728,6 +15768,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "只移动、不删除；重名时在文件名后加「 (2)」，不会覆盖。通常可以在「整理记录」里移回原位置；文件被移走或废纸篓清空后不能。"
+          }
+        }
+      }
+    },
+    "只移除了一部分：git 的登记已经没了，剩下的文件夹请自己查看后删除；分支没有删": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "only partly removed: git's record is gone; check the leftover folder and delete it yourself. The branch was not deleted"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "supprimé en partie seulement : l'entrée git n'existe plus ; vérifiez le dossier restant et supprimez-le vous-même. La branche n'a pas été supprimée"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिर्फ़ कुछ हिस्सा हटा: git का रिकॉर्ड हट चुका है; बचा फ़ोल्डर देखकर ख़ुद हटाएँ। ब्रांच नहीं हटाई गई"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一部だけ削除しました：git の登録はなくなりました。残ったフォルダは確認してから自分で削除してください。ブランチは削除していません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부만 제거됨: git 등록은 사라졌습니다. 남은 폴더는 확인한 뒤 직접 삭제하세요. 브랜치는 삭제하지 않았습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只移除了一部分：git 的登记已经没了，剩下的文件夹请自己查看后删除；分支没有删"
           }
         }
       }
@@ -44055,6 +44135,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "跳过：它的提交不在任何分支、远程或标签上，清掉登记会让这些提交找不回来"
+          }
+        }
+      }
+    },
+    "跳过：工作树已被锁住": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "skipped: the worktree is locked"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ignoré : l'arbre de travail est verrouillé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा: वर्कट्री लॉक है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：ワークツリーがロックされています"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: 워크트리가 잠겨 있습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：工作树已被锁住"
           }
         }
       }

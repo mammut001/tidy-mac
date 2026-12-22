@@ -261,7 +261,7 @@ struct LocalizationHarnessTests {
         ]
         let literals = try Self.hanLiterals().filter { item in
             let text = item.literal.text
-            return targets.contains(item.literal.file) && text.contains("「整理记录」")
+            return targets.contains { item.literal.file.hasSuffix($0) } && text.contains("「整理记录」")
         }
         #expect(literals.count == 3, "应命中清理页头、清理确认框和自动整理开启确认框三条文案，实际 \(literals.count) 条")
         for item in literals {

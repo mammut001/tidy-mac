@@ -940,7 +940,7 @@ struct AgentSessionsModelTests {
         #expect(FileManager.default.fileExists(atPath: cache.url.path), "补扫完整跑完，缓存也存了")
     }
 
-    @Test("会话扫描：被取消的扫描结果不发布，也不写缓存")
+    @Test("会话扫描：被取消的扫描结果不发布；已经读完的统计留在缓存里，下次不用重读")
     func cancelledScanPublishesNothing() async throws {
         let home = try TestDirectory(); defer { home.cleanup() }
         let file = home.url(".codex/sessions/rollout-gate-test.jsonl")
@@ -963,7 +963,7 @@ struct AgentSessionsModelTests {
         #expect(spin.sawCancel.isSet, "外层取消传进了遍历")
         #expect(model.report.scannedAt == .distantPast)
         #expect(!model.isScanning)
-        #expect(!FileManager.default.fileExists(atPath: cache.url.path))
+        #expect(Set(cache.load().keys) == [".codex/sessions/rollout-gate-test.jsonl"], "缓存里只有统计，没有被打断的截断大小")
     }
 
     @Test("会话扫描：同时两个正常的扫描请求，第二个等第一个跑完，不重复扫")

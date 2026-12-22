@@ -492,10 +492,10 @@ enum DevTargetCatalog {
         DevTarget(id: "updates.traeCN", root: .library, path: "Caches/Trae CN", layout: .directory,
                   owner: .appUpdates, handling: .cleanable(preselect: true, minimumAge: 86_400),
                   runningAppBundleIDs: [traeCNBundleID]),
-        // Neural Engine／CoreML 编译模型缓存：跳过 com.apple.* 系统进程；父目录名是进程名而不是 bundle ID，
+        // Neural Engine／CoreML 编译模型缓存：跳过 com.apple.* 系统进程和受保护的 Playwright 浏览器；父目录名是进程名而不是 bundle ID，
         // 所以只列出不建议、至少闲置 1 天（往深处检查修改时间），并在该进程运行时阻止清理。
         DevTarget(id: "appleML.e5bundlecache", root: .library, path: "Caches",
-                  layout: .grandchildNamed("com.apple.e5rt.e5bundlecache", excludingPrefixes: ["com.apple."]),
+                  layout: .grandchildNamed("com.apple.e5rt.e5bundlecache", excludingPrefixes: ["com.apple.", "ms-playwright"]),
                   owner: .appleML, handling: .cleanable(preselect: false, minimumAge: 86_400),
                   deepActivityScan: true, guardsParentProcessName: true),
         // Lark（飞书）下载好、等着安装的更新：整个 update 文件夹一起算一项——update.task 记着要装 update.noindex 里的包，
