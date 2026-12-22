@@ -443,6 +443,7 @@ struct DevCacheScanner: Sendable {
         let myUID = getuid()
         let myPID = getpid()
         var sawSelf = false
+        var denied = false
         var paths: [String] = []
         buffer.withUnsafeBytes { raw in
             for index in 0..<count {
@@ -451,6 +452,7 @@ struct DevCacheScanner: Sendable {
                 let pid = info.kp_proc.p_pid
                 if pid <= 0 { continue }
                 var pathBuffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+                errno = 0
                 let length = proc_pidpath(pid, &pathBuffer, UInt32(pathBuffer.count))
                 if length > 0 {
                     let path = pathBuffer.withUnsafeBufferPointer { ptr -> String in
@@ -458,10 +460,13 @@ struct DevCacheScanner: Sendable {
                     }
                     if pid == myPID { sawSelf = true }
                     paths.append(URL(fileURLWithPath: path).standardizedFileURL.path)
+                } else if errno == EPERM || errno == EACCES {
+                    denied = true
                 }
             }
         }
-        guard sawSelf else { return nil }
+        // 有进程不让看（沙盒）：不知道它从哪里运行，不能说「没在用」。已经退出的（ESRCH）不算。
+        guard sawSelf, !denied else { return nil }
         return paths
     }
 
