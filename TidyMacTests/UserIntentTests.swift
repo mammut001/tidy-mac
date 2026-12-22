@@ -21,7 +21,8 @@ struct UserIntentTests {
         repository: InMemoryRepository = InMemoryRepository(),
         watcher: ManualDirectoryWatcher = ManualDirectoryWatcher(),
         mutator: (any FileSystemMutating)? = nil,
-        startupNotice: String? = nil
+        startupNotice: String? = nil,
+        scanWait: (@Sendable (Duration) -> Void)? = nil
     ) -> AppModel {
         AppModel(
             repository: repository,
@@ -35,13 +36,39 @@ struct UserIntentTests {
             notifications: SilentNotifications(),
             startupNotice: startupNotice,
             automaticallyBootstrap: false,
-            mutator: mutator
+            mutator: mutator,
+            scanWait: scanWait
         )
     }
 
     private func scan(_ model: AppModel) async {
         model.startScan()
-        await model.waitUntilIdle()
+        await requireIdle(model)
+    }
+
+    /// 一次性线程闸门：让第 1 次文件移动停在门前，测试确认进入后再中断并放行。
+    private final class MoveGate: @unchecked Sendable {
+        let entered = StopFlag()
+        private let lock = NSLock()
+        private let semaphore = DispatchSemaphore(value: 0)
+        private var released = false
+
+        func waitIfFirst(_ index: Int) {
+            guard index == 1 else { return }
+            entered.set()
+            let alreadyReleased = lock.withLock { released }
+            guard !alreadyReleased else { return }
+            _ = semaphore.wait(timeout: .now() + 10)
+        }
+
+        func release() {
+            let shouldSignal = lock.withLock { () -> Bool in
+                guard !released else { return false }
+                released = true
+                return true
+            }
+            if shouldSignal { semaphore.signal() }
+        }
     }
 
     private func files(in directory: TestDirectory, folder: String) -> [String] {
@@ -208,26 +235,29 @@ struct UserIntentTests {
             try directory.writeFile("pic\(index).png", daysAgo: 30)
             try directory.writeFile("song\(index).mp3", daysAgo: 30)
         }
-        let slow = FlakyMutator()
-        slow.delayPerMove = 0.25
-        let model = makeModel(settings: .default, mutator: slow)
+        let mutator = FlakyMutator()
+        let gate = MoveGate()
+        mutator.beforeMove = { gate.waitIfFirst($0) }
+        defer { gate.release() }
+        let model = makeModel(settings: .default, mutator: mutator)
 
         await model.authorize(url: directory.root)
         await scan(model)
         let running = Task { await model.chooseAutoSort(true) }
-        try await Task.sleep(for: .milliseconds(350))
+        try await awaitCondition("第 1 次移动进入") { gate.entered.isSet }
         await model.setPaused(true)
+        #expect(mutator.moveCount == 1)
+        gate.release()
         await running.value
-        await model.waitUntilIdle(timeout: 15)
+        await requireIdle(model, timeout: 15)
 
         let moved = files(in: directory, folder: "文档").count
             + files(in: directory, folder: "图片").count
             + files(in: directory, folder: "音视频").count
-        #expect(moved >= 1)
-        #expect(moved <= 2)
+        #expect(moved == 1)
         // 至少有两个类别一个文件都没动：后面的批次没有开始。
         let untouched = ["文档", "图片", "音视频"].filter { files(in: directory, folder: $0).isEmpty }
-        #expect(untouched.count >= 2)
+        #expect(untouched.count == 2)
     }
 
     // MARK: 「纠正」尊重用户意图
@@ -653,20 +683,24 @@ struct UserIntentTests {
         try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
         try directory.writeFile("文档/Chrome Passwords.csv", contents: "url,username,password", daysAgo: 30)
 
-        let slow = FlakyMutator()
-        slow.delayPerMove = 0.25
+        let mutator = FlakyMutator()
+        let gate = MoveGate()
+        mutator.beforeMove = { gate.waitIfFirst($0) }
+        defer { gate.release() }
         let watcher = ManualDirectoryWatcher()
-        let model = makeModel(settings: .default, watcher: watcher, mutator: slow)
+        let model = makeModel(settings: .default, watcher: watcher, mutator: mutator)
 
         await model.authorize(url: directory.root)
         await scan(model)
         let running = Task { await model.chooseAutoSort(true) }
-        try await Task.sleep(for: .milliseconds(350))
+        try await awaitCondition("第 1 次移动进入") { gate.entered.isSet }
         // 模拟批次运行期间收到目录事件（触发 rescanRequested）。
         watcher.emit(WatchEvent(requiresFullRescan: false, isOwnArchiveChange: false, changedPaths: ["song3.mp3"]))
         model.stopExecution()
+        #expect(mutator.moveCount == 1)
+        gate.release()
         await running.value
-        await model.waitUntilIdle(timeout: 15)
+        await requireIdle(model, timeout: 15)
 
         #expect(model.settings.autoSortEnabled == false)
         #expect(model.settings.autoSortDecided == true)
@@ -704,14 +738,16 @@ struct UserIntentTests {
             // 刚创建的文件处于自动整理等待期，不会在开启自动整理时被自动搬走，可由用户手动勾选归档。
             try directory.writeFile("doc\(index).pdf", daysAgo: 0)
         }
-        let slow = FlakyMutator()
-        slow.delayPerMove = 0.2
-        let model = makeModel(settings: .default, mutator: slow)
+        let mutator = FlakyMutator()
+        let gate = MoveGate()
+        mutator.beforeMove = { gate.waitIfFirst($0) }
+        defer { gate.release() }
+        let model = makeModel(settings: .default, mutator: mutator)
 
         await model.authorize(url: directory.root)
         await scan(model)
         await model.chooseAutoSort(true)
-        await model.waitUntilIdle()
+        await requireIdle(model)
 
         let selectedIDs = Set(model.reviewItems.map(\.id))
         #expect(selectedIDs.count == 4)
@@ -719,10 +755,13 @@ struct UserIntentTests {
         let plan = try model.makePlan(action: .archive, selectedIDs: selectedIDs, categoryOverrides: overrides)
 
         let running = Task { await model.execute(plan) }
-        try await Task.sleep(for: .milliseconds(250))
+        try await awaitCondition("第 1 次移动进入") { gate.entered.isSet }
         await model.setAutoSortEnabled(false)
+        #expect(mutator.moveCount >= 1)
+        #expect(mutator.moveCount < 4)
+        gate.release()
         let outcome = await running.value
-        await model.waitUntilIdle(timeout: 15)
+        await requireIdle(model, timeout: 15)
 
         #expect(outcome?.plan.succeededCount == 4)
         #expect(outcome?.plan.skippedCount == 0)
@@ -738,9 +777,11 @@ struct UserIntentTests {
         for index in 1...4 {
             try directory.writeFile("doc\(index).pdf", daysAgo: 0)
         }
-        let slow = FlakyMutator()
-        slow.delayPerMove = 0.2
-        let model = makeModel(settings: .default, mutator: slow)
+        let mutator = FlakyMutator()
+        let gate = MoveGate()
+        mutator.beforeMove = { gate.waitIfFirst($0) }
+        defer { gate.release() }
+        let model = makeModel(settings: .default, mutator: mutator)
 
         await model.authorize(url: directory.root)
         await scan(model)
@@ -751,10 +792,13 @@ struct UserIntentTests {
         let plan = try model.makePlan(action: .archive, selectedIDs: selectedIDs, categoryOverrides: overrides)
 
         let running = Task { await model.execute(plan) }
-        try await Task.sleep(for: .milliseconds(250))
+        try await awaitCondition("第 1 次移动进入") { gate.entered.isSet }
         await model.setPaused(true)
+        #expect(mutator.moveCount >= 1)
+        #expect(mutator.moveCount < 4)
+        gate.release()
         let outcome = await running.value
-        await model.waitUntilIdle(timeout: 15)
+        await requireIdle(model, timeout: 15)
 
         #expect(outcome?.plan.succeededCount == 4)
         #expect(outcome?.plan.skippedCount == 0)
@@ -774,17 +818,24 @@ struct UserIntentTests {
         try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
         try directory.writeFile("文档/Chrome Passwords.csv", contents: "url,username,password", daysAgo: 30)
 
-        let slow = FlakyMutator()
-        slow.delayPerMove = 0.25
-        let model = makeModel(settings: .default, mutator: slow)
+        let mutator = FlakyMutator()
+        let gate = MoveGate()
+        mutator.beforeMove = { gate.waitIfFirst($0) }
+        defer { gate.release() }
+        let model = makeModel(settings: .default, mutator: mutator)
 
         await model.authorize(url: directory.root)
         await scan(model)
         let running = Task { await model.chooseAutoSort(true) }
-        try await Task.sleep(for: .milliseconds(300))
-        await model.removeGrant()
+        try await awaitCondition("第 1 次移动进入") { gate.entered.isSet }
+        // removeGrant 会等待当前在途链路退出，所以放行前先启动它并确认进入过渡状态。
+        let removing = Task { await model.removeGrant() }
+        try await awaitCondition("removeGrant 发起过渡") { !(await model.settings.autoSortEnabled) }
+        #expect(mutator.moveCount == 1)
+        gate.release()
         await running.value
-        await model.waitUntilIdle(timeout: 15)
+        await removing.value
+        await requireIdle(model, timeout: 15)
 
         #expect(model.grant == nil)
         #expect(!model.isAutoSortActive)
@@ -793,5 +844,29 @@ struct UserIntentTests {
         #expect(model.settings.autoSortConsentPath == nil)
         #expect(directory.exists("文档/Chrome Passwords.csv"))
         #expect(!directory.exists("安全箱/Chrome Passwords.csv"))
+    }
+
+    @Test("模型一直忙碌时 waitUntilIdle 超时返回 false")
+    func waitUntilIdleReturnsFalseOnTimeout() async throws {
+        let directory = try TestDirectory(name: "busy-timeout-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("busy.pdf", daysAgo: 0)
+
+        let gate = MoveGate()
+        defer { gate.release() }
+        let model = makeModel(settings: .default, scanWait: { _ in
+            gate.waitIfFirst(1)
+        })
+
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await awaitCondition("扫描卡在等待闸门") { gate.entered.isSet }
+
+        let becameIdle = await model.waitUntilIdle(timeout: 0.05)
+        #expect(!becameIdle)
+
+        gate.release()
+        let recovered = await model.waitUntilIdle(timeout: 5)
+        #expect(recovered)
     }
 }

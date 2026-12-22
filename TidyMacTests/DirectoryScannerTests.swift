@@ -96,126 +96,216 @@ struct DirectoryScannerTests {
         #expect(second.records[0].id == first.records[0].id)
     }
 
-    @Test("取消后不返回任何记录")
+    @Test("取消后不返回任何记录和文件夹")
     func cancellationReturnsNoRecords() throws {
         let directory = try TestDirectory()
         defer { directory.cleanup() }
         for index in 0..<5 {
             try directory.writeFile("file\(index).pdf")
         }
+        try FileManager.default.createDirectory(at: directory.url("SubFolder"), withIntermediateDirectories: true)
 
-        final class Counter: @unchecked Sendable {
-            private let lock = NSLock()
-            private var value = 0
-            /// 返回 true 表示应该取消。
-            func shouldCancel() -> Bool {
-                lock.withLock {
-                    value += 1
-                    return value > 2
-                }
-            }
-        }
-        let counter = Counter()
+        let counter = TestCounter()
         let output = try makeScanner().scan(
             root: directory.root,
             grantID: directory.grantID,
             existing: [],
-            options: ScanOptions(stabilityInterval: .zero, detectTemporaryDownloads: true),
-            isCancelled: { counter.shouldCancel() }
+            options: ScanOptions(stabilityInterval: .zero, detectTemporaryDownloads: true, wait: { _ in }),
+            isCancelled: { counter.increment() > 2 }
         )
 
         #expect(output.wasCancelled)
         #expect(output.records.isEmpty)
+        #expect(output.folders.isEmpty)
+    }
+
+    @Test("共享等待期间取消：返回 wasCancelled，且记录与文件夹为空")
+    func cancellationDuringSharedWaitReturnsEmptyRecordsAndFolders() throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        try directory.writeFile("new.pdf")
+        try FileManager.default.createDirectory(at: directory.url("SomeFolder"), withIntermediateDirectories: true)
+
+        let cancelled = StopFlag()
+        let waitCalls = TestCounter()
+        let output = try makeScanner().scan(
+            root: directory.root,
+            grantID: directory.grantID,
+            existing: [],
+            options: ScanOptions(stabilityInterval: .zero, detectTemporaryDownloads: true, wait: { _ in
+                waitCalls.increment()
+                cancelled.set()
+            }),
+            isCancelled: { cancelled.isSet }
+        )
+
+        #expect(waitCalls.value == 1)
+        #expect(output.wasCancelled)
+        #expect(output.records.isEmpty)
+        #expect(output.folders.isEmpty)
+    }
+
+    @Test("第二遍复核第一项时取消：返回 wasCancelled，且记录与文件夹为空")
+    func cancellationInSecondPassReturnsEmptyRecordsAndFolders() throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf")
+        try directory.writeFile("b.pdf")
+        try FileManager.default.createDirectory(at: directory.url("SomeFolder"), withIntermediateDirectories: true)
+
+        let enteredWait = StopFlag()
+        let postWaitChecks = TestCounter()
+        let output = try makeScanner().scan(
+            root: directory.root,
+            grantID: directory.grantID,
+            existing: [],
+            options: ScanOptions(stabilityInterval: .zero, detectTemporaryDownloads: true, wait: { _ in
+                enteredWait.set()
+            }),
+            isCancelled: {
+                guard enteredWait.isSet else { return false }
+                // 第 1 次检查在 wait 紧接着（线 267），第 2 次才是第二遍循环的第一项。
+                return postWaitChecks.increment() >= 2
+            }
+        )
+
+        #expect(enteredWait.isSet)
+        #expect(postWaitChecks.value == 2)
+        #expect(output.wasCancelled)
+        #expect(output.records.isEmpty)
+        #expect(output.folders.isEmpty)
     }
 
     @Test("扫描中变化的文件被跳过，留待下次检查")
-    func unstableFileIsSkipped() async throws {
+    func unstableFileIsSkipped() throws {
         let directory = try TestDirectory()
         defer { directory.cleanup() }
-        let name = try directory.writeFile("growing.zip")
-
-        // 用一个后台任务持续追加内容，模拟仍在下载。
+        let name = try directory.writeFile("growing.zip", contents: "start")
         let url = directory.url(name)
-        let handle = try FileHandle(forWritingTo: url)
-        defer { try? handle.close() }
-
-        final class Writer: @unchecked Sendable {
-            var keepGoing = true
-        }
-        let writer = Writer()
-
-        let task = Task.detached {
-            while writer.keepGoing {
-                try? handle.seekToEnd()
-                try? handle.write(contentsOf: Data(repeating: 0x41, count: 2048))
-                try? await Task.sleep(for: .milliseconds(20))
-            }
-        }
-
-        // 给写入任务一点时间开始。
-        try await Task.sleep(for: .milliseconds(100))
+        let waitCalls = TestCounter()
 
         let output = try makeScanner().scan(
             root: directory.root,
             grantID: directory.grantID,
             existing: [],
-            options: ScanOptions(stabilityInterval: .milliseconds(120), detectTemporaryDownloads: true),
+            options: ScanOptions(stabilityInterval: .zero, detectTemporaryDownloads: true, wait: { _ in
+                waitCalls.increment()
+                let handle = try? FileHandle(forWritingTo: url)
+                try? handle?.seekToEnd()
+                try? handle?.write(contentsOf: Data(repeating: 0x41, count: 2048))
+                try? handle?.close()
+            }),
             isCancelled: { false }
         )
 
-        writer.keepGoing = false
-        task.cancel()
-        _ = try? await task.value
-
-        // 文件仍在变化时应被跳过或以最终稳定状态记录；不能两条都出现。
-        let recorded = output.records.contains { $0.relativePath == name }
-        let skipped = output.skipped.contains { $0.relativePath == name && $0.reason == .unstable }
-        #expect(recorded || skipped)
-        #expect(!(recorded && skipped))
+        #expect(waitCalls.value == 1)
+        #expect(!output.records.contains { $0.relativePath == name })
+        #expect(output.skipped.contains { $0.relativePath == name && $0.reason == .unstable })
     }
 
     @Test("首次扫描时仍在被拷贝的积压文件（修改时间很旧）本次不建档")
-    func growingBacklogFileIsSkippedOnFirstScan() async throws {
+    func growingBacklogFileIsSkippedOnFirstScan() throws {
         let directory = try TestDirectory()
         defer { directory.cleanup() }
         // 积压文件：修改时间很旧，索引里还没有记录。
-        let name = try directory.writeFile("big.zip", daysAgo: 30)
+        let name = try directory.writeFile("big.zip", contents: "start", daysAgo: 30)
         let url = directory.url(name)
         let oldDate = Date().addingTimeInterval(-30 * 86_400)
-        let handle = try FileHandle(forWritingTo: url)
-        defer { try? handle.close() }
-
-        final class Writer: @unchecked Sendable {
-            var keepGoing = true
-        }
-        let writer = Writer()
-
-        // 持续追加内容，并把修改时间按回很旧的那一刻：模拟「拷贝中、却保留了很旧修改时间」。
-        let task = Task.detached {
-            while writer.keepGoing {
-                try? handle.seekToEnd()
-                try? handle.write(contentsOf: Data(repeating: 0x41, count: 2048))
-                try? FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: url.path)
-                try? await Task.sleep(for: .milliseconds(20))
-            }
-        }
-        try await Task.sleep(for: .milliseconds(100))
+        let waitCalls = TestCounter()
 
         let output = try makeScanner().scan(
             root: directory.root,
             grantID: directory.grantID,
             existing: [],
-            options: ScanOptions(stabilityInterval: .milliseconds(120), detectTemporaryDownloads: true),
+            options: ScanOptions(stabilityInterval: .zero, detectTemporaryDownloads: true, wait: { _ in
+                waitCalls.increment()
+                // 追加内容并把修改时间按回很旧的那一刻：模拟「拷贝中、却保留了很旧修改时间」。
+                let handle = try? FileHandle(forWritingTo: url)
+                try? handle?.seekToEnd()
+                try? handle?.write(contentsOf: Data(repeating: 0x41, count: 2048))
+                try? handle?.close()
+                try? FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: url.path)
+            }),
             isCancelled: { false }
         )
 
-        writer.keepGoing = false
-        task.cancel()
-        _ = try? await task.value
-
         // 以前这种文件没有上次记录、修改时间又很旧，不会被观察，会被直接建档。
+        #expect(waitCalls.value == 1)
         #expect(!output.records.contains { $0.relativePath == name })
         #expect(output.skipped.contains { $0.relativePath == name && $0.reason == .unstable })
+    }
+
+    @Test("50 个新文件只共用一次稳定性等待")
+    func fiftyNewFilesShareSingleWait() throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        for index in 0..<50 {
+            try directory.writeFile(String(format: "file-%02d.pdf", index), daysAgo: 10)
+        }
+        let waitCalls = TestCounter()
+
+        let output = try makeScanner().scan(
+            root: directory.root,
+            grantID: directory.grantID,
+            existing: [],
+            options: ScanOptions(stabilityInterval: .zero, detectTemporaryDownloads: true, wait: { _ in
+                waitCalls.increment()
+            }),
+            isCancelled: { false }
+        )
+
+        #expect(waitCalls.value == 1)
+        #expect(output.records.count == 50)
+        #expect(output.skipped.isEmpty)
+    }
+
+    @Test("未变化的已建档文件不等待；稳定新文件只等待一次并建档")
+    func waitCountMatchesWhetherObservationIsNeeded() throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        try directory.writeFile("known.pdf", contents: "stable", daysAgo: 10)
+
+        let firstWaits = TestCounter()
+        let first = try makeScanner().scan(
+            root: directory.root,
+            grantID: directory.grantID,
+            existing: [],
+            options: ScanOptions(stabilityInterval: .zero, detectTemporaryDownloads: true, wait: { _ in
+                firstWaits.increment()
+            }),
+            isCancelled: { false }
+        )
+        #expect(firstWaits.value == 1)
+        #expect(first.records.map(\.relativePath) == ["known.pdf"])
+
+        // 再次扫描，文件未变化：不等待。
+        let unchangedWaits = TestCounter()
+        let second = try makeScanner().scan(
+            root: directory.root,
+            grantID: directory.grantID,
+            existing: first.records,
+            options: ScanOptions(stabilityInterval: .zero, detectTemporaryDownloads: true, wait: { _ in
+                unchangedWaits.increment()
+            }),
+            isCancelled: { false }
+        )
+        #expect(unchangedWaits.value == 0)
+        #expect(second.records.map(\.relativePath) == ["known.pdf"])
+
+        // 新增一个稳定文件：等待一次，两个文件都建档。
+        try directory.writeFile("fresh.pdf", contents: "ready", daysAgo: 10)
+        let newWaits = TestCounter()
+        let third = try makeScanner().scan(
+            root: directory.root,
+            grantID: directory.grantID,
+            existing: second.records,
+            options: ScanOptions(stabilityInterval: .zero, detectTemporaryDownloads: true, wait: { _ in
+                newWaits.increment()
+            }),
+            isCancelled: { false }
+        )
+        #expect(newWaits.value == 1)
+        #expect(Set(third.records.map(\.relativePath)) == ["known.pdf", "fresh.pdf"])
     }
 
     @Test("仓储刷新不重复建档，并记录消失的文件")
@@ -498,8 +588,8 @@ struct NotReadyFilesIntegrationTests {
         )
         await model.authorize(url: directory.root)
         model.startScan()
-        await model.waitUntilIdle(timeout: 10)
-        try await Task.sleep(for: .milliseconds(600))
+        await requireIdle(model, timeout: 10)
+        #expect(model.scansCompleted >= 1)
 
         #expect(directory.exists("文档/report.pdf"))
 

@@ -65,9 +65,10 @@ final class AppModel {
             bannerDismissTask?.cancel()
             bannerDismissTask = nil
             guard let banner, banner.level == .info else { return }
+            let delay = bannerDismissDelay
             bannerDismissTask = Task { [weak self] in
                 do {
-                    try await Task.sleep(for: .seconds(8))
+                    try await Task.sleep(for: delay)
                 } catch {
                     return
                 }
@@ -76,7 +77,8 @@ final class AppModel {
             }
         }
     }
-    @ObservationIgnored private var bannerDismissTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var bannerDismissTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var cancelFallbackTask: Task<Void, Never>?
 
     /// 分类器状态。
     private(set) var classifierStatus: ClassifierStatus = .disabled
@@ -171,6 +173,14 @@ final class AppModel {
     private let clock: any DateProviding
     /// 下载目录清理扫描的实际执行者（默认 `CleanupService.scan`）。
     private let cleanupScan: CleanupScanRun
+    /// 提示条自动消失延迟（默认 8 秒，测试可缩短）。
+    private let bannerDismissDelay: Duration
+    /// 取消分析后的兜底收尾延迟（默认 3 秒，测试可缩短）。
+    private let cancelFallbackDelay: Duration
+    /// 可选的兜底等待回调（测试用闸门控制触发时机）。
+    private let cancelFallbackWait: (@Sendable (Duration) async throws -> Void)?
+    /// 可选的扫描稳定性等待回调（测试用闸门确定性地把扫描停在运行中）。
+    private let scanWait: (@Sendable (Duration) -> Void)?
 
     /// 自动整理的停止信号。执行器在每个计划开始时会清掉它自己的停止标志，
     /// 而自动整理一次可能执行好几个计划（每个类别一批）；只靠执行器的标志，
@@ -218,13 +228,15 @@ final class AppModel {
         !isIdle || isUpdatingHistory || grantTransitionInProgress || isScanningCleanup
     }
 
-    /// 等到空闲。主要给测试与验收脚本用。超时就直接返回，由调用方的断言报告问题。
-    func waitUntilIdle(timeout: TimeInterval = 10) async {
+    /// 等到空闲。返回是否在超时前变为空闲；测试用 `requireIdle` 在超时时直接报错。
+    @discardableResult
+    func waitUntilIdle(timeout: TimeInterval = 10) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if isIdle { return }
+            if isIdle { return true }
             try? await Task.sleep(for: .milliseconds(20))
         }
+        return isIdle
     }
 
     // MARK: 初始化
@@ -245,10 +257,18 @@ final class AppModel {
         automaticallyBootstrap: Bool = true,
         mutator: (any FileSystemMutating)? = nil,
         cleanupScan: CleanupScanRun? = nil,
-        archiveReader: FiledArchiveReader? = nil
+        archiveReader: FiledArchiveReader? = nil,
+        bannerDismissDelay: Duration = .seconds(8),
+        cancelFallbackDelay: Duration = .seconds(3),
+        cancelFallbackWait: (@Sendable (Duration) async throws -> Void)? = nil,
+        scanWait: (@Sendable (Duration) -> Void)? = nil
     ) {
         // archiveReader 只给测试注入（确认归档目录的读取不在主线程、没变化时不重复做）。
         self.archiveReader = archiveReader ?? .live()
+        self.bannerDismissDelay = bannerDismissDelay
+        self.cancelFallbackDelay = cancelFallbackDelay
+        self.cancelFallbackWait = cancelFallbackWait
+        self.scanWait = scanWait
         self.storageIssue = storageIssue
         self.startupNotice = startupNotice
         self.bootstrapsAutomatically = automaticallyBootstrap
@@ -638,7 +658,9 @@ final class AppModel {
         // 扫描器含同步文件 IO 与稳定性等待，不能继承 AppModel 的 MainActor。
         let scanner = self.scanner
         let root = grantAccess.rootURL
-        let options = ScanOptions.defaultOptions(thresholds)
+        var options = ScanOptions.defaultOptions(thresholds)
+        if let scanWait { options.wait = scanWait }
+        let scanOptions = options
         // 在分离任务之外创建回调：在里面写 [weak self] 会与外层隐式的强引用冲突（编译器警告）。
         let reportProgress: @Sendable (Int) -> Void = { [weak self] count in
             Task { @MainActor in
@@ -651,7 +673,7 @@ final class AppModel {
                 root: root,
                 grantID: grant.id,
                 existing: existing,
-                options: options,
+                options: scanOptions,
                 progress: reportProgress,
                 isCancelled: { Task.isCancelled }
             )
@@ -1783,11 +1805,21 @@ final class AppModel {
             analysisState = .cancelling(done: done, total: total)
         }
         let cancelledGeneration = analysisGeneration
+        let fallbackDelay = cancelFallbackDelay
+        let fallbackWait = cancelFallbackWait
         Task { await classifierCoordinator.invalidate() }
         // 模型可能卡在一次推理里迟迟不返回：结果已经作废，界面不必一直显示「正在停止」。
         // 几秒后仍未退出就直接回到空闲；迟到的结果会被协调器按修订号丢弃。
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3))
+        cancelFallbackTask = Task { [weak self] in
+            do {
+                if let fallbackWait {
+                    try await fallbackWait(fallbackDelay)
+                } else {
+                    try await Task.sleep(for: fallbackDelay)
+                }
+            } catch {
+                return
+            }
             guard let self,
                   self.analysisGeneration == cancelledGeneration,
                   case .cancelling = self.analysisState else { return }
@@ -1974,7 +2006,8 @@ final class AppModel {
     ///
     /// 事件只作为"索引可能过期"的线索，真正结论始终来自重新扫描。
     /// 应用自己写入归档目录产生的变化不应触发建议重算（否则会形成循环）。
-    private func handleWatchEvent(_ event: WatchEvent) async {
+    /// 保持 internal 以便测试模拟「暂停前已排队、暂停后才送达」的目录事件。
+    func handleWatchEvent(_ event: WatchEvent) async {
         lastDirectoryEventAt = Date()
 
         if event.isOwnArchiveChange {

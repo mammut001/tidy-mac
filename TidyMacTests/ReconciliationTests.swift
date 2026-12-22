@@ -1199,4 +1199,112 @@ struct ReconciliationTests {
         #expect(snapshot.records.first?.isDirectory == true)
         #expect(snapshot.records.first?.resultingRelativePath == "\(FolderArchive.directoryName)/Notes")
     }
+
+    @Test("混合类别计划中断后重启核对：补记的每条记录保留各自条目的 categoryID")
+    func reconcileMixedCategoryPlanPreservesPerItemCategoryID() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        try directory.writeFile("photo.png", contents: "img")
+        try directory.writeFile("doc.pdf", contents: "doc")
+        let photoVersion = try FileInspection.version(at: directory.url("photo.png"))
+        let docVersion = try FileInspection.version(at: directory.url("doc.pdf"))
+
+        try FileManager.default.createDirectory(at: directory.url(FileKind.images.directoryName), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: directory.url(FileKind.documents.directoryName), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: directory.url("photo.png"), to: directory.url("\(FileKind.images.directoryName)/photo.png"))
+        try FileManager.default.moveItem(at: directory.url("doc.pdf"), to: directory.url("\(FileKind.documents.directoryName)/doc.pdf"))
+
+        let grant = makeGrant(for: directory)
+        let plan = OperationPlan(
+            grantID: grant.id,
+            action: .archive,
+            targetCategoryID: nil,
+            items: [
+                OperationItem(
+                    fileID: UUID(),
+                    sourceRelativePath: "photo.png",
+                    targetRelativePath: "\(FileKind.images.directoryName)/photo.png",
+                    categoryID: FileKind.images.categoryID,
+                    expectedVersion: photoVersion,
+                    status: .executing
+                ),
+                OperationItem(
+                    fileID: UUID(),
+                    sourceRelativePath: "doc.pdf",
+                    targetRelativePath: "\(FileKind.documents.directoryName)/doc.pdf",
+                    categoryID: FileKind.documents.categoryID,
+                    expectedVersion: docVersion,
+                    status: .executing
+                ),
+            ],
+            status: .running,
+            createdAt: Date(),
+            confirmedAt: Date()
+        )
+
+        let repository = InMemoryRepository()
+        try await repository.upsertGrant(grant)
+        try await repository.savePlan(plan)
+
+        let report = await ReconciliationService(repository: repository, access: TemporaryDirectoryAccess())
+            .reconcilePendingWork()
+        #expect(report.completedRecords == 2)
+
+        let records = await repository.snapshot().records
+        let byName = Dictionary(uniqueKeysWithValues: records.map { ($0.originalDisplayName, $0) })
+        #expect(byName["photo.png"]?.categoryID == FileKind.images.categoryID)
+        #expect(byName["doc.pdf"]?.categoryID == FileKind.documents.categoryID)
+
+        let destinations = Whereabouts.destinations(from: records, grantID: grant.id)
+        let kindByFolder = Dictionary(uniqueKeysWithValues: destinations.map { ($0.relativePath, $0.kind) })
+        #expect(kindByFolder[FileKind.images.directoryName] == .images)
+        #expect(kindByFolder[FileKind.documents.directoryName] == .documents)
+    }
+
+    @Test("旧版计划的条目缺少 categoryID 时，重启核对回落到计划级 targetCategoryID")
+    func reconcileLegacyPlanWithoutItemCategoryIDFallsBackToPlanCategory() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        try directory.writeFile("old.pdf", contents: "legacy")
+        let version = try FileInspection.version(at: directory.url("old.pdf"))
+
+        try FileManager.default.createDirectory(at: directory.url(FileKind.documents.directoryName), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: directory.url("old.pdf"), to: directory.url("\(FileKind.documents.directoryName)/old.pdf"))
+
+        let grant = makeGrant(for: directory)
+        let template = OperationPlan(
+            grantID: grant.id,
+            action: .archive,
+            targetCategoryID: FileKind.documents.categoryID,
+            items: [
+                OperationItem(
+                    fileID: UUID(),
+                    sourceRelativePath: "old.pdf",
+                    targetRelativePath: "\(FileKind.documents.directoryName)/old.pdf",
+                    categoryID: FileKind.documents.categoryID,
+                    expectedVersion: version,
+                    status: .executing
+                )
+            ],
+            status: .running,
+            createdAt: Date(),
+            confirmedAt: Date()
+        )
+        var json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(template)) as? [String: Any])
+        var rawItems = try #require(json["items"] as? [[String: Any]])
+        rawItems[0].removeValue(forKey: "categoryID")
+        json["items"] = rawItems
+        let decoded = try JSONDecoder().decode(OperationPlan.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(decoded.items.first?.categoryID == nil)
+
+        let repository = InMemoryRepository()
+        try await repository.upsertGrant(grant)
+        try await repository.savePlan(decoded)
+
+        let report = await ReconciliationService(repository: repository, access: TemporaryDirectoryAccess())
+            .reconcilePendingWork()
+        #expect(report.completedRecords == 1)
+        let record = try #require(await repository.snapshot().records.first)
+        #expect(record.categoryID == FileKind.documents.categoryID)
+    }
 }

@@ -312,10 +312,21 @@ struct MaintenanceRoutingTests {
         #expect(model.settings.isPaused)
         #expect(model.dueItems.isEmpty)
 
-        // 暂停期间收到事件不应启动扫描。
-        watcher.emit(WatchEvent(requiresFullRescan: false, isOwnArchiveChange: false, changedPaths: ["new.pdf"]))
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(!model.isScanning)
+        // 模拟「暂停前已经排队、暂停后才送到 MainActor」的目录事件：
+        // 直接走 handleWatchEvent（绕过已经被 stop() 清空的 watcher），才能真正测到 guard !settings.isPaused。
+        let beforePausedEvent = model.scansStarted
+        let event = WatchEvent(requiresFullRescan: false, isOwnArchiveChange: false, changedPaths: ["new.pdf"])
+        await model.handleWatchEvent(event)
+        await requireIdle(model)
+        #expect(model.scansStarted == beforePausedEvent)
+
+        // 反向核对：恢复暂停后，同一事件确实会启动扫描。
+        await model.setPaused(false)
+        await requireIdle(model)
+        let beforeResumedEvent = model.scansStarted
+        await model.handleWatchEvent(event)
+        #expect(model.scansStarted == beforeResumedEvent + 1)
+        await requireIdle(model)
     }
 
     @Test("恢复暂停后重新开始监视")

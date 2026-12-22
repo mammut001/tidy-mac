@@ -848,13 +848,11 @@ struct AgentSessionsModelTests {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("{}\n".utf8).write(to: file)
         try Data("{}\n".utf8).write(to: home.url(".codex/sessions/rollout-fast-test.jsonl"))
-        let armed = StopFlag()
-        let entered = StopFlag()
+        let spin = SpinningSizer()
         var scanner = AgentSessionScanner()
         scanner.sizer = { url, isCancelled in
-            if armed.isSet, url.lastPathComponent == file.lastPathComponent {
-                entered.set()
-                while !isCancelled() { Thread.sleep(forTimeInterval: 0.001) }
+            if url.lastPathComponent == file.lastPathComponent {
+                _ = spin.spinIfArmed(isCancelled)
             }
             return 1
         }
@@ -867,14 +865,11 @@ struct AgentSessionsModelTests {
         let previousReport = model.report
         let savedCache = try Data(contentsOf: cache.url)
         #expect(previousReport.sessions.count == 2)
-        armed.set()
+        spin.armed.set()
 
         let rescan = Task { await model.scan() }
+        try await spin.waitUntilEntered()
         let deadline = Date().addingTimeInterval(5)
-        while !entered.isSet && Date() < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(entered.isSet)
         let expectedProgress = AgentSessionScanProgress(checked: 1, total: 2)
         while model.scanProgress != expectedProgress && Date() < deadline {
             try await Task.sleep(for: .milliseconds(10))
@@ -882,6 +877,7 @@ struct AgentSessionsModelTests {
         #expect(model.scanProgress == expectedProgress)
         model.cancelScan()
         await rescan.value
+        #expect(spin.sawCancel.isSet)
 
         #expect(!model.isScanning)
         #expect(model.scanProgress == nil)

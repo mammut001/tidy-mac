@@ -84,6 +84,42 @@ struct WhereaboutsTests {
         #expect(trashBatch.title == "移到废纸篓了 1 个文件")
     }
 
+    @Test("混合类别计划生成 MoveBatch 时，每个移动事件保留各自条目的 FileKind")
+    func batchFromMixedCategoryPlan() throws {
+        let mixed = OperationPlan(
+            grantID: grantID,
+            action: .archive,
+            targetCategoryID: nil,
+            items: [
+                OperationItem(
+                    fileID: UUID(),
+                    sourceRelativePath: "a.pdf",
+                    targetRelativePath: "文档/a.pdf",
+                    categoryID: FileKind.documents.categoryID,
+                    expectedVersion: version(1),
+                    status: .succeeded,
+                    actualRelativePath: "文档/a.pdf"
+                ),
+                OperationItem(
+                    fileID: UUID(),
+                    sourceRelativePath: "p.png",
+                    targetRelativePath: "图片/p.png",
+                    categoryID: FileKind.images.categoryID,
+                    expectedVersion: version(2),
+                    status: .succeeded,
+                    actualRelativePath: "图片/p.png"
+                ),
+            ],
+            createdAt: start
+        )
+        let batch = try #require(MoveBatch.from(plans: [mixed], origin: .manual, rootName: "下载"))
+        let kindByName = Dictionary(uniqueKeysWithValues: batch.moves.map { ($0.displayName, $0.kind) })
+        #expect(kindByName["a.pdf"] == .documents)
+        #expect(kindByName["p.png"] == .images)
+        #expect(batch.destinations.map(\.label) == ["文档", "图片"])
+        #expect(batch.destinations.map(\.symbol) == [FileKind.documents.systemImage, FileKind.images.systemImage])
+    }
+
     @Test("一个都没成功时不产生提示")
     func emptyBatchIsNil() {
         let plan = OperationPlan(

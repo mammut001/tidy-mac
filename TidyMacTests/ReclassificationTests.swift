@@ -167,11 +167,11 @@ struct ReclassificationIntegrationTests {
     /// 完成过一轮扫描，此时再等就只会空等到超时（表现为每个用例固定 15 秒）。
     /// 改成"等到扫描静止"：不再扫描即可认为这一轮结束。
     private func waitForScan(_ model: AppModel, timeout: TimeInterval = 15) async throws {
-        await model.waitUntilIdle(timeout: timeout)
+        await requireIdle(model, timeout: timeout)
         model.startScan()
         // 「空闲」包含扫描后的自动整理与重评估，不需要再靠固定睡眠等它落盘。
         // 暂停状态下 startScan 不会启动任何扫描，此时直接就是空闲。
-        await model.waitUntilIdle(timeout: timeout)
+        await requireIdle(model, timeout: timeout)
     }
 
     @Test("误放在「文档」的密码导出会被搬到安全箱")

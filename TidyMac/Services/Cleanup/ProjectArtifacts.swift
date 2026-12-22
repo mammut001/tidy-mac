@@ -290,30 +290,29 @@ struct ProjectArtifactScanner: Sendable {
         let items = work
         let activityByProject = activities
         let box = ArtifactBox(count: items.count)
-        let next = IndexCounter()
-        // 最多同时量 3 个（规则 8）：每个工作线程依次领下一项。
-        DispatchQueue.concurrentPerform(iterations: min(Self.sizingWorkers, items.count)) { _ in
-            while !isCancelled(), let index = next.take(below: items.count) {
-                let item = items[index]
-                let building = item.kind == .rustTarget && isBuilding(item.url)
-                let measured = measure(item.url, kind: item.kind, now: now, isCancelled: isCancelled)
-                guard !isCancelled() else { break }   // 量到一半被取消：大小是截断的，不记
-                guard measured.size > 0 else { continue }
-                let built = Self.lastBuilt(item.url)
-                let age = now.timeIntervalSince(built)
-                let recent = age < Self.recentWindow
-                let selectable = item.kind == .rustTarget ? !building : !recent
-                // 项目活动（规则 4）：Rust 的 target 有 cargo 的锁，不看这一条。
-                let activity = activityByProject[item.project.path] ?? .distantPast
-                let projectActive = item.kind != .rustTarget && now.timeIntervalSince(activity) < Self.recentWindow
-                let unpinned = item.kind == .pythonVenv && !Self.hasDependencyManifest(besideVenv: item.url)
-                box.set(index, ProjectArtifact(project: item.project.path, path: item.url.path, kind: item.kind,
-                                               size: measured.size, lastBuilt: built, isRecent: recent,
-                                               isPreselected: selectable && !projectActive && !unpinned && age >= Self.preselectAge,
-                                               isBuilding: building, trimmableSize: measured.trimmable,
-                                               projectActivity: activity, isProjectActive: projectActive,
-                                               lacksDependencyManifest: unpinned))
-            }
+        let scanner = self
+        // 最多同时量 3 个（规则 8），统一走 BoundedParallel。
+        BoundedParallel.forEach(count: items.count, maxConcurrent: Self.sizingWorkers) { index in
+            guard !isCancelled() else { return }
+            let item = items[index]
+            let building = item.kind == .rustTarget && scanner.isBuilding(item.url)
+            let measured = scanner.measure(item.url, kind: item.kind, now: now, isCancelled: isCancelled)
+            guard !isCancelled() else { return }   // 量到一半被取消：大小是截断的，不记
+            guard measured.size > 0 else { return }
+            let built = Self.lastBuilt(item.url)
+            let age = now.timeIntervalSince(built)
+            let recent = age < Self.recentWindow
+            let selectable = item.kind == .rustTarget ? !building : !recent
+            // 项目活动（规则 4）：Rust 的 target 有 cargo 的锁，不看这一条。
+            let activity = activityByProject[item.project.path] ?? .distantPast
+            let projectActive = item.kind != .rustTarget && now.timeIntervalSince(activity) < Self.recentWindow
+            let unpinned = item.kind == .pythonVenv && !Self.hasDependencyManifest(besideVenv: item.url)
+            box.set(index, ProjectArtifact(project: item.project.path, path: item.url.path, kind: item.kind,
+                                           size: measured.size, lastBuilt: built, isRecent: recent,
+                                           isPreselected: selectable && !projectActive && !unpinned && age >= Self.preselectAge,
+                                           isBuilding: building, trimmableSize: measured.trimmable,
+                                           projectActivity: activity, isProjectActive: projectActive,
+                                           lacksDependencyManifest: unpinned))
         }
         return box.values.compactMap { $0 }.sorted { $0.size > $1.size }
     }
@@ -435,17 +434,4 @@ private final class ArtifactBox: @unchecked Sendable {
     init(count: Int) { storage = Array(repeating: nil, count: count) }
     func set(_ index: Int, _ value: ProjectArtifact) { lock.withLock { storage[index] = value } }
     var values: [ProjectArtifact?] { lock.withLock { storage } }
-}
-
-/// 几个工作线程依次领下一项。
-private final class IndexCounter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var next = 0
-    func take(below limit: Int) -> Int? {
-        lock.withLock {
-            guard next < limit else { return nil }
-            defer { next += 1 }
-            return next
-        }
-    }
 }

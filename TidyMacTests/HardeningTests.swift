@@ -650,13 +650,13 @@ struct AppModelHardeningTests {
 
         await model.authorize(url: directory.root)
         model.startScan()
-        await model.waitUntilIdle()
+        await requireIdle(model)
 
         #expect(directory.exists("report.pdf"))
         #expect(model.needsAutoSortChoice)
 
         await model.chooseAutoSort(true)
-        await model.waitUntilIdle()
+        await requireIdle(model)
 
         #expect(directory.exists("文档/report.pdf"))
         #expect(!model.needsAutoSortChoice)
@@ -673,7 +673,7 @@ struct AppModelHardeningTests {
         await model.authorize(url: directory.root)
         await model.chooseAutoSort(false)
         model.startScan()
-        await model.waitUntilIdle()
+        await requireIdle(model)
 
         #expect(!model.needsAutoSortChoice)
         #expect(directory.exists("report.pdf"))
@@ -691,7 +691,7 @@ struct AppModelHardeningTests {
 
         await model.authorize(url: directory.root)
         model.startScan()
-        await model.waitUntilIdle()
+        await requireIdle(model)
 
         let preview = await model.computeAutoSortPreview()
         #expect(preview.movableNow[.documents] == 2)
@@ -712,13 +712,13 @@ struct AppModelHardeningTests {
 
         await model.authorize(url: directory.root)
         model.startScan()
-        await model.waitUntilIdle()
+        await requireIdle(model)
         #expect(directory.contents(of: "文档/a.pdf") == "first")
 
         // 浏览器会直接沿用原名，因为原文件已经被移走。
         try directory.writeFile("a.pdf", contents: "second", daysAgo: 30)
         model.startScan()
-        await model.waitUntilIdle()
+        await requireIdle(model)
 
         #expect(!directory.exists("a.pdf"))
         #expect(directory.contents(of: "文档/a.pdf") == "first")
@@ -734,14 +734,14 @@ struct AppModelHardeningTests {
 
         await model.authorize(url: directory.root)
         model.startScan()
-        await model.waitUntilIdle()
+        await requireIdle(model)
         #expect(directory.exists("文档/a.pdf"))
 
         try FileManager.default.moveItem(at: directory.url("文档/a.pdf"), to: directory.url("a.pdf"))
         model.startScan()
-        await model.waitUntilIdle()
+        await requireIdle(model)
         model.startScan()
-        await model.waitUntilIdle()
+        await requireIdle(model)
 
         #expect(directory.contents(of: "a.pdf") == "mine")
         #expect(!directory.exists("文档/a.pdf"))
@@ -759,14 +759,14 @@ struct AppModelHardeningTests {
 
         await model.authorize(url: directory.root)
         model.startScan()
-        await model.waitUntilIdle()
+        await requireIdle(model)
         #expect(directory.exists("文档/a.pdf"))
 
         let candidate = try #require(model.restoreCandidates.first { $0.availability.isAvailable })
         await model.restore(candidate)
-        await model.waitUntilIdle()
+        await requireIdle(model)
         model.startScan()
-        await model.waitUntilIdle()
+        await requireIdle(model)
 
         #expect(directory.contents(of: "a.pdf") == "mine")
         #expect(!directory.exists("文档/a.pdf"))
@@ -782,14 +782,14 @@ struct AppModelHardeningTests {
         await model.authorize(url: directory.root)
         let firstID = try #require(model.grant?.id)
         model.startScan()
-        await model.waitUntilIdle()
+        await requireIdle(model)
         let item = try #require(model.reviewItems.first)
         await model.applyDecision(.ignore, to: item)
 
         await model.authorize(url: directory.root)
         #expect(model.grant?.id == firstID)
         model.startScan()
-        await model.waitUntilIdle()
+        await requireIdle(model)
 
         #expect(model.reviewItems.first?.suppression == .ignore)
     }
@@ -808,7 +808,7 @@ struct AppModelHardeningTests {
         let model = makeModel(settings: settings(enabled: false), repository: InMemoryRepository(snapshot))
 
         await model.bootstrap()
-        await model.waitUntilIdle()
+        await requireIdle(model)
 
         #expect(model.grant?.id == newGrant.id)
     }
@@ -822,7 +822,7 @@ struct AppModelHardeningTests {
 
         await model.authorize(url: directory.root)
         model.startScan()
-        await model.waitUntilIdle()
+        await requireIdle(model)
 
         // 以前只有手动整理检查这一项，自动整理会在日志只存在于内存的情况下搬文件。
         #expect(directory.exists("report.pdf"))
@@ -838,7 +838,7 @@ struct AppModelHardeningTests {
 
         await model.authorize(url: directory.root)
         model.startScan()
-        await model.waitUntilIdle()
+        await requireIdle(model)
         let before = model.scansStarted
 
         // 解压出来的项目文件夹里的成千上万次写入，与整理无关。
@@ -849,7 +849,7 @@ struct AppModelHardeningTests {
 
         watcher.emit(WatchEvent(requiresFullRescan: false, isOwnArchiveChange: false, changedPaths: ["new.pdf"]))
         try await Task.sleep(for: .milliseconds(300))
-        await model.waitUntilIdle()
+        await requireIdle(model)
         #expect(model.scansStarted == before + 1)
     }
 
@@ -867,7 +867,7 @@ struct AppModelHardeningTests {
 
         await model.authorize(url: directory.root)
         await model.bootstrap()
-        await model.waitUntilIdle()
+        await requireIdle(model)
         #expect(directory.exists("late.pdf"))
         #expect(model.autoSortPreview.waitingCount == 1)
 
@@ -881,7 +881,7 @@ struct AppModelHardeningTests {
         // 到点：自动重扫并整理。以前没有任何东西会在这一刻去检查。
         clock.advance(by: 240)
         model.runScheduledScanIfNeeded()
-        await model.waitUntilIdle()
+        await requireIdle(model)
         #expect(model.scansStarted == before + 1)
         #expect(directory.exists("文档/late.pdf"))
     }
@@ -1129,7 +1129,7 @@ extension AppModelHardeningTests {
                 expected.insert(content)
             }
             model.startScan()
-            await model.waitUntilIdle()
+            await requireIdle(model)
         }
 
         // 收集整棵目录树里每个普通文件的内容。
@@ -1216,7 +1216,7 @@ struct ReviewFindingsTests {
                              loginItems: NoopLoginItems(), notifications: SilentNotifications(),
                              automaticallyBootstrap: false)
         await model.bootstrap()
-        await model.waitUntilIdle()
+        await requireIdle(model)
         #expect(model.grant != nil)
 
         await model.removeGrant()
@@ -1231,7 +1231,7 @@ struct ReviewFindingsTests {
                                  loginItems: NoopLoginItems(), notifications: SilentNotifications(),
                                  automaticallyBootstrap: false)
         await restarted.bootstrap()
-        await restarted.waitUntilIdle()
+        await requireIdle(restarted)
         #expect(restarted.grant == nil)
     }
 
@@ -1252,14 +1252,14 @@ struct ReviewFindingsTests {
                              automaticallyBootstrap: false)
         await model.authorize(url: directory.root)
         model.startScan()
-        await model.waitUntilIdle()
+        await requireIdle(model)
         let candidate = try #require(model.restoreCandidates.first { $0.availability.isAvailable })
 
         await model.restore(candidate)
         // 恢复一返回，决策就必须已经在库里（以前是在重扫启动之后才写）。
         let decisions = await repo.snapshot().decisions
         #expect(decisions.contains { $0.kind == .noAutoSort && $0.fileID == candidate.record.fileID })
-        await model.waitUntilIdle()
+        await requireIdle(model)
         #expect(directory.exists("a.pdf"))
     }
 
@@ -1570,7 +1570,7 @@ struct SensitiveContentAndKeyNameHardeningTests {
 
         await model.authorize(url: directory.root)
         model.startScan()
-        await model.waitUntilIdle()
+        await requireIdle(model)
 
         for name in safeBoxNames {
             #expect(directory.exists("安全箱/\(name)"), "\(name) 应移入安全箱")
@@ -1657,7 +1657,7 @@ struct ArchiveReadOffMainActorTests {
         let model = makeModel(settings: activeSettings(directory), reader: log.recording())
         await model.authorize(url: directory.root)
         model.startScan()
-        await model.waitUntilIdle(timeout: 20)
+        await requireIdle(model, timeout: 20)
 
         // 行为不变：新文件归位，放错的密码导出被纠正到安全箱。
         #expect(directory.exists("文档/report.pdf"))
@@ -1680,7 +1680,7 @@ struct ArchiveReadOffMainActorTests {
         let model = makeModel(settings: activeSettings(directory), reader: log.recording())
         await model.authorize(url: directory.root)
         model.startScan()
-        await model.waitUntilIdle(timeout: 20)
+        await requireIdle(model, timeout: 20)
         let before = log.count("collect")
 
         await model.clearOperationHistory()
@@ -1698,7 +1698,7 @@ struct ArchiveReadOffMainActorTests {
         let model = makeModel(settings: activeSettings(directory, enabled: false), reader: log.recording())
         await model.authorize(url: directory.root)
         model.startScan()
-        await model.waitUntilIdle(timeout: 20)
+        await requireIdle(model, timeout: 20)
         #expect(log.count("mediaStems") == 0)
         #expect(log.count("probe") == 0)   // 没开自动整理，也不做重评估探针
 

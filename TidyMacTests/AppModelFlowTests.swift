@@ -177,6 +177,121 @@ struct AppModelFlowTests {
         #expect(directory.contents(of: "\(FileKind.documents.directoryName)/invoice.pdf") == "sample")
         #expect(!directory.exists("photo.png"))
         #expect(!directory.exists("invoice.pdf"))
+
+        // 记账记录与去向地图必须按各自条目的类别记录，而不是退化成计划级 nil。
+        let records = model.records
+        #expect(records.count == 2)
+        let byName = Dictionary(uniqueKeysWithValues: records.map { ($0.originalDisplayName, $0) })
+        #expect(byName["photo.png"]?.categoryID == FileKind.images.categoryID)
+        #expect(byName["invoice.pdf"]?.categoryID == FileKind.documents.categoryID)
+
+        let destinations = Whereabouts.destinations(from: records, grantID: directory.grantID)
+        let kindByFolder = Dictionary(uniqueKeysWithValues: destinations.map { ($0.relativePath, $0.kind) })
+        #expect(kindByFolder[FileKind.images.directoryName] == .images)
+        #expect(kindByFolder[FileKind.documents.directoryName] == .documents)
+    }
+
+    @Test("混合类别批次中含未知或已移除类别的条目会被跳过，其余条目照常完成")
+    func mixedCategoryBatchSkipsUnknownCategoryAndCompletesValidOnes() async throws {
+        let directory = try TestDirectory(name: "mixed-unknown-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("photo.png", contents: "img")
+        try directory.writeFile("orphan.pdf", contents: "doc")
+
+        let repository = InMemoryRepository()
+        let grant = makeGrant(for: directory)
+        try await repository.upsertGrant(grant)
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+
+        let photoVersion = try FileInspection.version(at: directory.url("photo.png"))
+        let orphanVersion = try FileInspection.version(at: directory.url("orphan.pdf"))
+        let plan = OperationPlan(
+            grantID: grant.id,
+            action: .archive,
+            targetCategoryID: nil,
+            items: [
+                OperationItem(
+                    fileID: UUID(),
+                    sourceRelativePath: "orphan.pdf",
+                    targetRelativePath: "旧类别/orphan.pdf",
+                    categoryID: "removed.legacy.category",
+                    expectedVersion: orphanVersion
+                ),
+                OperationItem(
+                    fileID: UUID(),
+                    sourceRelativePath: "photo.png",
+                    targetRelativePath: "\(FileKind.images.directoryName)/photo.png",
+                    categoryID: FileKind.images.categoryID,
+                    expectedVersion: photoVersion
+                ),
+            ],
+            status: .confirmed,
+            createdAt: Date(),
+            confirmedAt: Date()
+        )
+
+        let outcome = try await executor.execute(plan: plan, grant: grant)
+        #expect(outcome.plan.succeededCount == 1)
+        #expect(outcome.plan.skippedCount == 1)
+        #expect(directory.exists("orphan.pdf"))
+        #expect(!directory.exists("photo.png"))
+        #expect(directory.contents(of: "\(FileKind.images.directoryName)/photo.png") == "img")
+
+        let records = await repository.snapshot().records
+        #expect(records.count == 2)
+        let orphanRecord = try #require(records.first { $0.originalDisplayName == "orphan.pdf" })
+        #expect(orphanRecord.status == .skipped)
+        #expect(orphanRecord.issue == .targetDirectoryUnavailable)
+        let photoRecord = try #require(records.first { $0.originalDisplayName == "photo.png" })
+        #expect(photoRecord.status == .succeeded)
+        #expect(photoRecord.categoryID == FileKind.images.categoryID)
+    }
+
+    @Test("旧版计划的条目缺少 categoryID 时仍可解码，执行器回落到计划级 targetCategoryID")
+    func legacyPlanWithoutItemCategoryIDDecodesAndFallsBack() async throws {
+        let directory = try TestDirectory(name: "legacy-plan-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("legacy.pdf", contents: "old")
+
+        let repository = InMemoryRepository()
+        let grant = makeGrant(for: directory)
+        try await repository.upsertGrant(grant)
+        let version = try FileInspection.version(at: directory.url("legacy.pdf"))
+
+        let template = OperationPlan(
+            grantID: grant.id,
+            action: .archive,
+            targetCategoryID: FileKind.documents.categoryID,
+            items: [
+                OperationItem(
+                    fileID: UUID(),
+                    sourceRelativePath: "legacy.pdf",
+                    targetRelativePath: "\(FileKind.documents.directoryName)/legacy.pdf",
+                    categoryID: FileKind.documents.categoryID,
+                    expectedVersion: version
+                )
+            ],
+            status: .confirmed,
+            createdAt: Date(),
+            confirmedAt: Date()
+        )
+        // 去掉条目里的 categoryID，模拟 0.3.2 之前落盘的旧计划 JSON。
+        var json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(template)) as? [String: Any])
+        var rawItems = try #require(json["items"] as? [[String: Any]])
+        rawItems[0].removeValue(forKey: "categoryID")
+        json["items"] = rawItems
+        let decoded = try JSONDecoder().decode(OperationPlan.self, from: JSONSerialization.data(withJSONObject: json))
+
+        #expect(decoded.targetCategoryID == FileKind.documents.categoryID)
+        #expect(decoded.items.first?.categoryID == nil)
+
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let outcome = try await executor.execute(plan: decoded, grant: grant)
+        #expect(outcome.plan.succeededCount == 1)
+        #expect(directory.contents(of: "\(FileKind.documents.directoryName)/legacy.pdf") == "old")
+
+        let record = try #require(await repository.snapshot().records.first)
+        #expect(record.categoryID == FileKind.documents.categoryID)
     }
 
     @Test("窗口空选、过期 ID、被保留文件均不能生成执行计划")
@@ -211,14 +326,16 @@ struct AppModelFlowTests {
     }
 
     private func makeModel(
-        in directory: TestDirectory
+        in directory: TestDirectory,
+        bannerDismissDelay: Duration = .seconds(8)
     ) -> AppModel {
         let repository = InMemoryRepository()
         return AppModel(
             repository: repository,
             access: TemporaryDirectoryAccess(),
             thresholds: .default,
-            settingsStore: InMemorySettingsStore(Self.autoSortOff())
+            settingsStore: InMemorySettingsStore(Self.autoSortOff()),
+            bannerDismissDelay: bannerDismissDelay
         )
     }
 
@@ -230,27 +347,26 @@ struct AppModelFlowTests {
     /// 造成"扫描已完成但列表仍为空"的偶发失败。
     private func waitForScan(_ model: AppModel, timeout: TimeInterval = 10) async throws {
         // 等启动流程与所有已开始的扫描都结束；扫描很快时观察不到 isScanning 为 true。
-        await model.waitUntilIdle(timeout: timeout)
+        await requireIdle(model, timeout: timeout)
     }
 
     @Test("成功提示自动消失，警告保留")
     func operationBannerDismissal() async throws {
         let directory = try TestDirectory()
         defer { directory.cleanup() }
-        let model = makeModel(in: directory)
-        await model.waitUntilIdle()
+        let model = makeModel(in: directory, bannerDismissDelay: .milliseconds(40))
+        await requireIdle(model)
 
         model.banner = AppModel.Banner(level: .info, text: "Archived")
-        let deadline = ContinuousClock.now + .seconds(12)
-        while model.banner != nil && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(100))
-        }
+        await model.bannerDismissTask?.value
         #expect(model.banner == nil)
 
         model.banner = AppModel.Banner(level: .info, text: "Archived")
+        let staleDismissTask = model.bannerDismissTask
         let warning = AppModel.Banner(level: .warning, text: "Needs review")
         model.banner = warning
-        try await Task.sleep(for: .seconds(8.5))
+        #expect(model.bannerDismissTask == nil)
+        await staleDismissTask?.value
         #expect(model.banner == warning)
     }
 
