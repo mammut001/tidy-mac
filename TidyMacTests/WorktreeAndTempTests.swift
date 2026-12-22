@@ -590,7 +590,7 @@ struct WorktreeTests {
             [tree(URL(fileURLWithPath: "/r"), "/r/wt", branch: "b")], messages: Self.testMessages)
         let guardRange = try #require(script.range(of: "tidy_in_use \"$wt\""))
         let recentRange = try #require(script.range(of: "$M_RECENT"))
-        let removeRange = try #require(script.range(of: "worktree remove $force"))
+        let removeRange = try #require(script.range(of: "worktree remove \"$wt\""))
         #expect(guardRange.lowerBound < removeRange.lowerBound)
         #expect(recentRange.lowerBound < removeRange.lowerBound)
         #expect(script.contains("lsof"))
