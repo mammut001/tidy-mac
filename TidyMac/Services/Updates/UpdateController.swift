@@ -44,12 +44,17 @@ final class UpdateController: NSObject, ObservableObject {
     @Published private(set) var stagedUpdateVersion: String?
     /// 刚被自动更新到的版本（这次启动前是旧版本）；面板里显示一行，关掉后不再显示。
     @Published private(set) var justUpdatedVersion: String?
+    /// 最近一次真正成功的检查与失败记录（不依赖 Sparkle 的 lastUpdateCheckDate，因为后者失败时也会被更新）。
+    @Published private(set) var health = UpdateHealth()
 
     /// 应用是否正忙（扫描、移动、撤销、清理）。由 App 在创建模型后设置；静态的，免得提前创建更新器。
     static var isAppBusy: @MainActor () -> Bool = { false }
 
     private var immediateInstall: (() -> Void)?
     private var installTimer: Timer?
+    private var userRequestedInstall = false
+    /// 防止同一轮失败同时触发 didAbortWithError 与 didFinishUpdateCycleFor 时重复计数。
+    private var didRecordAbortInCurrentCycle = false
     static let lastLaunchedVersionKey = "TidyMac.LastLaunchedVersion"
 
     private var updaterController: SPUStandardUpdaterController?
@@ -139,6 +144,37 @@ final class UpdateController: NSObject, ObservableObject {
         justUpdatedVersion = nil
     }
 
+    /// 面板里点了「现在更新」：空闲就立即安装，正忙则记下意图等空闲时自动装。
+    func installStagedUpdate() {
+        guard immediateInstall != nil else { return }
+        userRequestedInstall = true
+        scheduleInstallWhenIdle()
+    }
+
+    /// 清掉已暂存的更新状态与定时器（例如更新周期中止、或安装失败时），避免卡住不再检查。
+    func clearStagedUpdate() {
+        installTimer?.invalidate()
+        installTimer = nil
+        immediateInstall = nil
+        stagedUpdateVersion = nil
+        userRequestedInstall = false
+    }
+
+    /// 测试和代理共用：记录一次更新周期结束，真实失败时清掉暂存状态。
+    func handleCycleOutcome(isBenign: Bool, errorMessage: String?, at date: Date = Date(), clearStagedOnFailure: Bool = true) {
+        health.recordCycle(isBenign: isBenign, errorMessage: errorMessage, at: date)
+        if !isBenign, clearStagedOnFailure {
+            clearStagedUpdate()
+        }
+    }
+
+    /// 供测试或触发器模拟 Sparkle 的暂存回调。
+    func setStagedUpdateForTesting(version: String?, install: (() -> Void)?) {
+        stagedUpdateVersion = version
+        immediateInstall = install
+        userRequestedInstall = false
+    }
+
     /// 更新已下载好：空闲就立即安装，否则每分钟再看一次。
     private func scheduleInstallWhenIdle() {
         installTimer?.invalidate()
@@ -154,11 +190,16 @@ final class UpdateController: NSObject, ObservableObject {
     private func tryInstallNow() -> Bool {
         guard let install = immediateInstall else { return true }
         let hasVisibleWindow = NSApp.windows.contains { $0.isVisible && $0.canBecomeMain }
-        guard UpdateInstallPolicy.canInstallNow(isBusy: Self.isAppBusy(), hasVisibleWindow: hasVisibleWindow,
-                                                autoInstall: automaticallyDownloadsUpdates) else {
-            return false
-        }
+        let canInstall = userRequestedInstall
+            ? !Self.isAppBusy()
+            : UpdateInstallPolicy.canInstallNow(
+                isBusy: Self.isAppBusy(),
+                hasVisibleWindow: hasVisibleWindow,
+                autoInstall: automaticallyDownloadsUpdates
+            )
+        guard canInstall else { return false }
         immediateInstall = nil
+        userRequestedInstall = false
         install()   // Sparkle 退出本应用、替换、再重新打开
         return true
     }
@@ -173,6 +214,10 @@ final class UpdateController: NSObject, ObservableObject {
 
     var formattedLastCheckDate: String {
         UpdateFormatting.lastCheckDescription(date: lastUpdateCheckDate)
+    }
+
+    var formattedLastSuccessDate: String {
+        UpdateFormatting.lastCheckDescription(date: health.lastSuccessfulCheck)
     }
 }
 
@@ -207,6 +252,15 @@ extension UpdateController: SPUStandardUserDriverDelegate {
 }
 
 extension UpdateController: SPUUpdaterDelegate {
+    private nonisolated static func isBenignError(_ error: (any Error)?) -> Bool {
+        guard let error else { return true }
+        let nsError = error as NSError
+        return nsError.domain == SUSparkleErrorDomain && (
+            nsError.code == SUError.noUpdateError.rawValue
+            || nsError.code == SUError.installationCanceledError.rawValue
+        )
+    }
+
     /// 自动下载好的更新要在退出时安装：我们接手，空闲时就装（见 `UpdateInstallPolicy`）。
     nonisolated func updater(
         _ updater: SPUUpdater,
@@ -217,10 +271,37 @@ extension UpdateController: SPUUpdaterDelegate {
         // Sparkle 在主线程回调；这个闭包只会在主线程上被调用一次。
         nonisolated(unsafe) let install = immediateInstallHandler
         MainActor.assumeIsolated {
+            didRecordAbortInCurrentCycle = false
             stagedUpdateVersion = version
             immediateInstall = install
             scheduleInstallWhenIdle()
         }
         return true
+    }
+
+    nonisolated func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
+        let isBenign = Self.isBenignError(error)
+        let message = error.localizedDescription
+        MainActor.assumeIsolated {
+            didRecordAbortInCurrentCycle = true
+            handleCycleOutcome(isBenign: isBenign, errorMessage: message)
+        }
+    }
+
+    nonisolated func updater(
+        _ updater: SPUUpdater,
+        didFinishUpdateCycleFor updateCheck: SPUUpdateCheck,
+        error: (any Error)?
+    ) {
+        let isBenign = Self.isBenignError(error)
+        let message = error?.localizedDescription
+        MainActor.assumeIsolated {
+            if didRecordAbortInCurrentCycle {
+                didRecordAbortInCurrentCycle = false
+                if !isBenign { clearStagedUpdate() }
+                return
+            }
+            handleCycleOutcome(isBenign: isBenign, errorMessage: message)
+        }
     }
 }

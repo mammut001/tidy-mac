@@ -48,6 +48,7 @@ struct MenuBarPanel: View {
                 }
                 .tidyAnimation(value: phase)
                 .tidyAnimation(value: updates.pendingUpdateVersion)
+                .tidyAnimation(value: updates.stagedUpdateVersion)
                 .tidyAnimation(value: model.banner)
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { scrollContentHeight = $0 }
             }
@@ -175,6 +176,31 @@ struct MenuBarPanel: View {
             }
             .buttonStyle(.plain)
             .help("打开更新窗口，看更新内容后再决定是否安装")
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
+            Divider()
+                .transition(.opacity)
+        }
+        if let staged = updates.stagedUpdateVersion {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down.circle.fill")
+                Text("Tidy Mac \(staged) 已下载")
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Button("现在更新") {
+                    dismiss()
+                    updates.installStagedUpdate()
+                }
+                .buttonStyle(.borderless)
+                .fontWeight(.semibold)
+            }
+            .font(.caption)
+            .foregroundStyle(.tint)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(TidyPalette.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))

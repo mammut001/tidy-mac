@@ -283,4 +283,24 @@ struct CleanupLogDurabilityTests {
         await task.value
         #expect(!model.isCleaning)
     }
+
+    @Test("完整清理记录弹窗：保留并可搜索全部 500 条记录，不限于前 5 条")
+    func fullCleanupLogSheetShowsAll500Entries() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let entries = (0..<DevCleanupLog.limit).map { index in
+            DevCleanupLogEntry(
+                id: UUID(),
+                at: now.addingTimeInterval(Double(-index * 60)),
+                homeRelativePath: "Library/Caches/item-\(index)",
+                size: Int64(index + 1) * 1_024,
+                trashPath: index.isMultiple(of: 2) ? "/.Trash/item-\(index)" : ""
+            )
+        }
+        #expect(entries.count == 500)
+        let all = DevCleanupLogSheet.filter(entries, matching: "")
+        #expect(all.count == 500)
+        let last = DevCleanupLogSheet.filter(entries, matching: "item-499")
+        #expect(last.count == 1)
+        #expect(last.first?.displayPath == "~/Library/Caches/item-499")
+    }
 }

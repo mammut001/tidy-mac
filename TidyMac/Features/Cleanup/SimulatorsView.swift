@@ -9,7 +9,8 @@ struct SimulatorsView: View {
     @State private var clonesChosen: Bool?
     @State private var pending: PendingAction?
     @State private var note: String?
-    @State private var rescanOnActivate = false
+    @State private var rescanState = RescanOnActivateState()
+    @State private var showingFullLog = false
     /// 从概览「去处理」过来的那一项：高亮并滚到它。
     @State private var focusedID: String?
 
@@ -82,6 +83,9 @@ struct SimulatorsView: View {
                             ForEach(log.prefix(5)) { entry in
                                 CleanupLogRow(entry: entry)
                             }
+                            Button("全部记录…") { showingFullLog = true }
+                                .buttonStyle(.borderless)
+                                .font(.caption)
                         }
                     }
                 }
@@ -105,11 +109,19 @@ struct SimulatorsView: View {
             if overview.dev.hasHomeAccess, let model, model.scannedAt == .distantPast { await model.scan() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            guard rescanOnActivate else { return }
-            rescanOnActivate = false
-            chosen = nil
-            clonesChosen = nil
+            guard rescanState.consume() else { return }
+            if !rescanState.isArmed {
+                chosen = nil
+                clonesChosen = nil
+            }
             Task { await model?.scan() }
+        }
+        .sheet(isPresented: $showingFullLog) {
+            DevCleanupLogSheet(
+                title: String(localized: "模拟器清理记录"),
+                subtitle: String(localized: "直接删除，不能恢复；模拟器下次启动时会重建。"),
+                entries: model?.log ?? []
+            )
         }
         .confirmationDialog(pending.map { Self.title($0) } ?? "",
                             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
@@ -536,14 +548,14 @@ struct SimulatorsView: View {
         switch outcome {
         case .ranInTerminal:
             note = rescan
-                ? String(localized: "已在「终端」中运行。命令结束后回到 Tidy Mac，会自动重新检查。")
+                ? String(localized: "已在「终端」中运行。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。")
                 : String(localized: "已在「终端」中打开。按提示逐个回答，直接回车就是不删。")
-            rescanOnActivate = rescan
+            if rescan { rescanState.arm() }
         case .copiedAndOpenedTerminal:
             note = rescan
-                ? String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。完成后回到这里会自动重新检查。")
+                ? String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。")
                 : String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车，再按提示逐个回答。")
-            rescanOnActivate = rescan
+            if rescan { rescanState.arm() }
         case .refused:
             note = nil
         }

@@ -264,4 +264,86 @@ struct UIAppearanceTests {
         let png = try #require(bitmap.representation(using: .png, properties: [:]))
         try png.write(to: url)
     }
+
+    @Test("归档与废纸篓确认文案：0、1、5、500 项都给出汇总，最多列 5 条路径并写明恢复条件")
+    func archiveAndTrashConfirmationCopy() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let grantID = UUID()
+        func makePlan(count: Int, isDirectory: Bool = false) -> OperationPlan {
+            let items = (0..<count).map { index in
+                OperationItem(
+                    fileID: UUID(),
+                    sourceRelativePath: "file-\(index).pdf",
+                    targetRelativePath: "文档/file-\(index).pdf",
+                    expectedVersion: FileVersion(
+                        identity: FileIdentity(deviceID: 1, fileID: UInt64(index + 1)),
+                        size: 1_024,
+                        modifiedAt: now,
+                        statusChangedAt: now
+                    ),
+                    isDirectory: isDirectory
+                )
+            }
+            return OperationPlan(
+                grantID: grantID,
+                action: .archive,
+                targetCategoryID: isDirectory ? FolderArchive.categoryID : FileKind.documents.categoryID,
+                items: items,
+                createdAt: now
+            )
+        }
+
+        let zero = ReviewWindow.archiveConfirmationMessage(for: makePlan(count: 0))
+        #expect(zero.contains("共 0 项"))
+        #expect(!zero.contains("另有"))
+        #expect(zero.contains("整理记录"))
+        #expect(ReviewWindow.trashConfirmationTitle(for: makePlan(count: 0)) == "确认移到废纸篓？")
+
+        let one = ReviewWindow.archiveConfirmationMessage(for: makePlan(count: 1))
+        #expect(one.contains("共 1 项"))
+        #expect(one.contains("文档/file-0.pdf"))
+        #expect(!one.contains("另有"))
+        #expect(ReviewWindow.trashConfirmationTitle(for: makePlan(count: 1)).contains("1 项"))
+        #expect(ReviewWindow.trashConfirmationTitle(for: makePlan(count: 1)).contains(FileInspection.formatBytes(1_024)))
+
+        let five = ReviewWindow.archiveConfirmationMessage(for: makePlan(count: 5))
+        #expect(five.contains("文档/file-4.pdf"))
+        #expect(!five.contains("另有"))
+
+        let many = ReviewWindow.archiveConfirmationMessage(for: makePlan(count: 500))
+        #expect(many.contains("共 500 项"))
+        #expect(many.contains("文档/file-4.pdf"))
+        #expect(!many.contains("文档/file-5.pdf"))
+        #expect(many.contains("…另有 495 项"))
+        #expect(many.contains("整理记录"))
+
+        let folders = ReviewWindow.trashConfirmationTitle(for: makePlan(count: 3, isDirectory: true))
+        #expect(folders == "把 3 项移到废纸篓？")
+
+        let trashMsg = ReviewWindow.trashConfirmationMessage(for: makePlan(count: 2))
+        #expect(trashMsg.contains("放回原处"))
+        #expect(trashMsg.contains("清空后无法找回"))
+    }
+
+    @Test("详情标签与下次整理时间列：法语和印地语长文本可单行展开，不被 60/78 pt 截断")
+    func longFrHiLabelColumnsExpandWithoutWrapping() {
+        let longLabels = ["Date de modification", "Première détection", "Éléments directs", "सीधे आइटम"]
+        for label in longLabels {
+            let size = measure(
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
+                    ReviewWindow.detailLabelRow(label, "2026-12-22")
+                },
+                size: CGSize(width: 400, height: 120)
+            )
+            // 单行 caption 高度约 14 pt；被 60 pt 强制换行时会明显高于 24 pt。
+            #expect(size.height <= 24, "标签「\(label)」被压成多行：\(size)")
+        }
+
+        let longETAs = ["अगली छँटाई", "Tomorrow 8:00 AM", "Demain 08:00"]
+        for eta in longETAs {
+            let size = measure(WhereaboutsWindow.etaLabel(eta), size: CGSize(width: 400, height: 80))
+            #expect(size.height <= 20, "ETA「\(eta)」被压成多行：\(size)")
+            #expect(size.width > 78, "ETA「\(eta)」应按内容展开而不是被锁死在 78 pt：\(size)")
+        }
+    }
 }

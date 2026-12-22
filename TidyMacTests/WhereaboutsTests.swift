@@ -435,4 +435,69 @@ struct AutoUpdatePolicyTests {
         let keyBytes = try #require(Data(base64Encoded: keyText))
         #expect(keyBytes.count == 32)
     }
+
+    @Test("更新健康状态：成功、失败、连续失败、无新版本按成功算、成功后清零")
+    func updateHealthTracking() {
+        var health = UpdateHealth()
+        let t1 = Date(timeIntervalSince1970: 1_800_000_000)
+        let t2 = t1.addingTimeInterval(600)
+        let t3 = t2.addingTimeInterval(600)
+        let t4 = t3.addingTimeInterval(600)
+
+        #expect(health.lastSuccessfulCheck == nil)
+        #expect(health.lastFailure == nil)
+        #expect(health.consecutiveFailures == 0)
+
+        health.recordCycle(isBenign: true, errorMessage: nil, at: t1)
+        #expect(health.lastSuccessfulCheck == t1)
+        #expect(health.lastFailure == nil)
+        #expect(health.consecutiveFailures == 0)
+
+        health.recordCycle(isBenign: false, errorMessage: "appcast 404", at: t2)
+        #expect(health.lastSuccessfulCheck == t1)
+        #expect(health.lastFailure == .init(message: "appcast 404", date: t2))
+        #expect(health.consecutiveFailures == 1)
+
+        health.recordCycle(isBenign: false, errorMessage: "   ", at: t3)
+        #expect(health.lastSuccessfulCheck == t1)
+        #expect(health.lastFailure == .init(message: "更新检查失败", date: t3))
+        #expect(health.consecutiveFailures == 2)
+
+        // SUNoUpdateError / SUInstallationCanceledError 归类为 benign（成功），并清零失败状态。
+        health.recordCycle(isBenign: true, errorMessage: "No update found", at: t4)
+        #expect(health.lastSuccessfulCheck == t4)
+        #expect(health.lastFailure == nil)
+        #expect(health.consecutiveFailures == 0)
+    }
+
+    @Test("暂存更新状态：失败周期清掉暂存版本与安装闭包；成功周期保留；空闲时「现在更新」立即调用")
+    @MainActor func stagedUpdateLifecycle() {
+        let controller = UpdateController.shared
+        let previousBusy = UpdateController.isAppBusy
+        defer {
+            UpdateController.isAppBusy = previousBusy
+            controller.clearStagedUpdate()
+        }
+
+        var installed = 0
+        controller.setStagedUpdateForTesting(version: "0.9.0", install: { installed += 1 })
+        #expect(controller.stagedUpdateVersion == "0.9.0")
+
+        // 正常结束（例如刚下载完等待退出安装）不能清掉暂存状态。
+        controller.handleCycleOutcome(isBenign: true, errorMessage: nil)
+        #expect(controller.stagedUpdateVersion == "0.9.0")
+
+        // 周期失败中止时必须清掉暂存状态，避免永远卡住。
+        controller.handleCycleOutcome(isBenign: false, errorMessage: "signature invalid")
+        #expect(controller.stagedUpdateVersion == nil)
+        #expect(controller.health.lastFailure?.message == "signature invalid")
+        controller.installStagedUpdate()
+        #expect(installed == 0)
+
+        // 用户点「现在更新」且应用空闲时立即执行安装闭包。
+        UpdateController.isAppBusy = { false }
+        controller.setStagedUpdateForTesting(version: "0.9.1", install: { installed += 1 })
+        controller.installStagedUpdate()
+        #expect(installed == 1)
+    }
 }

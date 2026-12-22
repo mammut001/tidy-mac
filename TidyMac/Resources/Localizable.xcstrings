@@ -1009,13 +1009,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ · git ワークツリーです。「Git ワークツリー」で整理してください"
+            "value": "%@ · git ワークツリーです。「Git ワークツリー」でクリーンアップしてください"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ · git 워크트리입니다. ‘Git 워크트리’에서 정리하세요"
+            "value": "%@ · git 워크트리입니다. ‘Git 워크트리’에서 청소하세요"
           }
         },
         "zh-Hans": {
@@ -1529,13 +1529,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ が起動中です：終了してから整理してください"
+            "value": "%@ が起動中です：終了してからクリーンアップしてください"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 실행 중: 종료한 뒤 정리하세요"
+            "value": "%@ 실행 중: 종료한 뒤 청소하세요"
           }
         },
         "zh-Hans": {
@@ -4194,13 +4194,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "AI アシスタントや並行作業が残した git ワークツリー。マージ済みで変更のないものだけを、ターミナルで git が確認してから整理します。"
+            "value": "AI アシスタントや並行作業が残した git ワークツリー。マージ済みで変更のないものだけを、ターミナルで git が確認してからクリーンアップします。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "AI 도우미와 병렬 작업이 남긴 git 워크트리. 병합되었고 변경 사항이 없는 것만 터미널에서 git이 확인한 뒤 정리합니다."
+            "value": "AI 도우미와 병렬 작업이 남긴 git 워크트리. 병합되었고 변경 사항이 없는 것만 터미널에서 git이 확인한 뒤 청소합니다."
           }
         },
         "zh-Hans": {
@@ -4514,13 +4514,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "クラッシュレポートの解析に使う App のアーカイブです。整理しません。"
+            "value": "クラッシュレポートの解析に使う App のアーカイブです。削除しません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "충돌 보고서 분석에 쓰는 앱 아카이브입니다. 정리하지 않습니다."
+            "value": "충돌 보고서 분석에 쓰는 앱 아카이브입니다. 삭제하지 않습니다."
           }
         },
         "zh-Hans": {
@@ -5194,13 +5194,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Codex は履歴データベースにも会話のコピーを保持しており、セッションを整理しても削除されません。"
+            "value": "Codex は履歴データベースにも会話のコピーを保持しており、セッションをクリーンアップしても削除されません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Codex는 기록 데이터베이스에도 대화 사본을 보관하므로 세션을 정리해도 삭제되지 않습니다."
+            "value": "Codex는 기록 데이터베이스에도 대화 사본을 보관하므로 세션을 청소해도 삭제되지 않습니다."
           }
         },
         "zh-Hans": {
@@ -5400,7 +5400,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Git 워크트리(최대, git 확인 후에만 정리)"
+            "value": "Git 워크트리(최대, git 확인 후에만 청소)"
           }
         },
         "zh-Hans": {
@@ -5914,13 +5914,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Playwright がテストに使うブラウザで、削除するとテストが動かなくなります。整理しません。"
+            "value": "Playwright がテストに使うブラウザで、削除するとテストが動かなくなります。削除しません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Playwright가 테스트에 쓰는 브라우저로, 지우면 테스트가 실행되지 않습니다. 정리하지 않습니다."
+            "value": "Playwright가 테스트에 쓰는 브라우저로, 지우면 테스트가 실행되지 않습니다. 삭제하지 않습니다."
           }
         },
         "zh-Hans": {
@@ -6211,6 +6211,46 @@
         }
       }
     },
+    "Tidy Mac %@ 已下载": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@ downloaded"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@ téléchargé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@ डाउनलोड हो गया"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@ をダウンロード済み"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@ 다운로드됨"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy Mac %@ 已下载"
+          }
+        }
+      }
+    },
     "Tidy Mac %@ 已下载，关闭窗口后会在空闲时安装。": {
       "localizations": {
         "en": {
@@ -6434,13 +6474,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tidy Mac はサンドボックスで動作し、選択したフォルダしか読めません。ホームフォルダを一度選ぶだけで、容量の使い道を確認し、整理できるキャッシュをすべて見つけられます。あとで選び直す必要はありません。読み取ってサイズを計算するだけで、何かを移動する前には必ず確認します。"
+            "value": "Tidy Mac はサンドボックスで動作し、選択したフォルダしか読めません。ホームフォルダを一度選ぶだけで、容量の使い道を確認し、クリーンアップできるキャッシュをすべて見つけられます。あとで選び直す必要はありません。読み取ってサイズを計算するだけで、何かを移動する前には必ず確認します。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tidy Mac은 샌드박스에서 실행되어 선택한 폴더만 읽을 수 있습니다. 홈 폴더를 한 번만 선택하면 공간이 어디에 쓰이는지 보고 정리할 수 있는 모든 캐시를 찾을 수 있으며, 다시 선택할 필요가 없습니다. 읽고 크기만 계산하며, 무엇이든 옮기기 전에 확인을 받습니다."
+            "value": "Tidy Mac은 샌드박스에서 실행되어 선택한 폴더만 읽을 수 있습니다. 홈 폴더를 한 번만 선택하면 공간이 어디에 쓰이는지 보고 청소할 수 있는 모든 캐시를 찾을 수 있으며, 다시 선택할 필요가 없습니다. 읽고 크기만 계산하며, 무엇이든 옮기기 전에 확인을 받습니다."
           }
         },
         "zh-Hans": {
@@ -8093,6 +8133,88 @@
         }
       }
     },
+    "…另有 %lld 项": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "…and %lld more"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "…and %lld more"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "…et %lld autre"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "…et %lld autres"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "…और %lld आइटम"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "…और %lld आइटम"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "…ほか %lld 件"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "…외 %lld개"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "…另有 %lld 项"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "…最后一条：": {
       "localizations": {
         "en": {
@@ -8535,6 +8657,46 @@
         }
       }
     },
+    "上次成功检查": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last successful check"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernière vérification réussie"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पिछली सफल जाँच"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前回の成功した確認"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마지막 성공한 확인"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次成功检查"
+          }
+        }
+      }
+    },
     "上次整理的核对结果未能保存。重新打开 Tidy Mac 后会再次核对。": {
       "localizations": {
         "en": {
@@ -8739,42 +8901,42 @@
         }
       }
     },
-    "上次检查": {
+    "上次检查失败：%@（%@）": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Last checked"
+            "value": "Last check failed: %1$@ (%2$@)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dernière vérification"
+            "value": "Échec de la dernière vérification : %1$@ (%2$@)"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "पिछली जाँच"
+            "value": "पिछली जाँच विफल रही: %1$@ (%2$@)"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "前回の確認"
+            "value": "前回の確認に失敗しました：%1$@（%2$@）"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "마지막 확인"
+            "value": "마지막 확인 실패: %1$@(%2$@)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "上次检查"
+            "value": "上次检查失败：%@（%@）"
           }
         }
       }
@@ -9204,13 +9366,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ダウンロードしたモデルファイルで、再ダウンロードに時間がかかります。整理しません。"
+            "value": "ダウンロードしたモデルファイルで、再ダウンロードに時間がかかります。削除しません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "내려받은 모델 파일로, 다시 받으려면 오래 걸립니다. 정리하지 않습니다."
+            "value": "내려받은 모델 파일로, 다시 받으려면 오래 걸립니다. 삭제하지 않습니다."
           }
         },
         "zh-Hans": {
@@ -9902,6 +10064,46 @@
         }
       }
     },
+    "临时文件清理记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temporary file cleanup history"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historique de nettoyage des fichiers temporaires"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अस्थायी फ़ाइल क्लीनअप इतिहास"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一時ファイルのクリーンアップ履歴"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "임시 파일 청소 기록"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "临时文件清理记录"
+          }
+        }
+      }
+    },
     "为「%@」开启自动整理？": {
       "localizations": {
         "en": {
@@ -10180,6 +10382,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "什么时候会整理"
+          }
+        }
+      }
+    },
+    "仅包含下载目录的归档与清理；满足恢复条件时，可移回原位。其他清理页面的记录在各自页面查看。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Covers sorting and cleanup in Downloads only; items can be moved back when recovery conditions are met. Other cleanup pages keep their own records."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couvre uniquement le rangement et le nettoyage du dossier Téléchargements ; les éléments peuvent être remis en place si les conditions de restauration sont réunies. Les autres pages de nettoyage conservent leur propre historique."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इसमें केवल डाउनलोड फ़ोल्डर की छँटाई और सफ़ाई शामिल है; शर्तें पूरी होने पर वापस रखा जा सकता है। अन्य क्लीनअप पेजों के रिकॉर्ड उन्हीं पेजों पर देखें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロードフォルダの振り分けとクリーンアップのみを含みます。条件を満たせば元の場所に戻せます。ほかのクリーンアップページの履歴は各ページで確認できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다운로드 폴더의 보관과 청소만 포함합니다. 복원 조건을 충족하면 원래 위치로 되돌릴 수 있습니다. 다른 청소 페이지의 기록은 각 페이지에서 확인하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅包含下载目录的归档与清理；满足恢复条件时，可移回原位。其他清理页面的记录在各自页面查看。"
           }
         }
       }
@@ -11989,6 +12231,46 @@
         }
       }
     },
+    "全部记录…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All records…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout l’historique…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सभी रिकॉर्ड…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべての履歴…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "전체 기록…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部记录…"
+          }
+        }
+      }
+    },
     "共 %@": {
       "localizations": {
         "en": {
@@ -12025,6 +12307,170 @@
           "stringUnit": {
             "state": "translated",
             "value": "共 %@"
+          }
+        }
+      }
+    },
+    "共 %lld 项（%@）：": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld item (%2$@):"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld items (%2$@):"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld élément (%2$@) :"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld éléments (%2$@) :"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "कुल %1$lld आइटम (%2$@):"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "कुल %1$lld आइटम (%2$@):"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合計 %1$lld 件（%2$@）："
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "총 %1$lld개(%2$@):"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "共 %lld 项（%@）："
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "共 %lld 项：": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item:"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld items:"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément :"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments :"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "कुल %lld आइटम:"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "कुल %lld आइटम:"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合計 %lld 件："
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "총 %lld개:"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "共 %lld 项："
+                }
+              }
+            }
           }
         }
       }
@@ -15721,7 +16167,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "하루 동안 변경되지 않은 항목만 선택합니다. 정리할 때 git이 하나씩 확인하여 병합되지 않았거나 변경되었거나 푸시되지 않은 워크트리는 건너뜁니다."
+            "value": "하루 동안 변경되지 않은 항목만 선택합니다. 청소할 때 git이 하나씩 확인하여 병합되지 않았거나 변경되었거나 푸시되지 않은 워크트리는 건너뜁니다."
           }
         },
         "zh-Hans": {
@@ -15955,13 +16401,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "助言のみ、または整理しない場所"
+            "value": "助言のみ、またはクリーンアップしない場所"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "조언만 하거나 정리하지 않는 위치"
+            "value": "조언만 하거나 청소하지 않는 위치"
           }
         },
         "zh-Hans": {
@@ -16193,13 +16639,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "整理できるファイル %lld 個 · %@"
+            "value": "クリーンアップできるファイル %lld 個 · %@"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리할 수 있는 파일 %lld개 · %@"
+            "value": "청소할 수 있는 파일 %lld개 · %@"
           }
         },
         "zh-Hans": {
@@ -16319,13 +16765,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "各ページで見つかった最も大きい項目です。「処理する」をクリックするとそのページを開いてこの項目を示します。整理する前に、そのページで改めて確認を求められます。"
+            "value": "各ページで見つかった最も大きい項目です。「処理する」をクリックするとそのページを開いてこの項目を示します。クリーンアップする前に、そのページで改めて確認を求められます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "각 페이지에서 찾은 가장 큰 항목입니다. 「처리하기」를 클릭하면 해당 페이지가 열리고 이 항목이 표시됩니다. 정리하기 전에 그 페이지에서 다시 확인을 받습니다."
+            "value": "각 페이지에서 찾은 가장 큰 항목입니다. 「처리하기」를 클릭하면 해당 페이지가 열리고 이 항목이 표시됩니다. 청소하기 전에 그 페이지에서 다시 확인을 받습니다."
           }
         },
         "zh-Hans": {
@@ -17204,13 +17650,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld 個のワークツリーをターミナルで整理しますか？"
+            "value": "%lld 個のワークツリーをターミナルでクリーンアップしますか？"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "워크트리 %lld개를 터미널에서 정리할까요?"
+            "value": "워크트리 %lld개를 터미널에서 청소할까요?"
           }
         },
         "zh-Hans": {
@@ -17330,13 +17776,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "空けられる容量をバックグラウンドで定期的に確認し、結果をメニューバーのパネルに表示します。確認だけで、自動では整理しません。"
+            "value": "空けられる容量をバックグラウンドで定期的に確認し、結果をメニューバーのパネルに表示します。確認だけで、自動ではクリーンアップしません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "비울 수 있는 공간을 백그라운드에서 정기적으로 확인하고 결과를 메뉴 막대 패널에 보여 줍니다. 확인만 하며 자동으로 정리하지 않습니다."
+            "value": "비울 수 있는 공간을 백그라운드에서 정기적으로 확인하고 결과를 메뉴 막대 패널에 보여 줍니다. 확인만 하며 자동으로 청소하지 않습니다."
           }
         },
         "zh-Hans": {
@@ -17570,13 +18016,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ターミナルで整理…"
+            "value": "ターミナルでクリーンアップ…"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "터미널에서 정리…"
+            "value": "터미널에서 청소…"
           }
         },
         "zh-Hans": {
@@ -18052,13 +18498,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "データベースに保存されたセッション（表示のみ、整理しません）"
+            "value": "データベースに保存されたセッション（表示のみ、クリーンアップしません）"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "데이터베이스에 저장된 세션(목록만, 정리하지 않음)"
+            "value": "데이터베이스에 저장된 세션(목록만, 청소하지 않음)"
           }
         },
         "zh-Hans": {
@@ -18664,7 +19110,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "해당 프로그램이 실행 중일 수 있습니다(또는 상태를 확인할 수 없음): 종료한 뒤 정리하세요"
+            "value": "해당 프로그램이 실행 중일 수 있습니다(또는 상태를 확인할 수 없음): 종료한 뒤 청소하세요"
           }
         },
         "zh-Hans": {
@@ -19185,7 +19631,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "다운로드한 시스템 리소스 %@: 이 기기의 메뉴에서 따로 정리할 수 있습니다"
+            "value": "다운로드한 시스템 리소스 %@: 이 기기의 메뉴에서 따로 비울 수 있습니다"
           }
         },
         "zh-Hans": {
@@ -19803,42 +20249,42 @@
         }
       }
     },
-    "已在「终端」中运行。命令结束后回到 Tidy Mac，会自动重新检查。": {
+    "已在「终端」中运行。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Running in Terminal. When the command finishes, come back to Tidy Mac and it checks again automatically."
+            "value": "Running in Terminal. Tidy Mac will check again once when you return. If the command is still running, click Check Again after it finishes."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exécution dans Terminal. Une fois la commande terminée, revenez à Tidy Mac : la vérification se relance automatiquement."
+            "value": "Exécution lancée dans Terminal. Tidy Mac revérifiera une fois à votre retour. Si la commande tourne encore, cliquez sur Revérifier lorsqu’elle sera terminée."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "टर्मिनल में चल रहा है। कमांड पूरा होने पर Tidy Mac पर लौटें, यह अपने आप फिर से जाँच करेगा।"
+            "value": "Terminal में चल रहा है। Tidy Mac पर लौटने पर एक बार फिर जाँच होगी। अगर कमांड अभी चल रहा हो, तो पूरा होने के बाद 'फिर से जाँचें' पर क्लिक करें।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "「ターミナル」で実行しました。コマンドが終わったら Tidy Mac に戻ると、自動的にもう一度確認します。"
+            "value": "ターミナルで実行しました。Tidy Mac に戻ったときに 1 回再確認します。コマンドがまだ終わっていない場合は、完了後に「再確認」をクリックしてください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "‘터미널’에서 실행했습니다. 명령이 끝난 뒤 Tidy Mac으로 돌아오면 자동으로 다시 확인합니다."
+            "value": "터미널에서 실행했습니다. Tidy Mac으로 돌아오면 한 번 다시 확인합니다. 명령이 아직 끝나지 않았다면 끝난 뒤 ‘다시 확인’을 클릭하세요."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已在「终端」中运行。命令结束后回到 Tidy Mac，会自动重新检查。"
+            "value": "已在「终端」中运行。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。"
           }
         }
       }
@@ -22088,7 +22534,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld개 선택됨 · 최대 %@ (git 확인 후에만 정리, 병합되지 않았거나 변경된 항목은 건너뜀)"
+            "value": "%lld개 선택됨 · 최대 %@ (git 확인 후에만 청소, 병합되지 않았거나 변경된 항목은 건너뜀)"
           }
         },
         "zh-Hans": {
@@ -23038,6 +23484,46 @@
         }
       }
     },
+    "开发者缓存清理记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer cache cleanup history"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historique de nettoyage des caches développeur"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डेवलपर कैश क्लीनअप इतिहास"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開発者キャッシュのクリーンアップ履歴"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "개발자 캐시 청소 기록"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发者缓存清理记录"
+          }
+        }
+      }
+    },
     "开启…": {
       "localizations": {
         "en": {
@@ -23642,42 +24128,42 @@
         }
       }
     },
-    "归档或清理文件后，可以在这里按原名查找去向。": {
+    "归档或清理下载目录文件后，可以在这里按原名查找去向。开发者缓存、构建产物、模拟器、临时文件和 AI 会话的清理记录在各自页面查看。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "After you archive or clean up files, you can look up where they went by their original name here."
+            "value": "After sorting or cleaning up files in Downloads, look up where they went by original name here. Records for developer caches, build artifacts, simulators, temporary files, and AI sessions are on their own pages."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Après avoir classé ou nettoyé des fichiers, vous pouvez retrouver ici leur destination à partir de leur nom d’origine."
+            "value": "Après avoir rangé ou nettoyé des fichiers dans Téléchargements, retrouvez leur emplacement par leur nom d’origine ici. L’historique des caches développeur, artefacts de compilation, simulateurs, fichiers temporaires et sessions IA est disponible sur chaque page dédiée."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "फ़ाइलें संग्रहित करने या साफ़ करने के बाद, आप यहाँ मूल नाम से खोज सकते हैं कि वे कहाँ गईं।"
+            "value": "डाउनलोड फ़ोल्डर की फ़ाइलें छँटने या साफ़ करने के बाद, यहाँ पुराने नाम से उनकी जगह खोजें। डेवलपर कैश, बिल्ड आर्टिफैक्ट, सिम्युलेटर, अस्थायी फ़ाइलों और AI सेशन के रिकॉर्ड उनके अपने पेजों पर देखें।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ファイルを振り分けたり片付けたりした後、ここで元の名前から移動先を検索できます。"
+            "value": "ダウンロードフォルダのファイルを振り分けたりクリーンアップしたりすると、ここで元の名前から移動先を探せます。開発者キャッシュ、ビルド成果物、シミュレータ、一時ファイル、AI セッションの履歴は各ページで確認できます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "파일을 보관하거나 정리한 뒤 여기서 원래 이름으로 어디로 갔는지 찾을 수 있습니다."
+            "value": "다운로드 폴더의 파일을 보관하거나 청소한 뒤 여기서 원래 이름으로 이동 위치를 찾을 수 있습니다. 개발자 캐시, 빌드 산출물, 시뮬레이터, 임시 파일, AI 세션의 청소 기록은 각 페이지에서 확인하세요."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "归档或清理文件后，可以在这里按原名查找去向。"
+            "value": "归档或清理下载目录文件后，可以在这里按原名查找去向。开发者缓存、构建产物、模拟器、临时文件和 AI 会话的清理记录在各自页面查看。"
           }
         }
       }
@@ -25252,6 +25738,170 @@
         }
       }
     },
+    "把 %lld 项移到废纸篓？": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Move %lld item to Trash?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Move %lld items to Trash?"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Placer %lld élément dans la Corbeille ?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Placer %lld éléments dans la Corbeille ?"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम ट्रैश में भेजें?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम ट्रैश में भेजें?"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件をゴミ箱に移動しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개를 휴지통으로 옮길까요?"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "把 %lld 项移到废纸篓？"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "把 %lld 项（%@）移到废纸篓？": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Move %1$lld item (%2$@) to Trash?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Move %1$lld items (%2$@) to Trash?"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Placer %1$lld élément (%2$@) dans la Corbeille ?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Placer %1$lld éléments (%2$@) dans la Corbeille ?"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld आइटम (%2$@) ट्रैश में भेजें?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld आइटम (%2$@) ट्रैश में भेजें?"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld 件（%2$@）をゴミ箱に移動しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld개(%2$@)를 휴지통으로 옮길까요?"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "把 %lld 项（%@）移到废纸篓？"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "抹掉内容…": {
       "localizations": {
         "en": {
@@ -25529,46 +26179,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "按原文件名或去向搜索"
-          }
-        }
-      }
-    },
-    "按原文件名查找去向；满足恢复条件时，可移回原位。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Look up where files went by their original name; when restoring is possible, move them back."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Retrouvez la destination d’un fichier par son nom d’origine ; s’il remplit les conditions, vous pouvez le remettre à sa place."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "मूल फ़ाइल नाम से पता करें कि फ़ाइल कहाँ गई; शर्तें पूरी होने पर उसे वापस मूल जगह ले जाया जा सकता है।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "元のファイル名から移動先を検索できます。復元の条件を満たしていれば元の場所に戻せます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "원래 파일 이름으로 어디로 갔는지 찾습니다. 복원 조건을 충족하면 원래 위치로 되돌릴 수 있습니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "按原文件名查找去向；满足恢复条件时，可移回原位。"
           }
         }
       }
@@ -26566,7 +27176,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리 기록 검색"
+            "value": "청소 기록 검색"
           }
         },
         "zh-Hans": {
@@ -27749,42 +28359,42 @@
         }
       }
     },
-    "文件会进入系统废纸篓。之后能否在应用内恢复取决于系统返回的访问权限。": {
+    "文件会进入系统废纸篓，可以在废纸篓里「放回原处」，清空后无法找回。之后能否在应用内恢复取决于系统返回的访问权限。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Files go to the system Trash. Whether they can be restored from within the app later depends on the access the system grants."
+            "value": "Items go to the system Trash. You can put them back from Trash until Trash is emptied. Whether they can be restored inside the app depends on the access macOS returns."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les fichiers iront dans la Corbeille du système. La possibilité de les restaurer depuis l’app dépend des autorisations d’accès accordées par le système."
+            "value": "Les fichiers vont dans la Corbeille du système. Vous pouvez les remettre en place depuis la Corbeille tant qu’elle n’est pas vidée. La restauration depuis l’app dépend des autorisations renvoyées par macOS."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "फ़ाइलें सिस्टम ट्रैश में जाएँगी। बाद में उन्हें ऐप से पुनर्स्थापित किया जा सकेगा या नहीं, यह सिस्टम से मिली पहुँच अनुमति पर निर्भर करता है।"
+            "value": "फ़ाइलें सिस्टम ट्रैश में जाएँगी। ट्रैश खाली करने से पहले आप उन्हें ट्रैश से वापस रख सकते हैं। ऐप के अंदर से वापसी macOS की दी गई अनुमति पर निर्भर करती है।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ファイルはシステムのゴミ箱に入ります。後でアプリ内から復元できるかどうかは、システムが返すアクセス権によります。"
+            "value": "ファイルはシステムのゴミ箱に移動します。ゴミ箱を空にする前であれば、ゴミ箱から「元に戻す」ことができます。アプリ内から復元できるかは、システムが返すアクセス権によって決まります。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "파일이 시스템 휴지통으로 이동합니다. 나중에 앱에서 복원할 수 있는지는 시스템이 돌려주는 접근 권한에 따라 다릅니다."
+            "value": "파일은 시스템 휴지통으로 들어갑니다. 휴지통을 비우기 전에는 휴지통에서 ‘되돌려 놓기’할 수 있습니다. 앱 안에서 복원할 수 있는지는 시스템이 돌려주는 접근 권한에 따라 달라집니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "文件会进入系统废纸篓。之后能否在应用内恢复取决于系统返回的访问权限。"
+            "value": "文件会进入系统废纸篓，可以在废纸篓里「放回原处」，清空后无法找回。之后能否在应用内恢复取决于系统返回的访问权限。"
           }
         }
       }
@@ -29100,7 +29710,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리 기록을 저장할 수 없습니다."
+            "value": "청소 기록을 저장할 수 없습니다."
           }
         },
         "zh-Hans": {
@@ -29540,7 +30150,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "세션 정리 기록을 읽지 못했습니다."
+            "value": "세션 청소 기록을 읽지 못했습니다."
           }
         },
         "zh-Hans": {
@@ -30176,13 +30786,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "今は整理できません。フォルダに引き続きアクセスできるか確認してください。"
+            "value": "今はクリーンアップできません。フォルダに引き続きアクセスできるか確認してください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "지금은 정리할 수 없습니다. 폴더에 계속 접근할 수 있는지 확인하세요."
+            "value": "지금은 청소할 수 없습니다. 폴더에 계속 접근할 수 있는지 확인하세요."
           }
         },
         "zh-Hans": {
@@ -30349,6 +30959,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "更新"
+          }
+        }
+      }
+    },
+    "更新检查失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update check failed"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de la vérification des mises à jour"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अपडेट जाँच विफल रही"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アップデートの確認に失敗しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "업데이트 확인 실패"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新检查失败"
           }
         }
       }
@@ -30536,13 +31186,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "過去 3 日以内に使用：数日後に整理してください"
+            "value": "過去 3 日以内に使用：数日後にクリーンアップしてください"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "최근 3일 안에 사용함: 며칠 뒤에 정리하세요"
+            "value": "최근 3일 안에 사용함: 며칠 뒤에 청소하세요"
           }
         },
         "zh-Hans": {
@@ -30656,13 +31306,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近整理した一時ファイル（ゴミ箱に移したものはゴミ箱から「元に戻す」ことができます。直接削除したものは復元できません）"
+            "value": "最近クリーンアップした一時ファイル（ゴミ箱に移したものはゴミ箱から「元に戻す」ことができます。直接削除したものは復元できません）"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "최근 정리한 임시 파일(휴지통으로 옮긴 항목은 휴지통에서 '원래 위치로 되돌리기'할 수 있습니다. 바로 삭제한 항목은 복구할 수 없습니다)"
+            "value": "최근 청소한 임시 파일(휴지통으로 옮긴 항목은 휴지통에서 ‘되돌려 놓기’할 수 있습니다. 바로 삭제한 항목은 복구할 수 없습니다)"
           }
         },
         "zh-Hans": {
@@ -30696,13 +31346,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近整理したビルド出力（ゴミ箱に移したものはゴミ箱から「元に戻す」ことができます。直接削除したものやスリム化したものは復元できません）"
+            "value": "最近クリーンアップしたビルド出力（ゴミ箱に移したものはゴミ箱から「元に戻す」ことができます。直接削除したものやスリム化したものは復元できません）"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "최근 정리한 빌드 산출물(휴지통으로 옮긴 항목은 휴지통에서 ‘되돌려 놓기’할 수 있습니다. 바로 삭제하거나 줄인 항목은 복구할 수 없습니다)"
+            "value": "최근 청소한 빌드 산출물(휴지통으로 옮긴 항목은 휴지통에서 ‘되돌려 놓기’할 수 있습니다. 바로 삭제하거나 줄인 항목은 복구할 수 없습니다)"
           }
         },
         "zh-Hans": {
@@ -30736,13 +31386,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近整理したキャッシュ（ゴミ箱に移したものはゴミ箱から「元に戻す」ことができます。直接削除したものは復元できません）"
+            "value": "最近クリーンアップしたキャッシュ（ゴミ箱に移したものはゴミ箱から「元に戻す」ことができます。直接削除したものは復元できません）"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "최근 정리한 캐시(휴지통으로 옮긴 항목은 휴지통에서 '원래 위치로 되돌리기'할 수 있습니다. 바로 삭제한 항목은 복구할 수 없습니다)"
+            "value": "최근 청소한 캐시(휴지통으로 옮긴 항목은 휴지통에서 ‘되돌려 놓기’할 수 있습니다. 바로 삭제한 항목은 복구할 수 없습니다)"
           }
         },
         "zh-Hans": {
@@ -30901,7 +31551,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "세션 %lld개의 일부 파일만 이동했습니다. 정리 기록을 확인하세요."
+            "value": "세션 %lld개의 일부 파일만 이동했습니다. 청소 기록을 확인하세요."
           }
         },
         "zh-Hans": {
@@ -31925,7 +32575,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 세션의 폴더에 git worktree가 포함되어 있는지 확인할 수 없어 정리 대상에서 제외되었습니다."
+            "value": "이 세션의 폴더에 git worktree가 포함되어 있는지 확인할 수 없어 청소 대상에서 제외되었습니다."
           }
         },
         "zh-Hans": {
@@ -32817,6 +33467,46 @@
         }
       }
     },
+    "构建产物清理记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build artifact cleanup history"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historique de nettoyage des artefacts de compilation"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बिल्ड आर्टिफैक्ट क्लीनअप इतिहास"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビルド成果物のクリーンアップ履歴"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빌드 산출물 청소 기록"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "构建产物清理记录"
+          }
+        }
+      }
+    },
     "构建缓存": {
       "localizations": {
         "en": {
@@ -33246,7 +33936,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "제목과 사용량은 정리 기록에 남아요. 세션 파일이 휴지통에 있고 원래 위치를 사용할 수 있으면 정리 기록에서 복원할 수 있어요."
+            "value": "제목과 사용량은 청소 기록에 남아요. 세션 파일이 휴지통에 있고 원래 위치를 사용할 수 있으면 청소 기록에서 복원할 수 있어요."
           }
         },
         "zh-Hans": {
@@ -33694,6 +34384,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "模拟器服务已经不认它了，只剩文件夹"
+          }
+        }
+      }
+    },
+    "模拟器清理记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simulator cleanup history"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historique de nettoyage des simulateurs"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिम्युलेटर क्लीनअप इतिहास"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シミュレータのクリーンアップ履歴"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시뮬레이터 청소 기록"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模拟器清理记录"
           }
         }
       }
@@ -34283,13 +35013,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ビルド中（コンパイラまたは xcodebuild が実行中）：ビルドが終わってから整理してください"
+            "value": "ビルド中（コンパイラまたは xcodebuild が実行中）：ビルドが終わってからクリーンアップしてください"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "빌드 중(컴파일러 또는 xcodebuild가 실행 중): 빌드가 끝난 뒤에 정리하세요"
+            "value": "빌드 중(컴파일러 또는 xcodebuild가 실행 중): 빌드가 끝난 뒤에 청소하세요"
           }
         },
         "zh-Hans": {
@@ -34603,13 +35333,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "起動中の App：これらのキャッシュは今は整理できません"
+            "value": "起動中の App：これらのキャッシュは今はクリーンアップできません"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "실행 중인 앱: 지금은 이 앱들의 캐시를 정리할 수 없습니다"
+            "value": "실행 중인 앱: 지금은 이 앱들의 캐시를 청소할 수 없습니다"
           }
         },
         "zh-Hans": {
@@ -35016,6 +35746,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "每一次整理，都有迹可循"
+          }
+        }
+      }
+    },
+    "每一步都记在「整理记录」里；满足恢复条件时可以移回原位。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Every step is recorded in history; items can be moved back when recovery conditions are met."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chaque étape est enregistrée dans l’historique ; les éléments peuvent être remis en place si les conditions de restauration sont réunies."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हर कदम इतिहास में दर्ज होता है; शर्तें पूरी होने पर फ़ाइलें वापस रखी जा सकती हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべての手順は整理履歴に記録され、条件を満たせば元の場所に戻せます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모든 단계는 정리 기록에 남으며, 복원 조건을 충족하면 원래 위치로 되돌릴 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每一步都记在「整理记录」里；满足恢复条件时可以移回原位。"
           }
         }
       }
@@ -35523,13 +36293,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "整理できる一時ファイルはありません"
+            "value": "クリーンアップできる一時ファイルはありません"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리할 임시 파일이 없습니다"
+            "value": "청소할 임시 파일이 없습니다"
           }
         },
         "zh-Hans": {
@@ -35649,7 +36419,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리할 수 있는 선택된 폴더가 없습니다."
+            "value": "청소할 수 있는 선택된 폴더가 없습니다."
           }
         },
         "zh-Hans": {
@@ -35689,7 +36459,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리할 수 있는 선택 항목이 없습니다."
+            "value": "청소할 수 있는 선택 항목이 없습니다."
           }
         },
         "zh-Hans": {
@@ -36363,13 +37133,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "整理するファイルはありません"
+            "value": "クリーンアップするファイルはありません"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리할 파일이 없습니다"
+            "value": "청소할 파일이 없습니다"
           }
         },
         "zh-Hans": {
@@ -36580,42 +37350,42 @@
         }
       }
     },
-    "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。完成后回到这里会自动重新检查。": {
+    "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn't control Terminal: the command is copied. Paste it into the Terminal window that opened and press Return. Coming back here afterwards checks again automatically."
+            "value": "Could not control Terminal: the command was copied. Paste it in the Terminal window that opened and press Return. Tidy Mac will check again once when you return. If the command is still running, click Check Again after it finishes."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossible de contrôler Terminal : la commande est copiée. Collez-la dans la fenêtre Terminal ouverte et appuyez sur Retour. En revenant ici ensuite, la vérification se relance automatiquement."
+            "value": "Impossible de contrôler Terminal : la commande a été copiée. Collez-la dans la fenêtre Terminal ouverte puis appuyez sur Retour. Tidy Mac revérifiera une fois à votre retour. Si la commande tourne encore, cliquez sur Revérifier lorsqu’elle sera terminée."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "टर्मिनल को नियंत्रित नहीं कर सके: कमांड कॉपी हो गया है। खुली टर्मिनल विंडो में पेस्ट करके Return दबाएँ। उसके बाद यहाँ लौटने पर अपने आप फिर से जाँच होगी।"
+            "value": "Terminal को नियंत्रित नहीं किया जा सका: कमांड कॉपी कर दिया गया है। खुले Terminal विंडो में पेस्ट करके Return दबाएँ। Tidy Mac पर लौटने पर एक बार फिर जाँच होगी। अगर कमांड अभी चल रहा हो, तो पूरा होने के बाद 'फिर से जाँचें' पर क्लिक करें।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "「ターミナル」を操作できませんでした：コマンドをコピーしたので、開いたターミナルのウインドウに貼り付けて Return キーを押してください。その後ここに戻ると自動的にもう一度確認します。"
+            "value": "ターミナルを操作できませんでした。コマンドをコピーしたので、開いたターミナルに貼り付けて Return を押してください。Tidy Mac に戻ったときに 1 回再確認します。コマンドがまだ終わっていない場合は、完了後に「再確認」をクリックしてください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "‘터미널’을 제어하지 못했습니다: 명령을 복사했으니 열린 터미널 창에 붙여 넣고 Return 키를 누르세요. 그 후 여기로 돌아오면 자동으로 다시 확인합니다."
+            "value": "터미널을 제어하지 못했습니다. 명령을 복사했으니 열린 터미널 창에 붙여 넣고 Return을 누르세요. Tidy Mac으로 돌아오면 한 번 다시 확인합니다. 명령이 아직 끝나지 않았다면 끝난 뒤 ‘다시 확인’을 클릭하세요."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。完成后回到这里会自动重新检查。"
+            "value": "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。"
           }
         }
       }
@@ -36965,13 +37735,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "メインブランチに入っていなくても、プッシュ済みなら整理する（リモートブランチは残します）"
+            "value": "メインブランチに入っていなくても、プッシュ済みならクリーンアップする（リモートブランチは残します）"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "메인 브랜치에 없어도 이미 푸시한 것은 정리(원격 브랜치는 유지)"
+            "value": "메인 브랜치에 없어도 이미 푸시한 것은 청소(원격 브랜치는 유지)"
           }
         },
         "zh-Hans": {
@@ -37457,7 +38227,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리"
+            "value": "청소"
           }
         },
         "zh-Hans": {
@@ -37527,13 +38297,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld 項目の一時ファイル（%@）を整理しますか？"
+            "value": "%lld 項目の一時ファイル（%@）をクリーンアップしますか？"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "임시 파일 %lld개(%@)를 정리할까요?"
+            "value": "임시 파일 %lld개(%@)를 청소할까요?"
           }
         },
         "zh-Hans": {
@@ -37609,13 +38379,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ビルド成果物を %lld 個（%@）整理しますか？"
+            "value": "ビルド成果物を %lld 個（%@）クリーンアップしますか？"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "빌드 산출물 %lld개(%@)를 정리할까요?"
+            "value": "빌드 산출물 %lld개(%@)를 청소할까요?"
           }
         },
         "zh-Hans": {
@@ -37691,13 +38461,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld 項目のキャッシュ（%@）を整理しますか？"
+            "value": "%lld 項目のキャッシュ（%@）をクリーンアップしますか？"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "캐시 %lld개(%@)를 정리할까요?"
+            "value": "캐시 %lld개(%@)를 청소할까요?"
           }
         },
         "zh-Hans": {
@@ -37743,7 +38513,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리…"
+            "value": "청소…"
           }
         },
         "zh-Hans": {
@@ -37777,13 +38547,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "整理リストが変わりました。もう一度確認してから選択し直してください。"
+            "value": "クリーンアップリストが変わりました。もう一度確認してから選択し直してください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리 목록이 변경되었습니다. 다시 검사한 뒤 선택해 주세요."
+            "value": "청소 목록이 변경되었습니다. 다시 검사한 뒤 선택해 주세요."
           }
         },
         "zh-Hans": {
@@ -37817,13 +38587,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "整理の範囲"
+            "value": "クリーンアップの範囲"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리 범위"
+            "value": "청소 범위"
           }
         },
         "zh-Hans": {
@@ -37863,7 +38633,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리 기록"
+            "value": "청소 기록"
           }
         },
         "zh-Hans": {
@@ -37903,7 +38673,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리가 아직 끝나지 않았습니다"
+            "value": "청소가 아직 끝나지 않았습니다"
           }
         },
         "zh-Hans": {
@@ -38377,13 +39147,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "「再確認」をクリックすると、整理できるファイルが表示されます。"
+            "value": "「再確認」をクリックすると、クリーンアップできるファイルが表示されます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "“다시 확인”을 눌러 정리할 수 있는 파일을 확인하세요."
+            "value": "“다시 확인”을 눌러 청소할 수 있는 파일을 확인하세요."
           }
         },
         "zh-Hans": {
@@ -38753,6 +39523,46 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "现在更新": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update now"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettre à jour"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अभी अपडेट करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今すぐアップデート"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지금 업데이트"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在更新"
           }
         }
       }
@@ -39634,6 +40444,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "直接删除缓存和日志"
+          }
+        }
+      }
+    },
+    "直接删除，不能恢复；模拟器下次启动时会重建。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted permanently and cannot be recovered; the simulator will recreate them the next time it launches."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimés définitivement et irrécupérables ; le simulateur les recréera au prochain lancement."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्थायी रूप से हटाया जाता है और वापस नहीं लाया जा सकता; अगली बार सिम्युलेटर शुरू होने पर यह फिर बन जाएगा।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接削除されるため復元できません。次回シミュレータを起動したときに再作成されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "바로 삭제되어 복구할 수 없으며, 시뮬레이터를 다음에 실행할 때 다시 만들어집니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接删除，不能恢复；模拟器下次启动时会重建。"
           }
         }
       }
@@ -40590,13 +41440,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ゴミ箱に入れただけでは容量はまったく空かず、ゴミ箱を空にして初めて空きます。この数値は Tidy Mac 自身の整理履歴によるもので、ご自身でゴミ箱に入れたものは含みません。"
+            "value": "ゴミ箱に入れただけでは容量はまったく空かず、ゴミ箱を空にして初めて空きます。この数値は Tidy Mac 自身のクリーンアップ履歴によるもので、ご自身でゴミ箱に入れたものは含みません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "휴지통으로 옮기는 것만으로는 공간이 전혀 확보되지 않으며, 휴지통을 비워야 실제로 확보됩니다. 이 수치는 Tidy Mac의 정리 기록에서 나온 것이며, 직접 휴지통에 버린 항목은 포함하지 않습니다."
+            "value": "휴지통으로 옮기는 것만으로는 공간이 전혀 확보되지 않으며, 휴지통을 비워야 실제로 확보됩니다. 이 수치는 Tidy Mac의 청소 기록에서 나온 것이며, 직접 휴지통에 버린 항목은 포함하지 않습니다."
           }
         },
         "zh-Hans": {
@@ -40767,6 +41617,86 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "移到废纸篓的可以在废纸篓里「放回原处」；直接删除和精简的不能恢复。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Items moved to Trash can be put back from Trash; permanently deleted and trimmed items cannot be recovered."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les éléments placés dans la Corbeille peuvent être remis en place depuis la Corbeille ; les suppressions définitives et les allègements sont irréversibles."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ट्रैश में भेजी गई चीज़ें ट्रैश से वापस रखी जा सकती हैं; स्थायी रूप से हटाई या ट्रिम की गई चीज़ें वापस नहीं लाई जा सकतीं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゴミ箱に移動した項目はゴミ箱から「元に戻す」ことができます。直接削除またはスリム化した項目は復元できません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "휴지통으로 옮긴 항목은 휴지통에서 ‘되돌려 놓기’할 수 있으며, 바로 삭제하거나 줄인 항목은 복구할 수 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移到废纸篓的可以在废纸篓里「放回原处」；直接删除和精简的不能恢复。"
+          }
+        }
+      }
+    },
+    "移到废纸篓的，可以在废纸篓里「放回原处」；直接删除的不能恢复。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Items moved to Trash can be put back from Trash; permanently deleted items cannot be recovered."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les éléments placés dans la Corbeille peuvent être remis en place depuis la Corbeille ; les suppressions définitives sont irréversibles."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ट्रैश में भेजी गई चीज़ें ट्रैश से वापस रखी जा सकती हैं; स्थायी रूप से हटाई गई चीज़ें वापस नहीं लाई जा सकतीं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゴミ箱に移動した項目はゴミ箱から「元に戻す」ことができます。直接削除した項目は復元できません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "휴지통으로 옮긴 항목은 휴지통에서 ‘되돌려 놓기’할 수 있으며, 바로 삭제한 항목은 복구할 수 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移到废纸篓的，可以在废纸篓里「放回原处」；直接删除的不能恢复。"
           }
         }
       }
@@ -43611,7 +44541,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "기록을 일시적으로 사용할 수 없어 정리할 수 없습니다."
+            "value": "기록을 일시적으로 사용할 수 없어 청소할 수 없습니다."
           }
         },
         "zh-Hans": {
@@ -44011,7 +44941,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리가 끝난 뒤에 Tidy Mac을 종료하세요. 지금 종료하면 처리 중인 항목이 절반만 처리될 수 있습니다."
+            "value": "청소가 끝난 뒤에 Tidy Mac을 종료하세요. 지금 종료하면 처리 중인 항목이 절반만 처리될 수 있습니다."
           }
         },
         "zh-Hans": {
@@ -44085,13 +45015,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このフォルダを読み取れないため、整理できるファイルがあるかどうか分かりません。フォルダにアクセスできることを確認してから、もう一度確認してください。"
+            "value": "このフォルダを読み取れないため、クリーンアップできるファイルがあるかどうか分かりません。フォルダにアクセスできることを確認してから、もう一度確認してください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 폴더를 읽을 수 없어 정리할 파일이 있는지 알 수 없습니다. 폴더에 계속 접근할 수 있는지 확인한 뒤 다시 검사해 주세요."
+            "value": "이 폴더를 읽을 수 없어 청소할 파일이 있는지 알 수 없습니다. 폴더에 계속 접근할 수 있는지 확인한 뒤 다시 검사해 주세요."
           }
         },
         "zh-Hans": {
@@ -45739,7 +46669,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "아직 정리 기록이 없습니다"
+            "value": "아직 청소 기록이 없습니다"
           }
         },
         "zh-Hans": {
@@ -45900,7 +46830,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 Android 에뮬레이터가 실행 중이거나 잠금 상태를 확인할 수 없습니다. 종료한 뒤 정리하세요"
+            "value": "이 Android 에뮬레이터가 실행 중이거나 잠금 상태를 확인할 수 없습니다. 종료한 뒤 청소하세요"
           }
         },
         "zh-Hans": {
@@ -45940,7 +46870,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 세션의 폴더에 git worktree가 포함되어 있어 정리 대상에서 제외되었습니다."
+            "value": "이 세션의 폴더에 git worktree가 포함되어 있어 청소 대상에서 제외되었습니다."
           }
         },
         "zh-Hans": {
@@ -46850,13 +47780,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ を終了してから再確認すると、%lld 項目のキャッシュを整理できます。"
+            "value": "%@ を終了してから再確認すると、%lld 項目のキャッシュをクリーンアップできます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@을(를) 종료한 뒤 다시 확인하면 캐시 %lld개 항목을 정리할 수 있습니다."
+            "value": "%@을(를) 종료한 뒤 다시 확인하면 캐시 %lld개 항목을 청소할 수 있습니다."
           }
         },
         "zh-Hans": {
@@ -47456,13 +48386,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "フォルダを選ぶと、整理できるファイルがここに表示されます。"
+            "value": "フォルダを選ぶと、クリーンアップできるファイルがここに表示されます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "폴더를 선택하면 정리할 수 있는 파일이 여기에 표시됩니다."
+            "value": "폴더를 선택하면 청소할 수 있는 파일이 여기에 표시됩니다."
           }
         },
         "zh-Hans": {
@@ -47576,13 +48506,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ホームフォルダ（%@）を選んで「許可」をクリックしてください。許可は一度だけです。Tidy Mac はこれを使って容量を分析し、整理できるキャッシュを見つけます。何かを移動する前には必ず確認します。"
+            "value": "ホームフォルダ（%@）を選んで「許可」をクリックしてください。許可は一度だけです。Tidy Mac はこれを使って容量を分析し、クリーンアップできるキャッシュを見つけます。何かを移動する前には必ず確認します。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "홈 폴더(%@)를 선택하고 '허용'을 클릭하세요. 한 번만 하면 됩니다. Tidy Mac은 이를 사용해 공간을 분석하고 정리할 수 있는 캐시를 찾으며, 무엇이든 옮기기 전에 확인을 받습니다."
+            "value": "홈 폴더(%@)를 선택하고 ‘허용’을 클릭하세요. 한 번만 하면 됩니다. Tidy Mac은 이를 사용해 공간을 분석하고 청소할 수 있는 캐시를 찾으며, 무엇이든 옮기기 전에 확인을 받습니다."
           }
         },
         "zh-Hans": {
@@ -47983,7 +48913,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "일부 정리 기록이 저장되지 않았습니다. 앱을 종료하기 전에 다시 시도하세요."
+            "value": "일부 청소 기록이 저장되지 않았습니다. 앱을 종료하기 전에 다시 시도하세요."
           }
         },
         "zh-Hans": {
@@ -48177,13 +49107,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "内部が最近変更された、またはファイルが多すぎて確認しきれないため、使用中として扱います：数日後に整理してください"
+            "value": "内部が最近変更された、またはファイルが多すぎて確認しきれないため、使用中として扱います：数日後にクリーンアップしてください"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "내부가 최근에 변경되었거나 파일이 너무 많아 다 확인하지 못해 사용 중으로 처리합니다: 며칠 뒤에 정리하세요"
+            "value": "내부가 최근에 변경되었거나 파일이 너무 많아 다 확인하지 못해 사용 중으로 처리합니다: 며칠 뒤에 청소하세요"
           }
         },
         "zh-Hans": {

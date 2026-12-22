@@ -233,11 +233,7 @@ struct WhereaboutsWindow: View {
                     Spacer(minLength: 6)
                     Breadcrumb(parts: [model.rootDisplayName, item.kind.directoryName])
                         .frame(maxWidth: 200, alignment: .trailing)
-                    Text(item.eta.map { MenuBarPanel.dueText($0) } ?? String(localized: "下次整理", comment: "ETA placeholder: at the next sort run"))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .frame(width: 78, alignment: .trailing)
+                    Self.etaLabel(item.eta.map { MenuBarPanel.dueText($0) } ?? String(localized: "下次整理", comment: "ETA placeholder: at the next sort run"))
                 }
                 .transition(TidyMotion.row(reduceMotion: reduceMotion))
             }
@@ -248,6 +244,16 @@ struct WhereaboutsWindow: View {
             }
         }
         .tidyAnimation(value: upcoming.prefix(12).map(\.id))
+    }
+
+    static func etaLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(minWidth: 78, alignment: .trailing)
     }
 
     // MARK: 以后

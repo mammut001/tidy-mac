@@ -198,12 +198,11 @@ struct ReviewWindow: View {
             }
         } message: {
             if let plan = pendingPlan {
-                Text(plan.items.compactMap(\.targetRelativePath).joined(separator: "\n")
-                     + "\n" + (plan.targetCategoryID == FolderArchive.categoryID ? String(localized: "重名文件夹会被跳过，不会覆盖。") : String(localized: "重名文件会被跳过，不会覆盖。")))
+                Text(Self.archiveConfirmationMessage(for: plan))
             }
         }
         .confirmationDialog(
-            "确认移到废纸篓？",
+            pendingPlan.map(Self.trashConfirmationTitle(for:)) ?? String(localized: "确认移到废纸篓？"),
             isPresented: $showingTrashConfirmation,
             titleVisibility: .visible
         ) {
@@ -214,7 +213,7 @@ struct ReviewWindow: View {
                 Button("取消", role: .cancel) { pendingPlan = nil }
             }
         } message: {
-            Text("文件会进入系统废纸篓。之后能否在应用内恢复取决于系统返回的访问权限。")
+            Text(Self.trashConfirmationMessage(for: pendingPlan))
         }
         .onChange(of: model.reviewItems.map { ReviewRevision(id: $0.id, version: $0.file.version, suppression: $0.suppression) }) { old, current in
             let oldVersions = Dictionary(uniqueKeysWithValues: old.map { ($0.id, $0.version) })
@@ -718,8 +717,52 @@ struct ReviewWindow: View {
         }
     }
 
+    static let maxListedPathsInConfirmation = 5
+
+    /// 归档确认框说明：限制预览路径数量并给出汇总、重名策略与恢复说明。
+    static func archiveConfirmationMessage(for plan: OperationPlan) -> String {
+        let count = plan.items.count
+        let isFolders = plan.targetCategoryID == FolderArchive.categoryID
+            || (count > 0 && plan.items.allSatisfy(\.isDirectory))
+        let hasOnlyFiles = count > 0 && plan.items.allSatisfy { !$0.isDirectory }
+        var lines: [String] = []
+        if hasOnlyFiles {
+            let totalSize = plan.items.reduce(Int64(0)) { $0 + max(0, $1.expectedVersion.size) }
+            lines.append(String(localized: "共 \(count) 项（\(FileInspection.formatBytes(totalSize))）："))
+        } else {
+            lines.append(String(localized: "共 \(count) 项："))
+        }
+        let targets = plan.items.compactMap(\.targetRelativePath)
+        let preview = targets.prefix(maxListedPathsInConfirmation)
+        lines.append(contentsOf: preview)
+        let remaining = targets.count - preview.count
+        if remaining > 0 {
+            lines.append(String(localized: "…另有 \(remaining) 项"))
+        }
+        lines.append(isFolders
+            ? String(localized: "重名文件夹会被跳过，不会覆盖。")
+            : String(localized: "重名文件会被跳过，不会覆盖。"))
+        lines.append(String(localized: "每一步都记在「整理记录」里；满足恢复条件时可以移回原位。"))
+        return lines.joined(separator: "\n")
+    }
+
+    static func trashConfirmationTitle(for plan: OperationPlan) -> String {
+        let count = plan.items.count
+        guard count > 0 else { return String(localized: "确认移到废纸篓？") }
+        let hasOnlyFiles = plan.items.allSatisfy { !$0.isDirectory }
+        if hasOnlyFiles {
+            let totalSize = plan.items.reduce(Int64(0)) { $0 + max(0, $1.expectedVersion.size) }
+            return String(localized: "把 \(count) 项（\(FileInspection.formatBytes(totalSize))）移到废纸篓？")
+        }
+        return String(localized: "把 \(count) 项移到废纸篓？")
+    }
+
+    static func trashConfirmationMessage(for plan: OperationPlan?) -> String {
+        String(localized: "文件会进入系统废纸篓，可以在废纸篓里「放回原处」，清空后无法找回。之后能否在应用内恢复取决于系统返回的访问权限。")
+    }
+
     private func metadataGrid(for item: ReviewItem) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
             // 只有存在可靠来源时才写"下载于"；第一版一律使用首次发现时间。
             detailRow(String(localized: "首次发现", comment: "detail label: first seen date"), AppModel.relativeDateText(item.file.firstSeenAt))
             detailRow(String(localized: "大小", comment: "detail label: file size"), FileInspection.formatBytes(item.file.byteCount))
@@ -752,11 +795,16 @@ struct ReviewWindow: View {
     }
 
     private func detailRow(_ title: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        Self.detailLabelRow(title, value)
+    }
+
+    static func detailLabelRow(_ title: String, _ value: String) -> some View {
+        GridRow(alignment: .firstTextBaseline) {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .frame(width: 60, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: 60, alignment: .leading)
             Text(value)
                 .font(.caption)
                 .textSelection(.enabled)
@@ -1201,7 +1249,7 @@ struct ReviewWindow: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
 
-                        VStack(alignment: .leading, spacing: 6) {
+                        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
                             detailRow(String(localized: "直接子项", comment: "detail label: direct children count"), String(localized: "\(folder.directItemCount) 项"))
                             detailRow(String(localized: "修改时间", comment: "detail label: modification date"), AppModel.relativeDateText(folder.version.modifiedAt))
                             detailRow(String(localized: "自动整理", comment: "detail label: auto-sort status"), String(localized: "不自动移动文件夹，可手动移入「文件夹」或移到废纸篓"))

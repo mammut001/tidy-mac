@@ -123,3 +123,41 @@ enum UpdateInstallPolicy {
         return current
     }
 }
+
+/// 自动更新健康状态：纯逻辑，不依赖 Sparkle，方便测试。
+///
+/// Sparkle 即使检查失败也会更新 `lastUpdateCheckDate`，自动更新驱动在没弹窗时还会静默吞掉错误。
+/// 这里单独记录最近一次真正成功的检查（含「没有新版本」与「用户取消安装」）和最近的失败。
+struct UpdateHealth: Equatable, Sendable {
+    struct Failure: Equatable, Sendable {
+        let message: String
+        let date: Date
+    }
+
+    private(set) var lastSuccessfulCheck: Date?
+    private(set) var lastFailure: Failure?
+    private(set) var consecutiveFailures: Int = 0
+
+    /// 本次检查是否算成功（没有新版本或用户取消安装都不算故障）。
+    mutating func recordSuccess(at date: Date = Date()) {
+        lastSuccessfulCheck = date
+        lastFailure = nil
+        consecutiveFailures = 0
+    }
+
+    mutating func recordFailure(message: String, at date: Date = Date()) {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let short = trimmed.isEmpty ? String(localized: "更新检查失败") : String(trimmed.prefix(160))
+        lastFailure = Failure(message: short, date: date)
+        consecutiveFailures += 1
+    }
+
+    /// 按检查结果更新状态：无新版本或用户取消按成功算；其余记为失败并累计次数。
+    mutating func recordCycle(isBenign: Bool, errorMessage: String?, at date: Date = Date()) {
+        if isBenign {
+            recordSuccess(at: date)
+        } else {
+            recordFailure(message: errorMessage ?? "", at: date)
+        }
+    }
+}

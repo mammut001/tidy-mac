@@ -198,6 +198,25 @@ enum TerminalLauncher {
     }
 }
 
+/// 终端运行命令后，应用不知道命令何时结束；保留两次回到前台自动重查的机会，
+/// 避免用户中途切回 Tidy Mac 看一眼就把唯一一次自动重查用掉了。
+struct RescanOnActivateState: Equatable, Sendable {
+    static let defaultActivations = 2
+    private(set) var remainingActivations = 0
+
+    var isArmed: Bool { remainingActivations > 0 }
+
+    mutating func arm(activations: Int = defaultActivations) {
+        remainingActivations = max(0, activations)
+    }
+
+    mutating func consume() -> Bool {
+        guard remainingActivations > 0 else { return false }
+        remainingActivations -= 1
+        return true
+    }
+}
+
 /// 生成的脚本放在哪里（规矩见 TerminalLauncher）：个人文件夹授权下、沙盒容器外面，「终端」读得到的地方。
 struct TerminalScriptStaging: Sendable {
     /// 相对个人文件夹。

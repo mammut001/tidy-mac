@@ -26,7 +26,7 @@ struct WorktreesView: View {
     @State private var selection: Set<String> = []
     @State private var confirming = false
     @State private var note: String?
-    @State private var rescanOnActivate = false
+    @State private var rescanState = RescanOnActivateState()
     /// 没进主分支、但已推送到远程的也清理。默认关。
     @State private var includePushed = false
     /// 从概览「去处理」过来的那一个：高亮、勾上（是你点的）。
@@ -126,9 +126,10 @@ struct WorktreesView: View {
         }
         .task { if overview.dev.hasHomeAccess, model.scannedAt == .distantPast { await model.scan() } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            guard rescanOnActivate else { return }
-            rescanOnActivate = false
-            selection.removeAll()
+            guard rescanState.consume() else { return }
+            if !rescanState.isArmed {
+                selection.removeAll()
+            }
             Task { await model.scan() }
         }
         .confirmationDialog(String(localized: "在「终端」里清理 \(effective.count) 个工作树？"),
@@ -235,11 +236,11 @@ struct WorktreesView: View {
         switch TerminalLauncher.runWorktreeCleanup(effective, includePushed: includePushed,
                                                     staging: model.terminalStaging) {
         case .ranInTerminal:
-            note = String(localized: "已在「终端」中运行。命令结束后回到 Tidy Mac，会自动重新检查。")
-            rescanOnActivate = true
+            note = String(localized: "已在「终端」中运行。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。")
+            rescanState.arm()
         case .copiedAndOpenedTerminal:
-            note = String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。完成后回到这里会自动重新检查。")
-            rescanOnActivate = true
+            note = String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查一次。命令还没跑完的话，等它结束后点「重新检查」。")
+            rescanState.arm()
         case .refused:
             note = nil
         }
@@ -282,6 +283,7 @@ struct TempFilesView: View {
     @State private var focusedID: String?
     /// 点「去处理」时正在扫描：扫完再勾一次（扫完会清空勾选）。
     @State private var reapplyFocus: String?
+    @State private var showingFullLog = false
 
     private var selectable: Set<String> { model.selectableIDs }
     /// 默认零选中：规则只给建议，删什么由你勾。点「全选建议项」才按规则勾上。
@@ -364,6 +366,9 @@ struct TempFilesView: View {
                                 ForEach(model.log.prefix(5)) { entry in
                                     CleanupLogRow(entry: entry)
                                 }
+                                Button("全部记录…") { showingFullLog = true }
+                                    .buttonStyle(.borderless)
+                                    .font(.caption)
                             }
                         }
                     }
@@ -407,6 +412,13 @@ struct TempFilesView: View {
         .onChange(of: model.scannedAt) { _, _ in
             chosen = reapplyFocus.map { [$0] }
             reapplyFocus = nil
+        }
+        .sheet(isPresented: $showingFullLog) {
+            DevCleanupLogSheet(
+                title: String(localized: "临时文件清理记录"),
+                subtitle: String(localized: "移到废纸篓的，可以在废纸篓里「放回原处」；直接删除的不能恢复。"),
+                entries: model.log
+            )
         }
         .confirmationDialog(String(localized: "清理 \(selection.count) 项临时文件（\(FileInspection.formatBytes(selectedSize))）？"),
                             isPresented: $confirming, titleVisibility: .visible) {
