@@ -155,7 +155,7 @@ struct DiskWalkBoundTests {
         var paths: [String] { lock.withLock { storage } }
     }
 
-    @Test("模拟器设备：整台和四块在同一次遍历里量，不再各读一遍")
+    @Test("模拟器设备：整台和五块在同一次遍历里量，不再各读一遍")
     func simulatorDeviceIsWalkedOnce() throws {
         let home = try TestDirectory(); defer { home.cleanup() }
         try makeDeviceFolders(home, base: SimulatorScanner.devicesPath)
@@ -166,7 +166,7 @@ struct DiskWalkBoundTests {
         scanner.deviceSizer = { url, prefixes, _ in
             walked.add(url)
             requested.add(prefixes.joined(separator: "|"))
-            return (100, [10, 5, 20, 30])
+            return (100, [10, 5, 20, 30, 25])
         }
         _ = scanner.scan(home: home.root)
         #expect(walked.paths.count == Self.count, "每台设备只量一次：\(walked.paths.count)")
@@ -174,7 +174,7 @@ struct DiskWalkBoundTests {
         #expect(requested.paths.allSatisfy { $0 == SimulatorScanner.breakdownPaths.joined(separator: "|") })
         let measured = scanner.measure(home.root)
         #expect(measured.total == 100)
-        #expect(measured.breakdown == SimulatorSizeBreakdown(cachesAndLogs: 15, appData: 20, mediaLibrary: 30, system: 35))
+        #expect(measured.breakdown == SimulatorSizeBreakdown(cachesAndLogs: 15, appData: 20, mediaLibrary: 30, system: 10, posterData: 25))
     }
 
     @Test("概览检查：模拟器设备和测试副本只由「模拟器」页量，开发者空间不再量一遍")
