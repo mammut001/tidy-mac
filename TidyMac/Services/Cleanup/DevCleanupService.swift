@@ -300,10 +300,18 @@ struct DevCleanupLogEntry: Codable, Identifiable, Equatable, Sendable {
     var isTrim: Bool { trimmed == true }
 }
 
-/// 记录保存在应用自己的数据目录里，最多留 500 条。
+/// 记录保存在应用自己的数据目录里。
+///
+/// 普通情况留 500 条；批量清理一次可能写进上千条（例如上千个孤儿日志文件夹），而这些记录都对应着
+/// 废纸篓里还在的东西，不能因为后来的一次清理就把它们挤掉。所以先淘汰「直接删除」的旧记录
+/// （这些不可能还在废纸篓里），再淘汰最旧的；还在废纸篓里的记录要等超过硬上限才按最旧的淘汰，
+/// 免得一次批量清理把更早的记录全挤掉，概览里「还在废纸篓」的数字也跟着掉。
 struct DevCleanupLog: Sendable {
     let url: URL
+    /// 普通记录留这么多条。
     static let limit = 500
+    /// 硬上限：文件不能无限变大。
+    static let hardLimit = 5_000
     /// 损坏备份最多留几份（`<原文件名>.corrupt-<时间>`）。
     static let maxCorruptBackups = 3
 
@@ -376,7 +384,7 @@ struct DevCleanupLog: Sendable {
             let known = Set(previous.map(\.id))
             let fresh = new.filter { !known.contains($0.id) }
             guard !fresh.isEmpty else { return true }
-            let entries = Array((fresh + previous).prefix(Self.limit))
+            let entries = Self.trimmed(fresh + previous)
             do {
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 let data = try JSONEncoder().encode(entries)
@@ -386,6 +394,25 @@ struct DevCleanupLog: Sendable {
                 return false
             }
         }
+    }
+
+    /// 按上限保留记录（新的在前）。
+    ///
+    /// 「直接删除」的记录（不可能还在废纸篓里）最多留 `limit` 条；可能还在废纸篓里的记录不因为一次批量清理被挤掉，
+    /// 只在总数超过硬上限时才按最旧的淘汰。所以先有几百条旧记录、再写进 600 条，旧的和这 600 条都还在。
+    static func trimmed(_ entries: [DevCleanupLogEntry], limit: Int = limit, hardLimit: Int = hardLimit) -> [DevCleanupLogEntry] {
+        var kept: [DevCleanupLogEntry] = []
+        kept.reserveCapacity(min(entries.count, hardLimit))
+        var permanent = 0
+        for entry in entries {
+            if entry.isPermanent {
+                guard permanent < limit else { continue }
+                permanent += 1
+            }
+            kept.append(entry)
+            if kept.count >= hardLimit { break }
+        }
+        return kept
     }
 
     private func moveAsideCorruptFile() -> Bool {
@@ -592,10 +619,18 @@ enum DevCleanupService {
             if target.deepActivityScan, case let .cleanable(_, minimumAge) = target.handling,
                !target.sharedCacheChildren.contains(url.lastPathComponent),
                now.timeIntervalSince(DevCacheScanner.latestModification(of: url)) >= minimumAge {
-                guard let deep = scanner.deepWalker(url, scanner.deepLimit, isCancelled),
-                      now.timeIntervalSince(deep) >= minimumAge else {
+                if let deep = scanner.deepWalker(url, scanner.deepLimit, isCancelled) {
+                    guard now.timeIntervalSince(deep) >= minimumAge else {
+                        result.skipped.append((candidate, .buildRunning)); continue
+                    }
+                } else if isCancelled() {
+                    // 复核被打断：什么都不知道，不动。
+                    result.skipped.append((candidate, .buildRunning)); continue
+                } else if candidate.isPreselected {
+                    // 建议项没查完：宁可不动，等下次能查完再说。
                     result.skipped.append((candidate, .buildRunning)); continue
                 }
+                // 用户亲手勾选、又只是文件太多没查完的：照常往下走（构建、App 的守卫上面都已经查过）。
             }
             // 失败时要按删除前刚量的大小算腾出多少，避免扫描后变大过导致部分删除算成 0。
             let sizeBeforeDelete = permanently ? scanner.sizer(url, isCancelled) : candidate.size

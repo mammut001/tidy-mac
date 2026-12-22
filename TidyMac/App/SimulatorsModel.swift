@@ -109,23 +109,28 @@ final class SimulatorsModel {
     }
 
     /// 清掉选中设备的缓存和日志（规则 7）：逐台再核对，开着的、「模拟器」App 在运行时跳过。
-    func clearCaches(udids: Set<String>) async {
+    /// 返回是否真的处理了这一批：正在检查时什么都不做、返回 false（界面要说明）。
+    @discardableResult
+    func clearCaches(udids: Set<String>) async -> Bool {
         await clean(udids: udids, kind: .caches)
     }
 
     /// 重置选中设备的壁纸数据（规则 7b）：守卫和清缓存一样；永远是单独的操作，不是建议项。
-    func resetPosterData(udids: Set<String>) async {
+    @discardableResult
+    func resetPosterData(udids: Set<String>) async -> Bool {
         await clean(udids: udids, kind: .posterData)
     }
 
     /// 清掉选中设备已下载的系统资源（规则 7c）：守卫和清缓存一样；永远是单独的操作，不是建议项。
-    func clearMobileAssets(udids: Set<String>) async {
+    @discardableResult
+    func clearMobileAssets(udids: Set<String>) async -> Bool {
         await clean(udids: udids, kind: .mobileAssets)
     }
 
-    private func clean(udids: Set<String>, kind: CleanKind) async {
+    @discardableResult
+    private func clean(udids: Set<String>, kind: CleanKind) async -> Bool {
         let targets = devices.filter { udids.contains($0.udid) && !$0.isRemnant && !$0.isBooted }.map(\.udid)
-        guard !targets.isEmpty, !isCleaning, !isScanning, let home = access.beginHome() else { return }
+        guard !targets.isEmpty, !isCleaning, !isScanning, let home = access.beginHome() else { return false }
         isCleaning = true
         let mutator = mutator
         let isRunning = isSimulatorAppRunning
@@ -156,5 +161,6 @@ final class SimulatorsModel {
         lastMobileAssetsResult = kind == .mobileAssets ? summary : nil
         isCleaning = false
         await scan()
+        return true
     }
 }

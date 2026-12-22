@@ -101,9 +101,12 @@ struct ProjectArtifactScanner: Sendable {
     /// 拿住一个 Rust target 里 cargo 的全部锁；正在编译时返回 nil（规则 6）。测试里可以换掉。
     var cargoLocks: @Sendable (URL) -> CargoLockHold? = CargoBuildLock.acquire
     /// 现在有没有编译器或构建工具（xcodebuild 等）在运行（读不出来也当作有）。测试里可以换掉。
-    var buildRunning: @Sendable () -> Bool = { TempScanner.isBuildRunning() }
-    /// 正在运行进程的可执行文件路径；读不出来时返回 nil。测试里可以换掉。
-    var runningProcessPaths: @Sendable () -> [String]? = { DevCacheScanner.runningExecutablePaths() }
+    /// 项目构建产物只看真正的编译器和 xcodebuild、swift-build：Xcode 一开着，常驻的 XCBBuildService、
+    /// SWBBuildService 就一直在，算进来会让旧项目的 .build 和构建数据永远清不掉（规则 7）。
+    var buildRunning: @Sendable () -> Bool = { TempScanner.isProjectBuildRunning() }
+    /// 正在运行进程用到的路径（可执行文件、参数里的路径、工作目录）；读不出来时返回 nil。测试里可以换掉。
+    /// `.venv/bin/python` 默认是指向外面的符号链接、`node` 也在 node_modules 外面，只看可执行文件路径看不出在用。
+    var runningProcessUsage: @Sendable () -> [DevCacheScanner.ProcessUsage]? = { DevCacheScanner.runningProcessUsages() }
 
     // l10n:data-begin
     /// 文件夹名 → 种类。
@@ -296,8 +299,8 @@ struct ProjectArtifactScanner: Sendable {
         guard !isCancelled() else { return [] }
         let items = work
         let activityByProject = activities
-        let needsProcessPaths = items.contains { $0.kind == .pythonVenv || $0.kind == .nodeModules }
-        let processPaths = needsProcessPaths ? runningProcessPaths() : nil
+        let needsProcessUsage = items.contains { $0.kind == .pythonVenv || $0.kind == .nodeModules }
+        let processUsage = needsProcessUsage ? runningProcessUsage() : nil
         let box = ArtifactBox(count: items.count)
         // 统一走 BoundedParallel，受全进程磁盘遍历上限约束（规则 8）。
         BoundedParallel.forEach(count: items.count, maxConcurrent: Self.sizingWorkers, isCancelled: isCancelled) { index in
@@ -315,11 +318,13 @@ struct ProjectArtifactScanner: Sendable {
             let activity = activityByProject[item.project.path] ?? .distantPast
             let projectActive = item.kind != .rustTarget && now.timeIntervalSince(activity) < Self.recentWindow
             let unpinned = item.kind == .pythonVenv && !Self.hasDependencyManifest(besideVenv: item.url)
-            // .venv、node_modules：进程路径读不出来时不能当作建议项（但不整批挡住）；明确有进程在里面也不建议。
+            // .venv、node_modules：进程用到的路径读不出来时不能当作建议项（但不整批挡住）；
+            // 明确有进程在里面用（可执行文件、参数里的路径、解释器的工作目录）也不建议。
             let checksProcess = item.kind == .pythonVenv || item.kind == .nodeModules
-            let processUnknown = checksProcess && processPaths == nil
-            let processRunning = checksProcess
-                && processPaths.map { DevCacheScanner.isAnyExecutableInside(item.url, paths: $0) } == true
+            let processInUse = checksProcess
+                ? DevCacheScanner.isFolderInUse(item.url, project: item.project, usages: processUsage) : false
+            let processUnknown = checksProcess && processInUse == nil
+            let processRunning = processInUse == true
             box.set(index, ProjectArtifact(project: item.project.path, path: item.url.path, kind: item.kind,
                                            size: measured.size, lastBuilt: built, isRecent: recent,
                                            isPreselected: selectable && !projectActive && !unpinned && !processUnknown && !processRunning && age >= Self.preselectAge,
@@ -356,14 +361,24 @@ struct ProjectArtifactScanner: Sendable {
             if let reason { skippedReasons[reason, default: 0] += 1 }
             skipped += 1
         }
+        // 进程用到的路径整批只读一次（读内核进程表、每个进程的参数，几十毫秒）。
+        var processUsageCache: [DevCacheScanner.ProcessUsage]??
+        func processUsage() -> [DevCacheScanner.ProcessUsage]? {
+            if let cached = processUsageCache { return cached }
+            let value = runningProcessUsage()
+            processUsageCache = .some(value)
+            return value
+        }
         func checkInUse(_ item: ProjectArtifact, _ url: URL) -> ProjectArtifactSkipReason? {
             switch item.kind {
             case .xcodeDerivedData, .swiftBuild:
                 return buildRunning() ? .buildRunning : nil
             case .pythonVenv, .nodeModules:
-                // 进程路径读不出来（nil）时不整批挡住，只在确认有进程可执行文件在文件夹里时跳过。
-                guard let paths = runningProcessPaths() else { return nil }
-                return DevCacheScanner.isAnyExecutableInside(url, paths: paths) ? .processRunning : nil
+                // 进程表读不出来（nil）时不整批挡住，只在确认有进程在用这个文件夹时跳过。
+                guard let usages = processUsage() else { return nil }
+                let inUse = DevCacheScanner.isFolderInUse(url, project: URL(fileURLWithPath: item.project, isDirectory: true),
+                                                          usages: usages)
+                return inUse == true ? .processRunning : nil
             case .rustTarget, .nextBuild:
                 return nil
             }

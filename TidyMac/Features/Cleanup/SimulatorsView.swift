@@ -13,6 +13,10 @@ struct SimulatorsView: View {
     @State private var showingFullLog = false
     /// 从概览「去处理」过来的那一项：高亮并滚到它。
     @State private var focusedID: String?
+    /// 点「去处理」时这一页还没有结果：等第一次结果出来再勾一次；用户中途动过勾选就作废。
+    @State private var focusPending = CleanupFocusPending()
+    /// 确认时正在检查：什么都没动，要如实说出来。
+    @State private var busyNotice: String?
 
     /// 等你确认的操作（动之前都要确认，说清楚会发生什么、能不能撤销）。
     enum PendingAction: Equatable {
@@ -35,11 +39,18 @@ struct SimulatorsView: View {
     /// 默认零选中：规则只给建议，动什么由你勾。点「全选建议项」才按规则勾上。
     private var selection: Set<String> {
         get { (chosen ?? []).intersection(selectable) }
-        nonmutating set { chosen = newValue }
+        nonmutating set {
+            // 用户自己动了勾选：「去处理」还没兑现的补勾作废，绝不能把他取消的又勾回来。
+            focusPending.cancel()
+            chosen = newValue
+        }
     }
     private var includeClones: Bool {
         get { !clones.anyBooted && clones.size > 0 && (clonesChosen ?? false) }
-        nonmutating set { clonesChosen = newValue }
+        nonmutating set {
+            focusPending.cancel()
+            clonesChosen = newValue
+        }
     }
     private var selectedDevices: [SimulatorDevice] { devices.filter { selection.contains($0.id) } }
     /// 选中的设备里能清内容（清缓存、抹掉）的：不是残留。
@@ -68,6 +79,11 @@ struct SimulatorsView: View {
                     }
                     if model?.logSaveFailed == true {
                         Label(String(localized: "无法保存清理记录。"), systemImage: "exclamationmark.triangle")
+                            .font(.callout)
+                            .foregroundStyle(.orange)
+                    }
+                    if let busyNotice {
+                        Label(busyNotice, systemImage: "clock")
                             .font(.callout)
                             .foregroundStyle(.orange)
                     }
@@ -102,6 +118,9 @@ struct SimulatorsView: View {
                         if !clones.anyBooted { includeClones = true }
                     } else if selectable.contains(id) {
                         selection = [id]
+                    } else if devices.isEmpty {
+                        // 这一页还没有结果：等第一次结果出来再勾一次；用户中途动过勾选就作废。
+                        focusPending.request(id)
                     }
                     scrollToCleanupFocus(id, with: proxy)
                 }
@@ -112,6 +131,15 @@ struct SimulatorsView: View {
         }
         .task {
             if overview.dev.hasHomeAccess, let model, model.scannedAt == .distantPast { await model.scan() }
+        }
+        .onChange(of: model?.scannedAt) { _, _ in
+            // 重查后保留还能选的勾选；「去处理」带来的那一项如果还没勾上，等第一次结果出来再勾一次。
+            busyNotice = nil
+            if let id = focusPending.consume(selectable: selectable) {
+                chosen = [id]
+            } else if let current = chosen {
+                chosen = RescanSelectionPolicy.selectionAfterRescan(current, selectable: selectable)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             // 确认框开着时重查会让里面的数量和大小在眼皮底下变：等关掉再说（这一次机会留着）。
@@ -524,17 +552,17 @@ struct SimulatorsView: View {
         case let .clearCaches(ids, _):
             Button(String(localized: "直接删除缓存和日志"), role: .destructive) {
                 let udids = Set(ids)
-                Task { await model?.clearCaches(udids: udids) }
+                Task { await runClean { await model?.clearCaches(udids: udids) } }
             }
         case let .resetPoster(ids, _):
             Button(String(localized: "直接删除壁纸数据"), role: .destructive) {
                 let udids = Set(ids)
-                Task { await model?.resetPosterData(udids: udids) }
+                Task { await runClean { await model?.resetPosterData(udids: udids) } }
             }
         case let .clearMobileAssets(ids, _):
             Button(String(localized: "直接删除系统资源"), role: .destructive) {
                 let udids = Set(ids)
-                Task { await model?.clearMobileAssets(udids: udids) }
+                Task { await runClean { await model?.clearMobileAssets(udids: udids) } }
             }
         case let .erase(ids):
             Button(String(localized: "在终端中抹掉"), role: .destructive) {
@@ -562,6 +590,15 @@ struct SimulatorsView: View {
             if rescan { rescanState.arm() }
         case .refused:
             note = nil
+        }
+    }
+
+    /// 确认之后动手：正在检查时什么都不做，但要说出来（不能点了没反应），勾选保留。
+    private func runClean(_ action: () async -> Bool?) async {
+        if await action() == true {
+            busyNotice = nil
+        } else if model?.isScanning == true || model?.isCleaning == true {
+            busyNotice = CleanupBusyNotice.text
         }
     }
 }

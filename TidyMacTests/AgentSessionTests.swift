@@ -688,6 +688,41 @@ extension AgentSessionTests {
         try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: root.path)
     }
 
+    @Test("附件文件夹太大没查完：会话本身照样可以选，没查完的文件夹留在原处、如实说明；真的刚改过的照旧算正在进行")
+    func oversizedExtraDirectoryStaysSelectable() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let root = ".gemini/antigravity"
+        let db = "\(root)/conversations/\(Self.idA).db"
+        let brain = "\(root)/brain/\(Self.idA)"
+        try write(home.root, db, ["sqlite"])
+        // 附件文件夹里放很多文件，超过测试里调小的上限。
+        for index in 0..<40 {
+            try write(home.root, "\(brain)/scratch/f\(index).bin", ["x"])
+        }
+        try ageDirectory(home.root, brain)
+
+        var scanner = AgentSessionScanner(agents: [.antigravity])
+        scanner.deepLimit = 5
+        let report = scanner.scan(home: home.root, now: Date(), running: [])
+        let session = try #require(report.sessions.first { $0.sessionID == Self.idA })
+        #expect(!session.isActive, "没查完不等于正在进行")
+        #expect(report.selectableIDs(for: .antigravity) == [session.id])
+        #expect(session.extraPaths.isEmpty, "没查完的附件不随会话移走")
+        #expect(session.uncheckedExtraPaths == [brain])
+        #expect(session.brainSize == nil)
+        #expect(AgentSessionsView.subtitle(session).contains("最后使用"), "不能再说「正在进行，不能选」")
+        #expect(AgentSessionsView.subtitle(session).contains("正在进行") == false)
+
+        // 移走会话：附件文件夹留在原处，记录里说明没移走。
+        let moved = AgentSessionCleanupService.trash([session], home: home.root, running: [],
+                                                     mutator: FakeTrashMutator(trash: trash.root))
+        let entry = try #require(moved.moved.first)
+        #expect(!home.exists(db))
+        #expect(home.exists(brain))
+        #expect(entry.unmovedPaths == [brain])
+    }
+
     @Test("Codex 会话附件（visualizations、generated_images、attachments）：计入大小、一并移到废纸篓和恢复；其他 UUID 或 .. 被拒")
     func codexArtifactsIncludedTrashedAndRestored() throws {
         let home = try TestDirectory(); defer { home.cleanup() }

@@ -174,8 +174,10 @@ final class DevCleanupModel {
     }
 
     /// 把勾选的项移到废纸篓，或直接删除（移动前逐项再核对）。
-    func trash(ids: Set<String>, permanently: Bool = false) async {
-        guard !ids.isEmpty, !isCleaning, !isScanning else { return }
+    /// 返回是否真的处理了这一批：正在检查时什么都不做、返回 false（界面要说明，并保留勾选）。
+    @discardableResult
+    func trash(ids: Set<String>, permanently: Bool = false) async -> Bool {
+        guard !ids.isEmpty, !isCleaning, !isScanning else { return false }
         isCleaning = true
         let selected = report.candidates.filter { ids.contains($0.id) && $0.blockedBy == nil }
         let session = beginAll()
@@ -189,21 +191,37 @@ final class DevCleanupModel {
         // 直接删除要逐个 unlink 几十万个文件，按 .utility 跑（同时压低磁盘 I/O 档位，别拖慢正在编译的机器）；
         // 移到废纸篓只是改名，很快，保持 .userInitiated。
         let logStore = logStore
-        // 每项动过就写一次记录（中途退出或崩溃不丢）；批量结束后整批再写一次，同一个 id 不会重复。
+        // 每项动过就写一次记录（中途退出或崩溃不丢）。批量结束时只补写逐条写入失败的那些：
+        // 已经写过的（哪怕已经被上限淘汰）不能再写一遍，否则它们会被当成新记录排到前面，把这一批后面的记录挤掉。
+        let unwritten = EntryBox()
         let result = await runDetached(priority: Self.deletionPriority(permanently: permanently)) {
             DevCleanupService.trash(selected, permanently: permanently, roots: roots, runningBundleIDs: runningApps,
                                     mutator: mutator, scanner: scanner, buildRunning: buildRunning,
                                     homeURL: homeURL,
-                                    onItem: { logStore.append([$0]) })
+                                    onItem: { entry in
+                                        if !logStore.append([entry]) { unwritten.append(entry) }
+                                    })
         }
         homeSession?.end()
         session.end()
+        let unwrittenEntries = unwritten.all
         if !result.moved.isEmpty {
-            logSaveFailed = !logStore.append(result.moved)
+            // 逐条都写进去了就不必再写；只有写失败的那些补写一次。
+            logSaveFailed = !unwrittenEntries.isEmpty && !logStore.append(unwrittenEntries)
         }
         log = logStore.load()
         lastResult = (result.moved.count, result.freedSize, result.skipped.count, permanently, result.incomplete)
         isCleaning = false
         await scan()
+        return true
     }
+}
+
+/// 清理过程中收集逐条写入失败的记录（后台线程写、界面线程读）。
+final class EntryBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [DevCleanupLogEntry] = []
+
+    func append(_ entry: DevCleanupLogEntry) { lock.withLock { entries.append(entry) } }
+    var all: [DevCleanupLogEntry] { lock.withLock { entries } }
 }

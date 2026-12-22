@@ -66,8 +66,11 @@ final class ProjectArtifactsModel {
         scannedAt = Date()
     }
 
-    func remove(ids: Set<String>, permanently: Bool = false) async {
-        guard !ids.isEmpty, !isCleaning, !isScanning, let home = access.beginHome() else { return }
+    /// 删除勾选的构建产物。
+    /// 返回是否真的处理了这一批：正在检查时什么都不做、返回 false（界面要说明，并保留勾选）。
+    @discardableResult
+    func remove(ids: Set<String>, permanently: Bool = false) async -> Bool {
+        guard !ids.isEmpty, !isCleaning, !isScanning, let home = access.beginHome() else { return false }
         isCleaning = true
         let selected = items.filter { ids.contains($0.id) && $0.isSelectable }
         let scanner = scanner
@@ -75,21 +78,25 @@ final class ProjectArtifactsModel {
         let logStore = logStore
         let homeURL = home.url
         let now = Date()
-        // 每项动过就写一次记录（中途退出或崩溃不丢）；批量结束后整批再写一次，同一个 id 不会重复。
+        // 每项动过就写一次记录（中途退出或崩溃不丢）。批量结束时只补写逐条写入失败的那些：
+        // 已经写过的（哪怕已经被上限淘汰）不能再写一遍，否则会把这一批后面的记录挤掉。
         let entry: @Sendable (ProjectArtifactRemoval) -> DevCleanupLogEntry = { removal in
             DevCleanupLogEntry(id: removal.id, at: now, homeRelativePath: Self.logPath(removal.item.path, home: homeURL),
                                size: removal.freed, trashPath: removal.trashPath,
                                isComplete: removal.isComplete ? nil : false)
         }
+        let unwritten = ArtifactRemovalBox()
         // runDetached 而不是 `await Task.detached{}.value`：后者从主线程等会把 .utility 提级。
         let result = await runDetached(priority: .utility) {
             scanner.remove(selected, home: homeURL, now: Date(), mutator: mutator, permanently: permanently,
-                           onItem: { logStore.append([entry($0)]) })
+                           onItem: { removal in
+                               if !logStore.append([entry(removal)]) { unwritten.append(removal) }
+                           })
         }
         home.end()
-        // 记录写不进去（权限、磁盘满）要说出来：永久删除的东西不能悄悄没记下。
-        if !result.removed.isEmpty {
-            logSaveFailed = !logStore.append(result.removed.map(entry))
+        let unwrittenRemovals = unwritten.all
+        if !unwrittenRemovals.isEmpty {
+            logSaveFailed = !logStore.append(unwrittenRemovals.map(entry))
         }
         log = logStore.load()
         lastResult = (result.removed.count, result.removed.reduce(0) { $0 + $1.freed }, result.skipped, permanently,
@@ -98,12 +105,15 @@ final class ProjectArtifactsModel {
         lastTrim = nil
         isCleaning = false
         await scan()
+        return true
     }
 
     /// 精简一个 Rust target（保留当前构建）。直接删除，记进清理记录（标成「精简」，记实际腾出的大小）。
-    func trim(id: String) async {
+    /// 返回是否真的做了：正在检查时什么都不做、返回 false。
+    @discardableResult
+    func trim(id: String) async -> Bool {
         guard !isCleaning, !isScanning, let item = items.first(where: { $0.id == id && $0.canTrim }),
-              let home = access.beginHome() else { return }
+              let home = access.beginHome() else { return false }
         isCleaning = true
         let scanner = scanner
         let outcome = await runDetached(priority: .utility) {
@@ -122,6 +132,7 @@ final class ProjectArtifactsModel {
         lastSkipReasons = [:]
         isCleaning = false
         await scan()
+        return true
     }
 
     /// 记录里的路径：个人文件夹里的记相对路径，之外的记绝对路径。
@@ -129,4 +140,13 @@ final class ProjectArtifactsModel {
         let prefix = home.path + "/"
         return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
     }
+}
+
+/// 清理过程中收集逐条写入失败的构建产物记录（后台线程写、界面线程读）。
+final class ArtifactRemovalBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var removals: [ProjectArtifactRemoval] = []
+
+    func append(_ removal: ProjectArtifactRemoval) { lock.withLock { removals.append(removal) } }
+    var all: [ProjectArtifactRemoval] { lock.withLock { removals } }
 }

@@ -96,19 +96,22 @@ struct DerivedDataGuardTests {
         #expect(item.isPreselected && item.blockedBy == nil)
     }
 
-    @Test("深处的文件太多没查完：当作还在用，不能选")
-    func walkOverLimitBlocks() throws {
+    @Test("深处的文件太多没查完：可以手动选，但绝不自动勾选，行里写明没查完")
+    func walkOverLimitStaysSelectable() throws {
         let home = try Home(); defer { home.dir.cleanup() }
         try home.project("\(derived)/Big-abc", daysAgo: 8, extraFiles: 12)
         var scanner = DevCacheScanner()
         scanner.deepLimit = 5
         let big = try #require(candidate(scan(home, scanner: scanner), "\(derived)/Big-abc"))
-        #expect(big.blockedBy == DevTarget.recentActivityBlock)
-        #expect(!big.isPreselected)
+        // 没查完不等于「正在用」：可以选，但不预勾，也不算建议项。
+        #expect(big.blockedBy == nil && !big.isPreselected)
+        #expect(big.deepCheckIncomplete && !big.isRecentlyActive)
+        #expect(DeveloperCleanupView.detail(for: big).contains("文件太多"))
+        #expect(!DeveloperCleanupView.detail(for: big).contains("过几天"))
         // 上限够用时没问题。
         scanner.deepLimit = 100
         let ok = try #require(candidate(scan(home, scanner: scanner), "\(derived)/Big-abc"))
-        #expect(ok.blockedBy == nil && ok.isPreselected)
+        #expect(ok.blockedBy == nil && ok.isPreselected && !ok.deepCheckIncomplete)
     }
 
     @Test("Xcode 缓存文件夹也往深处看")
@@ -238,17 +241,50 @@ struct DerivedDataGuardTests {
         #expect(FileManager.default.fileExists(atPath: url.path))
     }
 
-    @Test("清理时深处文件太多没查完：跳过")
-    func cleanSkipsWhenWalkIncomplete() throws {
+    @Test("清理时深处文件太多没查完：建议项照旧跳过；用户亲手勾选的照常清理，但真发现近期改动仍跳过")
+    func cleanWithIncompleteWalk() throws {
         let home = try Home(); defer { home.dir.cleanup() }
         let trash = try TestDirectory(); defer { trash.cleanup() }
         let url = try home.project("\(derived)/Big-abc", daysAgo: 30, extraFiles: 12)
         let item = try #require(candidate(scan(home), "\(derived)/Big-abc"))
         var scanner = DevCacheScanner()
         scanner.deepLimit = 5
-        let result = DevCleanupService.trash([item], roots: home.roots(), runningBundleIDs: [],
-                                             mutator: FakeTrashMutator(trash: trash.root), scanner: scanner,
+        let mutator = FakeTrashMutator(trash: trash.root)
+
+        // 建议项没查完：不动。
+        let preselected = DevCandidate(targetID: item.targetID, root: item.root, homeRelativePath: item.homeRelativePath,
+                                       owner: item.owner, size: item.size, modifiedAt: item.modifiedAt,
+                                       blockedBy: nil, isPreselected: true)
+        let skipped = DevCleanupService.trash([preselected], roots: home.roots(), runningBundleIDs: [],
+                                              mutator: mutator, scanner: scanner, buildRunning: { false })
+        #expect(skipped.moved.isEmpty)
+        #expect(skipped.skipped.map { $0.reason } == [.buildRunning])
+        #expect(FileManager.default.fileExists(atPath: url.path))
+
+        // 用户亲手勾选的（没查完）：照常移到废纸篓。
+        let chosen = DevCandidate(targetID: item.targetID, root: item.root, homeRelativePath: item.homeRelativePath,
+                                  owner: item.owner, size: item.size, modifiedAt: item.modifiedAt,
+                                  blockedBy: nil, isPreselected: false)
+        let moved = DevCleanupService.trash([chosen], roots: home.roots(), runningBundleIDs: [],
+                                            mutator: mutator, scanner: scanner, buildRunning: { false })
+        #expect(moved.moved.count == 1)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test("清理时深处真的有了新改动：用户亲手勾选的也照旧跳过")
+    func cleanSkipsHandTickedWhenDeepChanged() throws {
+        let home = try Home(); defer { home.dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let url = try home.project("\(derived)/Big-abc", daysAgo: 30, deepDaysAgo: 0.01)
+        let item = try #require(candidate(scan(home), "\(derived)/Big-abc"))
+        // 深处能查完（上限够用），查到的是 0.01 天前的文件：不是建议项，但用户可以手动勾。
+        let chosen = DevCandidate(targetID: item.targetID, root: item.root, homeRelativePath: item.homeRelativePath,
+                                  owner: item.owner, size: item.size, modifiedAt: item.modifiedAt,
+                                  blockedBy: nil, isPreselected: false)
+        let result = DevCleanupService.trash([chosen], roots: home.roots(), runningBundleIDs: [],
+                                             mutator: FakeTrashMutator(trash: trash.root),
                                              buildRunning: { false })
+        #expect(result.moved.isEmpty)
         #expect(result.skipped.map { $0.reason } == [.buildRunning])
         #expect(FileManager.default.fileExists(atPath: url.path))
     }
@@ -266,18 +302,21 @@ struct DerivedDataGuardTests {
 
     // MARK: 文案
 
-    @Test("界面：三种不能选的原因各有一句话，共用缓存写明会重新生成")
+    @Test("界面：不能选的原因各有一句话，共用缓存写明会重新生成；没查完有自己的说明")
     @MainActor
     func detailTexts() throws {
-        func make(blocked: String?, shared: Bool = false) -> DevCandidate {
+        func make(blocked: String?, shared: Bool = false, incomplete: Bool = false) -> DevCandidate {
             DevCandidate(targetID: "xcode.derivedData", root: .library, homeRelativePath: "\(derived)/X", owner: .xcode,
-                         size: 10, modifiedAt: Date(), blockedBy: blocked, isPreselected: false, isSharedCache: shared)
+                         size: 10, modifiedAt: Date(), blockedBy: blocked, isPreselected: false, isSharedCache: shared,
+                         deepCheckIncomplete: incomplete)
         }
         let running = DeveloperCleanupView.detail(for: make(blocked: DevTarget.buildRunningBlock))
         let active = DeveloperCleanupView.detail(for: make(blocked: DevTarget.recentActivityBlock))
         let shared = DeveloperCleanupView.detail(for: make(blocked: nil, shared: true))
+        let incomplete = DeveloperCleanupView.detail(for: make(blocked: nil, incomplete: true))
         #expect(running.contains("正在构建"))
-        #expect(active.contains("最近有改动"))
+        #expect(active.contains("最近有改动") && !active.contains("文件太多"))
+        #expect(incomplete.contains("文件太多") && !incomplete.contains("过几天"))
         #expect(shared.contains("共享编译缓存") && shared.contains("重新生成") && shared.contains("不能恢复"))
         #expect(DeveloperCleanupView.title(for: make(blocked: nil, shared: true)).hasPrefix("共享编译缓存"))
     }

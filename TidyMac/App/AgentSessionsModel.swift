@@ -128,10 +128,12 @@ final class AgentSessionsModel {
         scanStop.set()
     }
 
-    /// 把确认过的会话移到废纸篓（移动前逐个再核对）。
-    func trash(_ batch: AgentSessionTrashSelection) async {
+    /// 把勾选的会话移到废纸篓（移动前逐个再核对）。
+    /// 返回是否真的处理了这一批：正在检查时什么都不做、返回 false（界面要说明，并保留勾选）。
+    @discardableResult
+    func trash(_ batch: AgentSessionTrashSelection) async -> Bool {
         guard batch.scannedAt == report.scannedAt, !batch.ids.isEmpty,
-              !isCleaning, !isScanning, let home = access.beginHome() else { return }
+              !isCleaning, !isScanning, let home = access.beginHome() else { return false }
         isCleaning = true
         restoreNotice = nil
         let selected = report.sessions.filter { batch.ids.contains($0.id) && !$0.isActive }
@@ -156,6 +158,7 @@ final class AgentSessionsModel {
                       result.moved.count - complete.count, result.skipped.count)
         isCleaning = false
         await scan()
+        return true
     }
 
     func restore(_ id: UUID) async {

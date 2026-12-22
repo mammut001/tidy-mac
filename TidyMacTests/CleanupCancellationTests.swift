@@ -714,6 +714,38 @@ struct CleanupCancellationTests {
             runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false }, scanner: scanner)
     }
 
+    @Test("确认时那一页正在检查：各页的删除都不动手，返回 false（界面据此说明并保留勾选）")
+    func confirmDuringScanDoesNothingAndReportsIt() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        try makeDirs(home.root, ["Library/Developer/Xcode/DerivedData/Old-abc"])
+        let spin = SpinningSizer()
+        var scanner = DevCacheScanner()
+        scanner.sizer = { url, isCancelled in
+            if url.lastPathComponent == "Old-abc", spin.spinIfArmed(isCancelled) { return 999 }
+            return 7
+        }
+        let model = devModel(home: home, store: store, scanner: scanner)
+        await model.scan()
+        let ids = Set(model.report.candidates.map(\.id))
+        #expect(!ids.isEmpty)
+
+        spin.armed.set()
+        let scanning = Task { await model.scan() }
+        try await spin.waitUntilEntered()
+        #expect(model.isScanning)
+        // 正在检查：什么都不动，返回 false（以前是静默返回，界面还照常把勾选清掉）。
+        #expect(await model.trash(ids: ids) == false)
+        #expect(model.log.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: home.url("Library/Developer/Xcode/DerivedData/Old-abc").path))
+        scanning.cancel()
+        await scanning.value
+
+        // 不在检查：照常处理，返回 true。
+        #expect(await model.trash(ids: ids) == true)
+        #expect(model.lastResult?.moved == 1)
+    }
+
     @Test("开发者空间：切页取消了上一次扫描，紧接着打开的页面仍然能扫出结果")
     func scanAfterCancelledScanStillScans() async throws {
         let home = try TestDirectory(); defer { home.cleanup() }

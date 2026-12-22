@@ -874,6 +874,48 @@ struct WorktreeTests {
         #expect(RescanSelectionPolicy.selectionAfterRescan([], selectable: ["a"]) == [])
     }
 
+    private struct TickItem { let id: String; let version: FileVersion }
+
+    private func tickItem(_ id: String, size: Int64 = 1, modified: Date = Date(timeIntervalSince1970: 100)) -> TickItem {
+        TickItem(id: id, version: FileVersion(identity: FileIdentity(deviceID: 1, fileID: 1), size: size,
+                                              modifiedAt: modified, statusChangedAt: modified))
+    }
+
+    @Test("重新扫描后：用户勾的留着，文件被改过的、已经不在列表里的去掉")
+    func rescanKeepsUnchangedTicks() {
+        let previous = [tickItem("a"), tickItem("b"), tickItem("c")]
+        // b 变大了（扫描后被改过），c 不见了。
+        let current = [tickItem("a"), tickItem("b", size: 9), tickItem("d")]
+        let kept = RescanSelectionPolicy.selectionAfterRescan(["a", "b", "c", "gone"], previous: previous, current: current,
+                                                             id: \.id, version: \.version)
+        #expect(kept == ["a"])
+    }
+
+    @Test("「去处理」带来的那一项：进页面时还没有结果就先记着，第一次结果出来后补勾一次；用户动过勾选就作废")
+    func focusPendingAppliesOnce() {
+        var pending = CleanupFocusPending()
+        pending.request("x")
+        // 第一次结果里能选：勾上，然后清掉，不会在后续重查时又把用户取消的勾回来。
+        #expect(pending.consume(selectable: ["x", "y"]) == "x")
+        #expect(pending.consume(selectable: ["x", "y"]) == nil)
+
+        // 第一次结果里还不能选：不勾，也不留着。
+        pending.request("z")
+        #expect(pending.consume(selectable: ["x"]) == nil)
+        #expect(pending.consume(selectable: ["x", "z"]) == nil)
+
+        // 用户中途动过勾选：作废。
+        pending.request("x")
+        pending.cancel()
+        #expect(pending.consume(selectable: ["x"]) == nil)
+    }
+
+    @Test("确认时正在检查：说清楚什么都没动，请稍后再试")
+    func busyNoticeText() {
+        #expect(CleanupBusyNotice.text.contains("正在检查"))
+        #expect(CleanupBusyNotice.text.contains("没有动任何东西"))
+    }
+
     @Test("工作树显示名：按 Codex、Claude、Antigravity scratch 和普通目录区分；分离头指针给出提示和短提交")
     @MainActor func worktreeDisplayNameAndDetachedDetail() {
         #expect(Worktree.displayName(forPath: "/Users/x/.codex/worktrees/workers-cards/Conveyor") == "workers-cards")

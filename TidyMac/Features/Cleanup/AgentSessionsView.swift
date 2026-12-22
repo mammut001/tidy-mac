@@ -13,6 +13,8 @@ struct AgentSessionsView: View {
     @State private var expanded: Set<String> = []
     @State private var pendingTrash: AgentSessionTrashSelection?
     @State private var showingHistory = false
+    /// 确认时正在检查：什么都没动，要如实说出来。
+    @State private var busyNotice: String?
 
     private var confirming: Binding<Bool> {
         Binding(get: { pendingTrash != nil }, set: { if !$0 { pendingTrash = nil } })
@@ -76,6 +78,15 @@ struct AgentSessionsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
                 }
+                if let busyNotice {
+                    Label(busyNotice, systemImage: "clock")
+                        .font(.callout)
+                        .foregroundStyle(TidyPalette.warning)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
+                }
                 if sessions.isScanning && !hasCompletedScan {
                     VStack(spacing: 10) {
                         scanProgress
@@ -121,6 +132,7 @@ struct AgentSessionsView: View {
         }
         .onChange(of: report.scannedAt) {
             pendingTrash = nil
+            busyNotice = nil
             if let agentFilter, !presentAgents.contains(agentFilter) { self.agentFilter = nil }
             selection.formIntersection(selectable)
         }
@@ -138,8 +150,13 @@ struct AgentSessionsView: View {
         ) { batch in
             Button(String(localized: "移到废纸篓"), role: .destructive) {
                 Task {
-                    await sessions.trash(batch)
-                    selection.subtract(batch.ids)
+                    // 只有真的处理过的那批才从勾选里去掉；正在检查时什么都没动，勾选保留并说明原因。
+                    if await sessions.trash(batch) {
+                        selection.subtract(batch.ids)
+                        busyNotice = nil
+                    } else if sessions.isScanning || sessions.isCleaning {
+                        busyNotice = CleanupBusyNotice.text
+                    }
                 }
             }
             Button(String(localized: "取消"), role: .cancel) {}
@@ -298,7 +315,7 @@ struct AgentSessionsView: View {
                             .foregroundStyle(TidyPalette.warning)
                             .fixedSize(horizontal: false, vertical: true)
                     } else if session.uncheckedExtraPaths?.isEmpty == false {
-                        Text("未能确认这个会话的文件夹是否包含 git 工作树，未包含在清理里。")
+                        Text("这些附件文件夹没能完整检查（太大，或没能确认里面有没有 git 工作树）：不会清理，会留在原处。")
                             .font(.caption)
                             .foregroundStyle(TidyPalette.warning)
                             .fixedSize(horizontal: false, vertical: true)
@@ -372,7 +389,7 @@ struct AgentSessionsView: View {
                 }
             }
             if let unchecked = session.uncheckedExtraPaths, !unchecked.isEmpty {
-                Text("未能确认这个会话的文件夹是否包含 git 工作树，未包含在清理里。")
+                Text("这些附件文件夹没能完整检查（太大，或没能确认里面有没有 git 工作树）：不会清理，会留在原处。")
                     .font(.caption)
                     .foregroundStyle(TidyPalette.warning)
                 ForEach(unchecked, id: \.self) { path in

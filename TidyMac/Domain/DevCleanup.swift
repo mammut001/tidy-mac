@@ -32,7 +32,9 @@ import Foundation
 //     （内容是毫秒时间戳，读不出就用文件夹的修改时间），三天内用过的不能选；清理前服务层会再查一次。不预勾；
 //     只有 `.project` 里记的源项目已经不存在（明确是 ENOENT）、又三天没用的，才算建议项。
 // 14. DerivedData（和 Xcode 缓存）：构建写在 Logs／Build／Index 的深处，文件夹自己和第一层的修改时间不变，
-//     所以活动时间取整个文件夹里最新的修改时间（最多看 5 万项，看不完、被取消都当作还在用，不能选）。
+//     所以活动时间取整个文件夹里最新的修改时间（最多看 5 万项，被取消当作还在用，不能选）。
+//     文件太多、没查完时不当作在用：照样可以手动选，但不预勾，行里写明「文件太多，没能全部检查」；
+//     清理前复核时建议项照旧跳过，用户亲手勾选的照常清理，但复核中真的发现近期改动仍跳过。
 //     命令行的 xcodebuild、swift build 检测不到 Xcode.app，所以内核进程表里有编译器或 xcodebuild／XCBBuildService／
 //     SWBBuildService 时，DerivedData 整项不能选（读不出进程表也当作有）；清理前服务层再查一次。
 //     所有项目共用的编译缓存（SDKExplicitPrecompiledModules、ModuleCache.noindex、CompilationCache.noindex）
@@ -180,7 +182,7 @@ struct DevTarget: Sendable, Identifiable, Equatable {
 
     /// 「最近用过」的占位原因：放在 `DevCandidate.blockedBy` 里表示不能选，但不是因为某个 App 在运行（规则 13）。
     static let recentlyUsedBlock = "tidymac.recentlyUsed"
-    /// 「里面最近有改动，或文件太多没查完」的占位原因（规则 14）：当作正在用，不能选。
+    /// 「里面最近有改动」的占位原因（规则 14）：当作正在用，不能选。文件太多没查完不在此列（可以手动选）。
     static let recentActivityBlock = "tidymac.recentActivity"
     /// 「有编译器或构建工具在运行」的占位原因（规则 14）：不能选。
     static let buildRunningBlock = "tidymac.buildRunning"
@@ -244,7 +246,7 @@ struct DevCandidate: Identifiable, Sendable, Equatable {
 
     /// 因为最近用过而不能选（不是某个 App 在运行）。
     var isRecentlyUsed: Bool { blockedBy == DevTarget.recentlyUsedBlock }
-    /// 里面最近有改动（或文件太多没查完），当作正在用（规则 14）。
+    /// 里面最近有改动，当作正在用（规则 14）。
     var isRecentlyActive: Bool { blockedBy == DevTarget.recentActivityBlock }
     /// 有编译器或构建工具在运行（规则 14）。
     var isBuildRunning: Bool { blockedBy == DevTarget.buildRunningBlock }
@@ -258,6 +260,8 @@ struct DevCandidate: Identifiable, Sendable, Equatable {
     var isInUseBlock: Bool { isRecentlyUsed || isRecentlyActive || isBuildRunning || isProcessRunning || isAVDInUse || isPlaywrightInUse }
     /// 所有项目共用的编译缓存（规则 14）：永远不是建议项。
     var isSharedCache = false
+    /// 深处文件太多、没能全部检查（规则 14）：可以手动选，但不预勾，行里要写明「没查完」。
+    var deepCheckIncomplete = false
 
     var group: Group {
         switch owner {

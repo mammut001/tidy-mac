@@ -24,6 +24,48 @@ enum RescanSelectionPolicy {
     static func selectionAfterRescan(_ selection: Set<String>, selectable: Set<String>) -> Set<String> {
         selection.intersection(selectable)
     }
+
+    /// 重新扫描后要保留的勾选：还在列表里、文件没被改过的那些。
+    /// 同一项的版本变了（文件被改过）就不再勾着：确认框里的数量和大小要对得上，移走前也会被核对掉。
+    static func selectionAfterRescan<Item>(
+        _ selection: Set<String>,
+        previous: [Item],
+        current: [Item],
+        id: (Item) -> String,
+        version: (Item) -> FileVersion
+    ) -> Set<String> {
+        var versions: [String: FileVersion] = [:]
+        for item in previous { versions[id(item)] = version(item) }
+        let stable = Set(current.filter { item in
+            guard let old = versions[id(item)] else { return false }
+            return old.matches(version(item))
+        }.map(id))
+        return selection.intersection(stable)
+    }
+}
+
+/// 「去处理」带来的那一项：进页面时列表还没有结果就先记着，第一次结果出来后补勾一次。
+/// 用户中途动过任何勾选就作废，绝不能把用户取消过的勾选又勾回来。
+struct CleanupFocusPending: Equatable, Sendable {
+    private(set) var itemID: String?
+
+    /// 记下要补勾的那一项（覆盖之前没兑现的）。
+    mutating func request(_ id: String) { itemID = id }
+
+    /// 用户自己动了勾选：不再补勾。
+    mutating func cancel() { itemID = nil }
+
+    /// 结果出来了：这一项能选就返回它（只兑现一次）。
+    mutating func consume(selectable: Set<String>) -> String? {
+        guard let itemID else { return nil }
+        self.itemID = nil
+        return selectable.contains(itemID) ? itemID : nil
+    }
+}
+
+/// 确认时那一页正在检查：什么都没动，要如实说出来（不能点了没反应）。
+enum CleanupBusyNotice {
+    static var text: String { String(localized: "正在检查，这次没有动任何东西，请稍后再试。") }
 }
 
 /// 清理里的「Git 工作树」：列出来由你勾选，删除交给终端里的 git（只删已进主分支、没改动的；
@@ -312,15 +354,21 @@ struct TempFilesView: View {
     @State private var confirming = false
     /// 从概览「去处理」过来的那一项：高亮、勾上（是你点的）。
     @State private var focusedID: String?
-    /// 点「去处理」时正在扫描：扫完勾上那一项（和原来一样，会替换掉之前的勾选）。
-    @State private var reapplyFocus: String?
+    /// 点「去处理」时这一页还没有结果：等第一次结果出来再勾一次；用户中途动过勾选就作废。
+    @State private var focusPending = CleanupFocusPending()
+    /// 确认时正在检查：什么都没动，要如实说出来。
+    @State private var busyNotice: String?
     @State private var showingFullLog = false
 
     private var selectable: Set<String> { model.selectableIDs }
     /// 默认零选中：规则只给建议，删什么由你勾。点「全选建议项」才按规则勾上。
     private var selection: Set<String> {
         get { (chosen ?? []).intersection(selectable) }
-        nonmutating set { chosen = newValue }
+        nonmutating set {
+            // 用户自己动了勾选：「去处理」还没兑现的补勾作废，绝不能把他取消的又勾回来。
+            focusPending.cancel()
+            chosen = newValue
+        }
     }
     private var selectedSize: Int64 { model.items.filter { selection.contains($0.id) }.reduce(0) { $0 + $1.size } }
     /// 选中的里面有普通 git 仓库：没推送的提交会跟着走，只能移到废纸篓。
@@ -379,6 +427,10 @@ struct TempFilesView: View {
                             Label(String(localized: "无法保存清理记录。"), systemImage: "exclamationmark.triangle")
                                 .font(.callout).foregroundStyle(.orange)
                         }
+                        if let busyNotice {
+                            Label(busyNotice, systemImage: "clock")
+                                .font(.callout).foregroundStyle(.orange)
+                        }
                         if visibility.showResult, let result = model.lastResult {
                             Label(Self.resultText(result), systemImage: Self.resultSymbol(result))
                                 .font(.callout).foregroundStyle(.tint)
@@ -409,7 +461,9 @@ struct TempFilesView: View {
                         focusedID = id
                         if selectable.contains(id) {
                             chosen = [id]
-                            if model.isScanning || overview.isChecking { reapplyFocus = id }
+                        } else if model.scannedAt == .distantPast {
+                            // 这一页还没有结果：等第一次结果出来再勾一次；用户中途动过勾选就作废。
+                            focusPending.request(id)
                         }
                         scrollToCleanupFocus(id, with: proxy)
                     }
@@ -441,10 +495,11 @@ struct TempFilesView: View {
         }
         .task { if !model.grantedRoots.isEmpty, model.scannedAt == .distantPast { await model.scan() } }
         .onChange(of: model.scannedAt) { _, _ in
-            // 重查不清空勾选：已经不在列表里的会被 selectable 过滤掉，用户刚勾的不白勾。
-            if let focus = reapplyFocus {
-                chosen = selectable.contains(focus) ? [focus] : nil
-                reapplyFocus = nil
+            // 重查不清空勾选：还在列表里、现在还能选的留着；已经不在列表里的由 selectable 过滤掉。
+            // 「去处理」带来的那一项如果还没勾上（进页面时列表还没有结果），等第一次结果出来再勾一次。
+            busyNotice = nil
+            if let id = focusPending.consume(selectable: selectable) {
+                chosen = [id]
             } else if let current = chosen {
                 chosen = RescanSelectionPolicy.selectionAfterRescan(current, selectable: selectable)
             }
@@ -461,18 +516,27 @@ struct TempFilesView: View {
             Button(String(localized: "移到废纸篓")) {
                 let ids = selection
                 focusedID = nil
-                Task { await model.trash(ids: ids) }
+                Task { await runTrash(ids: ids) }
             }
             if !selectionHasRepository {
                 Button(String(localized: "直接删除，马上腾出空间"), role: .destructive) {
                     let ids = selection
                     focusedID = nil
-                    Task { await model.trash(ids: ids, permanently: true) }
+                    Task { await runTrash(ids: ids, permanently: true) }
                 }
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
             Text(confirmMessage)
+        }
+    }
+
+    /// 确认之后动手：正在检查时什么都不做，但要说出来（不能点了没反应），勾选保留。
+    private func runTrash(ids: Set<String>, permanently: Bool = false) async {
+        if await model.trash(ids: ids, permanently: permanently) {
+            busyNotice = nil
+        } else if model.isScanning || model.isCleaning {
+            busyNotice = CleanupBusyNotice.text
         }
     }
 

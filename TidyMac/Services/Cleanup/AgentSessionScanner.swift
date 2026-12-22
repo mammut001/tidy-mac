@@ -306,6 +306,8 @@ struct AgentSessionScanner: Sendable {
 
     /// 每新解析完这么多条会话就合并保存一次缓存，避免中途退出或取消时白读。
     var checkpointInterval: Int = 50
+    /// 附件文件夹里找最新改动最多看这么多项；看不完就当作没查完（不随会话移走，也不挡住会话本身）。测试里调小。
+    var deepLimit: Int = TempScanner.deepScanLimit
 
     static func allocatedSize(_ url: URL, isCancelled: @Sendable () -> Bool = { false }) -> Int64 {
         guard !isCancelled() else { return 0 }
@@ -655,6 +657,7 @@ struct AgentSessionScanner: Sendable {
         let sizer = sizer
         let parser = parser
         let checkpointInterval = checkpointInterval
+        let deepLimit = deepLimit
         let cached = cache?.load() ?? [:]
         BoundedParallel.forEach(count: total, maxConcurrent: DiskWalk.maxParallel, isCancelled: isCancelled) { index in
             guard !isCancelled() else { return }
@@ -731,34 +734,41 @@ struct AgentSessionScanner: Sendable {
             let mainSize = sizer(home.appendingPathComponent(item.main), isCancelled)
             var extraSizes: [String: Int64] = [:]
             var extraDeepModifiedAt: [String: Date] = [:]
-            var uncheckedExtraDeep = false
+            // 附件文件夹太大、没能全部检查的：不随会话移走（留下），如实告诉用户，会话本身照样可以选。
+            var uncheckedDeepExtras: [String] = []
+            var movableExtras: [String] = []
             for extra in extras {
                 guard !isCancelled() else { return }
                 let extraURL = home.appendingPathComponent(extra)
+                guard (try? FileInspection.fileType(at: extraURL)) == .directory else {
+                    extraSizes[extra] = sizer(extraURL, isCancelled)
+                    movableExtras.append(extra)
+                    continue
+                }
+                // 附件文件夹只看自己的 stat 看不到更深处的改动：扫描时记下整棵树的最近改动时间。
+                guard let deep = TempScanner.deepLastModified(extraURL, limit: deepLimit, isCancelled: isCancelled) else {
+                    // 被取消时整个结果都会丢掉；没查完（文件太多）就把它留在原处。
+                    guard !isCancelled() else { return }
+                    uncheckedDeepExtras.append(extra)
+                    continue
+                }
                 extraSizes[extra] = sizer(extraURL, isCancelled)
                 guard !isCancelled() else { return }
-                if (try? FileInspection.fileType(at: extraURL)) == .directory {
-                    // 附件文件夹只看自己的 stat 看不到更深处的改动：扫描时记下整棵树的最近改动时间。
-                    if let deep = TempScanner.deepLastModified(extraURL, isCancelled: isCancelled) {
-                        extraDeepModifiedAt[extra] = deep
-                        if deep > lastActive { lastActive = deep }
-                    } else {
-                        guard !isCancelled() else { return }
-                        uncheckedExtraDeep = true
-                    }
-                }
+                extraDeepModifiedAt[extra] = deep
+                movableExtras.append(extra)
+                if deep > lastActive { lastActive = deep }
             }
             guard !isCancelled() else { return }
             let size = mainSize + extraSizes.values.reduce(0, +)
             let claudeRunning = item.agent == .claudeCode && (running?.contains(item.sessionID) ?? true)
-            let active = claudeRunning || uncheckedExtraDeep
-                || now.timeIntervalSince(lastActive) < Self.activeWindow
+            // 规则 2：只有还在写、或者深处刚改过的会话才当作正在进行；附件文件夹没查完不算（只把那部分留下）。
+            let active = claudeRunning || now.timeIntervalSince(lastActive) < Self.activeWindow
             box.set(index, AgentSession(agent: item.agent, sessionID: item.sessionID, mainPath: item.main,
-                                        extraPaths: extras, sharedPaths: shared, size: size, versionPath: item.version,
+                                        extraPaths: movableExtras, sharedPaths: shared, size: size, versionPath: item.version,
                                         scannedVersions: versions, statisticsVersions: statisticsVersions,
                                         lastActiveAt: lastActive, stats: stats,
                                         excludedWorktreePaths: item.excludedWorktreePaths,
-                                        uncheckedExtraPaths: item.uncheckedExtraPaths,
+                                        uncheckedExtraPaths: (item.uncheckedExtraPaths ?? []) + uncheckedDeepExtras,
                                         extraSizes: extraSizes.isEmpty ? nil : extraSizes,
                                         extraDeepModifiedAt: extraDeepModifiedAt.isEmpty ? nil : extraDeepModifiedAt,
                                         isActive: active))
@@ -965,7 +975,8 @@ enum AgentSessionCleanupService {
             var stopReason: SkipReason = .trashFailed
             let entryID = UUID()
             func makeEntry() -> AgentSessionLogEntry {
-                let unmovedPaths = Array(session.allPaths.dropFirst(trashed.count))
+                // 没查完、没纳入清理的附件文件夹也记进「未移走」，记录里如实说明它留下了。
+                let unmovedPaths = Array(session.allPaths.dropFirst(trashed.count)) + (session.uncheckedExtraPaths ?? [])
                 return AgentSessionLogEntry(
                     id: entryID, at: now, agent: session.agent, sessionID: session.sessionID,
                     title: session.displayTitle, project: session.projectName,
