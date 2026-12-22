@@ -782,6 +782,14 @@ extension AgentSessionTests {
         #expect(!AgentSessionCleanupService.isAllowedPath("\(root)/brain/../knowledge", for: sessionA))
 
         let mutator = FakeTrashMutator(trash: trashRoot)
+        // 检查之后才在里面建了工作树：整个会话都不动。
+        let late = brainA + "/scratch/late/.git"
+        try write(home.root, late, ["gitdir: /somewhere/.git/worktrees/late"])
+        let refused = AgentSessionCleanupService.trash([sessionA], home: home.root, running: [], mutator: mutator)
+        #expect(refused.moved.isEmpty && refused.skipped.count == 1)
+        #expect(home.exists(dbA) && home.exists(late))
+        try FileManager.default.removeItem(at: home.url(brainA + "/scratch/late"))
+
         let movedA = AgentSessionCleanupService.trash([sessionA], home: home.root, running: [], mutator: mutator)
         let entryA = try #require(movedA.moved.first)
         #expect(entryA.trashPaths.count == 2)

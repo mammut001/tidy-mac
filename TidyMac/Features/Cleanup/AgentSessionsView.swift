@@ -324,6 +324,8 @@ struct AgentSessionsView: View {
                             .font(.caption)
                     }
                     .buttonStyle(.borderless)
+                    .accessibilityLabel(Self.summaryToggleLabel(title: session.displayTitle ?? session.sessionID, isExpanded: isExpanded))
+                    .accessibilityValue(Self.summaryToggleValue(isExpanded: isExpanded))
                 }
             }
             if isExpanded { detail(session).transition(TidyMotion.slideIn(reduceMotion: reduceMotion)) }
@@ -474,6 +476,16 @@ struct AgentSessionsView: View {
     }
 
     // MARK: 文案
+
+    static func summaryToggleLabel(title: String, isExpanded: Bool) -> String {
+        isExpanded
+            ? String(localized: "收起 \(title) 的对话摘要")
+            : String(localized: "展开 \(title) 的对话摘要")
+    }
+
+    static func summaryToggleValue(isExpanded: Bool) -> String {
+        isExpanded ? String(localized: "已展开") : String(localized: "已收起")
+    }
 
     static func subtitle(_ session: AgentSession) -> String {
         if session.isActive {

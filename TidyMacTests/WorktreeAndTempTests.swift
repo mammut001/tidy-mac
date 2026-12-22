@@ -700,6 +700,25 @@ struct WorktreeTests {
         #expect(WorktreesView.recentWindow == WorktreeCleanupScript.recentWindow)
     }
 
+    @Test("工作树显示名：按 Codex、Claude、Antigravity scratch 和普通目录区分；分离头指针给出提示和短提交")
+    func worktreeDisplayNameAndDetachedDetail() {
+        #expect(Worktree.displayName(forPath: "/Users/x/.codex/worktrees/workers-cards/Conveyor") == "workers-cards")
+        #expect(Worktree.displayName(forPath: "/Users/x/Documents/GitHub/tcf-canada/.claude/worktrees/vigorous-mestorf-0eecc7") == "vigorous-mestorf-0eecc7")
+        #expect(Worktree.displayName(forPath: "/Users/x/.gemini/antigravity/brain/12345678-abcd-ef01-2345-6789abcdef01/scratch/wt") == "12345678/wt")
+        #expect(Worktree.displayName(forPath: "/Users/x/worktrees/feature-a") == "feature-a")
+
+        let now = Date()
+        let old = now.addingTimeInterval(-3 * 86_400)
+        let detachedWithSHA = Worktree(repository: "/r/Conveyor", path: "/r/wt-a", branch: nil, isLocked: false,
+                                       isMissing: false, size: 1, lastModified: old, headSHA: "abcdef1234567890")
+        let detachedNoSHA = Worktree(repository: "/r/Conveyor", path: "/r/wt-b", branch: nil, isLocked: false,
+                                     isMissing: false, size: 1, lastModified: now, headSHA: nil)
+        let detailWithSHA = WorktreesView.detail(detachedWithSHA, now: now)
+        #expect(detailWithSHA.contains("分离头指针") && detailWithSHA.contains("abcdef1"), "\(detailWithSHA)")
+        let detailNoSHA = WorktreesView.detail(detachedNoSHA, now: now)
+        #expect(detailNoSHA.contains("分离头指针") && detailNoSHA.contains("不能选"), "\(detailNoSHA)")
+    }
+
     @Test("连不上远程：说一声；已合并的照样用本地记录核对，「已推送」没法确认的一律不移除")
     func offlineFallsBack() throws {
         let dir = try TestDirectory(); defer { dir.cleanup() }
@@ -1983,6 +2002,21 @@ struct CleanupResultLineTests {
             #expect(!noneText.contains("已把") && !noneText.contains("已删除"), "\(noneText)")
             #expect(ProjectArtifactsView.resultSymbol(none) == "exclamationmark.triangle")
         }
+    }
+
+    @Test("列表清空后仍保留结果摘要与最近清理记录")
+    func emptyListKeepsResultAndLogVisible() {
+        let withResult = CleanupListVisibility.resolve(itemsEmpty: true, isScanning: false, hasResult: true, hasLog: false)
+        #expect(withResult.showEmptyState && withResult.showResult && !withResult.showLog && withResult.usesListContainer)
+
+        let withLog = CleanupListVisibility.resolve(itemsEmpty: true, isScanning: false, hasResult: false, hasLog: true)
+        #expect(withLog.showEmptyState && !withLog.showResult && withLog.showLog && withLog.usesListContainer)
+
+        let plainEmpty = CleanupListVisibility.resolve(itemsEmpty: true, isScanning: false, hasResult: false, hasLog: false)
+        #expect(plainEmpty.showEmptyState && !plainEmpty.showResult && !plainEmpty.showLog && !plainEmpty.usesListContainer)
+
+        let nonEmpty = CleanupListVisibility.resolve(itemsEmpty: false, isScanning: false, hasResult: true, hasLog: true)
+        #expect(!nonEmpty.showEmptyState && nonEmpty.showResult && nonEmpty.showLog && nonEmpty.usesListContainer)
     }
 
     @Test("构建产物：没删干净的提示仍然保留，图标仍是警告")

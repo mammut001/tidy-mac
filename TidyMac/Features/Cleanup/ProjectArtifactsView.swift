@@ -29,49 +29,63 @@ struct ProjectArtifactsView: View {
         VStack(spacing: 0) {
             if !overview.dev.hasHomeAccess {
                 HomeAccessPrompt()
-            } else if items.isEmpty {
-                if busy || model?.scannedAt == .distantPast {
+            } else {
+                let isInitialScan = items.isEmpty && (busy || model?.scannedAt == .distantPast)
+                let visibility = CleanupListVisibility.resolve(
+                    itemsEmpty: items.isEmpty,
+                    isScanning: isInitialScan,
+                    hasResult: model?.lastResult != nil || model?.lastTrim != nil,
+                    hasLog: !(model?.log.isEmpty ?? true)
+                )
+                if isInitialScan {
                     ScanningPlaceholder(text: String(localized: "正在项目里找构建产物…"))
-                } else {
+                } else if !visibility.usesListContainer {
                     ContentUnavailableView(String(localized: "没有找到构建产物"), systemImage: "checkmark.seal",
                                            description: Text("会在个人文件夹的 git 项目和工作树里找 target、node_modules、.next、.build、.venv 和 Xcode 构建数据。"))
                         .frame(maxHeight: .infinity)
-                }
-            } else {
-                ScrollViewReader { proxy in
-                List {
-                    if let result = model?.lastResult {
-                        Label(Self.resultText(result), systemImage: Self.resultSymbol(result))
-                            .font(.callout).foregroundStyle(.tint)
-                    }
-                    if let trim = model?.lastTrim {
-                        Label(Self.trimText(trim.path, trim.outcome), systemImage: Self.trimSymbol(trim.outcome))
-                            .font(.callout).foregroundStyle(.tint)
-                    }
-                    Section {
-                        Text("都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时一般会重新生成（Python 虚拟环境要靠 requirements.txt、pyproject.toml 或锁文件才装得回来）。两周没构建过、项目三天内也没有改动的是建议项；没有依赖清单的虚拟环境不算建议项。三天内构建过的可能正在用，不能选。Rust 的 target 例外：只要 cargo 没在编译就能选，也可以只「精简」，保留当前构建。指向别处的链接不会列出。")
-                            .listNote()
-                        ForEach(items) { row($0) }
-                    }
-                    if let log = model?.log, !log.isEmpty {
-                        Section {
-                            Text("最近清理的构建产物（移到废纸篓的可以在废纸篓里「放回原处」；直接删除和精简的不能恢复）")
-                                .listNoteTitle()
-                            ForEach(log.prefix(5)) { entry in
-                                CleanupLogRow(entry: entry)
+                } else {
+                    ScrollViewReader { proxy in
+                    List {
+                        if let result = model?.lastResult {
+                            Label(Self.resultText(result), systemImage: Self.resultSymbol(result))
+                                .font(.callout).foregroundStyle(.tint)
+                        }
+                        if let trim = model?.lastTrim {
+                            Label(Self.trimText(trim.path, trim.outcome), systemImage: Self.trimSymbol(trim.outcome))
+                                .font(.callout).foregroundStyle(.tint)
+                        }
+                        if visibility.showEmptyState {
+                            ContentUnavailableView(String(localized: "没有找到构建产物"), systemImage: "checkmark.seal",
+                                                   description: Text("会在个人文件夹的 git 项目和工作树里找 target、node_modules、.next、.build、.venv 和 Xcode 构建数据。"))
+                                .frame(maxWidth: .infinity, minHeight: 200)
+                                .listRowSeparator(.hidden)
+                        } else {
+                            Section {
+                                Text("都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时一般会重新生成（Python 虚拟环境要靠 requirements.txt、pyproject.toml 或锁文件才装得回来）。两周没构建过、项目三天内也没有改动的是建议项；没有依赖清单的虚拟环境不算建议项。三天内构建过的可能正在用，不能选。Rust 的 target 例外：只要 cargo 没在编译就能选，也可以只「精简」，保留当前构建。指向别处的链接不会列出。")
+                                    .listNote()
+                                ForEach(items) { row($0) }
+                            }
+                        }
+                        if visibility.showLog, let log = model?.log, !log.isEmpty {
+                            Section {
+                                Text("最近清理的构建产物（移到废纸篓的可以在废纸篓里「放回原处」；直接删除和精简的不能恢复）")
+                                    .listNoteTitle()
+                                ForEach(log.prefix(5)) { entry in
+                                    CleanupLogRow(entry: entry)
+                                }
                             }
                         }
                     }
-                }
-                .listStyle(.inset)
-                .scrollContentBackground(.hidden)
-                .onCleanupFocus(.buildArtifacts) { id in
-                    focusedID = id
-                    // 能精简的 Rust target 不替你勾「整个删」：高亮出来，用那一行的「精简」。
-                    if let item = items.first(where: { $0.id == id }), item.isSelectable, !item.canTrim { selection = [id] }
-                    if overview.isChecking || (model?.isScanning ?? false) { reapplyFocus = id }
-                    scrollToCleanupFocus(id, with: proxy)
-                }
+                    .listStyle(.inset)
+                    .scrollContentBackground(.hidden)
+                    .onCleanupFocus(.buildArtifacts) { id in
+                        focusedID = id
+                        // 能精简的 Rust target 不替你勾「整个删」：高亮出来，用那一行的「精简」。
+                        if let item = items.first(where: { $0.id == id }), item.isSelectable, !item.canTrim { selection = [id] }
+                        if overview.isChecking || (model?.isScanning ?? false) { reapplyFocus = id }
+                        scrollToCleanupFocus(id, with: proxy)
+                    }
+                    }
                 }
             }
             Divider()
@@ -147,6 +161,7 @@ struct ProjectArtifactsView: View {
             .toggleStyle(.checkbox)
             .labelsHidden()
             .disabled(!item.isSelectable)
+            .accessibilityLabel(String(localized: "选择 \(item.projectName + " " + item.relativePath)"))
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(verbatim: item.projectName).font(.callout.weight(.medium))
@@ -176,9 +191,10 @@ struct ProjectArtifactsView: View {
                 .foregroundStyle(.secondary)
             Button {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)])
-            } label: { Image(systemName: "magnifyingglass") }
+            } label: { Image(systemName: "folder") }
             .buttonStyle(.borderless)
             .help(String(localized: "在 Finder 中显示"))
+            .accessibilityLabel(String(localized: "在 Finder 中显示 \(item.projectName + " " + item.relativePath)"))
         }
         .padding(.vertical, 3)
         .opacity(item.isSelectable ? 1 : 0.6)

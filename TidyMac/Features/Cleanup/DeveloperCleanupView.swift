@@ -253,10 +253,15 @@ struct DeveloperCleanupView: View {
             Button(String(localized: "重新检查")) { Task { await dev.scan() } }
                 .controlSize(.small)
                 .disabled(dev.isScanning || dev.isCleaning)
+                .accessibilityLabel(Self.blockedAppRecheckLabel(appName: name))
         }
         .padding(.vertical, 2)
         .id(LargestItem.blockedAppID(app.bundleID))
         .background(focusBackground(LargestItem.blockedAppID(app.bundleID)))
+    }
+
+    static func blockedAppRecheckLabel(appName: String) -> String {
+        String(localized: "退出 \(appName) 后重新检查")
     }
 
     private func groupHeader(_ group: DevCandidate.Group, items: [DevCandidate]) -> some View {

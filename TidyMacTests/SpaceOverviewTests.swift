@@ -483,6 +483,32 @@ struct OverviewHonestyTests {
         #expect(TrashEstimate.probeTrashPath(dir.url("gone").path) == false)
     }
 
+    @Test("概览下载目录行：只有真的干净才显示没有需要清理的文件；授权失效与检查失败标橙色")
+    func downloadsRowStateMapping() {
+        let noGrant = CleanupOverviewView.downloadsRowDisplay(state: .noGrant, total: 0)
+        #expect(noGrant.size == nil && noGrant.note == "还没有选择目录" && !noGrant.isWarning)
+
+        let expired = CleanupOverviewView.downloadsRowDisplay(state: .grantUnavailable, total: 0)
+        #expect(expired.size == nil && expired.note == "目录授权已失效" && expired.isWarning)
+        #expect(expired.note != "没有需要清理的文件")
+
+        let failed = CleanupOverviewView.downloadsRowDisplay(state: .scanFailed, total: 0)
+        #expect(failed.size == nil && failed.note == "没能检查目录" && failed.isWarning)
+        #expect(failed.note != "没有需要清理的文件")
+
+        let notScanned = CleanupOverviewView.downloadsRowDisplay(state: .notScanned, total: 0)
+        #expect(notScanned.size == nil && notScanned.note == "还没有检查" && !notScanned.isWarning)
+
+        let scanning = CleanupOverviewView.downloadsRowDisplay(state: .scanning, total: 0)
+        #expect(scanning.size == nil && scanning.note == "正在检查…" && !scanning.isWarning)
+
+        let clean = CleanupOverviewView.downloadsRowDisplay(state: .clean, total: 0)
+        #expect(clean.size == 0 && clean.note == "没有需要清理的文件" && !clean.isWarning)
+
+        let found = CleanupOverviewView.downloadsRowDisplay(state: .hasCandidates, total: 4_096)
+        #expect(found.size == 4_096 && found.note == nil && !found.isWarning)
+    }
+
     @Test("规则 7：空间分布最多同时量 3 个文件夹")
     func analyzerIsBounded() throws {
         let home = try TestDirectory(); defer { home.cleanup() }
@@ -582,8 +608,11 @@ struct LargestItemsTests {
             Worktree(repository: "/r/app", path: "/r/wt/b", branch: "b", isLocked: false, isMissing: false, size: 6, lastModified: longAgo),
             Worktree(repository: "/r/app", path: "/r/wt/new", branch: "n", isLocked: false, isMissing: false, size: 9, lastModified: .now),
             Worktree(repository: "/r/app", path: "/r/wt/gone", branch: nil, isLocked: false, isMissing: true, size: 0, lastModified: .now),
+            Worktree(repository: "/r/app", path: "/r/wt/hollow", branch: nil, isLocked: false, isMissing: false, size: 500, lastModified: longAgo, isHollow: true),
+            Worktree(repository: "/r/Conveyor", path: "/Users/x/.codex/worktrees/workers-cards/Conveyor", branch: "feat", isLocked: false, isMissing: false, size: 12, lastModified: longAgo),
         ])
-        #expect(worktrees.map(\.status) == [.inUse, .terminal, .inUse], "一天内改动过的选不了，算正在用")
+        #expect(worktrees.map(\.status) == [.inUse, .terminal, .inUse, .terminal], "一天内改动过的选不了，算正在用；空壳不列")
+        #expect(worktrees.last?.name == "Conveyor › workers-cards", "Codex 工作树用任务名区分")
 
         let temp = LargestItems.temp([
             TempItem(root: .shared, relativePath: "claude-501/s/123", kind: .claudeScratch, size: 6_700,

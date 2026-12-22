@@ -344,7 +344,7 @@ enum LargestItems {
         return worktrees.filter { !$0.isMissing && !$0.isHollow }.compactMap { worktree in
             let size = sizes[worktree.id] ?? worktree.size
             guard size > 0 else { return nil }
-            return LargestItem(scope: .worktrees, itemID: worktree.id, name: worktree.repositoryName + " › " + worktree.name,
+            return LargestItem(scope: .worktrees, itemID: worktree.id, name: worktree.repositoryName + " › " + worktree.displayName,
                                path: ProjectArtifact.tildePath(worktree.path), size: size,
                                status: worktree.isLocked || worktree.isRecent(now: now) ? .inUse : .terminal)
         }

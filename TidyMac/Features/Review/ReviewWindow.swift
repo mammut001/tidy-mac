@@ -960,10 +960,18 @@ struct ReviewWindow: View {
                 }
                 .controlSize(.small)
             } else {
-                HStack {
-                    Text(selectionSummaryText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(selectionSummaryText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if uncategorizedSelectedCount > 0 {
+                            Text("其中 \(uncategorizedSelectedCount) 项还没选归档类别，请用「归档类别」菜单选择")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     Spacer()
                     Menu("归档类别") {
                         Section("自动整理分类") {
@@ -1275,10 +1283,12 @@ struct ReviewWindow: View {
             && canArchiveSelection
     }
 
+    private var uncategorizedSelectedCount: Int {
+        ReviewComposer.uncategorizedCount(selected: selectedItems, overrides: categoryOverrides)
+    }
+
     private var canArchiveSelection: Bool {
-        selectedItems.allSatisfy { item in
-            categoryOverrides[item.id] != nil || item.suggestion.kind.categoryID != nil
-        }
+        uncategorizedSelectedCount == 0
     }
 
     private var selectedItems: [ReviewItem] {

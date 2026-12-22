@@ -102,6 +102,86 @@
         }
       }
     },
+    "%@ · %@ · 最后改动 %@ · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · Modified %@ · %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · Modifié %@ · %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · अंतिम बदलाव %@ · %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · 最終更新 %@ · %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · 마지막 수정 %@ · %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · 最后改动 %@ · %@"
+          }
+        }
+      }
+    },
+    "%@ · %@ · 最后改动 %@ · 一天内改动过，可能正在使用，不能选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · Modified %@ · Changed within a day, may be in use"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · Modifié %@ · Modifié depuis moins d’un jour, peut-être utilisé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · अंतिम बदलाव %@ · एक दिन में बदला गया, उपयोग में हो सकता है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · 最終更新 %@ · 1日以内に変更されたため使用中の可能性があり選択できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · 마지막 수정 %@ · 하루 이내 수정됨, 사용 중일 수 있어 선택할 수 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · 最后改动 %@ · 一天内改动过，可能正在使用，不能选"
+          }
+        }
+      }
+    },
     "%@ · %lld 项": {
       "localizations": {
         "en": {
@@ -12235,6 +12315,88 @@
         }
       }
     },
+    "其中 %lld 项还没选归档类别，请用「归档类别」菜单选择": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld selected item has no archive category yet. Choose one from the Category menu."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld selected items have no archive category yet. Choose one from the Category menu."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément sélectionné n’a pas encore de catégorie. Choisissez-en une dans le menu Catégorie."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments sélectionnés n’ont pas encore de catégorie. Choisissez-en une dans le menu Catégorie."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "चयनित में से %lld आइटम की संग्रह श्रेणी अभी चुनी नहीं गई है। «संग्रह श्रेणी» मेनू से चुनें।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "चयनित में से %lld आइटम की संग्रह श्रेणी अभी चुनी नहीं गई है। «संग्रह श्रेणी» मेनू से चुनें।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した項目のうち %lld 件は分類先が未設定です。「アーカイブ分類」メニューから選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 항목 중 %lld개에 보관 분류가 아직 지정되지 않았습니다. 「보관 분류」 메뉴에서 선택하세요."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "其中 %lld 项还没选归档类别，请用「归档类别」菜单选择"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "其中包含会话文件夹 %@。": {
       "localizations": {
         "en": {
@@ -12832,6 +12994,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "分析结果无效，已回退到人工判断"
+          }
+        }
+      }
+    },
+    "分离头指针": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detached HEAD"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HEAD détachée"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डिटैच्ड HEAD"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分離 HEAD"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "분리된 HEAD"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分离头指针"
+          }
+        }
+      }
+    },
+    "分离头指针：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detached HEAD: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HEAD détachée : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डिटैच्ड HEAD: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分離 HEAD: %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "분리된 HEAD: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分离头指针：%@"
           }
         }
       }
@@ -14525,6 +14767,46 @@
         }
       }
     },
+    "去处理 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go to %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traiter %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ संभालें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を処理"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 처리하기"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "去处理 %@"
+          }
+        }
+      }
+    },
     "又大又久的文件": {
       "localizations": {
         "en": {
@@ -15410,42 +15692,42 @@
         }
       }
     },
-    "只移动、不删除；重名时在文件名后加「 (2)」，不会覆盖。每一步都能在「整理记录」里找回。": {
+    "只移动、不删除；重名时在文件名后加「 (2)」，不会覆盖。通常可以在「整理记录」里移回原位置；文件被移走或废纸篓清空后不能。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Only moves, never deletes. Name conflicts get “ (2)” added to the file name, so nothing is overwritten. Every step can be traced back in “History”."
+            "value": "Moves only, never deletes; duplicates get \" (2)\" added to the name instead of being overwritten. Items can usually be moved back from History, unless the file was moved away or the Trash was emptied."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Déplace sans jamais supprimer ; en cas de nom identique, « (2) » est ajouté au nom du fichier, rien n’est écrasé. Chaque étape peut être annulée depuis l’« Historique »."
+            "value": "Déplace uniquement, sans supprimer ; les doublons reçoivent « (2) » sans être écrasés. Les éléments peuvent généralement être remis à leur place depuis l’historique, sauf si le fichier a été déplacé ou si la Corbeille a été vidée."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "केवल ले जाया जाता है, हटाया नहीं जाता; एक जैसे नाम होने पर फ़ाइल नाम के बाद “ (2)” जोड़ा जाता है, कुछ भी ओवरराइट नहीं होता। हर कदम “इतिहास” से वापस पाया जा सकता है।"
+            "value": "केवल मूव करता है, कभी डिलीट नहीं करता; एक ही नाम वाली फ़ाइलें ओवरराइट होने के बजाय \" (2)\" पाती हैं। जब तक फ़ाइल हटाई न गई हो या ट्रैश खाली न किया गया हो, आइटम आमतौर पर इतिहास से वापस रखे जा सकते हैं।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "移動のみで、削除はしません。名前が重複する場合はファイル名に「 (2)」を付け、上書きしません。すべての操作は「整理履歴」から元に戻せます。"
+            "value": "移動のみで削除しません。同名ファイルは上書きせず「 (2)」を付けます。ファイルが移動されたりゴミ箱が空にされたりしていない限り、通常は「整理履歴」から元の場所に戻せます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이동만 하고 삭제하지 않습니다. 이름이 같으면 파일 이름 뒤에 ‘ (2)’를 붙이며 덮어쓰지 않습니다. 모든 단계는 ‘정리 기록’에서 되찾을 수 있습니다."
+            "value": "이동만 하며 삭제하지 않습니다. 이름이 겹치면 덮어쓰지 않고 \" (2)\"를 붙입니다. 파일이 옮겨졌거나 휴지통이 비워진 경우를 제외하고, 보통 「정리 기록」에서 원래 위치로 되돌릴 수 있습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "只移动、不删除；重名时在文件名后加「 (2)」，不会覆盖。每一步都能在「整理记录」里找回。"
+            "value": "只移动、不删除；重名时在文件名后加「 (2)」，不会覆盖。通常可以在「整理记录」里移回原位置；文件被移走或废纸篓清空后不能。"
           }
         }
       }
@@ -15810,46 +16092,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "可能含敏感信息"
-          }
-        }
-      }
-    },
-    "可腾出 %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frees up %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Libère %@"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ खाली होगा"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ を空けられます"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ 확보 가능"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "可腾出 %@"
           }
         }
       }
@@ -18553,6 +18795,46 @@
         }
       }
     },
+    "展开 %@ 的对话摘要": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand summary for %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Développer le résumé de %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ का चैट सारांश खोलें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ の会話の概要を展開する"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 대화 요약 펼치기"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开 %@ 的对话摘要"
+          }
+        }
+      }
+    },
     "工作文档": {
       "comment": "Archive category: work documents",
       "localizations": {
@@ -19357,6 +19639,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "已复制"
+          }
+        }
+      }
+    },
+    "已展开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expanded"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Développé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "खुला हुआ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展開中"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "펼쳐짐"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已展开"
           }
         }
       }
@@ -20168,6 +20490,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "已推送"
+          }
+        }
+      }
+    },
+    "已收起": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapsed"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réduit"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिमटा हुआ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "折りたたみ中"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "접힘"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已收起"
           }
         }
       }
@@ -22148,6 +22510,88 @@
           "stringUnit": {
             "state": "translated",
             "value": "建议归档的资料"
+          }
+        }
+      }
+    },
+    "建议项 %lld 个 · %@": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld suggested · %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld suggested · %@"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld suggéré · %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld suggérés · %@"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सुझावित · %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सुझावित · %@"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "おすすめ %lld 件 · %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "추천 항목 %lld개 · %@"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "建议项 %lld 个 · %@"
+                }
+              }
+            }
           }
         }
       }
@@ -24202,42 +24646,42 @@
         }
       }
     },
-    "找出可以移到废纸篓的文件。只移到废纸篓，可以在「整理记录」里恢复。": {
+    "找出可以移到废纸篓的文件。只移到废纸篓；废纸篓没清空、原位置没被占用时，可以在「整理记录」里恢复。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finds files you can move to the Trash. Files only go to the Trash and can be restored from history."
+            "value": "Finds files that can be moved to the Trash. Items are only moved to the Trash; they can be restored from History if the Trash hasn’t been emptied and the original location isn’t occupied."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trouve les fichiers que vous pouvez mettre à la Corbeille. Ils vont uniquement à la Corbeille et peuvent être restaurés depuis l'historique."
+            "value": "Trouve les fichiers pouvant être placés dans la Corbeille. Les éléments sont uniquement mis à la Corbeille ; ils peuvent être restaurés depuis l’historique tant que la Corbeille n’est pas vidée et que l’emplacement d’origine est libre."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "ऐसी फ़ाइलें ढूँढता है जिन्हें ट्रैश में ले जाया जा सकता है। फ़ाइलें सिर्फ़ ट्रैश में जाती हैं और इतिहास से वापस लाई जा सकती हैं।"
+            "value": "वे फ़ाइलें ढूँढता है जिन्हें ट्रैश में मूव किया जा सकता है। आइटम केवल ट्रैश में मूव होते हैं; यदि ट्रैश खाली नहीं किया गया है और मूल स्थान खाली है, तो उन्हें इतिहास से पुनर्स्थापित किया जा सकता है।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ゴミ箱に移動できるファイルを探します。移動先はゴミ箱だけで、整理履歴から復元できます。"
+            "value": "ゴミ箱に移動できるファイルを探します。移動先はゴミ箱のみで、ゴミ箱が空にされておらず元の場所が空いていれば、「整理履歴」から復元できます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "휴지통으로 옮겨도 되는 파일을 찾습니다. 휴지통으로만 옮기며 정리 기록에서 복원할 수 있습니다."
+            "value": "휴지통으로 옮길 수 있는 파일을 찾습니다. 휴지통으로만 이동하며, 휴지통이 비워지지 않았고 원래 위치가 비어 있을 때 「정리 기록」에서 복원할 수 있습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "找出可以移到废纸篓的文件。只移到废纸篓，可以在「整理记录」里恢复。"
+            "value": "找出可以移到废纸篓的文件。只移到废纸篓；废纸篓没清空、原位置没被占用时，可以在「整理记录」里恢复。"
           }
         }
       }
@@ -25969,6 +26413,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "收起"
+          }
+        }
+      }
+    },
+    "收起 %@ 的对话摘要": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapse summary for %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réduire le résumé de %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ का चैट सारांश समेटें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ の会話の概要を折りたたむ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 대화 요약 접기"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起 %@ 的对话摘要"
           }
         }
       }
@@ -31090,6 +31574,46 @@
         }
       }
     },
+    "未计入下载目录（当前无法检查）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloads folder not included (couldn’t check)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dossier Téléchargements exclu (vérification impossible)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डाउनलोड फ़ोल्डर शामिल नहीं है (अभी जाँच नहीं हो सकी)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロードフォルダは含まれていません（現在確認できません）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다운로드 폴더는 제외됨(현재 확인할 수 없음)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未计入下载目录（当前无法检查）"
+          }
+        }
+      }
+    },
     "未记录用量": {
       "localizations": {
         "en": {
@@ -32047,6 +32571,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "查看"
+          }
+        }
+      }
+    },
+    "查看 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ देखें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を表示"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 보기"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看 %@"
           }
         }
       }
@@ -39643,42 +40207,42 @@
         }
       }
     },
-    "移动前会再核对一遍，期间被改过的文件不会移动。可以在「整理记录」里恢复。": {
+    "移动前会再核对一遍，期间被改过的文件不会移动。文件会移到废纸篓；废纸篓没清空、原位置没被占用时，可以在「整理记录」里恢复。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Everything is checked again before moving; files changed in the meantime are not moved. You can restore from history."
+            "value": "Files are verified again before moving, and any modified in the meantime are skipped. Files move to the Trash; they can be restored from History if the Trash hasn’t been emptied and the original location isn’t occupied."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tout est revérifié avant le déplacement ; les fichiers modifiés entre-temps ne sont pas déplacés. Vous pouvez restaurer depuis l'historique."
+            "value": "Les fichiers sont vérifiés à nouveau avant le déplacement et ceux modifiés entre-temps sont ignorés. Ils sont placés dans la Corbeille ; ils peuvent être restaurés depuis l’historique tant que la Corbeille n’est pas vidée et que l’emplacement d’origine est libre."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "ले जाने से पहले सब कुछ दोबारा जाँचा जाता है; इस बीच बदली गई फ़ाइलें नहीं ले जाई जातीं। इतिहास से वापस ला सकते हैं।"
+            "value": "मूव करने से पहले फ़ाइलों की दोबारा जाँच की जाती है और इस बीच बदली हुई फ़ाइलें छोड़ दी जाती हैं। फ़ाइलें ट्रैश में मूव होती हैं; यदि ट्रैश खाली नहीं किया गया है और मूल स्थान खाली है, तो उन्हें इतिहास से पुनर्स्थापित किया जा सकता है।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "移動前にもう一度確認し、その間に変更されたファイルは移動しません。整理履歴から復元できます。"
+            "value": "移動前に再度確認し、その間に変更されたファイルは移動しません。ファイルはゴミ箱に移動し、ゴミ箱が空にされておらず元の場所が空いていれば、「整理履歴」から復元できます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "옮기기 전에 한 번 더 확인하며, 그사이 변경된 파일은 옮기지 않습니다. 정리 기록에서 복원할 수 있습니다."
+            "value": "이동하기 전에 다시 확인하며, 그 사이에 변경된 파일은 이동하지 않습니다. 파일은 휴지통으로 이동하며, 휴지통이 비워지지 않았고 원래 위치가 비어 있을 때 「정리 기록」에서 복원할 수 있습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "移动前会再核对一遍，期间被改过的文件不会移动。可以在「整理记录」里恢复。"
+            "value": "移动前会再核对一遍，期间被改过的文件不会移动。文件会移到废纸篓；废纸篓没清空、原位置没被占用时，可以在「整理记录」里恢复。"
           }
         }
       }
@@ -44422,6 +44986,46 @@
         }
       }
     },
+    "还没有检查": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not checked yet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas encore vérifié"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अभी तक जाँच नहीं हुई"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まだ確認していません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아직 확인하지 않음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有检查"
+          }
+        }
+      }
+    },
     "还没有检查过": {
       "localizations": {
         "en": {
@@ -45459,6 +46063,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "退出"
+          }
+        }
+      }
+    },
+    "退出 %@ 后重新检查": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recheck after quitting %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revérifier après avoir quitté %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ बंद करने के बाद फिर से जाँचें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を終了してから再確認"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 종료 후 다시 확인"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出 %@ 后重新检查"
           }
         }
       }

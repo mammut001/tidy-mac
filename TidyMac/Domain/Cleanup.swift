@@ -93,6 +93,13 @@ struct CleanupReport: Equatable, Sendable {
         return Set(preselected.map(\.id)).subtracting(CleanupCandidate.copiesWithKeeperAlsoIn(preselected))
     }
 
+    /// 建议项的数量和总大小（不含「又大又久」「可能含敏感信息」等非建议项，也不含原件也在列表里的副本）。
+    var suggestedSummary: (count: Int, size: Int64)? {
+        let ids = preselectedIDs
+        guard !ids.isEmpty else { return nil }
+        return (ids.count, totalSize(of: ids))
+    }
+
     /// 这个副本的原件也在清理列表里（界面据此给一句提示）。
     func keeperIsAlsoListed(_ candidate: CleanupCandidate) -> Bool {
         CleanupCandidate.copiesWithKeeperAlsoIn(candidates).contains(candidate.id)

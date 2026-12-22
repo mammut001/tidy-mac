@@ -2397,11 +2397,9 @@ final class AppModel {
         await scanForCleanup()
     }
 
-    /// 面板里提示用：默认会勾选的那些（理由充分的）。
+    /// 面板里提示用：默认会勾选的那些（理由充分的）。与下载目录清理页页头共用同一口径。
     var cleanupSummary: (count: Int, size: Int64)? {
-        let ids = cleanupReport.preselectedIDs
-        guard !ids.isEmpty else { return nil }
-        return (ids.count, cleanupReport.totalSize(of: ids))
+        cleanupReport.suggestedSummary
     }
 
     /// 在授权目录顶层找可以清理的文件（只读）。

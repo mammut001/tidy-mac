@@ -253,6 +253,25 @@ struct LocalizationHarnessTests {
         #expect(stale.isEmpty, "这些条目源码里已经不用了，请从目录删掉（scripts/l10n-sync.sh --prune）：\n\(stale.joined(separator: "\n"))")
     }
 
+    @Test("清理与自动整理文案不无条件承诺都能找回或恢复")
+    func restoreClaimsAreConditional() throws {
+        let targets = [
+            "TidyMac/Features/Cleanup/CleanupWindow.swift",
+            "TidyMac/App/TidyMacApp.swift",
+        ]
+        let literals = try Self.hanLiterals().filter { item in
+            let text = item.literal.text
+            return targets.contains(item.literal.file) && text.contains("「整理记录」")
+        }
+        #expect(literals.count == 3, "应命中清理页头、清理确认框和自动整理开启确认框三条文案，实际 \(literals.count) 条")
+        for item in literals {
+            let text = item.literal.text
+            #expect(!text.contains("都能"), "不能承诺「都能」：\(item.literal.file):\(item.literal.line) \(text)")
+            #expect(!text.contains("找回"), "应改为有条件的移回／恢复说法：\(item.literal.file):\(item.literal.line) \(text)")
+            #expect(text.contains("废纸篓"), "应说明与废纸篓相关的恢复前提：\(item.literal.file):\(item.literal.line) \(text)")
+        }
+    }
+
     // MARK: 系统会选中哪种语言
 
     /// 用户的语言偏好 → 系统实际给 Tidy Mac 选的界面语言。

@@ -242,6 +242,7 @@ struct SimulatorsView: View {
                     .toggleStyle(.checkbox)
                     .labelsHidden()
                     .disabled(clones.anyBooted)
+                    .accessibilityLabel(String(localized: "选择 \(String(localized: "测试用的设备副本"))"))
                 VStack(alignment: .leading, spacing: 3) {
                     Text("测试用的设备副本").font(.callout.weight(.medium))
                     Text(clones.anyBooted
@@ -302,6 +303,7 @@ struct SimulatorsView: View {
             .toggleStyle(.checkbox)
             .labelsHidden()
             .disabled(device.isBooted || isKept)
+            .accessibilityLabel(String(localized: "选择 \(Self.title(device))"))
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(Self.title(device))

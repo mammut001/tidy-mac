@@ -88,7 +88,7 @@ struct CleanupWindow: View {
     static func subtitle(for scope: CleanupScope) -> String {
         switch scope {
         case .overview: String(localized: "磁盘用了多少、空间都在哪、现在能腾出多少。打开就自动检查，只读不动。")
-        case .downloads: String(localized: "找出可以移到废纸篓的文件。只移到废纸篓，可以在「整理记录」里恢复。")
+        case .downloads: String(localized: "找出可以移到废纸篓的文件。只移到废纸篓；废纸篓没清空、原位置没被占用时，可以在「整理记录」里恢复。")
         case .developer: String(localized: "Xcode、包管理器和 AI 工具留下的缓存。只处理目录表里写明的位置。可以移到废纸篓，也可以直接删除（直接删除不能恢复）；每次动手前都会先确认。")
         case .aiSessions: String(localized: "Claude Code、Codex、Grok、Antigravity 等 AI 助手留在本机的对话记录。看清每个会话聊了什么、聊了多少，由你决定移走哪些。")
         case .worktrees: String(localized: "AI 助手和并行开发留下的 git 工作树。只清理已经合并、没有改动的，由 git 在终端里核对。")
@@ -105,6 +105,12 @@ struct CleanupWindow: View {
         get { chosen ?? [] }
         nonmutating set { chosen = newValue }
     }
+    /// 下载目录清理页页头徽章：只统计建议项，与菜单栏面板共用 `CleanupReport.suggestedSummary`。
+    static func headerBadge(for report: CleanupReport) -> String? {
+        guard let summary = report.suggestedSummary else { return nil }
+        return String(localized: "建议项 \(summary.count) 个 · \(FileInspection.formatBytes(summary.size))")
+    }
+
     private var selectionSummary: CleanupMoveSummary { report.moveSummary(of: selection) }
     var body: some View {
         VStack(spacing: 0) {
@@ -113,9 +119,7 @@ struct CleanupWindow: View {
                 subtitle: subtitle,
                 systemImage: externalSection == nil ? "wand.and.sparkles" : Self.symbol(for: section),
                 tint: externalSection == nil ? TidyPalette.accent : Self.tint(for: section),
-                badge: section == .downloads && !report.candidates.isEmpty
-                    ? String(localized: "可腾出 \(FileInspection.formatBytes(report.totalSize(of: Set(report.candidates.map(\.id)))))")
-                    : nil
+                badge: section == .downloads ? Self.headerBadge(for: report) : nil
             )
             if externalSection == nil {
                 Picker(String(localized: "清理范围"), selection: Binding(get: { section }, set: { value in withAnimation(TidyMotion.gentle) { section = value } })) {
@@ -349,10 +353,11 @@ struct CleanupWindow: View {
             Button {
                 reveal(candidate.relativePath)
             } label: {
-                Image(systemName: "magnifyingglass")
+                Image(systemName: "folder")
             }
             .buttonStyle(.borderless)
             .help(String(localized: "在 Finder 中显示"))
+            .accessibilityLabel(String(localized: "在 Finder 中显示 \(candidate.displayName)"))
         }
         .padding(.vertical, 2)
         .background(RoundedRectangle(cornerRadius: 6)
@@ -402,7 +407,7 @@ struct CleanupWindow: View {
     }
 
     private func confirmMessage(sensitiveCount: Int, pairedCopyCount: Int) -> String {
-        var sentences = [String(localized: "移动前会再核对一遍，期间被改过的文件不会移动。可以在「整理记录」里恢复。")]
+        var sentences = [String(localized: "移动前会再核对一遍，期间被改过的文件不会移动。文件会移到废纸篓；废纸篓没清空、原位置没被占用时，可以在「整理记录」里恢复。")]
         if pairedCopyCount > 0 {
             sentences.append(String(localized: "其中 \(pairedCopyCount) 个副本和它的原件同时被选中，只会移动原件，副本留在原处。"))
         }
