@@ -69,6 +69,11 @@ struct ReviewComposer: Sendable {
         Set(decisions.lazy.filter { $0.kind == .noAutoSort }.map(\.fileVersion.identity))
     }
 
+    /// 选中的文件里还没确定归档类别（既没有建议类别也没有手动指定）的数量。
+    static func uncategorizedCount(selected: [ReviewItem], overrides: [UUID: String]) -> Int {
+        selected.count { overrides[$0.id] == nil && $0.suggestion.kind.categoryID == nil }
+    }
+
     /// 已按文件筛好决策的版本。`compose` 先按文件分组一次，避免对每个文件都扫一遍全部决策。
     private func suppression(
         for file: FileRecord,

@@ -46,9 +46,48 @@ struct Worktree: Identifiable, Sendable, Equatable {
     var isPushed: Bool = false
     /// 空壳：文件夹还在，里面没有 `.git`，也没有任何文件（只剩空目录），登记已经失效。和 isMissing 互斥。
     var isHollow: Bool = false
+    /// 分离头指针时 HEAD 指向的提交（用于悬停提示区分不同游离工作树）。
+    var headSHA: String? = nil
 
     var name: String { (path as NSString).lastPathComponent }
     var repositoryName: String { (repository as NSString).lastPathComponent }
+
+    /// 界面显示的简短名字：Codex 的 `.codex/worktrees/<task>/<repo>` 取 `<task>`，
+    /// `.claude/worktrees/<n>` 取 `<n>`，`…/<parent>/scratch/wt` 取 `<parent前8位>/wt`，其余取末级目录名。
+    var displayName: String {
+        Self.displayName(forPath: path)
+    }
+
+    static func displayName(forPath path: String) -> String {
+        let components = path.split(separator: "/").map(String.init)
+        guard !components.isEmpty else { return (path as NSString).lastPathComponent }
+        // ~/.codex/worktrees/<task>/<repo> -> <task>
+        if let codex = components.lastIndex(of: ".codex"),
+           codex + 3 < components.count,
+           components[codex + 1] == "worktrees" {
+            return components[codex + 2]
+        }
+        // …/.claude/worktrees/<name> -> <name>
+        if let claude = components.lastIndex(of: ".claude"),
+           claude + 2 < components.count,
+           components[claude + 1] == "worktrees" {
+            return components[claude + 2]
+        }
+        // …/<uuid>/scratch/wt -> <uuid前8位>/wt
+        if components.count >= 3,
+           components[components.count - 2] == "scratch",
+           components[components.count - 1] == "wt" {
+            let parent = components[components.count - 3]
+            return String(parent.prefix(8)) + "/wt"
+        }
+        return components[components.count - 1]
+    }
+
+    /// 短提交哈希（最多 7 位）。
+    var shortHeadSHA: String? {
+        guard let headSHA, !headSHA.isEmpty else { return nil }
+        return String(headSHA.prefix(7))
+    }
 
     /// 一天内改动过：AI 助手、编辑器可能正在里面干活（文件夹已经不在或空壳的不算）。
     func isRecent(now: Date = Date()) -> Bool {
@@ -139,9 +178,9 @@ struct WorktreeScanner: Sendable {
     }
 
     /// 一个仓库登记的工作树。
-    func worktrees(of repository: URL) -> [(path: String, branch: String?, locked: Bool)] {
+    func worktrees(of repository: URL) -> [(path: String, branch: String?, locked: Bool, headSHA: String?)] {
         let admin = repository.appendingPathComponent(".git/worktrees", isDirectory: true)
-        var result: [(String, String?, Bool)] = []
+        var result: [(String, String?, Bool, String?)] = []
         for name in SpaceAnalyzer.children(of: admin) {
             let folder = admin.appendingPathComponent(name, isDirectory: true)
             guard let gitdir = try? String(contentsOf: folder.appendingPathComponent("gitdir"), encoding: .utf8) else { continue }
@@ -151,8 +190,9 @@ struct WorktreeScanner: Sendable {
             let head = (try? String(contentsOf: folder.appendingPathComponent("HEAD"), encoding: .utf8))?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let branch = head.hasPrefix("ref: refs/heads/") ? String(head.dropFirst("ref: refs/heads/".count)) : nil
+            let headSHA = branch == nil && !head.isEmpty && !head.hasPrefix("ref:") ? head : nil
             let locked = FileManager.default.fileExists(atPath: folder.appendingPathComponent("locked").path)
-            result.append((path, branch, locked))
+            result.append((path, branch, locked, headSHA))
         }
         return result
     }
@@ -188,11 +228,11 @@ struct WorktreeScanner: Sendable {
 
     func scan(home: URL, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [Worktree] {
         let repos = repositories(home: home)
-        var collected: [(repo: String, path: String, branch: String?, locked: Bool)] = []
+        var collected: [(repo: String, path: String, branch: String?, locked: Bool, headSHA: String?)] = []
         var seen: Set<String> = []
         for repo in repos {
             for entry in worktrees(of: repo) where seen.insert(entry.path).inserted {
-                collected.append((repo.path, entry.path, entry.branch, entry.locked))
+                collected.append((repo.path, entry.path, entry.branch, entry.locked, entry.headSHA))
             }
         }
         let items = collected
@@ -210,7 +250,8 @@ struct WorktreeScanner: Sendable {
                 isMissing: !exists, size: size,
                 lastModified: exists ? DevCacheScanner.latestModification(of: url) : .distantPast,
                 isPushed: Self.isPushed(branch: item.branch, repository: URL(fileURLWithPath: item.repo, isDirectory: true)),
-                isHollow: exists && Self.lacksDotGit(url) && Self.holdsNoFiles(url)))
+                isHollow: exists && Self.lacksDotGit(url) && Self.holdsNoFiles(url),
+                headSHA: item.headSHA))
         }
         return box.values.compactMap { $0 }.sorted { $0.size > $1.size }
     }

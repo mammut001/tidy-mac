@@ -532,7 +532,7 @@ enum AutoSortConsent {
 
         var lines: [String] = [
             String(localized: "开启后，下载的文件在最后修改、且进入目录都超过 \(delay)后，会按类型移入「文档」「软件」「图片」「音视频」「压缩包」。疑似私钥、证件、密码导出的移入「安全箱」（只是单独的文件夹，没有加密）。认不出类型的留在原地。", comment: "%@ is a wait duration such as 1 hour"),
-            String(localized: "只移动、不删除；重名时在文件名后加「 (2)」，不会覆盖。每一步都能在「整理记录」里找回。"),
+            String(localized: "只移动、不删除；重名时在文件名后加「 (2)」，不会覆盖。通常可以在「整理记录」里移回原位置；文件被移走或废纸篓清空后不能。"),
         ]
         if preview.movableNowCount > 0 {
             lines.append(String(localized: "现在就有 \(preview.movableNowCount) 个文件符合条件，开启后会立刻移动：\(preview.movableSummary)。"))

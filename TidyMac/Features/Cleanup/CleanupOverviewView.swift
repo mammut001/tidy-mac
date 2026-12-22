@@ -212,9 +212,16 @@ struct CleanupOverviewView: View {
             }
             .controlSize(.small)
             .fixedSize()
+            .accessibilityLabel(Self.largestRowActionLabel(for: item))
         }
         .padding(.vertical, 3)
         .transition(TidyMotion.row(reduceMotion: reduceMotion))
+    }
+
+    static func largestRowActionLabel(for item: LargestItem) -> String {
+        item.status == .inUse
+            ? String(localized: "查看 \(item.name)")
+            : String(localized: "去处理 \(item.name)")
     }
 
     static func statusTitle(_ status: LargestItem.Status) -> String {
@@ -280,6 +287,11 @@ struct CleanupOverviewView: View {
                         .monospacedDigit()
                         .contentTransition(.numericText())
                         .tidyNumeric(reclaimable.safe)
+                    if model.cleanupPageState == .grantUnavailable || model.cleanupPageState == .scanFailed {
+                        Text("未计入下载目录（当前无法检查）")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
                 }
                 Spacer()
                 if busy {
@@ -359,20 +371,43 @@ struct CleanupOverviewView: View {
         return parts.joined(separator: String(localized: "、", comment: "list separator"))
     }
 
-    @ViewBuilder private var downloadsRow: some View {
-        if model.grant == nil {
-            sourceRow(title: String(localized: "下载目录"), symbol: "arrow.down.circle", size: nil,
-                      note: String(localized: "还没有选择目录"), scope: .downloads)
-        } else {
-            let total = downloadsReclaimable.safe + downloadsReclaimable.review
-            sourceRow(title: String(localized: "下载目录"), symbol: "arrow.down.circle",
-                      size: total, note: total == 0 ? String(localized: "没有需要清理的文件") : nil, scope: .downloads)
+    struct DownloadsRowDisplay: Equatable, Sendable {
+        let size: Int64?
+        let note: String?
+        let isWarning: Bool
+    }
+
+    static func downloadsRowDisplay(state: AppModel.CleanupPageState, total: Int64) -> DownloadsRowDisplay {
+        switch state {
+        case .noGrant:
+            DownloadsRowDisplay(size: nil, note: String(localized: "还没有选择目录"), isWarning: false)
+        case .grantUnavailable:
+            DownloadsRowDisplay(size: nil, note: String(localized: "目录授权已失效"), isWarning: true)
+        case .scanFailed:
+            DownloadsRowDisplay(size: nil, note: String(localized: "没能检查目录"), isWarning: true)
+        case .notScanned:
+            DownloadsRowDisplay(size: nil, note: String(localized: "还没有检查"), isWarning: false)
+        case .scanning:
+            DownloadsRowDisplay(size: nil, note: String(localized: "正在检查…"), isWarning: false)
+        case .clean:
+            DownloadsRowDisplay(size: 0, note: String(localized: "没有需要清理的文件"), isWarning: false)
+        case .hasCandidates:
+            DownloadsRowDisplay(size: total, note: nil, isWarning: false)
         }
+    }
+
+    @ViewBuilder private var downloadsRow: some View {
+        let display = Self.downloadsRowDisplay(
+            state: model.cleanupPageState,
+            total: downloadsReclaimable.safe + downloadsReclaimable.review
+        )
+        sourceRow(title: String(localized: "下载目录"), symbol: "arrow.down.circle",
+                  size: display.size, note: display.note, isWarning: display.isWarning, scope: .downloads)
     }
 
     /// `size` 只算现在能选的；`inUse` 是正在用、暂时不能清的（规则 4），单独一行小字。
     private func sourceRow(title: String, symbol: String, size: Int64?, inUse: Int64 = 0, note: String? = nil,
-                           scope: CleanupWindow.CleanupScope) -> some View {
+                           isWarning: Bool = false, scope: CleanupWindow.CleanupScope) -> some View {
         Button { open(scope) } label: {
             HStack(spacing: 10) {
                 Image(systemName: symbol)
@@ -388,7 +423,7 @@ struct CleanupOverviewView: View {
                 }
                 Spacer(minLength: 8)
                 if let note {
-                    Text(note).font(.caption).foregroundStyle(.tertiary)
+                    Text(note).font(.caption).foregroundStyle(isWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.tertiary))
                 } else if size == 0, inUse > 0 {
                     Text("暂时不能清").font(.caption).foregroundStyle(.tertiary)
                 } else if let size {
@@ -487,10 +522,11 @@ struct CleanupOverviewView: View {
                 let url = BookmarkDevRootAccess.realHome.appendingPathComponent(item.homeRelativePath, isDirectory: true)
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             } label: {
-                Image(systemName: "magnifyingglass")
+                Image(systemName: "folder")
             }
             .buttonStyle(.borderless)
             .help(String(localized: "在 Finder 中显示"))
+            .accessibilityLabel(String(localized: "在 Finder 中显示 \(Self.title(for: item.homeRelativePath))"))
         }
         .padding(.vertical, 2)
         .transition(TidyMotion.row(reduceMotion: reduceMotion))

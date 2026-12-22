@@ -743,4 +743,35 @@ struct AppModelFlowTests {
         #expect(decoded.kind == .noAutoSort)
         #expect(decoded.expiresAt == nil)
     }
+
+    @Test("ReviewComposer.uncategorizedCount 只统计既无建议类别也没有手动指定类别的选中项")
+    func uncategorizedCountMatchesMissingCategory() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let grantID = UUID()
+        func makeItem(name: String, fileID: UInt64, kind: SuggestionKind) -> ReviewItem {
+            let version = FileVersion(
+                identity: FileIdentity(deviceID: 1, fileID: fileID),
+                size: 128, modifiedAt: now, statusChangedAt: now
+            )
+            let file = FileRecord(
+                id: UUID(), grantID: grantID, relativePath: name, displayName: name,
+                version: version, contentTypeIdentifier: nil, byteCount: 128,
+                firstSeenAt: now, lastSeenAt: now, archivedRelativePath: nil, isPresentAtSource: true
+            )
+            let suggestion = Suggestion(
+                fileID: file.id, fileVersion: version, kind: kind,
+                source: .rule, rationale: "测试", createdAt: now
+            )
+            return ReviewItem(file: file, suggestion: suggestion, isSelected: true, overriddenCategoryID: nil, suppression: nil)
+        }
+
+        let suggested = makeItem(name: "photo.png", fileID: 1, kind: .archive(categoryID: ArchiveCategories.images.id))
+        let overridden = makeItem(name: "mystery1.bin", fileID: 2, kind: .needsReview)
+        let missing = makeItem(name: "mystery2.bin", fileID: 3, kind: .needsReview)
+        let overrides = [overridden.id: ArchiveCategories.work.id]
+
+        #expect(ReviewComposer.uncategorizedCount(selected: [suggested, overridden, missing], overrides: overrides) == 1)
+        #expect(ReviewComposer.uncategorizedCount(selected: [suggested, overridden], overrides: overrides) == 0)
+        #expect(ReviewComposer.uncategorizedCount(selected: [], overrides: overrides) == 0)
+    }
 }

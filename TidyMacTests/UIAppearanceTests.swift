@@ -127,6 +127,59 @@ struct UIAppearanceTests {
         #expect(size.height <= 520)
     }
 
+    @Test("清理各页行内复选框与 Finder 图标按钮都有无障碍标签，且不用放大镜图标")
+    func cleanupControlsHaveAccessibilityLabels() throws {
+        let dir = LocalizationHarnessTests.repoRoot.appendingPathComponent("TidyMac/Features/Cleanup")
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        #expect(!files.isEmpty)
+
+        var problems: [String] = []
+        for file in files {
+            let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+            for i in lines.indices {
+                let line = lines[i]
+                // 复选框：.toggleStyle(.checkbox) + .labelsHidden()
+                if line.contains(".labelsHidden()") {
+                    let before = lines[max(0, i - 3)...i].joined(separator: "\n")
+                    if before.contains(".toggleStyle(.checkbox)") {
+                        let window = lines[i...min(lines.count - 1, i + 6)].joined(separator: "\n")
+                        if !window.contains(".accessibilityLabel(") {
+                            problems.append("\(file.lastPathComponent):\(i + 1) 复选框缺 accessibilityLabel")
+                        }
+                    }
+                }
+                // 纯图标「在 Finder 中显示」按钮不能再用放大镜，且必须带 accessibilityLabel
+                if line.contains(#"Image(systemName: "magnifyingglass")"#) {
+                    problems.append("\(file.lastPathComponent):\(i + 1) 仍在使用 magnifyingglass 图标")
+                }
+                if line.contains(#"Image(systemName: "folder")"#) {
+                    let window = lines[i...min(lines.count - 1, i + 6)].joined(separator: "\n")
+                    if window.contains(#"在 Finder 中显示"#), !window.contains(".accessibilityLabel(") {
+                        problems.append("\(file.lastPathComponent):\(i + 1) Finder 按钮缺 accessibilityLabel")
+                    }
+                }
+            }
+        }
+        #expect(problems.isEmpty, problems.joined(separator: "\n"))
+    }
+
+    @Test("概览、AI 会话和开发者空间的行内重复按钮无障碍标签带项目名或 App 名")
+    func repeatedRowButtonsIncludeItemContext() {
+        let inUseItem = LargestItem(scope: .developer, itemID: "a", name: "Xcode 缓存", path: "~/x", size: 100, status: .inUse)
+        let actionItem = LargestItem(scope: .buildArtifacts, itemID: "b", name: "demo › target", path: "~/demo", size: 200, status: .suggested)
+        #expect(CleanupOverviewView.largestRowActionLabel(for: inUseItem) == "查看 Xcode 缓存")
+        #expect(CleanupOverviewView.largestRowActionLabel(for: actionItem) == "去处理 demo › target")
+
+        #expect(AgentSessionsView.summaryToggleLabel(title: "重构登录", isExpanded: false) == "展开 重构登录 的对话摘要")
+        #expect(AgentSessionsView.summaryToggleLabel(title: "重构登录", isExpanded: true) == "收起 重构登录 的对话摘要")
+        #expect(AgentSessionsView.summaryToggleValue(isExpanded: true) == "已展开")
+        #expect(AgentSessionsView.summaryToggleValue(isExpanded: false) == "已收起")
+
+        #expect(DeveloperCleanupView.blockedAppRecheckLabel(appName: "Chrome") == "退出 Chrome 后重新检查")
+    }
+
     @Test("显式要求时导出隔离样本的界面预览")
     func exportPreviews() async throws {
         guard let path = ProcessInfo.processInfo.environment["TIDYMAC_UI_PREVIEW_DIR"] else { return }

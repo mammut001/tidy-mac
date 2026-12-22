@@ -1,6 +1,23 @@
 import AppKit
 import SwiftUI
 
+/// 清理结果、记录和空状态的显示规则：即使最后一项被清掉，结果和撤销入口也不能跟着消失。
+struct CleanupListVisibility: Equatable, Sendable {
+    let showEmptyState: Bool
+    let showResult: Bool
+    let showLog: Bool
+
+    var usesListContainer: Bool { !showEmptyState || showResult || showLog }
+
+    static func resolve(itemsEmpty: Bool, isScanning: Bool, hasResult: Bool, hasLog: Bool) -> CleanupListVisibility {
+        CleanupListVisibility(
+            showEmptyState: itemsEmpty && !isScanning,
+            showResult: hasResult,
+            showLog: hasLog
+        )
+    }
+}
+
 /// 清理里的「Git 工作树」：列出来由你勾选，删除交给终端里的 git（只删已进主分支、没改动的；
 /// 你另外打开开关时，没进主分支但已推送到远程的也删）。
 struct WorktreesView: View {
@@ -33,9 +50,26 @@ struct WorktreesView: View {
             } else if model.isScanning && model.worktrees.isEmpty {
                 ScanningPlaceholder(text: String(localized: "正在找仓库里登记的工作树…"))
             } else if model.worktrees.isEmpty {
-                ContentUnavailableView(String(localized: "没有找到工作树"), systemImage: "arrow.triangle.branch",
-                                       description: Text("会在个人文件夹里的 git 仓库中找登记过的工作树。"))
-                    .frame(maxHeight: .infinity)
+                let visibility = CleanupListVisibility.resolve(
+                    itemsEmpty: true, isScanning: false, hasResult: note != nil, hasLog: false
+                )
+                if visibility.showResult, let note {
+                    List {
+                        Label(note, systemImage: "terminal")
+                            .font(.callout)
+                            .foregroundStyle(.tint)
+                        ContentUnavailableView(String(localized: "没有找到工作树"), systemImage: "arrow.triangle.branch",
+                                               description: Text("会在个人文件夹里的 git 仓库中找登记过的工作树。"))
+                            .frame(maxWidth: .infinity, minHeight: 240)
+                            .listRowSeparator(.hidden)
+                    }
+                    .listStyle(.inset)
+                    .scrollContentBackground(.hidden)
+                } else {
+                    ContentUnavailableView(String(localized: "没有找到工作树"), systemImage: "arrow.triangle.branch",
+                                           description: Text("会在个人文件夹里的 git 仓库中找登记过的工作树。"))
+                        .frame(maxHeight: .infinity)
+                }
             } else {
                 ScrollViewReader { proxy in
                 List {
@@ -115,14 +149,23 @@ struct WorktreesView: View {
             .toggleStyle(.checkbox)
             .labelsHidden()
             .disabled(!Self.isSelectable(worktree))
+            .accessibilityLabel(String(localized: "选择 \(worktree.displayName)"))
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(verbatim: worktree.name).font(.callout.weight(.medium))
+                    Text(verbatim: worktree.displayName).font(.callout.weight(.medium))
                     if let branch = worktree.branch {
                         Text(verbatim: branch)
                             .font(.caption.monospaced())
                             .padding(.horizontal, 6).padding(.vertical, 1)
                             .background(.quaternary, in: Capsule())
+                    } else {
+                        Text("分离头指针")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(.quaternary, in: Capsule())
+                            .help(worktree.shortHeadSHA.map { String(localized: "分离头指针：\($0)") }
+                                  ?? String(localized: "分离头指针"))
                     }
                     if worktree.isPushed {
                         Label(String(localized: "已推送"), systemImage: "icloud.and.arrow.up")
@@ -143,10 +186,11 @@ struct WorktreesView: View {
                 .foregroundStyle(.secondary)
             Button {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: worktree.path)])
-            } label: { Image(systemName: "magnifyingglass") }
+            } label: { Image(systemName: "folder") }
             .buttonStyle(.borderless)
             .disabled(worktree.isMissing)
             .help(String(localized: "在 Finder 中显示"))
+            .accessibilityLabel(String(localized: "在 Finder 中显示 \(worktree.displayName)"))
         }
         .padding(.vertical, 3)
         .opacity(Self.isSelectable(worktree) ? 1 : 0.6)
@@ -171,8 +215,17 @@ struct WorktreesView: View {
         if worktree.isMissing { return String(localized: "\(worktree.repositoryName) · 文件夹已经不在，只剩登记") }
         if worktree.isHollow { return String(localized: "\(worktree.repositoryName) · 只剩空文件夹，登记已失效（只清掉登记和空文件夹）") }
         let when = worktree.lastModified.formatted(.relative(presentation: .named))
+        let detached: String? = worktree.branch == nil
+            ? (worktree.shortHeadSHA.map { String(localized: "分离头指针：\($0)") } ?? String(localized: "分离头指针"))
+            : nil
         if isRecent(worktree, now: now) {
+            if let detached {
+                return String(localized: "\(worktree.repositoryName) · \(detached) · 最后改动 \(when) · 一天内改动过，可能正在使用，不能选")
+            }
             return String(localized: "\(worktree.repositoryName) · 最后改动 \(when) · 一天内改动过，可能正在使用，不能选")
+        }
+        if let detached {
+            return String(localized: "\(worktree.repositoryName) · \(detached) · 最后改动 \(when) · \(worktree.path)")
         }
         return String(localized: "\(worktree.repositoryName) · 最后改动 \(when) · \(worktree.path)")
     }
@@ -271,41 +324,53 @@ struct TempFilesView: View {
                     Button(String(localized: "授权系统缓存文件夹…")) { Task { await model.grant(.userCache) } }
                 }
                 .frame(maxHeight: .infinity)
-            } else if model.items.isEmpty {
-                if model.isScanning {
+            } else {
+                let visibility = CleanupListVisibility.resolve(
+                    itemsEmpty: model.items.isEmpty,
+                    isScanning: model.isScanning,
+                    hasResult: model.lastResult != nil,
+                    hasLog: !model.log.isEmpty
+                )
+                if model.items.isEmpty && model.isScanning {
                     ScanningPlaceholder(text: String(localized: "正在检查临时文件…"))
-                } else {
+                } else if !visibility.usesListContainer {
                     ContentUnavailableView(String(localized: "没有可以清理的临时文件"), systemImage: "checkmark.seal")
                         .frame(maxHeight: .infinity)
-                }
-            } else {
-                ScrollViewReader { proxy in
-                List {
-                    if let result = model.lastResult {
-                        Label(Self.resultText(result), systemImage: Self.resultSymbol(result))
-                            .font(.callout).foregroundStyle(.tint)
-                    }
-                    ForEach(model.items) { row($0) }
-                    if !model.log.isEmpty {
-                        Section {
-                            Text("最近清理的临时文件（移到废纸篓的可以在废纸篓里「放回原处」；直接删除的不能恢复）")
-                                .listNoteTitle()
-                            ForEach(model.log.prefix(5)) { entry in
-                                CleanupLogRow(entry: entry)
+                } else {
+                    ScrollViewReader { proxy in
+                    List {
+                        if visibility.showResult, let result = model.lastResult {
+                            Label(Self.resultText(result), systemImage: Self.resultSymbol(result))
+                                .font(.callout).foregroundStyle(.tint)
+                        }
+                        if visibility.showEmptyState {
+                            ContentUnavailableView(String(localized: "没有可以清理的临时文件"), systemImage: "checkmark.seal")
+                                .frame(maxWidth: .infinity, minHeight: 200)
+                                .listRowSeparator(.hidden)
+                        } else {
+                            ForEach(model.items) { row($0) }
+                        }
+                        if visibility.showLog {
+                            Section {
+                                Text("最近清理的临时文件（移到废纸篓的可以在废纸篓里「放回原处」；直接删除的不能恢复）")
+                                    .listNoteTitle()
+                                ForEach(model.log.prefix(5)) { entry in
+                                    CleanupLogRow(entry: entry)
+                                }
                             }
                         }
                     }
-                }
-                .listStyle(.inset)
-                .scrollContentBackground(.hidden)
-                .onCleanupFocus(.tempFiles) { id in
-                    focusedID = id
-                    if selectable.contains(id) {
-                        chosen = [id]
-                        if model.isScanning || overview.isChecking { reapplyFocus = id }
+                    .listStyle(.inset)
+                    .scrollContentBackground(.hidden)
+                    .onCleanupFocus(.tempFiles) { id in
+                        focusedID = id
+                        if selectable.contains(id) {
+                            chosen = [id]
+                            if model.isScanning || overview.isChecking { reapplyFocus = id }
+                        }
+                        scrollToCleanupFocus(id, with: proxy)
                     }
-                    scrollToCleanupFocus(id, with: proxy)
-                }
+                    }
                 }
             }
             Divider()
@@ -383,6 +448,7 @@ struct TempFilesView: View {
             .toggleStyle(.checkbox)
             .labelsHidden()
             .disabled(!item.isSelectable)
+            .accessibilityLabel(String(localized: "选择 \(item.name)"))
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: item.name).lineLimit(1).truncationMode(.middle)
                 Text(Self.detail(item))

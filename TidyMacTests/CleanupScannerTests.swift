@@ -456,6 +456,38 @@ struct CleanupScannerTests {
             #expect(!CleanupScanner.hasCopySuffix(name), "\(name)")
         }
     }
+
+    @MainActor
+    @Test("下载目录页头徽章只统计建议项，不把又大又久和敏感文件算进可腾出")
+    func headerBadgeCountsOnlySuggestedItems() {
+        let now = Date()
+        func candidate(_ name: String, fileID: UInt64, size: Int64, reason: CleanupCandidate.Reason,
+                       sensitive: Bool = false, preselected: Bool) -> CleanupCandidate {
+            CleanupCandidate(
+                fileID: UUID(),
+                relativePath: name,
+                version: FileVersion(identity: FileIdentity(deviceID: 1, fileID: fileID),
+                                     size: size, modifiedAt: now, statusChangedAt: now),
+                reason: reason,
+                isSensitive: sensitive,
+                isPreselected: preselected
+            )
+        }
+        let dup = candidate("报告 (1).pdf", fileID: 1, size: 1_024, reason: .duplicate(keeper: "报告.pdf"), preselected: true)
+        let big = candidate("旧视频.mp4", fileID: 2, size: 600_000_000, reason: .largeAndOld, preselected: false)
+        let sensitive = candidate("身份证.jpg", fileID: 3, size: 2_000_000, reason: .largeAndOld, sensitive: true, preselected: false)
+
+        let report = CleanupReport(candidates: [dup, big, sensitive], scannedAt: now)
+        #expect(report.suggestedSummary?.count == 1)
+        #expect(report.suggestedSummary?.size == 1_024)
+        let badge = CleanupWindow.headerBadge(for: report)
+        #expect(badge == "建议项 1 个 · \(FileInspection.formatBytes(1_024))", "\(badge ?? "nil")")
+        #expect(badge?.contains("可腾出") != true)
+
+        let onlyNonSuggested = CleanupReport(candidates: [big, sensitive], scannedAt: now)
+        #expect(onlyNonSuggested.suggestedSummary == nil)
+        #expect(CleanupWindow.headerBadge(for: onlyNonSuggested) == nil)
+    }
 }
 
 /// 测试里拼一个 zip（stored，不压缩）。
