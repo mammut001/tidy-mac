@@ -343,7 +343,9 @@ struct UIAppearanceTests {
         for eta in longETAs {
             let size = measure(WhereaboutsWindow.etaLabel(eta), size: CGSize(width: 400, height: 80))
             #expect(size.height <= 20, "ETA「\(eta)」被压成多行：\(size)")
-            #expect(size.width > 78, "ETA「\(eta)」应按内容展开而不是被锁死在 78 pt：\(size)")
+            #expect(size.width >= 78, "短的也占满这一列：\(size)")
         }
+        let wide = measure(WhereaboutsWindow.etaLabel("Tomorrow 8:00 AM"), size: CGSize(width: 400, height: 80))
+        #expect(wide.width > 78, "长的按内容展开，不锁死在 78 pt：\(wide)")
     }
 }

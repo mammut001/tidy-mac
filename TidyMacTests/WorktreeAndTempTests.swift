@@ -109,7 +109,7 @@ struct WorktreeTests {
     }
 
     @Test("个人文件夹外的工作树：标记为大小未知、不误报 0 B 或最近改动时间，仍可勾选交由终端脚本核对")
-    func outsideHomeWorktreesHaveUnknownSize() throws {
+    @MainActor func outsideHomeWorktreesHaveUnknownSize() throws {
         let home = try TestDirectory(); defer { home.cleanup() }
         let outside = try TestDirectory(); defer { outside.cleanup() }
         let outsideWT = outside.root.appendingPathComponent("wt-outside")
