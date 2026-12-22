@@ -15,6 +15,11 @@ struct DevCacheScanner: Sendable {
         /// 内核进程表里的所有进程名（用于按父文件夹名守卫的缓存）；只在需要时问一次。
         /// 返回 nil 表示读不出来，按正在运行处理。测试里替换。
         var runningProcesses: @Sendable () -> [String]? = { TempScanner.runningProcessNames() }
+        /// 当前用户正在运行的进程可执行文件路径（用于按目录守卫版本文件夹）；只在需要时问一次。
+        /// 返回 nil 表示读不出来，按正在运行处理。测试里替换。
+        var runningProcessPaths: @Sendable () -> [String]? = { DevCacheScanner.runningExecutablePaths() }
+        /// 已授权的整个个人文件夹（Playwright `.links` 检查边界时用；未授权整目录时传 nil）。
+        var homeURL: URL? = nil
     }
 
     /// 计算文件夹占用（可注入，测试用确定的值）。
@@ -34,7 +39,7 @@ struct DevCacheScanner: Sendable {
         var collected: [Work] = []
         for target in input.catalog {
             guard let root = input.roots[target.root] else { continue }
-            for url in locations(of: target, root: root) {
+            for url in locations(of: target, root: root, now: input.now) {
                 collected.append(Work(target: target, root: root, url: url, relative: homeRelativePath(url, root: root, target: target)))
             }
         }
@@ -86,6 +91,22 @@ struct DevCacheScanner: Sendable {
             processNamesCache = .some(value)
             return value
         }
+        var processPathsCache: [String]??
+        func runningProcessPaths() -> [String]? {
+            if let cached = processPathsCache { return cached }
+            let value = input.runningProcessPaths()
+            processPathsCache = .some(value)
+            return value
+        }
+        var playwrightUsageCache: [String: PlaywrightUsage] = [:]
+        func playwrightUsage(for target: DevTarget, root: URL) -> PlaywrightUsage {
+            let key = "\(target.root.rawValue)/\(target.path)"
+            if let cached = playwrightUsageCache[key] { return cached }
+            let base = target.path == "." ? root : root.appendingPathComponent(target.path, isDirectory: true)
+            let usage = Self.playwrightUsage(in: base, roots: input.roots, homeURL: input.homeURL)
+            playwrightUsageCache[key] = usage
+            return usage
+        }
         for (index, item) in work.enumerated() {
             let target = item.target
             switch target.handling {
@@ -96,8 +117,23 @@ struct DevCacheScanner: Sendable {
                 if let within = target.skipIfModifiedWithin, input.now.timeIntervalSince(modified) < within {
                     continue
                 }
+                var itemLabel = Self.itemLabel(target: target, url: item.url)
                 var blocked = target.guardingApps(forItemNamed: item.url.lastPathComponent)
                     .first { input.runningBundleIDs.contains($0) }
+                if blocked == nil, target.layout == .playwrightBrowsers {
+                    let usage = playwrightUsage(for: target, root: item.root)
+                    if usage.blockAll {
+                        blocked = DevTarget.playwrightInUseBlock
+                        itemLabel = nil
+                    } else if let project = usage.usedBy[item.url.lastPathComponent] {
+                        blocked = DevTarget.playwrightInUseBlock
+                        itemLabel = project
+                    }
+                }
+                if blocked == nil, target.layout == .antigravityScratchDerivedData,
+                   Self.isAntigravityConversationRecent(forScratchDerivedData: item.url, root: item.root, now: input.now) {
+                    blocked = DevTarget.recentlyUsedBlock
+                }
                 if blocked == nil, let within = target.blockIfModifiedWithin,
                    input.now.timeIntervalSince(modified) < within {
                     blocked = DevTarget.recentlyUsedBlock
@@ -117,6 +153,10 @@ struct DevCacheScanner: Sendable {
                         || Self.isProcessRunning(named: parentName, among: runningProcessNames()) {
                         blocked = DevTarget.processRunningBlock
                     }
+                }
+                if blocked == nil, target.guardsProcessExecutablePath,
+                   Self.isAnyExecutableInside(item.url, paths: runningProcessPaths()) {
+                    blocked = DevTarget.processRunningBlock
                 }
                 // 规则 14：深处最近有改动，或者文件太多没查完：当作还在用。
                 if let deep = deepResults.get(index) {
@@ -150,8 +190,9 @@ struct DevCacheScanner: Sendable {
                     modifiedAt: modified,
                     blockedBy: blocked,
                     isPreselected: (preselect || isOrphan) && blocked == nil && oldEnough && !keptForModel && !isSharedCache,
-                    label: Self.itemLabel(target: target, url: item.url),
+                    label: itemLabel,
                     isOrphan: isOrphan,
+                    trashOnly: target.trashOnly,
                     isSharedCache: isSharedCache
                 ))
             case .advisory:
@@ -197,7 +238,7 @@ struct DevCacheScanner: Sendable {
     // MARK: 位置
 
     /// 目录表项在磁盘上对应的文件夹。路径上任何一层是符号链接、或目标不是真正的文件夹，都不算（规则 5）。
-    func locations(of target: DevTarget, root: URL) -> [URL] {
+    func locations(of target: DevTarget, root: URL, now: Date = Date()) -> [URL] {
         let base = target.path == "." ? root : root.appendingPathComponent(target.path, isDirectory: true)
         guard Self.isRealDirectoryPath(base, under: root) else { return [] }
         switch target.layout {
@@ -232,6 +273,29 @@ struct DevCacheScanner: Sendable {
                 .filter { child in !excludingPrefixes.contains { child.lastPathComponent.hasPrefix($0) } }
                 .map { $0.appendingPathComponent(name, isDirectory: true) }
                 .filter { Self.isRealDirectoryPath($0, under: root) }
+        case let .namedChildren(names):
+            return names.sorted().compactMap { name in
+                guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/"), !name.contains("..") else { return nil }
+                let file = base.appendingPathComponent(name, isDirectory: false)
+                return Self.isRealRegularFilePath(file, under: root) ? file : nil
+            }
+        case let .versionedDirsExcludingSymlinkTargets(symlinks, includeHiddenOlderThan):
+            guard let active = Self.activeVersionDirNames(in: base, root: root, symlinks: symlinks),
+                  !active.isEmpty else { return [] }
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? []
+            return names.sorted().compactMap { name in
+                if active.contains(name) { return nil }
+                let child = base.appendingPathComponent(name, isDirectory: true)
+                guard (try? FileInspection.fileType(at: child)) == .directory else { return nil }
+                if name.hasPrefix(".") {
+                    guard now.timeIntervalSince(Self.latestModification(of: child)) >= includeHiddenOlderThan else { return nil }
+                }
+                return child
+            }
+        case .playwrightBrowsers:
+            return Self.childDirectories(of: base).filter { Self.isPlaywrightBrowserDirectoryName($0.lastPathComponent) }
+        case .antigravityScratchDerivedData:
+            return Self.antigravityScratchDerivedData(in: base, under: root)
         case .eachChildExceptNewest:
             return Self.allButNewest(Self.childDirectories(of: base))
         case let .childrenMatching(pattern):
@@ -365,6 +429,271 @@ struct DevCacheScanner: Sendable {
         }
     }
 
+    /// 读取当前用户所有正在运行进程的可执行文件路径（`sysctl` + `proc_pidpath`）。
+    /// 进程表读不出、或连自身进程的路径都读不出（如被沙盒拦截）时返回 nil（保守：当作在用）。
+    static func runningExecutablePaths() -> [String]? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL]
+        var size = 0
+        guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var capacity = size + size / 4 + MemoryLayout<kinfo_proc>.stride * 16
+        var buffer = [UInt8](repeating: 0, count: capacity)
+        guard sysctl(&mib, UInt32(mib.count), &buffer, &capacity, nil, 0) == 0 else { return nil }
+        let count = capacity / MemoryLayout<kinfo_proc>.stride
+        guard count > 0 else { return nil }
+        let myUID = getuid()
+        let myPID = getpid()
+        var sawSelf = false
+        var paths: [String] = []
+        buffer.withUnsafeBytes { raw in
+            for index in 0..<count {
+                let info = raw.loadUnaligned(fromByteOffset: index * MemoryLayout<kinfo_proc>.stride, as: kinfo_proc.self)
+                guard info.kp_eproc.e_ucred.cr_uid == myUID else { continue }
+                let pid = info.kp_proc.p_pid
+                if pid <= 0 { continue }
+                var pathBuffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+                let length = proc_pidpath(pid, &pathBuffer, UInt32(pathBuffer.count))
+                if length > 0 {
+                    let path = pathBuffer.withUnsafeBufferPointer { ptr -> String in
+                        String(cString: ptr.baseAddress!)
+                    }
+                    if pid == myPID { sawSelf = true }
+                    paths.append(URL(fileURLWithPath: path).standardizedFileURL.path)
+                }
+            }
+        }
+        guard sawSelf else { return nil }
+        return paths
+    }
+
+    /// 任一正在运行进程的可执行文件路径是否落在 `directory` 里。`paths` 为 nil 时保守返回 true。
+    static func isAnyExecutableInside(_ directory: URL, paths: [String]?) -> Bool {
+        guard let paths else { return true }
+        let prefixes = pathAliases(for: directory)
+        return paths.contains { raw in
+            let path = URL(fileURLWithPath: raw).standardizedFileURL.path
+            return prefixes.contains { prefix in path == prefix || path.hasPrefix(prefix + "/") }
+        }
+    }
+
+    /// 同时考虑 `/var` 与 `/private/var`（测试临时目录常见），不跟随 `directory` 本身的链接。
+    private static func pathAliases(for url: URL) -> [String] {
+        let std = url.standardizedFileURL.path
+        var aliases = [std]
+        if std.hasPrefix("/private/") {
+            aliases.append(String(std.dropFirst("/private".count)))
+        } else if std.hasPrefix("/var/") || std.hasPrefix("/tmp/") {
+            aliases.append("/private" + std)
+        }
+        return aliases
+    }
+
+    /// 从指定的符号链接（相对 `root`）单跳 `readlink` 解析出正在使用的版本目录名集合。
+    /// 任一存在的符号链接读失败或指向 `versions` 之外，或一个有效链接都没有时，返回 nil（保守不猜最新）。
+    static func activeVersionDirNames(in versions: URL, root: URL, symlinks: [String]) -> Set<String>? {
+        let versionPrefixes = pathAliases(for: versions)
+        var active: Set<String> = []
+        for rel in symlinks {
+            let linkURL = root.appendingPathComponent(rel)
+            var info = stat()
+            guard lstat(linkURL.path, &info) == 0 else {
+                if errno == ENOENT || errno == ENOTDIR { continue }
+                return nil
+            }
+            guard (info.st_mode & S_IFMT) == S_IFLNK else { return nil }
+            guard let target = readlinkSingleHop(at: linkURL.path), !target.isEmpty else { return nil }
+            let resolved: String
+            if target.hasPrefix("/") {
+                resolved = URL(fileURLWithPath: target).standardizedFileURL.path
+            } else {
+                resolved = URL(fileURLWithPath: target, relativeTo: linkURL.deletingLastPathComponent()).standardizedFileURL.path
+            }
+            guard let matchPrefix = versionPrefixes.first(where: { resolved.hasPrefix($0 + "/") }) else {
+                return nil
+            }
+            let rest = resolved.dropFirst(matchPrefix.count + 1)
+            guard let first = rest.split(separator: "/").first, !first.isEmpty, first != ".", first != ".." else {
+                return nil
+            }
+            active.insert(String(first))
+        }
+        return active.isEmpty ? nil : active
+    }
+
+    private static func readlinkSingleHop(at path: String) -> String? {
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
+        let length = readlink(path, &buffer, Int(PATH_MAX))
+        guard length > 0, length <= Int(PATH_MAX) else { return nil }
+        buffer[length] = 0
+        return buffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+    }
+
+    // MARK: Playwright 浏览器修订版
+
+    static func isPlaywrightBrowserDirectoryName(_ name: String) -> Bool {
+        name.range(of: #"^(chromium|chromium_headless_shell|ffmpeg|webkit)-[0-9]+$"#, options: .regularExpression) != nil
+    }
+
+    struct PlaywrightUsage: Sendable, Equatable {
+        /// 任一链接不可读、格式错误、无法核对或位于授权目录外时为 true：保守地全部当作在用。
+        let blockAll: Bool
+        /// 「浏览器目录名 → 使用它的项目名」。
+        let usedBy: [String: String]
+    }
+
+    static func playwrightUsage(in base: URL, roots: [DevRoot: URL], homeURL: URL?) -> PlaywrightUsage {
+        let linksDir = base.appendingPathComponent(".links", isDirectory: true)
+        guard isRealDirectoryPath(linksDir, under: base) else {
+            return PlaywrightUsage(blockAll: true, usedBy: [:])
+        }
+        guard let linkNames = try? FileManager.default.contentsOfDirectory(atPath: linksDir.path) else {
+            return PlaywrightUsage(blockAll: true, usedBy: [:])
+        }
+        var grantedPrefixes: [String] = []
+        if let homeURL {
+            grantedPrefixes.append(contentsOf: pathAliases(for: homeURL))
+        } else {
+            for rootURL in roots.values {
+                grantedPrefixes.append(contentsOf: pathAliases(for: rootURL))
+            }
+        }
+        var usedBy: [String: String] = [:]
+        for linkName in linkNames.sorted() {
+            let linkFile = linksDir.appendingPathComponent(linkName)
+            guard (try? FileInspection.fileType(at: linkFile)) == .regular,
+                  let text = readSmallRegularFile(linkFile, limit: 4_096) else {
+                return PlaywrightUsage(blockAll: true, usedBy: [:])
+            }
+            let targetPath = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard targetPath.hasPrefix("/"), targetPath.count > 1,
+                  !targetPath.contains("\0"), !targetPath.contains("\n") else {
+                return PlaywrightUsage(blockAll: true, usedBy: [:])
+            }
+            var info = stat()
+            if lstat(targetPath, &info) != 0 {
+                if errno == ENOENT || errno == ENOTDIR { continue }
+                return PlaywrightUsage(blockAll: true, usedBy: [:])
+            }
+            guard (info.st_mode & S_IFMT) == S_IFDIR else {
+                return PlaywrightUsage(blockAll: true, usedBy: [:])
+            }
+            let normalizedTarget = URL(fileURLWithPath: targetPath).standardizedFileURL.path
+            guard grantedPrefixes.contains(where: { normalizedTarget == $0 || normalizedTarget.hasPrefix($0 + "/") }) else {
+                return PlaywrightUsage(blockAll: true, usedBy: [:])
+            }
+            let browsersFile = URL(fileURLWithPath: normalizedTarget, isDirectory: true)
+                .appendingPathComponent("browsers.json")
+            guard (try? FileInspection.fileType(at: browsersFile)) == .regular,
+                  let attrs = try? FileManager.default.attributesOfItem(atPath: browsersFile.path),
+                  let fileSize = attrs[.size] as? NSNumber, fileSize.intValue <= 256 * 1024,
+                  let data = try? Data(contentsOf: browsersFile),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let browsers = json["browsers"] as? [[String: Any]] else {
+                return PlaywrightUsage(blockAll: true, usedBy: [:])
+            }
+            let project = playwrightProjectName(forPackagePath: normalizedTarget)
+            for entry in browsers {
+                guard let name = entry["name"] as? String, !name.isEmpty,
+                      let revision = entry["revision"] as? String, !revision.isEmpty else {
+                    return PlaywrightUsage(blockAll: true, usedBy: [:])
+                }
+                let dirName = name.replacingOccurrences(of: "-", with: "_") + "-" + revision
+                if usedBy[dirName] == nil {
+                    usedBy[dirName] = project
+                }
+            }
+        }
+        return PlaywrightUsage(blockAll: false, usedBy: usedBy)
+    }
+
+    private static func playwrightProjectName(forPackagePath path: String) -> String {
+        let components = path.split(separator: "/").map(String.init)
+        if let index = components.firstIndex(of: "node_modules"), index > 0 {
+            return components[index - 1]
+        }
+        return components.last ?? path
+    }
+
+    // MARK: Antigravity brain/*/scratch 中的 Xcode DerivedData
+
+    /// 所属对话数据库在这么久内改过就认为对话仍活跃，不让清理。
+    static let antigravityConversationActiveWindow: TimeInterval = 3_600
+
+    static func antigravityScratchDerivedData(in geminiRoot: URL, under root: URL) -> [URL] {
+        var found: [URL] = []
+        for toolDir in childDirectories(of: geminiRoot)
+        where toolDir.lastPathComponent.hasPrefix("antigravity") {
+            let brain = toolDir.appendingPathComponent("brain", isDirectory: true)
+            guard isRealDirectoryPath(brain, under: root) else { continue }
+            for session in childDirectories(of: brain) {
+                let scratch = session.appendingPathComponent("scratch", isDirectory: true)
+                guard isRealDirectoryPath(scratch, under: root) else { continue }
+                for child in childDirectories(of: scratch) {
+                    if ProjectArtifactScanner.isXcodeDerivedData(child, project: scratch) {
+                        if !containsGitEntry(child) { found.append(child) }
+                    } else {
+                        for grand in childDirectories(of: child) {
+                            if ProjectArtifactScanner.isXcodeDerivedData(grand, project: scratch),
+                               !containsGitEntry(grand) {
+                                found.append(grand)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return found.sorted { $0.path < $1.path }
+    }
+
+    /// 检查目录内是否包含任何 `.git` 文件或文件夹；走不完或出错时保守返回 true（跳过）。
+    static func containsGitEntry(_ directory: URL, limit: Int = TempScanner.deepScanLimit) -> Bool {
+        guard let enumerator = FileManager.default.enumerator(
+            at: directory,
+            includingPropertiesForKeys: [.nameKey],
+            options: [],
+            errorHandler: { _, _ in false }
+        ) else { return true }
+        var seen = 0
+        for case let url as URL in enumerator {
+            seen += 1
+            if seen > limit { return true }
+            if url.lastPathComponent == ".git" { return true }
+        }
+        return false
+    }
+
+    /// 从 `.../<antigravity*>/brain/<uuid>/scratch/...` 找到所属 `<antigravity*>/conversations/<uuid>.db`（含 `-wal`、`-shm`），
+    /// 若任一在一小时内改过或为符号链接，返回 true（保守当作对话仍活跃）。
+    static func isAntigravityConversationRecent(forScratchDerivedData url: URL, root: URL, now: Date) -> Bool {
+        let rootPath = root.standardizedFileURL.path
+        let path = url.standardizedFileURL.path
+        guard path.hasPrefix(rootPath + "/") else { return true }
+        let parts = path.dropFirst(rootPath.count + 1).split(separator: "/").map(String.init)
+        guard parts.count >= 5, parts[0].hasPrefix("antigravity"), parts[1] == "brain", parts[3] == "scratch" else {
+            return true
+        }
+        let conversations = root.appendingPathComponent(parts[0], isDirectory: true)
+            .appendingPathComponent("conversations", isDirectory: true)
+        var convStat = stat()
+        if lstat(conversations.path, &convStat) != 0 {
+            return !(errno == ENOENT || errno == ENOTDIR)
+        }
+        guard (convStat.st_mode & S_IFMT) == S_IFDIR else { return true }
+        let sessionID = parts[2]
+        for suffix in [".db", ".db-wal", ".db-shm"] {
+            let dbFile = conversations.appendingPathComponent(sessionID + suffix)
+            var info = stat()
+            if lstat(dbFile.path, &info) != 0 {
+                if errno == ENOENT || errno == ENOTDIR { continue }
+                return true
+            }
+            guard (info.st_mode & S_IFMT) == S_IFREG else { return true }
+            let modified = Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec)
+                + TimeInterval(info.st_mtimespec.tv_nsec) / 1_000_000_000)
+            if now.timeIntervalSince(modified) < antigravityConversationActiveWindow { return true }
+        }
+        return false
+    }
+
     /// 去掉最近改动的那个（同样新的都保留）。只有一个时什么都不剩（规则 8）。
     static func allButNewest(_ children: [URL]) -> [URL] {
         let dated = children.map { ($0, latestModification(of: $0)) }
@@ -393,6 +722,13 @@ struct DevCacheScanner: Sendable {
             guard (try? FileInspection.fileType(at: current)) == .directory else { return false }
         }
         return true
+    }
+
+    /// 从 `root` 到父目录的每一层都是真正的文件夹，且目标本身是真正的普通文件（不是符号链接）。
+    static func isRealRegularFilePath(_ url: URL, under root: URL) -> Bool {
+        let parent = url.deletingLastPathComponent()
+        guard isRealDirectoryPath(parent, under: root) else { return false }
+        return (try? FileInspection.fileType(at: url)) == .regular
     }
 
     static func childDirectories(of url: URL) -> [URL] {
@@ -529,6 +865,13 @@ struct DevCacheScanner: Sendable {
                                       .isDirectoryKey, .isVolumeKey, .linkCountKey]
         var perPrefix = Array(repeating: Int64(0), count: prefixes.count)
         var seenLinked: Set<FileID> = []
+        var rootStat = stat()
+        guard lstat(url.path, &rootStat) == 0 else { return (0, perPrefix) }
+        if (rootStat.st_mode & S_IFMT) == S_IFREG {
+            // 单个普通文件（例如 Cowork 镜像）：用实际占用块数（稀疏文件不算表观大小）。
+            return (Int64(rootStat.st_blocks) * 512, perPrefix)
+        }
+        guard (rootStat.st_mode & S_IFMT) == S_IFDIR else { return (0, perPrefix) }
         if (try? url.resourceValues(forKeys: [.isVolumeKey]))?.isVolume == true { return (0, perPrefix) }
         guard let enumerator = FileManager.default.enumerator(
             at: url,

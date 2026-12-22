@@ -303,6 +303,8 @@ enum DevCleanupService {
         case processRunning
         /// Android 模拟器可能正在运行（或无法确认锁状态）。
         case avdInUse
+        /// Playwright 浏览器仍被项目引用（或无法确认 `.links`）。
+        case playwrightInUse
         case trashFailed
     }
 
@@ -326,10 +328,13 @@ enum DevCleanupService {
         catalog: [DevTarget] = DevTargetCatalog.all,
         buildRunning: @Sendable () -> Bool = { TempScanner.isBuildRunning() },
         runningProcesses: @Sendable () -> [String]? = { TempScanner.runningProcessNames() },
+        runningProcessPaths: @Sendable () -> [String]? = { DevCacheScanner.runningExecutablePaths() },
+        homeURL: URL? = nil,
         isCancelled: @Sendable () -> Bool = { false },
         onItem: (@Sendable (DevCleanupLogEntry) -> Void)? = nil
     ) -> Result {
         var result = Result()
+        var playwrightUsageCache: [String: DevCacheScanner.PlaywrightUsage] = [:]
         // 规则 14：每一项移动前都现查一次，扫描之后才开始的构建也挡得住（每项一次，因为一批可能要清理很久）。
         for candidate in candidates {
             guard let root = roots[candidate.root] else {
@@ -337,6 +342,9 @@ enum DevCleanupService {
             }
             guard let target = catalog.first(where: { $0.id == candidate.targetID }),
                   case .cleanable = target.handling else {
+                result.skipped.append((candidate, .noLongerEligible)); continue
+            }
+            if permanently && target.trashOnly {
                 result.skipped.append((candidate, .noLongerEligible)); continue
             }
             if let running = target.guardingApps(forItemNamed: (candidate.homeRelativePath as NSString).lastPathComponent)
@@ -347,8 +355,13 @@ enum DevCleanupService {
             let prefix = candidate.root.homeRelativePath + "/"
             let inside = candidate.homeRelativePath.hasPrefix(prefix)
                 ? String(candidate.homeRelativePath.dropFirst(prefix.count)) : ""
-            let url = root.appendingPathComponent(inside, isDirectory: true)
-            guard !inside.isEmpty, DevCacheScanner.isRealDirectoryPath(url, under: root) else {
+            let isNamedFile: Bool
+            if case .namedChildren = target.layout { isNamedFile = true } else { isNamedFile = false }
+            let url = root.appendingPathComponent(inside, isDirectory: !isNamedFile)
+            let existsOK = isNamedFile
+                ? DevCacheScanner.isRealRegularFilePath(url, under: root)
+                : DevCacheScanner.isRealDirectoryPath(url, under: root)
+            guard !inside.isEmpty, existsOK else {
                 result.skipped.append((candidate, .noLongerEligible)); continue
             }
             if case let .childrenNotIn(deviceSets) = target.layout {
@@ -361,10 +374,29 @@ enum DevCleanupService {
                     result.skipped.append((candidate, .noLongerEligible)); continue
                 }
             } else {
-                let current = Set(scanner.locations(of: target, root: root).map { $0.standardizedFileURL.path })
+                let current = Set(scanner.locations(of: target, root: root, now: now).map { $0.standardizedFileURL.path })
                 guard current.contains(url.standardizedFileURL.path) else {
                     result.skipped.append((candidate, .noLongerEligible)); continue
                 }
+            }
+            if target.layout == .playwrightBrowsers {
+                let key = "\(target.root.rawValue)/\(target.path)"
+                let usage: DevCacheScanner.PlaywrightUsage
+                if let cached = playwrightUsageCache[key] {
+                    usage = cached
+                } else {
+                    let base = target.path == "." ? root : root.appendingPathComponent(target.path, isDirectory: true)
+                    let fresh = DevCacheScanner.playwrightUsage(in: base, roots: roots, homeURL: homeURL)
+                    playwrightUsageCache[key] = fresh
+                    usage = fresh
+                }
+                if usage.blockAll || usage.usedBy[url.lastPathComponent] != nil {
+                    result.skipped.append((candidate, .playwrightInUse)); continue
+                }
+            }
+            if target.layout == .antigravityScratchDerivedData,
+               DevCacheScanner.isAntigravityConversationRecent(forScratchDerivedData: url, root: root, now: now) {
+                result.skipped.append((candidate, .recentlyUsed)); continue
             }
             // 规则 13：扫描之后可能又开始用了，移动前再看一遍。
             if case let .cleanable(_, minimumAge) = target.handling {
@@ -406,6 +438,10 @@ enum DevCleanupService {
                     || DevCacheScanner.isProcessRunning(named: parentName, among: runningProcesses()) {
                     result.skipped.append((candidate, .processRunning)); continue
                 }
+            }
+            if target.guardsProcessExecutablePath,
+               DevCacheScanner.isAnyExecutableInside(url, paths: runningProcessPaths()) {
+                result.skipped.append((candidate, .processRunning)); continue
             }
             // 规则 14：现在有编译器或构建工具在运行（读不出来也算），或里面最近有改动／没查完：不动。
             if target.guardsBuildProcesses, buildRunning() {

@@ -105,8 +105,13 @@ final class DevCleanupModel {
         }
         refreshGrants()
         let session = beginAll()
-        defer { session.end() }
+        let homeSession = access.beginHome()
+        defer {
+            homeSession?.end()
+            session.end()
+        }
         let roots = session.roots
+        let homeURL = homeSession?.url
         let running = runningApps()
         let scanner = scanner
         let buildRunning = buildRunning
@@ -117,7 +122,7 @@ final class DevCleanupModel {
         // 先出可以清理的项；只给建议、受保护的大目录随后在后台补算大小。
         // 扫描要读几十万个文件的元数据，不能和你手上的工作（编译等）抢磁盘：默认 .utility，定时检查用 .background。
         let scanned = await runCancellable(priority: priority) { isCancelled in
-            scanner.scan(.init(roots: roots, runningBundleIDs: running, now: Date(), buildRunning: buildRunning), sizeNotices: false, isCancelled: isCancelled)
+            scanner.scan(.init(roots: roots, runningBundleIDs: running, now: Date(), buildRunning: buildRunning, homeURL: homeURL), sizeNotices: false, isCancelled: isCancelled)
         }
         // 被取消：扫描器返回的是空的、不完整的结果，保留上一次的。
         guard !Task.isCancelled else { return }
@@ -164,7 +169,9 @@ final class DevCleanupModel {
         isCleaning = true
         let selected = report.candidates.filter { ids.contains($0.id) && $0.blockedBy == nil }
         let session = beginAll()
+        let homeSession = access.beginHome()
         let roots = session.roots
+        let homeURL = homeSession?.url
         let running = runningApps()
         let mutator = mutator
         let scanner = scanner
@@ -176,8 +183,10 @@ final class DevCleanupModel {
         let result = await runDetached(priority: Self.deletionPriority(permanently: permanently)) {
             DevCleanupService.trash(selected, permanently: permanently, roots: roots, runningBundleIDs: running,
                                     mutator: mutator, scanner: scanner, buildRunning: buildRunning,
+                                    homeURL: homeURL,
                                     onItem: { logStore.append([$0]) })
         }
+        homeSession?.end()
         session.end()
         if !result.moved.isEmpty {
             logSaveFailed = !logStore.append(result.moved)

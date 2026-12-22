@@ -103,9 +103,7 @@ struct WorktreesView: View {
             }
             Divider()
             HStack(spacing: 10) {
-                Text(effective.isEmpty
-                     ? String(localized: "未选择工作树")
-                     : String(localized: "已选择 \(effective.count) 个 · 最多 \(FileInspection.formatBytes(effective.reduce(0) { $0 + $1.size }))（git 核对后才清理，没合并或有改动的会跳过）"))
+                Text(Self.selectionSummary(effective))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -182,7 +180,9 @@ struct WorktreesView: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: 8)
-            Text(FileInspection.formatBytes(worktree.size))
+            Text(worktree.isOutsideHome && !worktree.isMissing
+                 ? String(localized: "大小未知")
+                 : FileInspection.formatBytes(worktree.size))
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
             Button {
@@ -211,10 +211,26 @@ struct WorktreesView: View {
         return inUse + "\n\n" + hollow
     }
 
+    static func selectionSummary(_ effective: [Worktree]) -> String {
+        guard !effective.isEmpty else { return String(localized: "未选择工作树") }
+        let unknownCount = effective.filter { $0.isOutsideHome && !$0.isMissing }.count
+        let knownSize = effective.filter { !$0.isOutsideHome }.reduce(Int64(0)) { $0 + $1.size }
+        if unknownCount == 0 {
+            return String(localized: "已选择 \(effective.count) 个 · 最多 \(FileInspection.formatBytes(knownSize))（git 核对后才清理，没合并或有改动的会跳过）")
+        }
+        if unknownCount == effective.count {
+            return String(localized: "已选择 \(effective.count) 个 · 大小未知（在个人文件夹外，git 核对后才清理）")
+        }
+        return String(localized: "已选择 \(effective.count) 个 · 最多 \(FileInspection.formatBytes(knownSize))（另有 \(unknownCount) 个大小未知，git 核对后才清理）")
+    }
+
     static func detail(_ worktree: Worktree, now: Date = Date()) -> String {
         if worktree.isLocked { return String(localized: "\(worktree.repositoryName) · 已锁定，不能选") }
         if worktree.isMissing { return String(localized: "\(worktree.repositoryName) · 文件夹已经不在，只剩登记") }
         if worktree.isHollow { return String(localized: "\(worktree.repositoryName) · 只剩空文件夹，登记已失效（只清掉登记和空文件夹）") }
+        if worktree.isOutsideHome {
+            return String(localized: "\(worktree.repositoryName) · 在个人文件夹外，无法读取大小和最近改动；终端脚本会再核对 · \(worktree.path)")
+        }
         let when = worktree.lastModified.formatted(.relative(presentation: .named))
         let detached: String? = worktree.branch == nil
             ? (worktree.shortHeadSHA.map { String(localized: "分离头指针：\($0)") } ?? String(localized: "分离头指针"))
