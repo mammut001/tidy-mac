@@ -12,6 +12,9 @@ struct DevCacheScanner: Sendable {
         /// 现在有没有编译器或构建工具在运行（规则 14）；只在有需要守卫的项时才问一次。
         /// 默认读内核进程表，读不出来当作有。测试里替换。
         var buildRunning: @Sendable () -> Bool = { TempScanner.isBuildRunning() }
+        /// 内核进程表里的所有进程名（用于按父文件夹名守卫的缓存）；只在需要时问一次。
+        /// 返回 nil 表示读不出来，按正在运行处理。测试里替换。
+        var runningProcesses: @Sendable () -> [String]? = { TempScanner.runningProcessNames() }
     }
 
     /// 计算文件夹占用（可注入，测试用确定的值）。
@@ -76,6 +79,13 @@ struct DevCacheScanner: Sendable {
             buildRunningCache = value
             return value
         }
+        var processNamesCache: [String]??
+        func runningProcessNames() -> [String]? {
+            if let cached = processNamesCache { return cached }
+            let value = input.runningProcesses()
+            processNamesCache = .some(value)
+            return value
+        }
         for (index, item) in work.enumerated() {
             let target = item.target
             switch target.handling {
@@ -83,11 +93,21 @@ struct DevCacheScanner: Sendable {
                 let size = sizes.get(index) ?? 0
                 guard size > 0 else { continue }   // 没有可腾的空间就不列
                 var modified = Self.latestModification(of: item.url)
+                if let within = target.skipIfModifiedWithin, input.now.timeIntervalSince(modified) < within {
+                    continue
+                }
                 var blocked = target.guardingApps(forItemNamed: item.url.lastPathComponent)
                     .first { input.runningBundleIDs.contains($0) }
                 let isSharedCache = target.sharedCacheChildren.contains(item.url.lastPathComponent)
                 if blocked == nil, target.guardsBuildProcesses, isBuildRunning() {
                     blocked = DevTarget.buildRunningBlock
+                }
+                if blocked == nil, target.guardsParentProcessName {
+                    let parentName = item.url.deletingLastPathComponent().lastPathComponent
+                    if input.runningBundleIDs.contains(parentName)
+                        || Self.isProcessRunning(named: parentName, among: runningProcessNames()) {
+                        blocked = DevTarget.processRunningBlock
+                    }
                 }
                 // 规则 14：深处最近有改动，或者文件太多没查完：当作还在用。
                 if let deep = deepResults.get(index) {
@@ -187,6 +207,11 @@ struct DevCacheScanner: Sendable {
             return Self.childDirectories(of: base).filter {
                 $0.lastPathComponent.hasSuffix(suffix) && $0.lastPathComponent.count > suffix.count
             }
+        case let .grandchildNamed(name, excludingPrefixes):
+            return Self.childDirectories(of: base)
+                .filter { child in !excludingPrefixes.contains { child.lastPathComponent.hasPrefix($0) } }
+                .map { $0.appendingPathComponent(name, isDirectory: true) }
+                .filter { Self.isRealDirectoryPath($0, under: root) }
         case .eachChildExceptNewest:
             return Self.allButNewest(Self.childDirectories(of: base))
         case let .childrenMatching(pattern):
@@ -214,6 +239,16 @@ struct DevCacheScanner: Sendable {
               let dependencies = json["dependencies"] as? [String: Any], !dependencies.isEmpty
         else { return nil }
         return dependencies.keys.sorted().joined(separator: ", ")
+    }
+
+    /// 进程名列表里有没有和 `processName` 匹配的（内核 `p_comm` 最多保留 `MAXCOMLEN` 字节，超长的按前缀比对）。
+    /// `names` 为 nil（进程表读不出来）时返回 true（保守：当作在运行）。
+    static func isProcessRunning(named processName: String, among names: [String]?) -> Bool {
+        guard let names else { return true }
+        return names.contains { name in
+            name == processName
+                || (name.utf8.count >= Int(MAXCOMLEN) && processName.hasPrefix(name))
+        }
     }
 
     /// 去掉最近改动的那个（同样新的都保留）。只有一个时什么都不剩（规则 8）。

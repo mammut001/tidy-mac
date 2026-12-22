@@ -4171,6 +4171,86 @@
         }
       }
     },
+    "Android Studio 索引：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android Studio index: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Index Android Studio : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android Studio इंडेक्स: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android Studio インデックス：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android Studio 인덱스: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android Studio 索引：%@"
+          }
+        }
+      }
+    },
+    "Android Studio 缓存：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android Studio cache: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache Android Studio : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android Studio कैश: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android Studio キャッシュ：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android Studio 캐시: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android Studio 缓存：%@"
+          }
+        }
+      }
+    },
     "Android 模拟器：%@": {
       "localizations": {
         "en": {
@@ -4531,42 +4611,42 @@
         }
       }
     },
-    "Cargo、Gradle、Android 模拟器的缓存要授权整个个人文件夹后才能检查。": {
+    "Cargo、Gradle、Android 模拟器、NuGet、Dart pub 的缓存要授权整个个人文件夹后才能检查。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cargo, Gradle and Android emulator caches can be checked only after you authorize your whole home folder."
+            "value": "Cargo, Gradle, Android emulator, NuGet, and Dart pub caches require granting your entire home folder to inspect."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les caches de Cargo, de Gradle et de l'émulateur Android ne peuvent être vérifiés qu'après avoir autorisé tout le dossier personnel."
+            "value": "Les caches Cargo, Gradle, d’émulateur Android, NuGet et Dart pub nécessitent d’autoriser l’ensemble de votre dossier personnel pour être analysés."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cargo, Gradle और Android एमुलेटर के कैश जाँचने के लिए पूरे होम फ़ोल्डर की अनुमति चाहिए।"
+            "value": "Cargo, Gradle, Android एम्युलेटर, NuGet और Dart pub के कैश की जाँच के लिए पूरे होम फ़ोल्डर की अनुमति देना ज़रूरी है।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cargo、Gradle、Android エミュレータのキャッシュは、ホームフォルダ全体を許可すると確認できます。"
+            "value": "Cargo、Gradle、Android エミュレータ、NuGet、Dart pub のキャッシュを確認するには、ホームフォルダ全体の許可が必要です。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cargo, Gradle, Android 에뮬레이터 캐시는 홈 폴더 전체를 허용해야 확인할 수 있습니다."
+            "value": "Cargo, Gradle, Android 에뮬레이터, NuGet, Dart pub 캐시는 홈 폴더 전체를 허용해야 확인할 수 있습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cargo、Gradle、Android 模拟器的缓存要授权整个个人文件夹后才能检查。"
+            "value": "Cargo、Gradle、Android 模拟器、NuGet、Dart pub 的缓存要授权整个个人文件夹后才能检查。"
           }
         }
       }
@@ -5011,6 +5091,46 @@
         }
       }
     },
+    "Dart pub 包缓存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dart pub package cache"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache de paquets Dart pub"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dart pub पैकेज कैश"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dart pub パッケージキャッシュ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dart pub 패키지 캐시"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dart pub 包缓存"
+          }
+        }
+      }
+    },
     "Firefox 缓存：%@": {
       "localizations": {
         "en": {
@@ -5127,6 +5247,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Git 工作树（最多，git 核对后才清理）"
+          }
+        }
+      }
+    },
+    "Google 更新程序缓存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google updater cache"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache de Google Updater"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google अपडेटर कैश"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google アップデータキャッシュ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google 업데이터 캐시"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google 更新程序缓存"
           }
         }
       }
@@ -5407,6 +5567,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "Node 依赖"
+          }
+        }
+      }
+    },
+    "NuGet HTTP 缓存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NuGet HTTP cache"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache HTTP NuGet"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NuGet HTTP कैश"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NuGet HTTP キャッシュ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NuGet HTTP 캐시"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NuGet HTTP 缓存"
+          }
+        }
+      }
+    },
+    "NuGet 全局包缓存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NuGet global packages cache"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache global de paquets NuGet"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NuGet ग्लोबल पैकेज कैश"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NuGet グローバルパッケージキャッシュ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NuGet 전역 패키지 캐시"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NuGet 全局包缓存"
           }
         }
       }
@@ -6971,6 +7211,126 @@
         }
       }
     },
+    "pnpm 全局存储：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pnpm global store: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stockage global pnpm : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pnpm ग्लोबल स्टोर: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pnpm グローバルストア：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pnpm 전역 저장소: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pnpm 全局存储：%@"
+          }
+        }
+      }
+    },
+    "~/%@ · Google 更新包缓存，移到废纸篓可以放回；直接删除不能恢复，下次更新会重新下载": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Google update package cache. Move to Trash can be put back; permanent deletion cannot be undone, and updates will be re-downloaded next time."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Cache de paquets de mise à jour Google. Le déplacement vers la Corbeille peut être annulé ; la suppression définitive est irréversible, et les mises à jour seront retéléchargées la prochaine fois."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Google अपडेट पैकेज कैश। ट्रैश में भेजने पर वापस लाया जा सकता है; स्थायी रूप से हटाने पर वापस नहीं मिलेगा और अगले अपडेट पर फिर डाउनलोड होगा।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Google アップデートパッケージのキャッシュです。ゴミ箱へ移動すれば元に戻せます。完全に削除すると復元できませんが、次回の更新時に再ダウンロードされます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Google 업데이트 패키지 캐시입니다. 휴지통으로 이동하면 되돌릴 수 있습니다. 영구 삭제는 복구할 수 없으며 다음 업데이트 시 다시 다운로드됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Google 更新包缓存，移到废纸篓可以放回；直接删除不能恢复，下次更新会重新下载"
+          }
+        }
+      }
+    },
+    "~/%@ · 下次打开 Android Studio 时会重新建立索引。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · The IDE re-indexes the project the next time you open Android Studio."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · L’IDE réindexera le projet à la prochaine ouverture d’Android Studio."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · अगली बार Android Studio खोलने पर प्रोजेक्ट की फिर से इंडेक्सिंग होगी।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 次回 Android Studio を開いたときにプロジェクトが再インデックスされます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 다음에 Android Studio를 열 때 프로젝트 인덱스를 다시 만듭니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 下次打开 Android Studio 时会重新建立索引。"
+          }
+        }
+      }
+    },
     "~/%@ · 共享编译缓存，下次构建会重新生成（第一次构建会慢一些）。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西": {
       "localizations": {
         "en": {
@@ -7051,6 +7411,46 @@
         }
       }
     },
+    "~/%@ · 未完成的更新包，移到废纸篓可以放回；直接删除不能恢复，待安装的更新会被取消并需要重新下载": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Unfinished update package. Move to Trash can be put back; permanent deletion cannot be undone, and the pending update will be canceled and re-downloaded."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Paquet de mise à jour inachevé. Le déplacement vers la Corbeille peut être annulé ; la suppression définitive est irréversible, et la mise à jour en attente sera annulée et retéléchargée."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · अधूरा अपडेट पैकेज। ट्रैश में भेजने पर वापस लाया जा सकता है; स्थायी रूप से हटाने पर वापस नहीं मिलेगा और लंबित अपडेट रद्द होकर फिर डाउनलोड होगा।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 未完了のアップデートパッケージです。ゴミ箱へ移動すれば元に戻せます。完全に削除すると復元できず、待機中のアップデートは取り消されて再ダウンロードが必要になります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 완료되지 않은 업데이트 패키지입니다. 휴지통으로 이동하면 되돌릴 수 있습니다. 영구 삭제는 복구할 수 없으며 대기 중인 업데이트가 취소되어 다시 다운로드해야 합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 未完成的更新包，移到废纸篓可以放回；直接删除不能恢复，待安装的更新会被取消并需要重新下载"
+          }
+        }
+      }
+    },
     "~/%@ · 构建输出，下次 iOS 模拟器构建会重新生成（第一次会慢一些）。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西": {
       "localizations": {
         "en": {
@@ -7127,6 +7527,126 @@
           "stringUnit": {
             "state": "translated",
             "value": "~/%@ · 源项目已经不存在。构建输出，移到废纸篓可以放回；直接删除不能恢复，但不会丢东西"
+          }
+        }
+      }
+    },
+    "~/%@ · 等效命令：dart pub cache clean。移到废纸篓可以放回；直接删除不能恢复，下次 pub get 时会重新下载（需要联网）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Equivalent: dart pub cache clean. Move to Trash can be put back; permanent deletion cannot be undone and packages are re-downloaded on the next pub get (requires internet)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Équivalent : dart pub cache clean. Le déplacement vers la Corbeille peut être annulé ; la suppression définitive est irréversible et les paquets seront retéléchargés au prochain pub get (connexion requise)."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · समकक्ष कमांड: dart pub cache clean। ट्रैश में भेजने पर वापस लाया जा सकता है; स्थायी रूप से हटाने पर वापस नहीं मिलेगा और अगली pub get पर पैकेज फिर डाउनलोड होंगे (इंटरनेट ज़रूरी)।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 同等のコマンド：dart pub cache clean。ゴミ箱へ移動すれば元に戻せます。完全に削除すると復元できませんが、次回の pub get 時に再ダウンロードされます（要ネットワーク）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 동일 명령: dart pub cache clean. 휴지통으로 이동하면 되돌릴 수 있습니다. 영구 삭제는 복구할 수 없으며 다음 pub get 시 다시 다운로드됩니다(인터넷 필요)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 等效命令：dart pub cache clean。移到废纸篓可以放回；直接删除不能恢复，下次 pub get 时会重新下载（需要联网）"
+          }
+        }
+      }
+    },
+    "~/%@ · 等效命令：dotnet nuget locals all --clear。移到废纸篓可以放回；直接删除不能恢复，下次 restore 时会重新下载（需要联网）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Equivalent: dotnet nuget locals all --clear. Move to Trash can be put back; permanent deletion cannot be undone and packages are re-downloaded on the next restore (requires internet)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Équivalent : dotnet nuget locals all --clear. Le déplacement vers la Corbeille peut être annulé ; la suppression définitive est irréversible et les paquets seront retéléchargés au prochain restore (connexion requise)."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · समकक्ष कमांड: dotnet nuget locals all --clear। ट्रैश में भेजने पर वापस लाया जा सकता है; स्थायी रूप से हटाने पर वापस नहीं मिलेगा और अगली restore पर पैकेज फिर डाउनलोड होंगे (इंटरनेट ज़रूरी)।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 同等のコマンド：dotnet nuget locals all --clear。ゴミ箱へ移動すれば元に戻せます。完全に削除すると復元できませんが、次回の restore 時に再ダウンロードされます（要ネットワーク）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 동일 명령: dotnet nuget locals all --clear. 휴지통으로 이동하면 되돌릴 수 있습니다. 영구 삭제는 복구할 수 없으며 다음 restore 시 다시 다운로드됩니다(인터넷 필요)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 等效命令：dotnet nuget locals all --clear。移到废纸篓可以放回；直接删除不能恢复，下次 restore 时会重新下载（需要联网）"
+          }
+        }
+      }
+    },
+    "~/%@ · 编译后的模型缓存，下次使用时会自动重新生成。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Compiled model cache, rebuilt automatically on next use. Move to Trash can be put back; permanent deletion cannot be undone, but no data is lost."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Cache de modèles compilés, reconstruit automatiquement à la prochaine utilisation. Le déplacement vers la Corbeille peut être annulé ; la suppression définitive est irréversible, mais aucune donnée n’est perdue."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · कंपाइल किया गया मॉडल कैश, अगली बार उपयोग होने पर अपने आप फिर बन जाएगा। ट्रैश में भेजने पर वापस लाया जा सकता है; स्थायी रूप से हटाने पर वापस नहीं मिलेगा, पर कोई डेटा नहीं खोता।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · コンパイル済みモデルキャッシュ。次回使用時に自動再生成されます。ゴミ箱へ移動すれば元に戻せます。完全に削除すると復元できませんが、データは失われません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 컴파일된 모델 캐시로 다음 사용 시 자동으로 다시 생성됩니다. 휴지통으로 이동하면 되돌릴 수 있습니다. 영구 삭제는 복구할 수 없지만 데이터는 사라지지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 编译后的模型缓存，下次使用时会自动重新生成。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西"
           }
         }
       }
@@ -17513,6 +18033,46 @@
         }
       }
     },
+    "对应的程序可能正在运行（或无法检查运行状态）：退出后再清理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app or process may be running (or its status could not be checked): quit it before cleaning"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le programme correspondant est peut-être en cours d’exécution (ou son état n’a pas pu être vérifié) : quittez-le avant de nettoyer"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "संबंधित प्रोग्राम चल रहा हो सकता है (या स्थिति जाँची नहीं जा सकी): साफ़ करने से पहले इसे बंद करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "該当するプログラムが実行中の可能性があります（または状態を確認できません）：終了してからクリーンアップしてください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "해당 프로그램이 실행 중일 수 있습니다(또는 상태를 확인할 수 없음): 종료한 뒤 정리하세요"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对应的程序可能正在运行（或无法检查运行状态）：退出后再清理"
+          }
+        }
+      }
+    },
     "将在 %@ 自动整理": {
       "localizations": {
         "en": {
@@ -17589,6 +18149,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "将整理这个目录？"
+          }
+        }
+      }
+    },
+    "将运行 pnpm store prune：只移除没有任何项目引用的包，不会影响正在使用的项目。删除后不能从废纸篓恢复。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Will run pnpm store prune: removes only packages not referenced by any project, without affecting active projects. This cannot be restored from the Trash."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exécutera pnpm store prune : supprime uniquement les paquets qui ne sont référencés par aucun projet, sans affecter les projets actifs. Impossible à restaurer depuis la Corbeille."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pnpm store prune चलाया जाएगा: केवल वही पैकेज हटेंगे जिन्हें कोई प्रोजेक्ट उपयोग नहीं कर रहा है, सक्रिय प्रोजेक्ट पर असर नहीं पड़ेगा। इन्हें ट्रैश से वापस नहीं लाया जा सकता।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pnpm store prune を実行します：どのプロジェクトからも参照されていないパッケージのみを削除し、使用中のプロジェクトには影響しません。ゴミ箱からは復元できません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pnpm store prune을 실행합니다: 어떤 프로젝트에서도 참조하지 않는 패키지만 제거하며 사용 중인 프로젝트에는 영향을 주지 않습니다. 휴지통에서 복구할 수 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将运行 pnpm store prune：只移除没有任何项目引用的包，不会影响正在使用的项目。删除后不能从废纸篓恢复。"
           }
         }
       }
@@ -22474,6 +23074,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "影片"
+          }
+        }
+      }
+    },
+    "待安装的 App 更新：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pending app update: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mise à jour d’app en attente : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इंस्टॉल होने वाला ऐप अपडेट: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "インストール待ちの App アップデート：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설치 대기 중인 앱 업데이트: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待安装的 App 更新：%@"
           }
         }
       }
@@ -27381,6 +28021,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法创建或访问目标目录"
+          }
+        }
+      }
+    },
+    "无法安全确认是否有项目通过符号链接在使用这个全局存储，只提供建议。请在终端运行 pnpm store prune，只移除未被引用的包。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot safely verify whether any project symlinks into this global store, so this is advisory only. Run pnpm store prune in Terminal to remove only unreferenced packages."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de vérifier de façon sûre si des projets pointent vers ce stockage global via des liens symboliques : simple recommandation. Exécutez pnpm store prune dans Terminal pour supprimer uniquement les paquets non référencés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह सुरक्षित रूप से सत्यापित नहीं किया जा सकता कि कोई प्रोजेक्ट सिमलंक के ज़रिए इस ग्लोबल स्टोर का उपयोग कर रहा है या नहीं, इसलिए केवल सुझाव दिखाया गया है। टर्मिनल में pnpm store prune चलाएँ ताकि केवल अप्रयुक्त पैकेज हटें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シンボリックリンク経由でこのグローバルストアを使用しているプロジェクトがないか安全に確認できないため、提案のみ表示しています。ターミナルで pnpm store prune を実行すると、未参照のパッケージのみ削除できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "심볼릭 링크로 이 전역 저장소를 사용하는 프로젝트가 있는지 안전하게 확인할 수 없어 안내만 표시합니다. 터미널에서 pnpm store prune을 실행하면 참조되지 않는 패키지만 제거할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法安全确认是否有项目通过符号链接在使用这个全局存储，只提供建议。请在终端运行 pnpm store prune，只移除未被引用的包。"
           }
         }
       }
@@ -40164,6 +40844,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "编译器模块缓存（clang／swiftc）"
+          }
+        }
+      }
+    },
+    "编译模型缓存：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compiled model cache: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache de modèles compilés : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कंपाइल किया गया मॉडल कैश: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンパイル済みモデルキャッシュ：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴파일된 모델 캐시: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编译模型缓存：%@"
           }
         }
       }
