@@ -4331,6 +4331,46 @@
         }
       }
     },
+    "Android 模拟器快照：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android emulator snapshot: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instantané de l’émulateur Android : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android एमुलेटर स्नैपशॉट: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android エミュレータのスナップショット：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 에뮬레이터 스냅샷: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 模拟器快照：%@"
+          }
+        }
+      }
+    },
     "Android 模拟器：%@": {
       "localizations": {
         "en": {
@@ -7527,6 +7567,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "~/%@ · 共享编译缓存，下次构建会重新生成（第一次构建会慢一些）。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西"
+          }
+        }
+      }
+    },
+    "~/%@ · 已不存在的模拟器的日志。移到废纸篓可以放回；直接删除不能撤销，但不会丢其他东西，只少了旧日志": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Logs of a simulator that no longer exists. Moving to the Trash can be put back; permanent delete can't be undone, and nothing is lost except old logs"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Journaux d’un simulateur qui n’existe plus. Placé dans la Corbeille, vous pouvez le restaurer ; la suppression définitive est irréversible et ne supprime que d’anciens journaux"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · अब मौजूद न होने वाले सिम्युलेटर के लॉग। ट्रैश में ले जाने पर वापस रखा जा सकता है; सीधे हटाना पूर्ववत नहीं किया जा सकता, लेकिन पुराने लॉग के अलावा कुछ नहीं खोता"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · すでに存在しないシミュレータのログです。ゴミ箱に移動すれば戻せます。直接削除は取り消せませんが、古いログ以外は何も失われません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 더 이상 존재하지 않는 시뮬레이터의 로그입니다. 휴지통으로 옮기면 되돌릴 수 있으며, 바로 삭제하면 취소할 수 없지만 오래된 로그 외에는 잃는 것이 없습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 已不存在的模拟器的日志。移到废纸篓可以放回；直接删除不能撤销，但不会丢其他东西，只少了旧日志"
+          }
+        }
+      }
+    },
+    "~/%@ · 快速启动快照。移到废纸篓可以放回；直接删除不能撤销，但下次关闭模拟器会自动重新生成（下次启动会冷启动，慢一两分钟）。在 Android Studio 里用「Cold Boot Now」也有同样效果": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Quick-boot snapshot. Moving to the Trash can be put back; permanent delete can't be undone, but it regenerates automatically the next time the emulator quits (the next start is a cold boot, a minute or two slower). Android Studio's “Cold Boot Now” has the same effect"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Instantané de démarrage rapide. Placé dans la Corbeille, vous pouvez le restaurer ; la suppression définitive est irréversible, mais il est régénéré automatiquement à la prochaine fermeture de l’émulateur (le démarrage suivant sera un démarrage à froid, une à deux minutes plus lent). « Cold Boot Now » dans Android Studio a le même effet"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · क्विक-बूट स्नैपशॉट। ट्रैश में ले जाने पर वापस रखा जा सकता है; सीधे हटाना पूर्ववत नहीं किया जा सकता, पर अगली बार एमुलेटर बंद होने पर यह अपने-आप फिर बन जाएगा (अगली शुरुआत कोल्ड बूट होगी, एक-दो मिनट धीमी)। Android Studio में ‘Cold Boot Now’ का भी यही असर होता है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · クイックブート用のスナップショットです。ゴミ箱に移動すれば戻せます。直接削除は取り消せませんが、次にエミュレータを終了すると自動で再作成されます（次回はコールドブートとなり 1〜2 分ほど遅くなります）。Android Studio の「Cold Boot Now」と同じ効果です"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 빠른 부팅 스냅샷입니다. 휴지통으로 옮기면 되돌릴 수 있으며, 바로 삭제하면 취소할 수 없지만 다음에 에뮬레이터를 종료할 때 자동으로 다시 생성됩니다(다음 시작은 콜드 부팅이라 1~2분 더 걸립니다). Android Studio의 ‘Cold Boot Now’와 같은 효과입니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 快速启动快照。移到废纸篓可以放回；直接删除不能撤销，但下次关闭模拟器会自动重新生成（下次启动会冷启动，慢一两分钟）。在 Android Studio 里用「Cold Boot Now」也有同样效果"
           }
         }
       }
@@ -19036,6 +19156,46 @@
         }
       }
     },
+    "已下载的系统资源 %@：可以在这台设备的菜单里单独清理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloaded system assets %@: can be cleared on its own from this device's menu"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ressources système téléchargées %@ : effaçables séparément depuis le menu de cet appareil"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डाउनलोड किए गए सिस्टम संसाधन %@: इस डिवाइस के मेन्यू से अलग से साफ़ किया जा सकता है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロード済みシステムアセット %@：このデバイスのメニューから単独で消去できます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다운로드한 시스템 리소스 %@: 이 기기의 메뉴에서 따로 정리할 수 있습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已下载的系统资源 %@：可以在这台设备的菜单里单独清理"
+          }
+        }
+      }
+    },
     "已从废纸篓恢复 %lld 项。": {
       "localizations": {
         "en": {
@@ -19397,6 +19557,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "已删除全部测试用的设备副本"
+          }
+        }
+      }
+    },
+    "已删除模拟器的日志：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logs of deleted simulator: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Journaux d’un simulateur supprimé : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हटाए गए सिम्युलेटर के लॉग: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除済みシミュレータのログ：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제된 시뮬레이터 로그: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已删除模拟器的日志：%@"
           }
         }
       }
@@ -20731,6 +20931,88 @@
           "stringUnit": {
             "state": "translated",
             "value": "已检查 %lld / %lld 个会话"
+          }
+        }
+      }
+    },
+    "已清掉 %lld 台模拟器的已下载系统资源，腾出了 %@。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Cleared downloaded system assets on %lld simulator, freeing %@."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Cleared downloaded system assets on %lld simulators, freeing %@."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ressources système téléchargées effacées sur %lld simulateur, %@ libérés."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ressources système téléchargées effacées sur %lld simulateurs, %@ libérés."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सिम्युलेटर के डाउनलोड किए गए सिस्टम संसाधन साफ़ हो गए, %@ खाली हुए।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सिम्युलेटर के डाउनलोड किए गए सिस्टम संसाधन साफ़ हो गए, %@ खाली हुए।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 台のシミュレータのダウンロード済みシステムアセットを消去し、%@ を空けました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시뮬레이터 %lld대의 다운로드한 시스템 리소스를 정리해 %@를 확보했습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已清掉 %lld 台模拟器的已下载系统资源，腾出了 %@。"
+                }
+              }
+            }
           }
         }
       }
@@ -30311,42 +30593,42 @@
         }
       }
     },
-    "最近清掉的模拟器缓存、日志和壁纸数据（直接删除，不能恢复；模拟器下次启动时会重建）": {
+    "最近清掉的模拟器缓存、日志、壁纸数据和系统资源（直接删除，不能恢复；模拟器下次启动时会重建）": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recently cleared simulator caches, logs and wallpaper data (deleted permanently, can't be recovered; simulators rebuild them the next time they start)"
+            "value": "Recently cleared simulator caches, logs, wallpaper data and system assets (deleted permanently, can't be recovered; simulators rebuild them the next time they start)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Caches, journaux et données de fond d'écran de simulateurs récemment vidés (supprimés définitivement, irrécupérables ; recréés au prochain démarrage du simulateur)"
+            "value": "Caches, journaux, données de fond d’écran et ressources système de simulateurs récemment vidés (supprimés définitivement, irrécupérables ; recréés au prochain démarrage du simulateur)"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "हाल में साफ़ किए गए सिम्युलेटर कैश, लॉग और वॉलपेपर डेटा (सीधे हटाए गए, वापस नहीं आ सकते; सिम्युलेटर अगली बार शुरू होने पर इन्हें फिर बना लेता है)"
+            "value": "हाल में साफ़ किए गए सिम्युलेटर कैश, लॉग, वॉलपेपर डेटा और सिस्टम संसाधन (सीधे हटाए गए, वापस नहीं आ सकते; सिम्युलेटर अगली बार शुरू होने पर इन्हें फिर बना लेता है)"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近消去したシミュレータのキャッシュ、ログ、壁紙データ（直接削除したため復元できません。シミュレータの次回起動時に再作成されます）"
+            "value": "最近消去したシミュレータのキャッシュ、ログ、壁紙データ、システムアセット（直接削除したため復元できません。シミュレータの次回起動時に再作成されます）"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "최근 정리한 시뮬레이터 캐시, 로그, 배경화면 데이터(바로 삭제했으므로 복구할 수 없습니다. 시뮬레이터를 다음에 시작할 때 다시 만들어집니다)"
+            "value": "최근 정리한 시뮬레이터 캐시, 로그, 배경화면 데이터, 시스템 리소스(바로 삭제했으므로 복구할 수 없습니다. 시뮬레이터를 다음에 시작할 때 다시 만들어집니다)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近清掉的模拟器缓存、日志和壁纸数据（直接删除，不能恢复；模拟器下次启动时会重建）"
+            "value": "最近清掉的模拟器缓存、日志、壁纸数据和系统资源（直接删除，不能恢复；模拟器下次启动时会重建）"
           }
         }
       }
@@ -35738,6 +36020,46 @@
         }
       }
     },
+    "没有清掉任何已下载的系统资源。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No downloaded system assets were cleared."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune ressource système téléchargée n’a été effacée."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कोई भी डाउनलोड किया गया सिस्टम संसाधन साफ़ नहीं किया गया।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロード済みシステムアセットは消去されませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다운로드한 시스템 리소스를 정리하지 못했습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有清掉任何已下载的系统资源。"
+          }
+        }
+      }
+    },
     "没有移动任何项目。": {
       "localizations": {
         "en": {
@@ -36822,6 +37144,88 @@
         }
       }
     },
+    "清掉 %lld 台模拟器的已下载系统资源，腾出约 %@？": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Clear downloaded system assets on %lld simulator, freeing about %@?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Clear downloaded system assets on %lld simulators, freeing about %@?"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Effacer les ressources système téléchargées de %lld simulateur et libérer environ %@ ?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Effacer les ressources système téléchargées de %lld simulateurs et libérer environ %@ ?"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सिम्युलेटर के डाउनलोड किए गए सिस्टम संसाधन साफ़ करके लगभग %@ खाली करें?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सिम्युलेटर के डाउनलोड किए गए सिस्टम संसाधन साफ़ करके लगभग %@ खाली करें?"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 台のシミュレータのダウンロード済みシステムアセットを消去して、約 %@ を空けますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시뮬레이터 %lld대의 다운로드한 시스템 리소스를 정리해 약 %@를 확보할까요?"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "清掉 %lld 台模拟器的已下载系统资源，腾出约 %@？"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "清掉 %lld 台模拟器的缓存和日志，腾出约 %@？": {
       "localizations": {
         "en": {
@@ -36900,6 +37304,46 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "清掉已下载的系统资源…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Downloaded System Assets…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer les ressources système téléchargées…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डाउनलोड किए गए सिस्टम संसाधन साफ़ करें…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロード済みシステムアセットを消去…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다운로드한 시스템 리소스 정리…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清掉已下载的系统资源…"
           }
         }
       }
@@ -39110,6 +39554,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "直接删除壁纸数据"
+          }
+        }
+      }
+    },
+    "直接删除系统资源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete System Assets Permanently"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer définitivement les ressources système"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिस्टम संसाधन सीधे हटाएँ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システムアセットを直接削除"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 리소스 바로 삭제"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接删除系统资源"
           }
         }
       }
@@ -45387,6 +45871,46 @@
         }
       }
     },
+    "这个 Android 模拟器可能正在运行（或无法确认锁状态）：关闭模拟器后再清理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Android emulator may be running (or its lock state can't be verified): close it before cleaning"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet émulateur Android est peut-être en cours d’exécution (ou son état de verrouillage ne peut pas être vérifié) : fermez-le avant de nettoyer"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह Android एमुलेटर चल रहा हो सकता है (या इसकी लॉक स्थिति की पुष्टि नहीं हो सकी): साफ़ करने से पहले इसे बंद करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Android エミュレータは実行中か、ロック状態を確認できません。終了してから消去してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 Android 에뮬레이터가 실행 중이거나 잠금 상태를 확인할 수 없습니다. 종료한 뒤 정리하세요"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个 Android 模拟器可能正在运行（或无法确认锁状态）：关闭模拟器后再清理"
+          }
+        }
+      }
+    },
     "这个会话的文件夹里包含 git 工作树，未包含在清理里。": {
       "localizations": {
         "en": {
@@ -45623,6 +46147,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "这些文件等够 %@后会被移走。"
+          }
+        }
+      }
+    },
+    "这些是模拟器从 Apple 下载的系统资源（语音、词典、语言模型等）。下次设备需要时会重新下载，届时需要 Mac 联网。直接删除整个 MobileAsset 文件夹，不经过废纸篓，不能撤销；App、App 数据和照片都不动。删之前再核对：设备开着、或者「模拟器」App 正在运行，就先不删。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These are system assets the simulator downloaded from Apple (voices, dictionaries, language models, etc.). They are downloaded again the next time the device needs them, which requires the Mac to be online. Deletes the entire MobileAsset folder permanently, not via the Trash, and can't be undone; apps, app data and photos are left untouched. The device is checked again before deleting: if it is running, or the Simulator app is running, nothing is deleted for now."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il s’agit des ressources système téléchargées par le simulateur depuis Apple (voix, dictionnaires, modèles de langue, etc.). Elles seront retéléchargées la prochaine fois que l’appareil en aura besoin, ce qui nécessite une connexion Internet sur le Mac. Supprime définitivement tout le dossier MobileAsset, sans passer par la Corbeille, de façon irréversible ; les apps, leurs données et les photos ne sont pas touchées. L’appareil est revérifié avant la suppression : s’il est allumé ou si l’app Simulator est ouverte, rien n’est supprimé pour l’instant."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ये वे सिस्टम संसाधन हैं जिन्हें सिम्युलेटर ने Apple से डाउनलोड किया है (आवाज़ें, शब्दकोश, भाषा मॉडल आदि)। अगली बार डिवाइस को ज़रूरत होने पर इन्हें फिर से डाउनलोड किया जाएगा, जिसके लिए Mac का ऑनलाइन होना ज़रूरी है। पूरा MobileAsset फ़ोल्डर सीधे हटाया जाता है, ट्रैश से होकर नहीं, और पूर्ववत नहीं किया जा सकता; ऐप, ऐप डेटा और फ़ोटो को छुआ नहीं जाता। हटाने से पहले डिवाइस फिर जाँचा जाता है: अगर वह चालू है या Simulator ऐप चल रहा है, तो अभी कुछ नहीं हटाया जाएगा।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらはシミュレータが Apple からダウンロードしたシステムアセット（音声、辞書、言語モデルなど）です。次にデバイスが必要としたときに再ダウンロードされ、その際は Mac がオンラインである必要があります。MobileAsset フォルダ全体をゴミ箱を経由せずに直接削除するため、取り消すことはできません。App、App のデータ、写真には手を付けません。削除前にもう一度確認し、デバイスが起動中の場合や「Simulator」App が動作中の場合は削除しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시뮬레이터가 Apple에서 다운로드한 시스템 리소스(음성, 사전, 언어 모델 등)입니다. 다음에 기기에 필요할 때 다시 다운로드되며 이때 Mac이 온라인 상태여야 합니다. MobileAsset 폴더 전체를 휴지통을 거치지 않고 바로 삭제하므로 실행 취소할 수 없습니다. 앱, 앱 데이터, 사진은 그대로 유지됩니다. 삭제 전에 한 번 더 확인하며, 기기가 켜져 있거나 ‘Simulator’ 앱이 실행 중이면 삭제하지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些是模拟器从 Apple 下载的系统资源（语音、词典、语言模型等）。下次设备需要时会重新下载，届时需要 Mac 联网。直接删除整个 MobileAsset 文件夹，不经过废纸篓，不能撤销；App、App 数据和照片都不动。删之前再核对：设备开着、或者「模拟器」App 正在运行，就先不删。"
           }
         }
       }

@@ -92,6 +92,11 @@ struct DevCacheScannerTests {
             return true
         case let .childrenWithSuffix(suffix):
             return rest[0].hasSuffix(suffix)
+        case let .childrenWithSuffixSubpath(suffix, subpath):
+            guard rest[0].hasSuffix(suffix) && rest[0].count > suffix.count else { return false }
+            return rest.count == 1 || rest[1] == subpath
+        case .childrenNotIn:
+            return SimulatorScanner.isUDID(rest[0])
         case let .childrenMatching(pattern):
             return rest[0].range(of: pattern, options: .regularExpression) != nil
         case .electronCaches:
@@ -871,5 +876,179 @@ struct DevCacheScannerTests {
 
         let running = scan(home, running: [DevTargetCatalog.androidStudioBundleID])
         #expect(running.candidates.allSatisfy { $0.blockedBy == DevTargetCatalog.androidStudioBundleID && !$0.isPreselected })
+    }
+
+    // MARK: 模拟器孤儿日志（Logs/CoreSimulator）
+
+    @Test("模拟器孤儿日志：只列不在 Devices/XCTestDevices 里的 UUID 文件夹；忽略顶层日志和非 UUID；3 天内不可选、7 天以上才建议；拒绝符号链接")
+    func coreSimulatorOrphanLogs() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let liveID = "11111111-AAAA-BBBB-CCCC-DDDDDDDDDDDD"
+        let cloneID = "22222222-AAAA-BBBB-CCCC-DDDDDDDDDDDD"
+        let oldOrphanID = "33333333-AAAA-BBBB-CCCC-DDDDDDDDDDDD"
+        let midOrphanID = "44444444-AAAA-BBBB-CCCC-DDDDDDDDDDDD"
+        let freshOrphanID = "55555555-AAAA-BBBB-CCCC-DDDDDDDDDDDD"
+        let linkedOrphanID = "66666666-AAAA-BBBB-CCCC-DDDDDDDDDDDD"
+
+        try home.folder("Library/Developer/CoreSimulator/Devices/\(liveID)", daysAgo: 30)
+        try home.folder("Library/Developer/XCTestDevices/\(cloneID)", daysAgo: 30)
+
+        let logs = "Library/Logs/CoreSimulator"
+        // 大小写不同也算在用设备（不误删）。
+        try home.folder("\(logs)/\(liveID.lowercased())", daysAgo: 30, bytes: 1_024)
+        try home.folder("\(logs)/\(cloneID)", daysAgo: 30, bytes: 1_024)
+        try home.folder("\(logs)/\(oldOrphanID)", daysAgo: 10, bytes: 2_048)
+        try home.folder("\(logs)/\(midOrphanID)", daysAgo: 4, bytes: 2_048)
+        try home.folder("\(logs)/\(freshOrphanID)", daysAgo: 1, bytes: 2_048)
+        try home.folder("\(logs)/not-a-uuid", daysAgo: 30, bytes: 2_048)
+        try home.marker("\(logs)/CoreSimulator.log", daysAgo: 30)
+        try home.marker("\(logs)/CoreSimulator.prev.log", daysAgo: 30)
+        try home.marker("\(logs)/MyApp.log", daysAgo: 30)
+        // 符号链接的孤儿日志文件夹跳过。
+        let outside = try home.folder("elsewhere/orphan-log", daysAgo: 30, bytes: 2_048)
+        try FileManager.default.createSymbolicLink(
+            at: home.url.appendingPathComponent("\(logs)/\(linkedOrphanID)"),
+            withDestinationURL: outside
+        )
+
+        let report = scan(home)
+        let orphans = report.candidates.filter { $0.targetID == "simulator.orphanLogs" }
+        #expect(Set(orphans.map(\.name)) == [oldOrphanID, midOrphanID, freshOrphanID])
+
+        let old = try #require(candidate(report, "\(logs)/\(oldOrphanID)"))
+        #expect(old.isPreselected && old.blockedBy == nil)
+
+        let mid = try #require(candidate(report, "\(logs)/\(midOrphanID)"))
+        #expect(!mid.isPreselected && mid.blockedBy == nil)
+
+        let fresh = try #require(candidate(report, "\(logs)/\(freshOrphanID)"))
+        #expect(!fresh.isPreselected && fresh.blockedBy == DevTarget.recentlyUsedBlock && fresh.isRecentlyUsed)
+
+        // Simulator 或 Xcode 运行时全部不能选。
+        let simRunning = scan(home, running: DevTargetCatalog.simulatorBundleIDs)
+        #expect(simRunning.candidates.filter { $0.targetID == "simulator.orphanLogs" }.allSatisfy {
+            $0.blockedBy == "com.apple.iphonesimulator" && !$0.isPreselected
+        })
+        let xcodeRunning = scan(home, running: DevTargetCatalog.xcodeBundleIDs)
+        #expect(xcodeRunning.candidates.filter { $0.targetID == "simulator.orphanLogs" }.allSatisfy {
+            $0.blockedBy == "com.apple.dt.Xcode" && !$0.isPreselected
+        })
+
+        // 清理前再核对：Devices 里突然多了这个 UDID，或日志刚刚被改动，都要跳过。
+        try home.folder("Library/Developer/CoreSimulator/Devices/\(oldOrphanID)", daysAgo: 0)
+        try home.folder("\(logs)/\(midOrphanID)", daysAgo: 0.1)
+        let trashDir = try TestDirectory(); defer { trashDir.cleanup() }
+        let res = DevCleanupService.trash([old, mid], roots: home.roots(), runningBundleIDs: [],
+                                          mutator: FakeTrashMutator(trash: trashDir.root),
+                                          buildRunning: { false }, runningProcesses: { [] })
+        #expect(res.moved.isEmpty)
+        #expect(res.skipped.map(\.reason) == [.noLongerEligible, .recentlyUsed])
+    }
+
+    @Test("模拟器孤儿日志：Devices 目录是符号链接时保守返回空（不误判全部日志为孤儿）")
+    func coreSimulatorOrphanLogsSymlinkedDevicesFailsClosed() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let orphanID = "77777777-AAAA-BBBB-CCCC-DDDDDDDDDDDD"
+        try home.folder("Library/Logs/CoreSimulator/\(orphanID)", daysAgo: 30, bytes: 2_048)
+        let outsideDevices = try home.folder("elsewhere/Devices", daysAgo: 30)
+        let coreSim = home.url.appendingPathComponent("Library/Developer/CoreSimulator", isDirectory: true)
+        try FileManager.default.createDirectory(at: coreSim, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: coreSim.appendingPathComponent("Devices"),
+            withDestinationURL: outsideDevices
+        )
+        #expect(scan(home).candidates.filter { $0.targetID == "simulator.orphanLogs" }.isEmpty)
+    }
+
+    // MARK: Android AVD 快速启动快照
+
+    @Test("Android AVD 快照：只列 snapshots 文件夹且不预勾；不碰 userdata/sdcard；保留 android.avd 建议项；锁住、缺锁、近期活跃、符号链接都拒绝")
+    func androidAVDSnapshots() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let avd = ".android/avd/Medium_Phone.avd"
+        try home.folder("\(avd)/snapshots/default_boot", daysAgo: 5, bytes: 8_192)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-5 * 86_400)],
+            ofItemAtPath: home.url.appendingPathComponent("\(avd)/snapshots").path
+        )
+        try home.marker("\(avd)/multiinstance.lock", daysAgo: 5)
+        try home.marker("\(avd)/hardware-qemu.ini", daysAgo: 5)
+        try home.marker("\(avd)/userdata-qemu.img.qcow2", daysAgo: 5)
+        try home.marker("\(avd)/sdcard.img", daysAgo: 5)
+
+        // 符号链接的 snapshots 文件夹忽略。
+        let linkedAVD = ".android/avd/Linked.avd"
+        try home.marker("\(linkedAVD)/multiinstance.lock", daysAgo: 5)
+        let outside = try home.folder("elsewhere/snapshots", daysAgo: 5, bytes: 4_096)
+        try FileManager.default.createSymbolicLink(
+            at: home.url.appendingPathComponent("\(linkedAVD)/snapshots"),
+            withDestinationURL: outside
+        )
+
+        // 缺锁文件的 AVD：保守当作正在使用，不能选。
+        let noLockAVD = ".android/avd/NoLock.avd"
+        try home.folder("\(noLockAVD)/snapshots/default_boot", daysAgo: 5, bytes: 4_096)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-5 * 86_400)],
+            ofItemAtPath: home.url.appendingPathComponent("\(noLockAVD)/snapshots").path
+        )
+
+        // 最近一小时改过 hardware-qemu.ini 的 AVD：不能选。
+        let recentAVD = ".android/avd/Recent.avd"
+        try home.folder("\(recentAVD)/snapshots/default_boot", daysAgo: 5, bytes: 4_096)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-5 * 86_400)],
+            ofItemAtPath: home.url.appendingPathComponent("\(recentAVD)/snapshots").path
+        )
+        try home.marker("\(recentAVD)/multiinstance.lock", daysAgo: 5)
+        try home.marker("\(recentAVD)/hardware-qemu.ini", daysAgo: 0.01)
+
+        // multiinstance.lock 是符号链接：保守当作正在使用，不能选。
+        let symlinkLockAVD = ".android/avd/SymlinkLock.avd"
+        try home.folder("\(symlinkLockAVD)/snapshots/default_boot", daysAgo: 5, bytes: 4_096)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-5 * 86_400)],
+            ofItemAtPath: home.url.appendingPathComponent("\(symlinkLockAVD)/snapshots").path
+        )
+        let outsideLock = try home.marker("elsewhere/real.lock", daysAgo: 5)
+        try FileManager.default.createSymbolicLink(
+            at: home.url.appendingPathComponent("\(symlinkLockAVD)/multiinstance.lock"),
+            withDestinationURL: outsideLock
+        )
+
+        let report = scan(home)
+        let snaps = report.candidates.filter { $0.targetID == "android.avdSnapshots" }
+        #expect(Set(snaps.map(\.homeRelativePath)) == [
+            "\(avd)/snapshots",
+            "\(noLockAVD)/snapshots",
+            "\(recentAVD)/snapshots",
+            "\(symlinkLockAVD)/snapshots",
+        ])
+        #expect(!report.candidates.contains { $0.homeRelativePath.contains("userdata") || $0.homeRelativePath.contains("sdcard") })
+        #expect(report.notices.contains { $0.targetID == "android.avd" && $0.name == "Medium_Phone.avd" })
+
+        let good = try #require(candidate(report, "\(avd)/snapshots"))
+        #expect(!good.isPreselected && good.blockedBy == nil && good.size >= 8_192)
+        #expect(candidate(report, "\(noLockAVD)/snapshots")?.isAVDInUse == true)
+        #expect(candidate(report, "\(recentAVD)/snapshots")?.isAVDInUse == true)
+        #expect(candidate(report, "\(symlinkLockAVD)/snapshots")?.isAVDInUse == true)
+
+        // 真实持有 flock(LOCK_EX)：扫描标记为正在用，清理前复核也会跳过。
+        let lockPath = home.url.appendingPathComponent("\(avd)/multiinstance.lock").path
+        let fd = open(lockPath, O_RDONLY)
+        try #require(fd >= 0)
+        defer { flock(fd, LOCK_UN); close(fd) }
+        try #require(flock(fd, LOCK_EX | LOCK_NB) == 0)
+
+        let lockedReport = scan(home)
+        let lockedSnap = try #require(candidate(lockedReport, "\(avd)/snapshots"))
+        #expect(lockedSnap.blockedBy == DevTarget.avdInUseBlock && lockedSnap.isAVDInUse && lockedSnap.isInUseBlock)
+
+        let trashDir = try TestDirectory(); defer { trashDir.cleanup() }
+        let result = DevCleanupService.trash([good], roots: home.roots(), runningBundleIDs: [],
+                                             mutator: FakeTrashMutator(trash: trashDir.root),
+                                             buildRunning: { false }, runningProcesses: { [] })
+        #expect(result.moved.isEmpty)
+        #expect(result.skipped.map(\.reason) == [.avdInUse])
     }
 }
