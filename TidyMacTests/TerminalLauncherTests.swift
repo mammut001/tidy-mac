@@ -10,6 +10,7 @@ struct TerminalLauncherTests {
         #expect(TerminalLauncher.allowedCommands == [
             "xcrun simctl delete unavailable",
             "xcrun simctl --set testing delete all",
+            "pnpm store prune",
         ])
         var executed: [String] = []
         let outcome = TerminalLauncher.run("rm -rf ~", execute: { executed.append($0); return true }, fallback: { _ in })

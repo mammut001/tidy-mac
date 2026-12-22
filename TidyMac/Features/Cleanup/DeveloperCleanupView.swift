@@ -154,7 +154,7 @@ struct DeveloperCleanupView: View {
                     }
                 }
             }
-            Text("Cargo、Gradle、Android 模拟器的缓存要授权整个个人文件夹后才能检查。")
+            Text("Cargo、Gradle、Android 模拟器、NuGet、Dart pub 的缓存要授权整个个人文件夹后才能检查。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -431,6 +431,8 @@ struct DeveloperCleanupView: View {
             String(localized: "将运行 xcrun simctl delete unavailable：只删除对应系统版本已经卸载、无法再使用的模拟器设备，能用的设备不受影响。删除后不能从废纸篓恢复。")
         case "simulator.testDevices":
             String(localized: "将运行 xcrun simctl --set testing delete all：删除 Xcode 跑测试时复制的设备副本，下次跑测试会自动重新创建。请确认现在没有正在跑的测试。删除后不能从废纸篓恢复。")
+        case "pnpm.store":
+            String(localized: "将运行 pnpm store prune：只移除没有任何项目引用的包，不会影响正在使用的项目。删除后不能从废纸篓恢复。")
         default:
             notice.command ?? ""
         }
@@ -504,12 +506,24 @@ struct DeveloperCleanupView: View {
         case "gradle.versionCaches": String(localized: "Gradle \(candidate.name) 缓存")
         case "gradle.modules": String(localized: "Gradle 下载的依赖")
         case "gradle.daemonLogs": String(localized: "Gradle 守护进程日志：\(candidate.name)")
+        case "nuget.packages": String(localized: "NuGet 全局包缓存")
+        case "nuget.httpCache": String(localized: "NuGet HTTP 缓存")
+        case "dart.pubCache": String(localized: "Dart pub 包缓存")
         case "lark.update": String(localized: "Lark 下载好的更新：\(candidate.name)")
         case "codex.logs": String(localized: "Codex 日志")
-        case "updates.electron", "updates.shipit":
+        case "updates.bundleMigration":
+            String(localized: "待安装的 App 更新：\(appDisplayName(forUpdateFolder: candidate.name))")
+        case "updates.googleUpdater": String(localized: "Google 更新程序缓存")
+        case "updates.electron", "updates.shipit", "updates.traeCN":
             String(localized: "已下载的 App 更新：\(appDisplayName(forUpdateFolder: candidate.name))")
+        case "appleML.e5bundlecache":
+            String(localized: "编译模型缓存：\(candidate.parentDirectoryName)")
         case "chrome.cache", "chrome.codeCache":
             String(localized: "Chrome 缓存：\(candidate.profileAndName)")
+        case "androidStudio.index":
+            String(localized: "Android Studio 索引：\(candidate.parentDirectoryName)")
+        case "androidStudio.caches":
+            String(localized: "Android Studio 缓存：\(candidate.parentDirectoryName)")
         case "firefox.cache": String(localized: "Firefox 缓存：\(candidate.profileAndName)")
         case "swiftpm.cache": String(localized: "Swift 包缓存")
         case "antigravity.cache": String(localized: "Antigravity 缓存")
@@ -527,8 +541,29 @@ struct DeveloperCleanupView: View {
         if candidate.isRecentlyActive {
             return String(localized: "里面最近有改动，或文件太多没查完，当作正在用：过几天再清理")
         }
+        if candidate.isProcessRunning {
+            return String(localized: "对应的程序可能正在运行（或无法检查运行状态）：退出后再清理")
+        }
         if let blocked = candidate.blockedBy {
             return String(localized: "\(appName(blocked)) 正在运行：退出后再清理")
+        }
+        if candidate.targetID == "nuget.packages" || candidate.targetID == "nuget.httpCache" {
+            return String(localized: "~/\(candidate.homeRelativePath) · 等效命令：dotnet nuget locals all --clear。移到废纸篓可以放回；直接删除不能恢复，下次 restore 时会重新下载（需要联网）")
+        }
+        if candidate.targetID == "dart.pubCache" {
+            return String(localized: "~/\(candidate.homeRelativePath) · 等效命令：dart pub cache clean。移到废纸篓可以放回；直接删除不能恢复，下次 pub get 时会重新下载（需要联网）")
+        }
+        if candidate.targetID == "appleML.e5bundlecache" {
+            return String(localized: "~/\(candidate.homeRelativePath) · 编译后的模型缓存，下次使用时会自动重新生成。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西")
+        }
+        if candidate.targetID == "updates.bundleMigration" {
+            return String(localized: "~/\(candidate.homeRelativePath) · 未完成的更新包，移到废纸篓可以放回；直接删除不能恢复，待安装的更新会被取消并需要重新下载")
+        }
+        if candidate.targetID == "updates.googleUpdater" {
+            return String(localized: "~/\(candidate.homeRelativePath) · Google 更新包缓存，移到废纸篓可以放回；直接删除不能恢复，下次更新会重新下载")
+        }
+        if candidate.targetID == "androidStudio.index" || candidate.targetID == "androidStudio.caches" {
+            return String(localized: "~/\(candidate.homeRelativePath) · 下次打开 Android Studio 时会重新建立索引。")
         }
         if candidate.isSharedCache {
             // 所有项目共用：下次任何构建都会重新生成。废纸篓里的可以放回；直接删除不能恢复，但不会丢东西。
@@ -577,6 +612,10 @@ struct DeveloperCleanupView: View {
         case .cargo: "Cargo"
         case .gradle: "Gradle"
         case .android: "Android"
+        case .nuget: "NuGet"
+        case .dart: "Dart"
+        case .appleML: "CoreML"
+        case .androidStudio: "Android Studio"
         }
     }
 
@@ -591,6 +630,7 @@ struct DeveloperCleanupView: View {
     /// 「com.anthropic.claudefordesktop.ShipIt」→「Claude」；「manus-updater」→「manus」。
     static func appDisplayName(forUpdateFolder name: String) -> String {
         if name.hasSuffix(".ShipIt") { return appName(String(name.dropLast(".ShipIt".count))) }
+        if name.hasSuffix(".BundleMigration") { return appName(String(name.dropLast(".BundleMigration".count))) }
         if name.hasSuffix("-updater") { return String(name.dropLast("-updater".count)) }
         return name
     }
@@ -598,6 +638,7 @@ struct DeveloperCleanupView: View {
     static func noticeTitle(_ notice: DevNotice) -> String {
         switch notice.targetID {
         case "android.avd": String(localized: "Android 模拟器：\(notice.name.replacingOccurrences(of: ".avd", with: ""))")
+        case "pnpm.store": String(localized: "pnpm 全局存储：\(notice.name)")
         case "simulator.devices": String(localized: "模拟器设备")
         case "simulator.testDevices": String(localized: "测试用的设备副本")
         case "codex.sessions": String(localized: "Codex 会话记录")
@@ -619,6 +660,8 @@ struct DeveloperCleanupView: View {
             String(localized: "每台模拟器占多少、多久没用，请到「模拟器」页查看和删除。下面的命令只删除系统版本已经卸载、无法再用的设备，通常腾不出多少空间。")
         case "android.avd":
             String(localized: "模拟器里装着 App 和数据，删了就没了。不用的话，在 Android Studio 的 Device Manager 里删除，或在终端运行下面的命令（需要 Android SDK 的命令行工具）：")
+        case "pnpm.store":
+            String(localized: "无法安全确认是否有项目通过符号链接在使用这个全局存储，只提供建议。请在终端运行 pnpm store prune，只移除未被引用的包。")
         case "simulator.testDevices":
             String(localized: "跑测试时 Xcode 临时复制的模拟器，通常可以全部删除。由模拟器服务管理，请在终端运行：")
         case "codex.sessions":
@@ -656,5 +699,10 @@ private extension DevCandidate {
     var profileAndName: String {
         let parts = homeRelativePath.split(separator: "/")
         return parts.suffix(2).joined(separator: "/")
+    }
+
+    /// 「Library/Caches/probe/com.apple.e5rt.e5bundlecache」→「probe」。
+    var parentDirectoryName: String {
+        ((homeRelativePath as NSString).deletingLastPathComponent as NSString).lastPathComponent
     }
 }

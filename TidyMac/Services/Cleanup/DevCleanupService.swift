@@ -299,6 +299,8 @@ enum DevCleanupService {
         case recentlyUsed
         /// 现在有编译器或构建工具（xcodebuild 等）在运行，或里面最近有改动／没查完（DerivedData，规则 14）。
         case buildRunning
+        /// 对应的进程正在运行（或无法读取进程表）。
+        case processRunning
         case trashFailed
     }
 
@@ -321,6 +323,7 @@ enum DevCleanupService {
         scanner: DevCacheScanner = DevCacheScanner(),
         catalog: [DevTarget] = DevTargetCatalog.all,
         buildRunning: @Sendable () -> Bool = { TempScanner.isBuildRunning() },
+        runningProcesses: @Sendable () -> [String]? = { TempScanner.runningProcessNames() },
         isCancelled: @Sendable () -> Bool = { false },
         onItem: (@Sendable (DevCleanupLogEntry) -> Void)? = nil
     ) -> Result {
@@ -352,6 +355,17 @@ enum DevCleanupService {
             if case let .cleanable(_, minimumAge) = target.handling,
                DevCacheScanner.isRecentlyUsed(target: target, url: url, minimumAge: minimumAge, now: now) {
                 result.skipped.append((candidate, .recentlyUsed)); continue
+            }
+            if let within = target.skipIfModifiedWithin,
+               now.timeIntervalSince(DevCacheScanner.latestModification(of: url)) < within {
+                result.skipped.append((candidate, .recentlyUsed)); continue
+            }
+            if target.guardsParentProcessName {
+                let parentName = url.deletingLastPathComponent().lastPathComponent
+                if runningBundleIDs.contains(parentName)
+                    || DevCacheScanner.isProcessRunning(named: parentName, among: runningProcesses()) {
+                    result.skipped.append((candidate, .processRunning)); continue
+                }
             }
             // 规则 14：现在有编译器或构建工具在运行（读不出来也算），或里面最近有改动／没查完：不动。
             if target.guardsBuildProcesses, buildRunning() {

@@ -48,8 +48,10 @@ struct DevCacheScannerTests {
         }
     }
 
-    private func scan(_ home: FakeHome, roots: [DevRoot] = DevRoot.allCases, running: Set<String> = []) -> DevCleanupReport {
-        DevCacheScanner().scan(.init(roots: home.roots(roots), runningBundleIDs: running, now: Date(), buildRunning: { false }))
+    private func scan(_ home: FakeHome, roots: [DevRoot] = DevRoot.allCases, running: Set<String> = [],
+                      processes: [String]? = []) -> DevCleanupReport {
+        DevCacheScanner().scan(.init(roots: home.roots(roots), runningBundleIDs: running, now: Date(),
+                                     buildRunning: { false }, runningProcesses: { processes }))
     }
 
     private func candidate(_ report: DevCleanupReport, _ path: String) -> DevCandidate? {
@@ -104,6 +106,9 @@ struct DevCacheScannerTests {
         case let .matchingChildren(prefixes, subpath):
             guard prefixes.contains(where: { rest[0].hasPrefix($0) }) else { return false }
             return rest.count == 1 || rest[1] == subpath
+        case let .grandchildNamed(name, excludingPrefixes):
+            guard !excludingPrefixes.contains(where: { rest[0].hasPrefix($0) }) else { return false }
+            return rest.count == 1 || rest[1] == name
         }
     }
 
@@ -629,5 +634,242 @@ struct DevCacheScannerTests {
         #expect(candidate(report, "Library/Caches/com.google.antigravity")?.blockedBy == "com.google.antigravity")
         #expect(candidate(report, "Library/Caches/com.apple.python")?.isPreselected == true)
         #expect(candidate(report, "Library/Caches/com.apple.Safari") == nil)
+    }
+
+    // MARK: 补充规则：Claude Cache.noindex、NuGet/Dart/pnpm store、e5rt、更新残留、Trae CN、Android Studio
+
+    @Test("Claude：Cache 指向 Cache.noindex 符号链接时只列 Cache.noindex 一次，支持 GraphiteDawnCache，且受运行状态守卫")
+    func claudeCacheNoindexAndGraphiteDawnCache() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let app = "Library/Application Support/Claude"
+        let noindex = try home.folder("\(app)/Cache.noindex", daysAgo: 2, bytes: 4_096)
+        try FileManager.default.createSymbolicLink(
+            at: home.url.appendingPathComponent("\(app)/Cache"),
+            withDestinationURL: noindex
+        )
+        try home.folder("\(app)/GraphiteDawnCache", daysAgo: 2, bytes: 4_096)
+        for forbidden in ["Local Storage", "IndexedDB", "Cookies"] {
+            try home.folder("\(app)/\(forbidden)", daysAgo: 2)
+        }
+        let report = scan(home)
+        #expect(Set(report.candidates.map(\.homeRelativePath)) == [
+            "\(app)/Cache.noindex",
+            "\(app)/GraphiteDawnCache",
+        ])
+        #expect(report.candidates.count == 2)
+        #expect(report.candidates.allSatisfy { $0.isPreselected && $0.owner == .claude })
+
+        let running = scan(home, running: [DevTargetCatalog.claudeBundleID])
+        #expect(running.candidates.allSatisfy { $0.blockedBy == DevTargetCatalog.claudeBundleID && !$0.isPreselected })
+
+        // 普通的真实 Cache 目录仍然照常列出。
+        let plain = try FakeHome(); defer { plain.dir.cleanup() }
+        try plain.folder("\(app)/Cache", daysAgo: 2)
+        #expect(scan(plain).candidates.map(\.homeRelativePath) == ["\(app)/Cache"])
+    }
+
+    @Test("NuGet、Dart pub 只列出不建议且需整目录授权；pnpm store 只给建议与官方命令")
+    func nugetDartAndPnpmStore() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        try home.folder(".nuget/packages/pkg-a", daysAgo: 30, bytes: 4_096)
+        try home.folder(".nuget/other", daysAgo: 30)
+        try home.folder(".local/share/NuGet/http-cache/v3", daysAgo: 30, bytes: 4_096)
+        try home.folder(".local/share/other", daysAgo: 30)
+        try home.folder(".pub-cache/hosted/pub.dev", daysAgo: 30, bytes: 4_096)
+        try home.folder(".pub-cache/active_roots", daysAgo: 30)
+        try home.folder("Library/pnpm/store/v11/files", daysAgo: 30, bytes: 4_096)
+        try home.folder("Library/pnpm/store/not-a-version", daysAgo: 30)
+
+        // 只授权单个目录时看不到 .nuget、.local、.pub-cache，只能看到 Library 下的 pnpm store。
+        let partial = scan(home, roots: DevRoot.individuallyGrantable)
+        #expect(partial.candidates.isEmpty)
+        #expect(partial.notices.map(\.targetID) == ["pnpm.store"])
+
+        // 授权整个个人文件夹后全部可见。
+        let report = scan(home)
+        #expect(Set(report.candidates.map(\.homeRelativePath)) == [
+            ".nuget/packages",
+            ".local/share/NuGet/http-cache",
+            ".pub-cache/hosted",
+        ])
+        #expect(report.candidates.allSatisfy { !$0.isPreselected && $0.size > 0 })
+        #expect(candidate(report, ".nuget/packages")?.owner == .nuget)
+        #expect(candidate(report, ".local/share/NuGet/http-cache")?.owner == .nuget)
+        #expect(candidate(report, ".pub-cache/hosted")?.owner == .dart)
+
+        // pnpm store 只给建议、不直接清理、计算大小、并给出官方命令。
+        let store = try #require(report.notices.first { $0.targetID == "pnpm.store" })
+        #expect(store.homeRelativePath == "Library/pnpm/store/v11")
+        #expect(store.command == "pnpm store prune")
+        #expect((store.size ?? 0) > 0 && !store.isProtected && store.measuresSize)
+        #expect(report.notices.filter { $0.targetID == "pnpm.store" }.count == 1)
+
+        // 符号链接的根目录/目标一律跳过。
+        let linked = try FakeHome(); defer { linked.dir.cleanup() }
+        let outside = try linked.folder("elsewhere/real-pkgs", daysAgo: 30, bytes: 4_096)
+        let nugetDir = linked.url.appendingPathComponent(".nuget", isDirectory: true)
+        try FileManager.default.createDirectory(at: nugetDir, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: nugetDir.appendingPathComponent("packages"), withDestinationURL: outside)
+        #expect(scan(linked).candidates.isEmpty)
+    }
+
+    @Test("e5rt 编译模型缓存：忽略 com.apple.*、符号链接和空目录；不预勾；对应进程运行或无法读取时阻止")
+    func e5rtBundleCache() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let probePath = "Library/Caches/probe/com.apple.e5rt.e5bundlecache"
+        try home.folder("\(probePath)/26A428/hash-1", daysAgo: 5, bytes: 4_096)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-5 * 86_400)],
+            ofItemAtPath: home.url.appendingPathComponent(probePath).path
+        )
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-5 * 86_400)],
+            ofItemAtPath: home.url.appendingPathComponent("\(probePath)/26A428").path
+        )
+        // 系统进程忽略。
+        try home.folder("Library/Caches/com.apple.intelligenceflow.intelligenceflowd/com.apple.e5rt.e5bundlecache/26A428/h",
+                        daysAgo: 5, bytes: 4_096)
+        // 空目录不列。
+        let empty = home.url.appendingPathComponent("Library/Caches/emptytool/com.apple.e5rt.e5bundlecache", isDirectory: true)
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        // 符号链接的缓存目录跳过。
+        let outside = try home.folder("elsewhere/e5", daysAgo: 5, bytes: 4_096)
+        let linkedParent = home.url.appendingPathComponent("Library/Caches/linkedtool", isDirectory: true)
+        try FileManager.default.createDirectory(at: linkedParent, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: linkedParent.appendingPathComponent("com.apple.e5rt.e5bundlecache"),
+            withDestinationURL: outside
+        )
+
+        let report = scan(home, processes: ["other"])
+        #expect(report.candidates.map(\.homeRelativePath) == [probePath])
+        let item = try #require(candidate(report, probePath))
+        #expect(!item.isPreselected && item.blockedBy == nil && item.owner == .appleML)
+
+        // 对应进程正在运行 -> 不能选。
+        let active = scan(home, processes: ["probe"])
+        let blocked = try #require(candidate(active, probePath))
+        #expect(blocked.blockedBy == DevTarget.processRunningBlock && blocked.isProcessRunning && blocked.isInUseBlock)
+
+        // 进程表读不出（nil）-> 保守地当作正在运行。
+        let unknown = scan(home, processes: nil)
+        #expect(candidate(unknown, probePath)?.blockedBy == DevTarget.processRunningBlock)
+
+        // 清理前再核对一次：扫描后进程启动了也要跳过。
+        let trashDir = try TestDirectory(); defer { trashDir.cleanup() }
+        let mutator = FakeTrashMutator(trash: trashDir.root)
+        let result = DevCleanupService.trash(
+            [item],
+            roots: home.roots(),
+            runningBundleIDs: [],
+            mutator: mutator,
+            buildRunning: { false },
+            runningProcesses: { ["probe"] }
+        )
+        #expect(result.moved.isEmpty)
+        #expect(result.skipped.map(\.reason) == [.processRunning])
+    }
+
+    @Test("应用更新残留：BundleMigration 仅顶层匹配、不预勾且守卫运行中 App；GoogleUpdater crx_cache 一小时内活跃时跳过")
+    func updaterLeftoversBundleMigrationAndGoogleUpdater() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let wb = "Library/Caches/com.workbuddy.workbuddy-ai.BundleMigration"
+        try home.folder(wb, daysAgo: 10, bytes: 4_096)
+        // 嵌套的 .BundleMigration 不能匹配。
+        try home.folder("Library/Caches/Nested/foo.BundleMigration", daysAgo: 10, bytes: 4_096)
+        // 符号链接跳过。
+        let outside = try home.folder("elsewhere/real.BundleMigration", daysAgo: 10, bytes: 4_096)
+        try FileManager.default.createSymbolicLink(
+            at: home.url.appendingPathComponent("Library/Caches/com.example.linked.BundleMigration"),
+            withDestinationURL: outside
+        )
+        // GoogleUpdater crx_cache 及其同级文件。
+        let crx = "Library/Application Support/Google/GoogleUpdater/crx_cache"
+        try home.folder(crx, daysAgo: 2, bytes: 4_096)
+        try home.folder("Library/Application Support/Google/GoogleUpdater/160.0.8193.0", daysAgo: 20, bytes: 4_096)
+        try home.marker("Library/Application Support/Google/GoogleUpdater/updater.log", daysAgo: 0.01)
+
+        let report = scan(home)
+        #expect(Set(report.candidates.map(\.homeRelativePath)) == [wb, crx])
+        #expect(candidate(report, wb)?.isPreselected == false)
+        #expect(candidate(report, crx)?.isPreselected == false)
+
+        // WorkBuddy 运行时阻止清理 BundleMigration。
+        let running = scan(home, running: ["com.workbuddy.workbuddy-ai"])
+        #expect(candidate(running, wb)?.blockedBy == "com.workbuddy.workbuddy-ai")
+
+        // crx_cache 一小时内有改动 -> 直接跳过不列出；清理前再查也跳过。
+        let fresh = try FakeHome(); defer { fresh.dir.cleanup() }
+        try fresh.folder(crx, daysAgo: 0.01, bytes: 4_096)
+        #expect(scan(fresh).candidates.isEmpty)
+        let staleCandidate = try #require(candidate(report, crx))
+        let trashDir = try TestDirectory(); defer { trashDir.cleanup() }
+        let mutator = FakeTrashMutator(trash: trashDir.root)
+        let activeResult = DevCleanupService.trash(
+            [staleCandidate],
+            roots: fresh.roots(),
+            runningBundleIDs: [],
+            mutator: mutator,
+            buildRunning: { false },
+            runningProcesses: { [] }
+        )
+        #expect(activeResult.moved.isEmpty)
+        #expect(activeResult.skipped.map(\.reason) == [.recentlyUsed])
+    }
+
+    @Test("Trae CN 更新缓存：够旧时默认建议；刚改动时不建议；运行时阻止；符号链接跳过")
+    func traeCNUpdaterCache() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let path = "Library/Caches/Trae CN"
+        try home.folder("\(path)/pending", daysAgo: 3, bytes: 4_096)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-3 * 86_400)],
+            ofItemAtPath: home.url.appendingPathComponent(path).path
+        )
+        try home.folder("Library/Caches/OtherApp", daysAgo: 10, bytes: 4_096)
+
+        let report = scan(home)
+        #expect(report.candidates.map(\.homeRelativePath) == [path])
+        #expect(candidate(report, path)?.isPreselected == true)
+        #expect(scan(home, running: [DevTargetCatalog.traeCNBundleID]).candidates.first?.blockedBy == DevTargetCatalog.traeCNBundleID)
+
+        // 刚下载不到一天：不算建议项。
+        let fresh = try FakeHome(); defer { fresh.dir.cleanup() }
+        try fresh.folder(path, daysAgo: 0.2, bytes: 4_096)
+        #expect(candidate(scan(fresh), path)?.isPreselected == false)
+
+        // 符号链接跳过。
+        let linked = try FakeHome(); defer { linked.dir.cleanup() }
+        let outside = try linked.folder("elsewhere/trae", daysAgo: 3, bytes: 4_096)
+        let caches = linked.url.appendingPathComponent("Library/Caches", isDirectory: true)
+        try FileManager.default.createDirectory(at: caches, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: caches.appendingPathComponent("Trae CN"), withDestinationURL: outside)
+        #expect(scan(linked).candidates.isEmpty)
+    }
+
+    @Test("Android Studio：只匹配 index 和 caches，不碰 plugins、gmaven.index 或 Chrome；运行时阻止")
+    func androidStudioIdeCaches() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let base = "Library/Caches/Google/AndroidStudio2026.1.2"
+        try home.folder("\(base)/index", daysAgo: 3, bytes: 4_096)
+        try home.folder("\(base)/caches", daysAgo: 3, bytes: 4_096)
+        try home.folder("\(base)/plugins", daysAgo: 3, bytes: 4_096)
+        try home.folder("\(base)/gmaven.index", daysAgo: 3, bytes: 4_096)
+        // Chrome 的同名子目录不能被 Android Studio 规则误匹配。
+        try home.folder("Library/Caches/Google/Chrome/index", daysAgo: 3, bytes: 4_096)
+        try home.folder("Library/Caches/Google/Chrome/caches", daysAgo: 3, bytes: 4_096)
+        // 符号链接的 AndroidStudio 目录跳过。
+        let outside = try home.folder("elsewhere/as/index", daysAgo: 3, bytes: 4_096)
+        try FileManager.default.createSymbolicLink(
+            at: home.url.appendingPathComponent("Library/Caches/Google/AndroidStudioLinked"),
+            withDestinationURL: outside.deletingLastPathComponent()
+        )
+
+        let report = scan(home)
+        #expect(Set(report.candidates.map(\.homeRelativePath)) == ["\(base)/index", "\(base)/caches"])
+        #expect(report.candidates.allSatisfy { $0.isPreselected && $0.owner == .androidStudio })
+
+        let running = scan(home, running: [DevTargetCatalog.androidStudioBundleID])
+        #expect(running.candidates.allSatisfy { $0.blockedBy == DevTargetCatalog.androidStudioBundleID && !$0.isPreselected })
     }
 }
