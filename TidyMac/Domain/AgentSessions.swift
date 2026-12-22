@@ -225,8 +225,9 @@ struct AgentSessionTrashSelection: Sendable {
     let includesCodex: Bool
 
     init(report: AgentSessionReport, selectedIDs: Set<String>, agent: AgentKind?, matching query: String = "") {
-        ids = selectedIDs.intersection(report.selectableIDs(for: agent, matching: query))
-        let chosen = report.sessions.filter { ids.contains($0.id) }
+        let picked = selectedIDs.intersection(report.selectableIDs(for: agent, matching: query))
+        let chosen = report.sessions.filter { picked.contains($0.id) }
+        ids = picked
         size = chosen.reduce(0) { $0 + $1.size }
         brainSize = chosen.reduce(0) { $0 + ($1.brainSize ?? 0) }
         includesCodex = chosen.contains { $0.agent == .codex }
