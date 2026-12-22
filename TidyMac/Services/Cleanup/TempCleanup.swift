@@ -362,11 +362,18 @@ struct TempScanner: Sendable {
                 visited += 1
                 if visited > budget || isCancelled() { return .unknown }
                 let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+                var hasHeadFile = false
+                var hasObjectsDir = false
+                var hasRefsDir = false
                 for name in names {
                     let child = directory.appendingPathComponent(name)
                     let type = try? FileInspection.fileType(at: child)
                     if name == ".git", type == .regular { return .found }
                     if name == ".git", type == .directory { sawRepository = true }
+                    // 裸 git 仓库（git init --bare）没有 .git，而是直接放 HEAD 文件和 objects、refs 文件夹。
+                    if name == "HEAD", type == .regular { hasHeadFile = true }
+                    if name == "objects", type == .directory { hasObjectsDir = true }
+                    if name == "refs", type == .directory { hasRefsDir = true }
                     if type == .directory, !worktreeSearchSkipped.contains(name) {
                         if current < depth {
                             next.append(child)
@@ -375,6 +382,7 @@ struct TempScanner: Sendable {
                         }
                     }
                 }
+                if hasHeadFile && hasObjectsDir && hasRefsDir { sawRepository = true }
             }
             level = next
             if level.isEmpty { break }
@@ -470,12 +478,11 @@ struct TempScanner: Sendable {
             validByRoot[root] = set
             return set
         }
-        // 规则 8：动模块缓存之前再查一次编译器（扫描之后可能又开始编译了）；只在有这类项时才查。
-        let compiling = items.contains { $0.root == .userCache } && compilerRunning()
+        // 规则 8：每一项模块缓存移动或删除前都现查编译器，整批过程中才开始的编译也挡得住。
         for item in items {
             if isCancelled() { break }
             guard item.isSelectable, let base = roots[item.root],
-                  !(item.root == .userCache && compiling),
+                  !(item.root == .userCache && compilerRunning()),
                   validEntries(for: item.root, base: base).contains(item.relativePath) else { skipped += 1; continue }
             let url = base.appendingPathComponent(item.relativePath)
             guard DevCacheScanner.isRealDirectoryPath(url.deletingLastPathComponent(), under: base),
@@ -491,13 +498,16 @@ struct TempScanner: Sendable {
             default: skipped += 1; continue
             }
             if permanently {
+                // 失败时要按删除前刚量的大小算腾出多少，避免扫描后变大过导致部分删除算成 0。
+                let sizeBeforeDelete = sizer(url, isCancelled)
+                if item.root == .userCache && compilerRunning() { skipped += 1; continue }
                 do {
                     try mutator.removePermanently(url)
                     record(TempRemoval(item: item, path: url.path, trashPath: ""))
                 } catch {
                     // 删到一半失败：重新量一遍剩下的，按实际删掉的记（规则 4）。
                     let left = (try? FileInspection.fileType(at: url)) == nil ? 0 : sizer(url, isCancelled)
-                    let freed = max(0, item.size - left)
+                    let freed = max(0, sizeBeforeDelete - left)
                     if freed > 0 {
                         record(TempRemoval(item: item, path: url.path, trashPath: "", freed: freed, isComplete: false))
                     } else {
@@ -505,6 +515,7 @@ struct TempScanner: Sendable {
                     }
                 }
             } else {
+                if item.root == .userCache && compilerRunning() { skipped += 1; continue }
                 guard let destination = try? mutator.moveToTrash(url) else { skipped += 1; continue }
                 record(TempRemoval(item: item, path: url.path, trashPath: destination.path))
             }

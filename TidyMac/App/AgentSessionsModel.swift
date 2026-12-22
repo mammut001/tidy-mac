@@ -38,8 +38,8 @@ final class AgentSessionsModel {
     @ObservationIgnored private let cache: AgentSessionCache?
     @ObservationIgnored private let scanner: AgentSessionScanner
     @ObservationIgnored private let now: @Sendable () -> Date
-    /// 读出正在运行的会话（在后台线程里调用）。测试里可以换掉。
-    @ObservationIgnored private let runningSessions: @Sendable (URL) -> Set<String>
+    /// 读出正在运行的会话（在后台线程里调用）。返回 `nil` 表示读不出来，所有 Claude 会话都当作活跃。测试里可以换掉。
+    @ObservationIgnored private let runningSessions: @Sendable (URL) -> Set<String>?
 
     init(
         access: any DevRootAccessing,
@@ -48,7 +48,7 @@ final class AgentSessionsModel {
         cache: AgentSessionCache? = .standard,
         scanner: AgentSessionScanner = AgentSessionScanner(),
         now: @escaping @Sendable () -> Date = { Date() },
-        runningSessions: @escaping @Sendable (URL) -> Set<String> = { AgentSessionScanner.runningClaudeSessions(home: $0) }
+        runningSessions: @escaping @Sendable (URL) -> Set<String>? = { AgentSessionScanner.runningClaudeSessions(home: $0) }
     ) {
         self.access = access
         self.mutator = mutator
@@ -138,11 +138,11 @@ final class AgentSessionsModel {
         let stamp = now()
         let runningSessions = runningSessions
         let logStore = logStore
+        let homeURL = home.url
         let result = await Task.detached(priority: .userInitiated) {
-            let running = runningSessions(home.url)
             // 每移走一个文件就写一次记录：中途退出或崩溃时，已经在废纸篓里的也能从记录里放回。
             // 这里写失败不要紧：批量结束后整批还会再写一次（同一个 id，不会重复）。
-            return AgentSessionCleanupService.trash(selected, home: home.url, running: running, mutator: mutator, now: stamp,
+            return AgentSessionCleanupService.trash(selected, home: homeURL, running: { runningSessions(homeURL) }, mutator: mutator, now: stamp,
                                                     onEntry: { _ = try? logStore.append([$0]) })
         }.value
         home.end()

@@ -316,12 +316,12 @@ enum DevCleanupService {
     }
 
     /// 移动前再核对每一项，然后移到废纸篓（`permanently` 时直接删除，马上腾出空间）。
-    /// 调用方负责在调用期间保持各位置的访问权。
+    /// `runningBundleIDs` 接收闭包，每一项移动前现查；调用方负责在调用期间保持各位置的访问权。
     static func trash(
         _ candidates: [DevCandidate],
         permanently: Bool = false,
         roots: [DevRoot: URL],
-        runningBundleIDs: Set<String>,
+        runningBundleIDs: @Sendable () -> Set<String>,
         mutator: any FileSystemMutating,
         now: Date = Date(),
         scanner: DevCacheScanner = DevCacheScanner(),
@@ -347,8 +347,9 @@ enum DevCleanupService {
             if permanently && target.trashOnly {
                 result.skipped.append((candidate, .noLongerEligible)); continue
             }
+            let currentRunning = runningBundleIDs()
             if let running = target.guardingApps(forItemNamed: (candidate.homeRelativePath as NSString).lastPathComponent)
-                .first(where: runningBundleIDs.contains) {
+                .first(where: currentRunning.contains) {
                 result.skipped.append((candidate, .appRunning(running))); continue
             }
             // 现在还在目录表给出的位置里（重新推一遍，而不是相信扫描时的结果）。
@@ -434,7 +435,7 @@ enum DevCleanupService {
             }
             if target.guardsParentProcessName {
                 let parentName = url.deletingLastPathComponent().lastPathComponent
-                if runningBundleIDs.contains(parentName)
+                if runningBundleIDs().contains(parentName)
                     || DevCacheScanner.isProcessRunning(named: parentName, among: runningProcesses()) {
                     result.skipped.append((candidate, .processRunning)); continue
                 }
@@ -456,6 +457,17 @@ enum DevCleanupService {
                     result.skipped.append((candidate, .buildRunning)); continue
                 }
             }
+            // 失败时要按删除前刚量的大小算腾出多少，避免扫描后变大过导致部分删除算成 0。
+            let sizeBeforeDelete = permanently ? scanner.sizer(url, isCancelled) : candidate.size
+            // 耗时量完大小之后再确认一次目标 App 没刚打开。
+            let latestRunning = runningBundleIDs()
+            if let running = target.guardingApps(forItemNamed: (candidate.homeRelativePath as NSString).lastPathComponent)
+                .first(where: latestRunning.contains) {
+                result.skipped.append((candidate, .appRunning(running))); continue
+            }
+            if target.guardsParentProcessName, latestRunning.contains(url.deletingLastPathComponent().lastPathComponent) {
+                result.skipped.append((candidate, .processRunning)); continue
+            }
             do {
                 // 直接删除时不留废纸篓位置（记录里为空）。
                 let trashPath: String
@@ -473,7 +485,7 @@ enum DevCleanupService {
                 if permanently {
                     // 删到一半失败：重新量一遍剩下的，按实际删掉的记。
                     let left = (try? FileInspection.fileType(at: url)) == nil ? 0 : scanner.sizer(url, isCancelled)
-                    let freed = max(0, candidate.size - left)
+                    let freed = max(0, sizeBeforeDelete - left)
                     if freed > 0 {
                         let entry = DevCleanupLogEntry(id: UUID(), at: now, homeRelativePath: candidate.homeRelativePath,
                                                        size: freed, trashPath: "", isComplete: false)
@@ -486,6 +498,29 @@ enum DevCleanupService {
             }
         }
         return result
+    }
+
+    /// 兼容旧调用方的便利重载：传入固定的运行中 App 集合。
+    static func trash(
+        _ candidates: [DevCandidate],
+        permanently: Bool = false,
+        roots: [DevRoot: URL],
+        runningBundleIDs: Set<String>,
+        mutator: any FileSystemMutating,
+        now: Date = Date(),
+        scanner: DevCacheScanner = DevCacheScanner(),
+        catalog: [DevTarget] = DevTargetCatalog.all,
+        buildRunning: @Sendable () -> Bool = { TempScanner.isBuildRunning() },
+        runningProcesses: @Sendable () -> [String]? = { TempScanner.runningProcessNames() },
+        runningProcessPaths: @Sendable () -> [String]? = { DevCacheScanner.runningExecutablePaths() },
+        homeURL: URL? = nil,
+        isCancelled: @Sendable () -> Bool = { false },
+        onItem: (@Sendable (DevCleanupLogEntry) -> Void)? = nil
+    ) -> Result {
+        trash(candidates, permanently: permanently, roots: roots, runningBundleIDs: { runningBundleIDs },
+              mutator: mutator, now: now, scanner: scanner, catalog: catalog, buildRunning: buildRunning,
+              runningProcesses: runningProcesses, runningProcessPaths: runningProcessPaths,
+              homeURL: homeURL, isCancelled: isCancelled, onItem: onItem)
     }
 
     static func runningBundleIDs() -> Set<String> {

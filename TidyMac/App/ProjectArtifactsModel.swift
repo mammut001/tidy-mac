@@ -11,6 +11,8 @@ final class ProjectArtifactsModel {
     private(set) var isCleaning = false
     /// 上次删除：删了几项、腾出多少、跳过几项、是不是直接删除、有几项删到一半没删干净。
     private(set) var lastResult: (removed: Int, freed: Int64, skipped: Int, permanently: Bool, incomplete: Int)?
+    /// 上次删除里因「在用」而跳过的具体原因计数。
+    private(set) var lastSkipReasons: [ProjectArtifactSkipReason: Int] = [:]
     /// 上次精简：哪个文件夹、结果如何。
     private(set) var lastTrim: (path: String, outcome: ProjectArtifactTrimOutcome)?
     /// 动过哪些构建产物、去了哪里（直接删除的不可恢复）。
@@ -74,7 +76,8 @@ final class ProjectArtifactsModel {
         // 每项动过就写一次记录（中途退出或崩溃不丢）；批量结束后整批再写一次，同一个 id 不会重复。
         let entry: @Sendable (ProjectArtifactRemoval) -> DevCleanupLogEntry = { removal in
             DevCleanupLogEntry(id: removal.id, at: now, homeRelativePath: Self.logPath(removal.item.path, home: homeURL),
-                               size: removal.freed, trashPath: removal.trashPath)
+                               size: removal.freed, trashPath: removal.trashPath,
+                               isComplete: removal.isComplete ? nil : false)
         }
         // runDetached 而不是 `await Task.detached{}.value`：后者从主线程等会把 .utility 提级。
         let result = await runDetached(priority: .utility) {
@@ -86,6 +89,7 @@ final class ProjectArtifactsModel {
         log = logStore.load()
         lastResult = (result.removed.count, result.removed.reduce(0) { $0 + $1.freed }, result.skipped, permanently,
                       result.removed.filter { !$0.isComplete }.count)
+        lastSkipReasons = result.skippedReasons
         lastTrim = nil
         isCleaning = false
         await scan()
@@ -109,6 +113,7 @@ final class ProjectArtifactsModel {
         }
         lastTrim = (item.path, outcome)
         lastResult = nil
+        lastSkipReasons = [:]
         isCleaning = false
         await scan()
     }

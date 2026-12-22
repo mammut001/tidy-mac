@@ -1108,4 +1108,84 @@ struct SimulatorCleanupTests {
         #expect(combined.perPrefix[2] >= 10_000 && combined.perPrefix[2] < 50_000, "other/data/Containers 不能算进来")
         #expect(DevCacheScanner.allocatedSizes(folder, prefixes: [], isCancelled: { false }).perPrefix.isEmpty)
     }
+
+    @Test("清缓存、重置壁纸、清系统资源：量大小期间设备变成已开机或模拟器 App 启动，跳过删除")
+    func rechecksBootStateAfterSizing() throws {
+        enum Action: CaseIterable { case caches, poster, assets }
+        for action in Action.allCases {
+            let home = try TestDirectory(); defer { home.cleanup() }
+            let folder = try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1,
+                                    caches: 20_000, poster: 20_000, mobileAssets: 20_000)
+            let sizer: @Sendable (URL) -> Int64 = { url in
+                // 模拟量大小期间设备被 xcodebuild 启动了。
+                try? self.device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", state: 3, daysAgo: 0)
+                return DevCacheScanner.allocatedSize(url)
+            }
+            let result: SimulatorCacheCleaner.Result
+            switch action {
+            case .caches:
+                result = SimulatorCacheCleaner.clear([Self.ids[0]], home: home.root, isSimulatorAppRunning: { false },
+                                                     mutator: POSIXFileSystemMutator(), now: Self.now, sizer: sizer)
+            case .poster:
+                result = SimulatorCacheCleaner.resetPosterData([Self.ids[0]], home: home.root, isSimulatorAppRunning: { false },
+                                                               mutator: POSIXFileSystemMutator(), now: Self.now, sizer: sizer)
+            case .assets:
+                result = SimulatorCacheCleaner.clearMobileAssets([Self.ids[0]], home: home.root, isSimulatorAppRunning: { false },
+                                                                 mutator: POSIXFileSystemMutator(), now: Self.now, sizer: sizer)
+            }
+            #expect(result.removed.isEmpty, "\(action)")
+            #expect(result.cleanedDevices == 0, "\(action)")
+            #expect(result.skipped.map(\.reason) == [.booted], "\(action)")
+            #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("data/Library/Caches/com.apple.coresymbolicationd/blob").path))
+            #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent(Self.posterFile).path))
+            #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent(SimulatorScanner.mobileAssetsPath).path))
+        }
+    }
+
+    @Test("清缓存：子文件夹里先删掉一部分再报错，也要按实际腾出写记录并标没删干净")
+    func singleTopLevelPartialFailureLogsIncomplete() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let folder = try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1)
+        let sub = folder.appendingPathComponent("data/Library/Caches/single-dir", isDirectory: true)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        try Data(repeating: 5, count: 200_000).write(to: sub.appendingPathComponent("drop.bin"))
+        try Data(repeating: 7, count: 100_000).write(to: sub.appendingPathComponent("keep.bin"))
+
+        struct PartialSubdirMutator: FileSystemMutating {
+            let base = POSIXFileSystemMutator()
+            func moveWithoutOverwrite(from: URL, to: URL) throws { try base.moveWithoutOverwrite(from: from, to: to) }
+            func moveToTrash(_ url: URL) throws -> URL { try base.moveToTrash(url) }
+            func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+            func removePermanently(_ url: URL) throws {
+                try FileManager.default.removeItem(at: url.appendingPathComponent("drop.bin"))
+                throw POSIXError(.EACCES)
+            }
+        }
+
+        let result = SimulatorCacheCleaner.clear([Self.ids[0]], home: home.root, isSimulatorAppRunning: { false },
+                                                 mutator: PartialSubdirMutator(), now: Self.now)
+        #expect(result.cleanedDevices == 1)
+        let entry = try #require(result.removed.first)
+        #expect(entry.isComplete == false)
+        #expect(entry.size >= 200_000 && entry.size < 300_000, "\(entry.size)")
+        #expect(result.skipped.map(\.reason) == [.removalFailed])
+        #expect(!FileManager.default.fileExists(atPath: sub.appendingPathComponent("drop.bin").path))
+        #expect(FileManager.default.fileExists(atPath: sub.appendingPathComponent("keep.bin").path))
+    }
+
+    @Test("清缓存：文件夹存在但列不出来时算失败，进 failed 计数")
+    func unreadableCacheDirectoryCountsAsFailed() throws {
+        guard geteuid() != 0 else { return }
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let folder = try device(home.root, SimulatorScanner.devicesPath, Self.ids[0], name: "iPhone", daysAgo: 1, caches: 20_000)
+        let caches = folder.appendingPathComponent("data/Library/Caches", isDirectory: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: caches.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: caches.path) }
+
+        let result = SimulatorCacheCleaner.clear([Self.ids[0]], home: home.root, isSimulatorAppRunning: { false },
+                                                 mutator: POSIXFileSystemMutator(), now: Self.now)
+        #expect(result.cleanedDevices == 0)
+        #expect(result.removed.isEmpty)
+        #expect(result.skipped.map(\.reason) == [.removalFailed])
+    }
 }

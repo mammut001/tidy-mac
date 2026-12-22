@@ -33028,6 +33028,170 @@
         }
       }
     },
+    "有 %lld 项没有动：有正在运行的进程从这个文件夹启动。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item was left untouched: a running process was launched from this folder."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld items were left untouched: a running process was launched from this folder."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément n’a pas été touché : un processus en cours a été lancé depuis ce dossier."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments n’ont pas été touchés : un processus en cours a été lancé depuis ce dossier."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम को नहीं छुआ गया: कोई चल रहा प्रोसेस इस फ़ोल्डर से शुरू किया गया था।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम को नहीं छुआ गया: कोई चल रहा प्रोसेस इस फ़ोल्डर से शुरू किया गया था।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 項目はそのままにしました。このフォルダから起動したプロセスが実行中です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 항목은 그대로 두었습니다. 이 폴더에서 실행된 프로세스가 동작 중입니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "有 %lld 项没有动：有正在运行的进程从这个文件夹启动。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "有 %lld 项没有动：有编译器或构建工具正在运行。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item was left untouched: a compiler or build tool is running."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld items were left untouched: a compiler or build tool is running."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément n’a pas été touché : un compilateur ou un outil de compilation est en cours d’exécution."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments n’ont pas été touchés : un compilateur ou un outil de compilation est en cours d’exécution."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम को नहीं छुआ गया: कोई कंपाइलर या बिल्ड टूल चल रहा है।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम को नहीं छुआ गया: कोई कंपाइलर या बिल्ड टूल चल रहा है।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 項目はそのままにしました。コンパイラまたはビルドツールが実行中です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 항목은 그대로 두었습니다. 컴파일러 또는 빌드 도구가 실행 중입니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "有 %lld 项没有动：有编译器或构建工具正在运行。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "有设备没清：「模拟器」App 正在运行。退出它之后再试。": {
       "localizations": {
         "en": {
@@ -48601,6 +48765,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "选一个下载目录开始。只检查顶层文件；手动整理每次移动前由你确认，自动整理需要你另外开启（开启前会先预览）。"
+          }
+        }
+      }
+    },
+    "选中的 Python 虚拟环境或 Node 依赖如果有正在运行的服务用着它，请先停掉再删。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If a running service uses any selected Python virtual environment or Node dependencies, stop it before deleting."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si un service en cours utilise un environnement virtuel Python ou des dépendances Node sélectionnés, arrêtez-le avant de supprimer."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यदि कोई चल रही सेवा चयनित Python वर्चुअल एनवायरनमेंट या Node डिपेंडेंसी का उपयोग कर रही है, तो हटाने से पहले उसे रोक दें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した Python 仮想環境や Node 依存関係を使用中のサービスが実行中であれば、先に停止してから削除してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 Python 가상 환경이나 Node 의존성을 사용하는 서비스가 실행 중이라면 먼저 중지한 뒤 삭제하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选中的 Python 虚拟环境或 Node 依赖如果有正在运行的服务用着它，请先停掉再删。"
           }
         }
       }

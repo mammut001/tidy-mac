@@ -388,22 +388,44 @@ enum SimulatorCacheCleaner {
         for udid in udids {
             guard SimulatorScanner.isUDID(udid) else { result.skipped.append((udid, .notEligible)); continue }
             let folder = base.appendingPathComponent(udid, isDirectory: true)
-            // 现在再读一遍 device.plist，而不是相信扫描时的结果。
-            guard DevCacheScanner.isRealDirectoryPath(folder, under: home),
-                  let device = SimulatorScanner.device(at: folder, size: 0), !device.isRemnant else {
-                result.skipped.append((udid, .notEligible)); continue
+            func recheckDevice() -> SkipReason? {
+                // 现在再读一遍 device.plist，而不是相信扫描时的结果。
+                guard DevCacheScanner.isRealDirectoryPath(folder, under: home),
+                      let device = SimulatorScanner.device(at: folder, size: 0), !device.isRemnant else {
+                    return .notEligible
+                }
+                guard !device.isBooted else { return .booted }
+                guard !isSimulatorAppRunning() else { return .simulatorAppRunning }
+                return nil
             }
-            guard !device.isBooted else { result.skipped.append((udid, .booted)); continue }
-            guard !isSimulatorAppRunning() else { result.skipped.append((udid, .simulatorAppRunning)); continue }
+            if let reason = recheckDevice() {
+                result.skipped.append((udid, reason)); continue
+            }
             var cleaned = false
             var deviceFailed = false
             for relative in paths {
                 let directory = folder.appendingPathComponent(relative, isDirectory: true)
                 // 每一级都必须是真的文件夹：路径上有符号链接就不碰。
                 guard DevCacheScanner.isRealDirectoryPath(directory, under: home) else { continue }
-                let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+                let names: [String]
+                do {
+                    names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+                } catch {
+                    // 文件夹存在却列不出来：不能悄悄略过，算作失败。
+                    if (try? FileInspection.fileType(at: directory)) != nil { deviceFailed = true }
+                    continue
+                }
                 guard !names.isEmpty else { continue }
                 let before = sizer(directory)
+                // sizer 走完之后、真正删除之前，再读一次设备状态和「模拟器」App 是否在运行。
+                if let reason = recheckDevice() {
+                    result.skipped.append((udid, reason))
+                    break
+                }
+                guard DevCacheScanner.isRealDirectoryPath(directory, under: home) else {
+                    result.skipped.append((udid, .notEligible))
+                    break
+                }
                 if removeDirectory {
                     // 整目录删除（MobileAsset）：不跟随符号链接，删除后状态和资源一起清空。
                     var failed = false
@@ -425,7 +447,12 @@ enum SimulatorCacheCleaner {
                 }
                 var removedAny = false
                 var failedAny = false
+                var stoppedReason: SkipReason?
                 for name in names {
+                    if let reason = recheckDevice() {
+                        stoppedReason = reason
+                        break
+                    }
                     let item = directory.appendingPathComponent(name)
                     // 符号链接只删链接本身（removeItem 不跟随链接）。
                     do {
@@ -438,15 +465,29 @@ enum SimulatorCacheCleaner {
                     }
                 }
                 if failedAny { deviceFailed = true }
-                // 一样都没删掉就不记，也不报「腾出了」。
-                guard removedAny else { continue }
-                // 全删掉了就不用再走一遍文件夹量大小（Caches 可能有好几个 G）。
-                let freed = failedAny ? max(0, before - sizer(directory)) : before
-                cleaned = true
-                result.removed.append(DevCleanupLogEntry(
-                    id: UUID(), at: now,
-                    homeRelativePath: SimulatorScanner.devicesPath + "/" + udid + "/" + relative,
-                    size: freed, trashPath: ""))
+                // 子文件夹里可能先删了一部分再报错，或中途因设备开机停下：重新量一遍，腾出大于 0 就记并标没删干净。
+                let incomplete = failedAny || stoppedReason != nil
+                let freed: Int64?
+                if failedAny || (stoppedReason != nil && removedAny) {
+                    let delta = max(0, before - sizer(directory))
+                    freed = delta > 0 ? delta : nil
+                } else if removedAny {
+                    // 全删掉了就不用再走一遍文件夹量大小（Caches 可能有好几个 G）。
+                    freed = before
+                } else {
+                    freed = nil
+                }
+                if let freed {
+                    cleaned = true
+                    result.removed.append(DevCleanupLogEntry(
+                        id: UUID(), at: now,
+                        homeRelativePath: SimulatorScanner.devicesPath + "/" + udid + "/" + relative,
+                        size: freed, trashPath: "", isComplete: incomplete ? false : nil))
+                }
+                if let stoppedReason {
+                    result.skipped.append((udid, stoppedReason))
+                    break
+                }
             }
             if cleaned { result.cleanedDevices += 1 }
             if deviceFailed { result.skipped.append((udid, .removalFailed)) }

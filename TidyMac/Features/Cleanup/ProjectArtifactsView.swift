@@ -48,7 +48,8 @@ struct ProjectArtifactsView: View {
                     ScrollViewReader { proxy in
                     List {
                         if let result = model?.lastResult {
-                            Label(Self.resultText(result), systemImage: Self.resultSymbol(result))
+                            Label(Self.resultText(result, skipReasons: model?.lastSkipReasons ?? [:]),
+                                  systemImage: Self.resultSymbol(result))
                                 .font(.callout).foregroundStyle(.tint)
                         }
                         if let trim = model?.lastTrim {
@@ -249,7 +250,10 @@ struct ProjectArtifactsView: View {
         return String(localized: "\(kind) · 上次构建 \(when) · \(ProjectArtifact.tildePath(item.project))")
     }
 
-    static func resultText(_ result: (removed: Int, freed: Int64, skipped: Int, permanently: Bool, incomplete: Int)) -> String {
+    static func resultText(
+        _ result: (removed: Int, freed: Int64, skipped: Int, permanently: Bool, incomplete: Int),
+        skipReasons: [ProjectArtifactSkipReason: Int] = [:]
+    ) -> String {
         var sentences: [String]
         if result.removed == 0 {
             sentences = [result.permanently
@@ -261,7 +265,18 @@ struct ProjectArtifactsView: View {
                 : String(localized: "已把 \(result.removed) 项（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。")]
         }
         if result.skipped > 0 {
-            sentences.append(String(localized: "有 \(result.skipped) 项没有动：在确认后发生了变化、还在使用，或没能移动／删除。"))
+            let buildSkipped = skipReasons[.buildRunning] ?? 0
+            let processSkipped = skipReasons[.processRunning] ?? 0
+            let otherSkipped = max(0, result.skipped - buildSkipped - processSkipped)
+            if buildSkipped > 0 {
+                sentences.append(String(localized: "有 \(buildSkipped) 项没有动：有编译器或构建工具正在运行。"))
+            }
+            if processSkipped > 0 {
+                sentences.append(String(localized: "有 \(processSkipped) 项没有动：有正在运行的进程从这个文件夹启动。"))
+            }
+            if otherSkipped > 0 {
+                sentences.append(String(localized: "有 \(otherSkipped) 项没有动：在确认后发生了变化、还在使用，或没能移动／删除。"))
+            }
         }
         if result.incomplete > 0 {
             sentences.append(String(localized: "其中 \(result.incomplete) 项没删干净，按实际删掉的算。"))
@@ -308,6 +323,9 @@ struct ProjectArtifactsView: View {
         }
         if selected.contains(where: { $0.kind == .xcodeDerivedData }) {
             parts.append(String(localized: "Xcode 构建数据里编好的 App 也会一起删，下次 xcodebuild 会重新编。"))
+        }
+        if selected.contains(where: { $0.kind == .pythonVenv || $0.kind == .nodeModules }) {
+            parts.append(String(localized: "选中的 Python 虚拟环境或 Node 依赖如果有正在运行的服务用着它，请先停掉再删。"))
         }
         return parts.joined(separator: "\n\n")
     }

@@ -552,15 +552,34 @@ struct AgentSessionScanner: Sendable {
 
     // MARK: 正在进行的会话
 
+    /// 损坏的会话登记文件在这么近的时间内改过，就当作可能正在写（不知道谁在运行）。更旧的忽略。
+    static let corruptSessionWindow: TimeInterval = 86_400
+
     /// Claude Code 登记为运行中的会话（`.claude/sessions/<进程号>.json`，进程还在）。
-    static func runningClaudeSessions(home: URL) -> Set<String> {
+    /// 文件夹不存在返回空集合；存在但读不了，或有最近一天内改过的 JSON 解析失败，返回 `nil`（不知道，所有 Claude 会话都当作活跃）。
+    static func runningClaudeSessions(home: URL, now: Date = Date()) -> Set<String>? {
         let folder = home.appendingPathComponent(".claude/sessions", isDirectory: true)
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let type: FileType
+        do {
+            type = try FileInspection.fileType(at: folder)
+        } catch let error as POSIXError where error.code == .ENOENT || error.code == .ENOTDIR {
+            return []
+        } catch {
+            return nil
+        }
+        guard type == .directory,
+              let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return nil }
         var ids: Set<String> = []
         for name in names where name.hasSuffix(".json") {
-            guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)),
+            let file = folder.appendingPathComponent(name)
+            guard let data = try? Data(contentsOf: file),
                   let entry = AgentSessionParser.object(data),
-                  let id = entry["sessionId"] as? String else { continue }
+                  let id = entry["sessionId"] as? String else {
+                // 解析失败或缺少 sessionId：最近一天内改过（或读不到修改时间）当作不知道，更旧的忽略。
+                guard let modified = try? FileInspection.version(at: file).modifiedAt else { return nil }
+                if now.timeIntervalSince(modified) < corruptSessionWindow { return nil }
+                continue
+            }
             if let pid = (entry["pid"] as? NSNumber)?.int32Value, pid > 0 {
                 // 进程不在了：登记是残留的。没权限查看（EPERM）说明进程还在。
                 guard kill(pid, 0) == 0 || errno == EPERM else { continue }
@@ -620,7 +639,7 @@ struct AgentSessionScanner: Sendable {
 
     // MARK: 扫描
 
-    func scan(home: URL, now: Date, running: Set<String>, cache: AgentSessionCache? = nil,
+    func scan(home: URL, now: Date, running: Set<String>?, cache: AgentSessionCache? = nil,
               isCancelled: @escaping @Sendable () -> Bool = { false },
               onProgress: (@Sendable (AgentSessionScanProgress) -> Void)? = nil) -> AgentSessionReport {
         let found = agents.flatMap { isCancelled() ? [] : find($0, home: home, isCancelled: isCancelled) }
@@ -692,7 +711,7 @@ struct AgentSessionScanner: Sendable {
             case .grok, .cursor: Array(versions.keys)
             default: [item.main]
             }
-            let lastActive = activityPaths.compactMap { versions[$0]?.modifiedAt }.max() ?? mainVersion.modifiedAt
+            var lastActive = activityPaths.compactMap { versions[$0]?.modifiedAt }.max() ?? mainVersion.modifiedAt
             let stats: AgentSessionStats
             let isCacheHit: Bool
             if let hit = cached[item.main], hit.versions == statisticsVersions {
@@ -711,13 +730,28 @@ struct AgentSessionScanner: Sendable {
             }
             let mainSize = sizer(home.appendingPathComponent(item.main), isCancelled)
             var extraSizes: [String: Int64] = [:]
+            var extraDeepModifiedAt: [String: Date] = [:]
+            var uncheckedExtraDeep = false
             for extra in extras {
                 guard !isCancelled() else { return }
-                extraSizes[extra] = sizer(home.appendingPathComponent(extra), isCancelled)
+                let extraURL = home.appendingPathComponent(extra)
+                extraSizes[extra] = sizer(extraURL, isCancelled)
+                guard !isCancelled() else { return }
+                if (try? FileInspection.fileType(at: extraURL)) == .directory {
+                    // 附件文件夹只看自己的 stat 看不到更深处的改动：扫描时记下整棵树的最近改动时间。
+                    if let deep = TempScanner.deepLastModified(extraURL, isCancelled: isCancelled) {
+                        extraDeepModifiedAt[extra] = deep
+                        if deep > lastActive { lastActive = deep }
+                    } else {
+                        guard !isCancelled() else { return }
+                        uncheckedExtraDeep = true
+                    }
+                }
             }
             guard !isCancelled() else { return }
             let size = mainSize + extraSizes.values.reduce(0, +)
-            let active = (item.agent == .claudeCode && running.contains(item.sessionID))
+            let claudeRunning = item.agent == .claudeCode && (running?.contains(item.sessionID) ?? true)
+            let active = claudeRunning || uncheckedExtraDeep
                 || now.timeIntervalSince(lastActive) < Self.activeWindow
             box.set(index, AgentSession(agent: item.agent, sessionID: item.sessionID, mainPath: item.main,
                                         extraPaths: extras, sharedPaths: shared, size: size, versionPath: item.version,
@@ -726,6 +760,7 @@ struct AgentSessionScanner: Sendable {
                                         excludedWorktreePaths: item.excludedWorktreePaths,
                                         uncheckedExtraPaths: item.uncheckedExtraPaths,
                                         extraSizes: extraSizes.isEmpty ? nil : extraSizes,
+                                        extraDeepModifiedAt: extraDeepModifiedAt.isEmpty ? nil : extraDeepModifiedAt,
                                         isActive: active))
         }
         guard !isCancelled() else {
@@ -898,18 +933,21 @@ enum AgentSessionCleanupService {
     }
 
     /// 移动前逐项核对，然后移到废纸篓。调用方负责保持个人文件夹的访问权。
+    /// `running` 接收闭包，每一个 Claude 会话移动前现查；返回 `nil` 表示读不出来，当作全部活跃。
     ///
     /// `onEntry` 在每个文件移到废纸篓之后立刻调用，带着这个会话到目前为止的记录（同一个会话的 id 不变，后来的覆盖先前的）：
     /// 批量清理要几分钟，中途退出或崩溃时，已经移走的东西也有「放回原处」的记录。
-    static func trash(_ sessions: [AgentSession], home: URL, running: Set<String>, mutator: any FileSystemMutating,
+    static func trash(_ sessions: [AgentSession], home: URL, running: @Sendable () -> Set<String>?, mutator: any FileSystemMutating,
                       now: Date = Date(), onEntry: (@Sendable (AgentSessionLogEntry) -> Void)? = nil) -> Result {
         var result = Result()
         for session in sessions {
             guard session.allPaths.allSatisfy({ isAllowedPath($0, for: session) }),
-                  session.scannedVersions.keys.allSatisfy({ stillMatches($0, session: session, home: home) })
+                  session.scannedVersions.keys.allSatisfy({ stillMatches($0, session: session, home: home) }),
+                  !hasChangedDatabaseSidecar(session: session, home: home),
+                  !hasChangedExtraDirectory(session: session, home: home)
             else { result.skipped.append((session, .changed)); continue }
-            if (session.agent == .claudeCode && running.contains(session.sessionID))
-                || now.timeIntervalSince(session.lastActiveAt) < AgentSessionScanner.activeWindow {
+            let isClaudeActive = session.agent == .claudeCode && (running()?.contains(session.sessionID) ?? true)
+            if isClaudeActive || now.timeIntervalSince(session.lastActiveAt) < AgentSessionScanner.activeWindow {
                 result.skipped.append((session, .active)); continue
             }
 
@@ -924,6 +962,7 @@ enum AgentSessionCleanupService {
             var trashed: [String] = []
             var trashedItems: [AgentSessionTrashedItem] = []
             var movedSize: Int64 = 0
+            var stopReason: SkipReason = .trashFailed
             let entryID = UUID()
             func makeEntry() -> AgentSessionLogEntry {
                 let unmovedPaths = Array(session.allPaths.dropFirst(trashed.count))
@@ -939,12 +978,23 @@ enum AgentSessionCleanupService {
             for path in session.allPaths {
                 let url = home.appendingPathComponent(path)
                 guard let version = session.scannedVersions[path],
-                      stillMatches(path, session: session, home: home) else { break }
+                      stillMatches(path, session: session, home: home) else {
+                    stopReason = .changed; break
+                }
                 let isDirectory = (try? FileInspection.fileType(at: url)) == .directory
                 let size = AgentSessionScanner.allocatedSize(url)
                 guard stillMatches(path, session: session, home: home),
-                      path != session.mainPath || stillMatches(session.versionPath, session: session, home: home)
-                else { break }
+                      path != session.mainPath || (stillMatches(session.versionPath, session: session, home: home)
+                                                   && !hasChangedDatabaseSidecar(session: session, home: home)),
+                      !(isDirectory && path != session.mainPath
+                        && hasChangedExtraDirectory(path: path, session: session, home: home))
+                else {
+                    stopReason = .changed; break
+                }
+                if path == session.mainPath, session.agent == .claudeCode,
+                   running()?.contains(session.sessionID) ?? true {
+                    stopReason = .active; break
+                }
                 do {
                     let destination = try mutator.moveToTrash(url)
                     trashed.append(destination.path)
@@ -958,16 +1008,58 @@ enum AgentSessionCleanupService {
                     movedSize += size
                     onEntry?(makeEntry())
                 } catch {
+                    stopReason = .trashFailed
                     break
                 }
             }
             guard !trashed.isEmpty else {
-                result.skipped.append((session, .trashFailed))
+                result.skipped.append((session, stopReason))
                 continue
             }
             result.moved.append(makeEntry())
         }
         return result
+    }
+
+    /// 兼容旧调用方的便利重载：传入固定集合。
+    static func trash(_ sessions: [AgentSession], home: URL, running: Set<String>, mutator: any FileSystemMutating,
+                      now: Date = Date(), onEntry: (@Sendable (AgentSessionLogEntry) -> Void)? = nil) -> Result {
+        trash(sessions, home: home, running: { running }, mutator: mutator, now: now, onEntry: onEntry)
+    }
+
+    /// 检查 `.db` 主文件旁边有没有扫描后新出现或变了的 `-wal`、`-shm`。
+    private static func hasChangedDatabaseSidecar(session: AgentSession, home: URL) -> Bool {
+        let databases = Set([session.mainPath, session.versionPath]).filter { $0.hasSuffix(".db") }
+        for dbPath in databases {
+            for suffix in ["-wal", "-shm"] {
+                let sidecar = dbPath + suffix
+                guard let url = try? PathSafety.resolve(relative: sidecar, under: home),
+                      DevCacheScanner.isRealDirectoryPath(url.deletingLastPathComponent(), under: home) else {
+                    return true
+                }
+                if (try? FileInspection.fileType(at: url)) != nil {
+                    // 扫描时没记下，或者记下的版本变了，都当作会话刚被重新打开过。
+                    guard session.scannedVersions[sidecar] != nil,
+                          stillMatches(sidecar, session: session, home: home) else { return true }
+                }
+            }
+        }
+        return false
+    }
+
+    /// 附件文件夹里更深处的文件在扫描后有没有改过，或者没查完。
+    private static func hasChangedExtraDirectory(session: AgentSession, home: URL) -> Bool {
+        session.extraPaths.contains { hasChangedExtraDirectory(path: $0, session: session, home: home) }
+    }
+
+    private static func hasChangedExtraDirectory(path: String, session: AgentSession, home: URL) -> Bool {
+        guard let url = try? PathSafety.resolve(relative: path, under: home),
+              DevCacheScanner.isRealDirectoryPath(url.deletingLastPathComponent(), under: home),
+              let type = try? FileInspection.fileType(at: url) else { return true }
+        guard type == .directory else { return false }
+        guard let expected = session.extraDeepModifiedAt?[path],
+              let current = TempScanner.deepLastModified(url) else { return true }
+        return current > expected
     }
 
     private static func stillMatches(_ path: String, session: AgentSession, home: URL) -> Bool {

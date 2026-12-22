@@ -2342,4 +2342,130 @@ struct TempDeletionPriorityTests {
         #expect(mutator.trashPriorities.count == 1)
         #expect(mutator.trashPriorities.allSatisfy { $0 == .userInitiated })
     }
+
+    @Test("裸 git 仓库（HEAD 文件 + objects/ + refs/）：最外层和子目录都认作 repository，不算建议项也不能直接删除")
+    func bareGitRepositoryTreatedAsRepository() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let old = Date().addingTimeInterval(-20 * 86_400)
+        func makeBare(_ relative: String) throws -> URL {
+            let repo = tmp.root.appendingPathComponent(relative, isDirectory: true)
+            try FileManager.default.createDirectory(at: repo.appendingPathComponent("objects"), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: repo.appendingPathComponent("refs"), withIntermediateDirectories: true)
+            let head = repo.appendingPathComponent("HEAD")
+            try Data("ref: refs/heads/main\n".utf8).write(to: head)
+            for item in [head, repo.appendingPathComponent("objects"), repo.appendingPathComponent("refs"), repo] {
+                try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: item.path)
+            }
+            return repo
+        }
+        let outer = try makeBare("bare.git")
+        let nested = try makeBare("holder/sub.git")
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: tmp.url("holder").path)
+
+        #expect(TempScanner.searchGitWorktree(outer) == .repository)
+        #expect(TempScanner.searchGitWorktree(tmp.url("holder")) == .repository)
+
+        let scanner = TempScanner()
+        let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
+        let byName = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
+        let outerItem = try #require(byName["bare.git"])
+        let holderItem = try #require(byName["holder"])
+        #expect(outerItem.hasGitRepository && !outerItem.isPreselected)
+        #expect(holderItem.hasGitRepository && !holderItem.isPreselected)
+
+        let blocked = scanner.trash([outerItem, holderItem], roots: [.shared: tmp.root], now: Date(),
+                                    mutator: FakeTrashMutator(trash: trash.root), permanently: true)
+        #expect(blocked.moved.isEmpty && blocked.skipped == 2)
+        #expect(FileManager.default.fileExists(atPath: outer.path))
+        #expect(FileManager.default.fileExists(atPath: nested.path))
+
+        let trashed = scanner.trash([outerItem, holderItem], roots: [.shared: tmp.root], now: Date(),
+                                    mutator: FakeTrashMutator(trash: trash.root), permanently: false)
+        #expect(trashed.moved.count == 2)
+    }
+
+    @Test("临时文件模块缓存：每项移走前现查编译器，中途开始编译就跳过剩下的")
+    func moduleCacheRechecksCompilerPerItem() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let old = Date().addingTimeInterval(-20 * 86_400)
+        for name in ["OLD1", "OLD2"] {
+            let dir = tmp.root.appendingPathComponent("clang/ModuleCache/\(name)", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let file = dir.appendingPathComponent("data.pcm")
+            try Data(count: 4_096).write(to: file)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: dir.path)
+        }
+        var scanner = TempScanner()
+        scanner.compilerRunning = { false }
+        let items = scanner.scan(roots: [.userCache: tmp.root], now: Date()).sorted { $0.name < $1.name }
+        #expect(items.count == 2)
+
+        final class Flag: @unchecked Sendable {
+            private let lock = NSLock()
+            private var compiling = false
+            func start() { lock.withLock { compiling = true } }
+            var isCompiling: Bool { lock.withLock { compiling } }
+        }
+        struct StartCompileMutator: FileSystemMutating {
+            let base: FakeTrashMutator
+            let onMove: @Sendable () -> Void
+            func moveToTrash(_ url: URL) throws -> URL {
+                let moved = try base.moveToTrash(url)
+                onMove()
+                return moved
+            }
+            func moveWithoutOverwrite(from: URL, to: URL) throws { try base.moveWithoutOverwrite(from: from, to: to) }
+            func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+        }
+
+        let flag = Flag()
+        scanner.compilerRunning = { flag.isCompiling }
+        let result = scanner.trash(items, roots: [.userCache: tmp.root], now: Date(),
+                                   mutator: StartCompileMutator(base: FakeTrashMutator(trash: trash.root), onMove: { flag.start() }))
+        #expect(result.moved.map(\.item.name) == ["OLD1"])
+        #expect(result.skipped == 1)
+        #expect(tmp.exists("clang/ModuleCache/OLD2"))
+    }
+
+    @Test("临时文件直接删除部分失败且扫描后变大过：按删除前刚量的大小计算腾出并标没删干净")
+    func partialPermanentDeleteAfterGrowthReportsActualFreed() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let dir = tmp.root.appendingPathComponent("grow-dir", isDirectory: true)
+        let old = Date().addingTimeInterval(-20 * 86_400)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for (name, count) in [("keep.bin", 32_768), ("drop.bin", 65_536)] {
+            let file = dir.appendingPathComponent(name)
+            try Data(repeating: 1, count: count).write(to: file)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
+        }
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: dir.path)
+
+        let scanner = TempScanner()
+        let item = try #require(scanner.scan(roots: [.shared: tmp.root], now: Date()).first)
+        // 扫描后变大过，保持旧时间戳。
+        let extra = dir.appendingPathComponent("grown.bin")
+        try Data(repeating: 2, count: 262_144).write(to: extra)
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: extra.path)
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: dir.path)
+
+        struct HalfwayDropMutator: FileSystemMutating {
+            func moveWithoutOverwrite(from: URL, to: URL) throws { throw FileSystemMutationError.operationRejected(EPERM) }
+            func createDirectory(at url: URL) throws { throw FileSystemMutationError.operationRejected(EPERM) }
+            func moveToTrash(_ url: URL) throws -> URL { throw FileSystemMutationError.trashUnavailable }
+            func removePermanently(_ url: URL) throws {
+                try FileManager.default.removeItem(at: url.appendingPathComponent("drop.bin"))
+                throw POSIXError(.EACCES)
+            }
+        }
+
+        let result = scanner.trash([item], roots: [.shared: tmp.root], now: Date(),
+                                   mutator: HalfwayDropMutator(), permanently: true)
+        #expect(result.skipped == 0)
+        let removal = try #require(result.moved.first)
+        #expect(!removal.isComplete)
+        #expect(removal.freed >= 65_536 && removal.freed < 131_072, "\(removal.freed)")
+    }
 }

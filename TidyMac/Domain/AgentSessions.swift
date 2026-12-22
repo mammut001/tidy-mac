@@ -144,6 +144,8 @@ struct AgentSession: Identifiable, Sendable, Equatable, Codable {
     var uncheckedExtraPaths: [String]? = nil
     /// 每个附件目录或文件的占用大小（相对个人文件夹路径 → 字节数）。
     var extraSizes: [String: Int64]? = nil
+    /// 附件文件夹里深处的最近改动时间（相对个人文件夹路径 → 时间），扫描与移走前复核用。
+    var extraDeepModifiedAt: [String: Date]? = nil
     /// 不能选的原因（正在进行）。
     var isActive: Bool
 

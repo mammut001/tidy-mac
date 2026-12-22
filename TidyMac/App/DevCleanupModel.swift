@@ -172,7 +172,7 @@ final class DevCleanupModel {
         let homeSession = access.beginHome()
         let roots = session.roots
         let homeURL = homeSession?.url
-        let running = runningApps()
+        let runningApps = runningApps
         let mutator = mutator
         let scanner = scanner
         let buildRunning = buildRunning
@@ -181,7 +181,7 @@ final class DevCleanupModel {
         let logStore = logStore
         // 每项动过就写一次记录（中途退出或崩溃不丢）；批量结束后整批再写一次，同一个 id 不会重复。
         let result = await runDetached(priority: Self.deletionPriority(permanently: permanently)) {
-            DevCleanupService.trash(selected, permanently: permanently, roots: roots, runningBundleIDs: running,
+            DevCleanupService.trash(selected, permanently: permanently, roots: roots, runningBundleIDs: runningApps,
                                     mutator: mutator, scanner: scanner, buildRunning: buildRunning,
                                     homeURL: homeURL,
                                     onItem: { logStore.append([$0]) })

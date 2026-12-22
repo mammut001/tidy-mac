@@ -1060,4 +1060,134 @@ struct ProjectArtifactsPriorityTests {
         #expect(model.lastTrim?.outcome == .trimmed(freed: expected, complete: true))
         #expect(probe.allAtMost(.utility), "\(probe.summary)")
     }
+
+    @Test("构建产物在用检查：构建中跳过 Xcode/Swift，进程可执行文件在内跳过 .venv/node_modules，读不出进程路径时不建议但不挡住")
+    func inUseChecksForBuildAndProcessPaths() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let now = Date()
+        let old = now.addingTimeInterval(-30 * 86_400)
+        func ageAll(_ url: URL) {
+            if let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil) {
+                for case let item as URL in enumerator {
+                    try? FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: item.path)
+                }
+            }
+            try? FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+        }
+        let repo = home.root.appendingPathComponent("Documents/GitHub/app", isDirectory: true)
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/worktrees"), withIntermediateDirectories: true)
+        for file in [".git/index", ".git/HEAD", ".git/logs/HEAD", "Package.swift", "package.json", "requirements.txt"] {
+            let u = repo.appendingPathComponent(file)
+            try Data("x".utf8).write(to: u)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: u.path)
+        }
+        // SwiftPM .build
+        let swiftBuild = repo.appendingPathComponent(".build", isDirectory: true)
+        try FileManager.default.createDirectory(at: swiftBuild, withIntermediateDirectories: true)
+        try Data(count: 4_096).write(to: swiftBuild.appendingPathComponent("cache.bin"))
+        // Xcode DerivedData
+        let derived = repo.appendingPathComponent("build/DerivedData", isDirectory: true)
+        try FileManager.default.createDirectory(at: derived.appendingPathComponent("Build/Intermediates.noindex"), withIntermediateDirectories: true)
+        try Data("plist".utf8).write(to: derived.appendingPathComponent("info.plist"))
+        // .venv
+        let venv = repo.appendingPathComponent(".venv", isDirectory: true)
+        try FileManager.default.createDirectory(at: venv.appendingPathComponent("bin"), withIntermediateDirectories: true)
+        try Data("home = /usr/bin".utf8).write(to: venv.appendingPathComponent("pyvenv.cfg"))
+        let py = venv.appendingPathComponent("bin/python")
+        try Data(count: 4_096).write(to: py)
+        // node_modules
+        let nodeModules = repo.appendingPathComponent("node_modules", isDirectory: true)
+        try FileManager.default.createDirectory(at: nodeModules, withIntermediateDirectories: true)
+        try Data(count: 4_096).write(to: nodeModules.appendingPathComponent("pkg.js"))
+        ageAll(repo)
+
+        // 1. 构建中：Xcode、Swift 跳过，原因明确。
+        var buildingScanner = ProjectArtifactScanner()
+        buildingScanner.buildRunning = { true }
+        buildingScanner.runningProcessPaths = { [] }
+        let items = buildingScanner.scan(home: home.root, now: now)
+        let byKind = Dictionary(uniqueKeysWithValues: items.map { ($0.kind, $0) })
+        let swiftItem = try #require(byKind[.swiftBuild])
+        let xcodeItem = try #require(byKind[.xcodeDerivedData])
+        let venvItem = try #require(byKind[.pythonVenv])
+        let nodeItem = try #require(byKind[.nodeModules])
+        #expect(venvItem.isPreselected && nodeItem.isPreselected)
+
+        let buildBlocked = buildingScanner.remove([swiftItem, xcodeItem], home: home.root, now: now,
+                                                  mutator: FakeTrashMutator(trash: trash.root))
+        #expect(buildBlocked.removed.isEmpty)
+        #expect(buildBlocked.skipped == 2)
+        #expect(buildBlocked.skippedReasons[.buildRunning] == 2)
+        let buildText = ProjectArtifactsView.resultText((0, 0, 2, false, 0), skipReasons: buildBlocked.skippedReasons)
+        #expect(buildText.contains("编译器") || buildText.contains("构建工具"), "\(buildText)")
+
+        // 2. 进程路径读不出（nil）：.venv、node_modules 不作为建议项，但不挡住手动删除。
+        var unknownProcScanner = ProjectArtifactScanner()
+        unknownProcScanner.buildRunning = { false }
+        unknownProcScanner.runningProcessPaths = { nil }
+        let unknownItems = unknownProcScanner.scan(home: home.root, now: now)
+        let unknownVenv = try #require(unknownItems.first { $0.kind == .pythonVenv })
+        let unknownNode = try #require(unknownItems.first { $0.kind == .nodeModules })
+        #expect(!unknownVenv.isPreselected && unknownVenv.isSelectable)
+        #expect(!unknownNode.isPreselected && unknownNode.isSelectable)
+
+        // 3. 有进程可执行文件在 .venv 内：跳过并给出说明；确认框始终提示停掉服务。
+        var busyProcScanner = ProjectArtifactScanner()
+        busyProcScanner.buildRunning = { false }
+        busyProcScanner.runningProcessPaths = { [py.path] }
+        let busyRemoved = busyProcScanner.remove([venvItem], home: home.root, now: now,
+                                                 mutator: FakeTrashMutator(trash: trash.root))
+        #expect(busyRemoved.removed.isEmpty)
+        #expect(busyRemoved.skippedReasons[.processRunning] == 1)
+        let procText = ProjectArtifactsView.resultText((0, 0, 1, false, 0), skipReasons: busyRemoved.skippedReasons)
+        #expect(procText.contains("正在运行的进程"), "\(procText)")
+        #expect(ProjectArtifactsView.removeMessage([venvItem]).contains("停掉"))
+        #expect(ProjectArtifactsView.removeMessage([nodeItem]).contains("停掉"))
+
+        // 进程路径为 nil 时删除不被挡住。
+        let allowed = unknownProcScanner.remove([unknownNode], home: home.root, now: now,
+                                                mutator: FakeTrashMutator(trash: trash.root))
+        #expect(allowed.removed.count == 1)
+    }
+
+    @Test("构建产物直接删除部分失败且扫描后变大过：按删除前刚量的大小计算腾出并标没删干净")
+    func partialRemoveAfterGrowthReportsActualFreed() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let now = Date()
+        let (target, _) = try RustFixture.makeTarget(home: home.root)
+        RustFixture.backdate(target, days: 30)
+        let scanner = ProjectArtifactScanner()
+        let item = try #require(scanner.scan(home: home.root, now: now).first { $0.kind == .rustTarget })
+
+        // 扫描后 target 里多出一个比原来还大的旧文件。
+        let extra = target.appendingPathComponent("grown.bin")
+        try Data(repeating: 9, count: Int(item.size) + 200_000).write(to: extra)
+        RustFixture.setTimes(extra, modified: 30)
+
+        let result = scanner.remove([item], home: home.root, now: now, mutator: HalfwayMutator(), permanently: true)
+        #expect(result.skipped == 0)
+        let removal = try #require(result.removed.first)
+        #expect(!removal.isComplete)
+        #expect(removal.freed > 0)
+    }
+
+    @Test("构建产物历史记录：直接删除只删掉一部分时保留 isComplete = false 标记")
+    func modelLogsIncompleteFlag() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let (target, _) = try RustFixture.makeTarget(home: home.root)
+        RustFixture.backdate(target, days: 30)
+        let model = ProjectArtifactsModel(
+            access: FakeHomeAccess(home: home.root),
+            mutator: HalfwayMutator(),
+            logStore: DevCleanupLog(url: trash.root.appendingPathComponent("artifacts-log.json"))
+        )
+        await model.scan()
+        let rust = try #require(model.items.first { $0.kind == .rustTarget })
+        await model.remove(ids: [rust.id], permanently: true)
+        #expect(model.lastResult?.incomplete == 1)
+        let entry = try #require(model.log.first)
+        #expect(entry.isComplete == false)
+    }
 }
