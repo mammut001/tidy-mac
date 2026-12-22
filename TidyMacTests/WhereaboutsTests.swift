@@ -409,8 +409,8 @@ struct AutoUpdatePolicyTests {
             return nil
         }
 
-        let makeSlug = try #require(shellRepoSlug(scriptRelativePath: "scripts/make-release.sh"))
-        let publishSlug = try #require(shellRepoSlug(scriptRelativePath: "scripts/publish-release.sh"))
+        let makeSlug = try #require(try shellRepoSlug(scriptRelativePath: "scripts/make-release.sh"))
+        let publishSlug = try #require(try shellRepoSlug(scriptRelativePath: "scripts/publish-release.sh"))
         #expect(makeSlug == publishSlug)
 
         let projectYML = try String(contentsOf: repoRoot.appendingPathComponent("project.yml"), encoding: .utf8)
