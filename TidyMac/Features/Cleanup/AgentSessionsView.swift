@@ -141,8 +141,8 @@ struct AgentSessionsView: View {
                 }
             }
             Button(String(localized: "取消"), role: .cancel) {}
-        } message: { _ in
-            Text("标题和用量会留在清理记录里。会话文件还在废纸篓且原位置可用时，可以从清理记录恢复。")
+        } message: { batch in
+            Text(Self.confirmationMessage(batch))
         }
     }
 
@@ -286,6 +286,27 @@ struct AgentSessionsView: View {
                     Text(Self.counts(session))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
+                    if let brainSize = session.brainSize {
+                        Text("包含会话文件夹 \(FileInspection.formatBytes(brainSize))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    } else if session.excludedWorktreePaths?.isEmpty == false {
+                        Text("这个会话的文件夹里包含 git 工作树，未包含在清理里。")
+                            .font(.caption)
+                            .foregroundStyle(TidyPalette.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if session.uncheckedExtraPaths?.isEmpty == false {
+                        Text("未能确认这个会话的文件夹是否包含 git 工作树，未包含在清理里。")
+                            .font(.caption)
+                            .foregroundStyle(TidyPalette.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if session.agent == .codex {
+                        Text("Codex 还会在历史数据库里保留一份对话副本，清理会话不会移除它。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .layoutPriority(1)
                 Spacer(minLength: 8)
@@ -317,6 +338,46 @@ struct AgentSessionsView: View {
                 .font(.caption.monospaced())
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
+            if !session.extraPaths.isEmpty {
+                Text("会一起移到废纸篓的附件：")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                ForEach(session.extraPaths, id: \.self) { path in
+                    HStack(spacing: 8) {
+                        Text(verbatim: "~/" + path)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                        if let size = session.extraSizes?[path] {
+                            Text(FileInspection.formatBytes(size))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                }
+            }
+            if let excluded = session.excludedWorktreePaths, !excluded.isEmpty {
+                Text("这个会话的文件夹里包含 git 工作树，未包含在清理里。")
+                    .font(.caption)
+                    .foregroundStyle(TidyPalette.warning)
+                ForEach(excluded, id: \.self) { path in
+                    Text(verbatim: "~/" + path)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            }
+            if let unchecked = session.uncheckedExtraPaths, !unchecked.isEmpty {
+                Text("未能确认这个会话的文件夹是否包含 git 工作树，未包含在清理里。")
+                    .font(.caption)
+                    .foregroundStyle(TidyPalette.warning)
+                ForEach(unchecked, id: \.self) { path in
+                    Text(verbatim: "~/" + path)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            }
             if !session.sharedPaths.isEmpty {
                 Text("多个会话共用的附件会留在原处。")
                     .font(.caption)
@@ -423,6 +484,17 @@ struct AgentSessionsView: View {
             return String(localized: "\(session.agent.displayName) · \(project) · 最后使用 \(when)")
         }
         return String(localized: "\(session.agent.displayName) · 最后使用 \(when)")
+    }
+
+    static func confirmationMessage(_ batch: AgentSessionTrashSelection) -> String {
+        var sentences = [String(localized: "标题和用量会留在清理记录里。会话文件还在废纸篓且原位置可用时，可以从清理记录恢复。")]
+        if batch.brainSize > 0 {
+            sentences.append(String(localized: "其中包含会话文件夹 \(FileInspection.formatBytes(batch.brainSize))。"))
+        }
+        if batch.includesCodex {
+            sentences.append(String(localized: "Codex 还会在历史数据库里保留一份对话副本，清理会话不会移除它。"))
+        }
+        return LocalizedText.sentences(sentences)
     }
 
     static func counts(_ session: AgentSession) -> String {

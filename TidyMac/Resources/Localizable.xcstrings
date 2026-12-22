@@ -5051,6 +5051,46 @@
         }
       }
     },
+    "Codex 还会在历史数据库里保留一份对话副本，清理会话不会移除它。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codex also keeps a copy of conversations in its history database; cleaning a session does not remove it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codex conserve également une copie des conversations dans sa base d’historique ; nettoyer une session ne la supprime pas."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codex अपने हिस्ट्री डेटाबेस में बातचीत की एक प्रति भी रखता है; सेशन साफ़ करने पर वह नहीं हटती।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codex は履歴データベースにも会話のコピーを保持しており、セッションを整理しても削除されません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codex는 기록 데이터베이스에도 대화 사본을 보관하므로 세션을 정리해도 삭제되지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codex 还会在历史数据库里保留一份对话副本，清理会话不会移除它。"
+          }
+        }
+      }
+    },
     "Cursor 旧版本的代码缓存：%@": {
       "localizations": {
         "en": {
@@ -10226,6 +10266,46 @@
         }
       }
     },
+    "会一起移到废纸篓的附件：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attachments moved to the Trash together:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pièces jointes déplacées vers la Corbeille avec la session :"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "साथ में ट्रैश में भेजी जाने वाली अटैचमेंट:"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一緒にゴミ箱へ移動される添付ファイル："
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "함께 휴지통으로 이동되는 첨부 파일:"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会一起移到废纸篓的附件："
+          }
+        }
+      }
+    },
     "会在 ~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder、~/.cursor 里找对话记录。": {
       "localizations": {
         "en": {
@@ -12155,6 +12235,46 @@
         }
       }
     },
+    "其中包含会话文件夹 %@。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This includes the session folder (%@)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cela inclut le dossier de session (%@)."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इसमें सेशन फ़ोल्डर (%@) भी शामिल है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セッションフォルダ（%@）も含まれます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "세션 폴더(%@)가 포함됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其中包含会话文件夹 %@。"
+          }
+        }
+      }
+    },
     "其中可以放心腾出 %@": {
       "localizations": {
         "en": {
@@ -13635,6 +13755,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "包含云服务访问凭证"
+          }
+        }
+      }
+    },
+    "包含会话文件夹 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Includes session folder (%@)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inclut le dossier de session (%@)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सेशन फ़ोल्डर शामिल (%@)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セッションフォルダを含む（%@）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "세션 폴더 포함(%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含会话文件夹 %@"
           }
         }
       }
@@ -30890,6 +31050,46 @@
         }
       }
     },
+    "未能确认这个会话的文件夹是否包含 git 工作树，未包含在清理里。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not verify whether this session's folder contains a git worktree, so it is not included."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de vérifier si le dossier de cette session contient un git worktree ; il n’est donc pas inclus."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह पुष्टि नहीं हो सकी कि इस सेशन के फ़ोल्डर में git worktree है या नहीं, इसलिए यह शामिल नहीं है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このセッションのフォルダに git worktree が含まれるか確認できないため、対象外です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 세션의 폴더에 git worktree가 포함되어 있는지 확인할 수 없어 정리 대상에서 제외되었습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能确认这个会话的文件夹是否包含 git 工作树，未包含在清理里。"
+          }
+        }
+      }
+    },
     "未记录用量": {
       "localizations": {
         "en": {
@@ -44459,6 +44659,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "还没检查过"
+          }
+        }
+      }
+    },
+    "这个会话的文件夹里包含 git 工作树，未包含在清理里。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This session's folder contains a git worktree and is not included."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dossier de cette session contient un git worktree et n’est pas inclus."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस सेशन के फ़ोल्डर में git worktree है, इसलिए यह शामिल नहीं है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このセッションのフォルダには git worktree が含まれているため、対象外です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 세션의 폴더에 git worktree가 포함되어 있어 정리 대상에서 제외되었습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个会话的文件夹里包含 git 工作树，未包含在清理里。"
           }
         }
       }
