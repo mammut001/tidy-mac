@@ -76,7 +76,7 @@ final class SimulatorsModel {
         kept = keepList.load()
     }
 
-    func scan() async {
+    func scan(priority: TaskPriority = .utility) async {
         guard !isCleaning, await scanGate.acquire() else { return }
         var discarded = true
         defer { scanGate.finish(discarded: discarded) }
@@ -84,7 +84,7 @@ final class SimulatorsModel {
         isScanning = true
         defer { isScanning = false }
         let scanner = scanner
-        let result = await runCancellable(priority: .utility) { isCancelled in
+        let result = await runCancellable(priority: priority) { isCancelled in
             (scanner.scan(home: home.url, isCancelled: isCancelled), scanner.testClones(home: home.url, isCancelled: isCancelled))
         }
         home.end()

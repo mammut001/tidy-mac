@@ -236,6 +236,35 @@ struct WhereaboutsTests {
         #expect(!UpdateController.shared.isActive)
     }
 
+    @Test("去向提示停留时长与减少动态效果行为")
+    func moveToastTimingAndReduceMotion() {
+        #expect(MoveToastTiming.visibleSeconds(voiceOver: false) == 9)
+        #expect(MoveToastTiming.visibleSeconds(voiceOver: true) == 15)
+        #expect(!MoveFlightBehavior.shouldStartFinished(startsFinished: false, reduceMotion: false))
+        #expect(MoveFlightBehavior.shouldStartFinished(startsFinished: false, reduceMotion: true))
+        #expect(MoveFlightBehavior.shouldStartFinished(startsFinished: true, reduceMotion: false))
+        #expect(MoveFlightBehavior.shouldStartFinished(startsFinished: true, reduceMotion: true))
+    }
+
+    @Test("安装位置判断：AppTranslocation 和只读卷给出提示，应用程序目录与启动卷不提示")
+    func updateInstallLocationIssue() {
+        #expect(UpdateGate.installLocationIssue(bundleURL: URL(fileURLWithPath: "/Applications/Tidy Mac.app")) == nil)
+        #expect(UpdateGate.installLocationIssue(bundleURL: URL(fileURLWithPath: "/Users/demo/Downloads/Tidy Mac.app")) == nil)
+        #expect(UpdateGate.installLocationIssue(
+            bundleURL: URL(fileURLWithPath: "/private/var/folders/xx/yy/T/AppTranslocation/1234-ABCD/d/Tidy Mac.app")
+        ) == .translocated)
+        #expect(UpdateGate.installLocationIssue(
+            bundleURL: URL(fileURLWithPath: "/Volumes/Tidy Mac/Tidy Mac.app"),
+            resolveSymlinks: { $0 }
+        ) == .mountedVolume)
+        #expect(UpdateGate.installLocationIssue(
+            bundleURL: URL(fileURLWithPath: "/Volumes/Macintosh HD/Applications/Tidy Mac.app"),
+            resolveSymlinks: { url in
+                url.path == "/Volumes/Macintosh HD" ? URL(fileURLWithPath: "/", isDirectory: true) : url
+            }
+        ) == nil)
+    }
+
     @Test("版本号与上次检查时间的文案")
     func updateFormatting() {
         #expect(UpdateFormatting.versionString(marketing: "0.2.0", build: "2") == "0.2.0 (2)")

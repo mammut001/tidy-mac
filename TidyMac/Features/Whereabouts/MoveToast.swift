@@ -9,13 +9,30 @@ import UniformTypeIdentifiers
 /// 下面列出每个文件的完整去处，点一下就在 Finder 里选中它。
 ///
 /// 不抢焦点（non-activating panel），九秒后自动收起。
+/// 去向提示停留时长（纯逻辑，方便测试）。
+enum MoveToastTiming {
+    static let defaultVisibleSeconds: TimeInterval = 9
+    static let voiceOverVisibleSeconds: TimeInterval = 15
+
+    static func visibleSeconds(voiceOver: Bool) -> TimeInterval {
+        voiceOver ? voiceOverVisibleSeconds : defaultVisibleSeconds
+    }
+}
+
+/// 飞行动画是否直接以结束状态呈现（纯逻辑，方便测试）。
+enum MoveFlightBehavior {
+    static func shouldStartFinished(startsFinished: Bool, reduceMotion: Bool) -> Bool {
+        startsFinished || reduceMotion
+    }
+}
+
 @MainActor
 final class MoveToastPresenter {
     static let shared = MoveToastPresenter()
 
     private var panel: NSPanel?
     private var dismissWork: DispatchWorkItem?
-    private static let visibleSeconds: TimeInterval = 9
+    private var isHovering = false
 
     func show(_ batch: MoveBatch, model: AppModel) {
         show(batch, rootURL: model.accessibleRootURL ?? model.grant.map { URL(fileURLWithPath: $0.displayPath) })
@@ -29,11 +46,15 @@ final class MoveToastPresenter {
             onOpenMap: { [weak self] in
                 self?.dismiss()
                 NotificationCenter.default.post(name: .tidymacOpenWhereabouts, object: nil)
+            },
+            onHoverChanged: { [weak self] hovering in
+                self?.setHovering(hovering)
             }
         )
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = [.preferredContentSize]
 
+        isHovering = false
         let panel = self.panel ?? makePanel()
         panel.contentView = hosting
         let size = hosting.fittingSize
@@ -42,9 +63,18 @@ final class MoveToastPresenter {
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.2
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.2
             panel.animator().alphaValue = 1
         }
+        // 非激活面板不会取得焦点，VoiceOver 读不到视图上的 accessibilityLabel，这里主动播报。
+        NSAccessibility.post(
+            element: NSApplication.shared,
+            notification: .announcementRequested,
+            userInfo: [
+                .announcement: MoveFlightView.accessibilitySummary(for: batch),
+                .priority: NSAccessibilityPriorityLevel.high.rawValue
+            ]
+        )
         scheduleDismiss()
     }
 
@@ -67,14 +97,28 @@ final class MoveToastPresenter {
     func dismiss() {
         dismissWork?.cancel()
         dismissWork = nil
+        isHovering = false
         panel?.orderOut(nil)
+    }
+
+    private func setHovering(_ hovering: Bool) {
+        isHovering = hovering
+        if hovering {
+            dismissWork?.cancel()
+            dismissWork = nil
+        } else if panel?.isVisible == true {
+            scheduleDismiss()
+        }
     }
 
     private func scheduleDismiss() {
         dismissWork?.cancel()
+        dismissWork = nil
+        guard !isHovering else { return }
         let work = DispatchWorkItem { [weak self] in self?.dismiss() }
         dismissWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.visibleSeconds, execute: work)
+        let delay = MoveToastTiming.visibleSeconds(voiceOver: NSWorkspace.shared.isVoiceOverEnabled)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func makePanel() -> NSPanel {
@@ -110,6 +154,8 @@ struct MoveToastView: View {
     let rootURL: URL?
     var onClose: () -> Void = {}
     var onOpenMap: () -> Void = {}
+    /// 鼠标悬停时暂停自动收起，避免「点一下在 Finder 中显示」时卡片突然消失。
+    var onHoverChanged: (Bool) -> Void = { _ in }
     /// 截图／预览用：直接画动画结束后的样子。
     var startsFinished = false
 
@@ -163,6 +209,7 @@ struct MoveToastView: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(.separator.opacity(0.6), lineWidth: 0.5)
         )
+        .onHover(perform: onHoverChanged)
     }
 
     private func reveal(_ moves: [MoveEvent]) {
@@ -254,8 +301,13 @@ struct MoveFlightView: View {
     private static let destinationLimit = 3
     private static let flyerLimit = 6
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var launched = false
     @State private var landedCounts: [String: Int] = [:]
+
+    private var shouldStartFinished: Bool {
+        MoveFlightBehavior.shouldStartFinished(startsFinished: startsFinished, reduceMotion: reduceMotion)
+    }
 
     private var destinations: [(label: String, symbol: String, count: Int)] {
         Array(batch.destinations.prefix(Self.destinationLimit))
@@ -310,26 +362,36 @@ struct MoveFlightView: View {
                             control: control(from: source, to: targets[targetIndex])
                         ))
                         .animation(
-                            .easeInOut(duration: 0.75).delay(0.25 + Double(index) * 0.28),
+                            shouldStartFinished ? nil : .easeInOut(duration: 0.75).delay(0.25 + Double(index) * 0.28),
                             value: launched
                         )
                 }
             }
         }
         .onAppear(perform: start)
+        .onChange(of: reduceMotion) { _, enabled in
+            if enabled {
+                launched = true
+                landedCounts = Dictionary(uniqueKeysWithValues: destinations.map { ($0.label, $0.count) })
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilitySummary)
     }
 
-    private var accessibilitySummary: String {
+    static func accessibilitySummary(for batch: MoveBatch) -> String {
         let parts = batch.destinations
             .map { String(localized: "\($0.count) 个到\($0.label)", comment: "one destination in the move summary: count, folder") }
             .joined(separator: String(localized: "，", comment: "list separator in move summary"))
         return String(localized: "从\(batch.rootName)移出：\(parts)", comment: "move summary: source folder, list of destinations")
     }
 
+    private var accessibilitySummary: String {
+        Self.accessibilitySummary(for: batch)
+    }
+
     private func start() {
-        if startsFinished {
+        if shouldStartFinished {
             launched = true
             landedCounts = Dictionary(uniqueKeysWithValues: destinations.map { ($0.label, $0.count) })
             return

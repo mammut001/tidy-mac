@@ -11,6 +11,9 @@ struct RepositorySnapshot: Codable, Sendable, Equatable {
     /// 版本 2：时间无损保存（直接存 Date 的浮点值）。
     /// 版本 1：时间存成「毫秒」，往返后约 2.4% 的纳秒精度 mtime 不再与磁盘相等，
     /// 导致重启后部分归档文件被误判为「已变化」而无法恢复。读取时仍兼容版本 1。
+    ///
+    /// 规则：持久化类型新增必填字段或发生不兼容变更时必须提高 `currentSchemaVersion`；
+    /// 仅新增可选字段时也建议同步评估兼容性（旧版遇更高版本号会只读打开、不改写文件）。
     static let currentSchemaVersion = 2
 
     var schemaVersion: Int = RepositorySnapshot.currentSchemaVersion
@@ -266,6 +269,16 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
         let version = (try? JSONDecoder().decode(Header.self, from: data))?.schemaVersion ?? 1
         let decoder = JSONDecoder()
         if version <= 1 { decoder.dateDecodingStrategy = .millisecondsSince1970 }
+
+        // 状态文件由更新版本写入：只读运行，绝不降级版本号或静默丢掉新版字段。
+        if version > RepositorySnapshot.currentSchemaVersion {
+            let snapshot = (try? decoder.decode(RepositorySnapshot.self, from: data)) ?? RepositorySnapshot()
+            return (
+                snapshot,
+                String(localized: "整理记录文件由更新版本的 Tidy Mac 写入。为避免丢失新版本的数据，这次只能查看、不能整理，请先更新应用。你的文件没有被改动。"),
+                true
+            )
+        }
 
         if var snapshot = try? decoder.decode(RepositorySnapshot.self, from: data) {
             // 内存中升级到当前版本，下一次写入就是新格式。

@@ -32,7 +32,7 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Tidy Mac opens Terminal to run the official cleanup command you confirmed (for example, deleting unavailable simulators).</string>
+	<string>Tidy Mac opens Terminal only to run commands or generated scripts you confirmed in the app, such as removing Git worktrees or deleting or erasing Xcode simulators. These actions cannot be undone.</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>

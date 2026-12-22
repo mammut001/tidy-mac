@@ -1,2 +1,2 @@
 "CFBundleName" = "Tidy Mac";
-"NSAppleEventsUsageDescription" = "Tidy Mac ouvre Terminal pour exécuter la commande de nettoyage officielle que vous avez confirmée (par exemple, supprimer les simulateurs indisponibles).";
+"NSAppleEventsUsageDescription" = "Tidy Mac ouvre Terminal uniquement pour exécuter des commandes ou scripts générés que vous avez confirmés dans l'application, comme supprimer des arbres de travail Git ou supprimer/effacer des simulateurs Xcode. Ces actions sont irréversibles.";

@@ -40,6 +40,7 @@ final class AppModel {
     private(set) var lastScan: ScanSummary = .empty(at: Date())
     private(set) var records: [OperationRecord] = []
     private(set) var restoreCandidates: [RestoreCandidate] = []
+    private(set) var hasRetiredGrants = false
     private(set) var preferenceRules: [PreferenceRule] = []
     /// 生产仓储初始化失败时只允许查看，不以临时内存记录执行文件操作。
     let storageIssue: String?
@@ -477,6 +478,7 @@ final class AppModel {
             try? await repository.upsertGrant(retired)
         }
         self.grant = nil
+        hasRetiredGrants = true
         lastScanFinishedAt = nil
         lastCompletedScanGrantID = nil
         autoSortPreview = .empty
@@ -484,7 +486,7 @@ final class AppModel {
         reviewItems = []
         records = []
         restoreCandidates = []
-        banner = Banner(level: .info, text: String(localized: "已移除目录授权。文件没有移动或删除。"))
+        banner = Banner(level: .info, text: String(localized: "已移除目录授权。文件没有移动或删除；整理记录已保留，重新选择同一目录后会再显示。"))
     }
 
     // MARK: 扫描
@@ -782,6 +784,7 @@ final class AppModel {
         if let grant, let updated = snapshot.grants.first(where: { $0.id == grant.id }) {
             self.grant = updated
         }
+        hasRetiredGrants = snapshot.grants.contains { $0.status == .removed }
         preferenceRules = snapshot.preferenceRules
 
         // 界面访问权：授权有效时持有一份，供预览与 Finder 定位使用。

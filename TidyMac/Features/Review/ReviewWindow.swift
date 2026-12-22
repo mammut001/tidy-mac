@@ -150,36 +150,41 @@ struct ReviewWindow: View {
             withAnimation(TidyMotion.gentle) { cleanupScope = scope }
         }
         .toolbar {
-            if cleanupScope != .aiSessions { toolbarContent }
+            if ReviewCommandAvailability.isAvailable(cleanupScope: cleanupScope) { toolbarContent }
         }
-        .focusedSceneValue(\.reviewCommands, ReviewCommands(
-            selectAll: {
-                if filter == .folders {
-                    selectAllVisibleFolders()
-                } else {
-                    selectAllVisible()
-                }
-            },
-            clear: {
-                if filter == .folders {
-                    selectedFolderIDs.removeAll()
-                } else {
-                    selection.removeAll()
-                }
-            },
-            toggleCurrent: {
-                if filter == .folders {
-                    if let folder = focusedFolder { toggleFolderSelection(folder) }
-                } else if let item = focusedItem, item.suppression == nil {
-                    toggleSelection(item)
-                }
-            },
-            hasVisibleItems: filter == .folders ? !visibleFolders.isEmpty : !visibleItems.isEmpty,
-            canToggleCurrent: filter == .folders
-                ? focusedFolder != nil
-                : (focusedItem?.suppression == nil && focusedItem != nil),
-            hasSelection: filter == .folders ? !selectedFolderIDs.isEmpty : !selection.isEmpty
-        ))
+        .focusedSceneValue(
+            \.reviewCommands,
+            ReviewCommandAvailability.isAvailable(cleanupScope: cleanupScope)
+                ? ReviewCommands(
+                    selectAll: {
+                        if filter == .folders {
+                            selectAllVisibleFolders()
+                        } else {
+                            selectAllVisible()
+                        }
+                    },
+                    clear: {
+                        if filter == .folders {
+                            selectedFolderIDs.removeAll()
+                        } else {
+                            selection.removeAll()
+                        }
+                    },
+                    toggleCurrent: {
+                        if filter == .folders {
+                            if let folder = focusedFolder { toggleFolderSelection(folder) }
+                        } else if let item = focusedItem, item.suppression == nil {
+                            toggleSelection(item)
+                        }
+                    },
+                    hasVisibleItems: filter == .folders ? !visibleFolders.isEmpty : !visibleItems.isEmpty,
+                    canToggleCurrent: filter == .folders
+                        ? focusedFolder != nil
+                        : (focusedItem?.suppression == nil && focusedItem != nil),
+                    hasSelection: filter == .folders ? !selectedFolderIDs.isEmpty : !selection.isEmpty
+                )
+                : nil
+        )
         .confirmationDialog(
             pendingPlan?.targetCategoryID == FolderArchive.categoryID ? String(localized: "确认移入「文件夹」？") : String(localized: "确认归档所选文件？"),
             isPresented: $showingArchiveConfirmation,
@@ -235,6 +240,16 @@ struct ReviewWindow: View {
             focusedItemID = nil
             focusedFolderID = nil
             refreshPreview()
+        }
+        .onChange(of: cleanupScope) { old, current in
+            if old == nil, current != nil {
+                selection.removeAll()
+                selectedFolderIDs.removeAll()
+                categoryOverrides.removeAll()
+                focusedItemID = nil
+                focusedFolderID = nil
+                refreshPreview()
+            }
         }
     }
 
@@ -572,7 +587,7 @@ struct ReviewWindow: View {
             Text(model.grant == nil ? String(localized: "先选择一个整理目录") : model.isScanning ? String(localized: "正在检查目录") : String(localized: "暂时没有需要处理的项目"))
                 .font(.title3)
             if model.grant == nil {
-                Text("可以先选测试目录。只检查顶层文件；手动整理每次移动前由你确认，自动整理需要你另外开启（开启前会先预览）。")
+                Text("选一个下载目录开始。只检查顶层文件；手动整理每次移动前由你确认，自动整理需要你另外开启（开启前会先预览）。")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -1663,6 +1678,14 @@ private struct ReviewRevision: Equatable {
     let id: UUID
     let version: FileVersion
     let suppression: DecisionKind?
+}
+
+/// 整理工具栏与快捷键命令只在「整理建议」页面可用；切到任意「清理」页面时隐藏／禁用，
+/// 避免在看不到的列表上悄悄修改勾选状态。
+enum ReviewCommandAvailability {
+    static func isAvailable(cleanupScope: CleanupWindow.CleanupScope?) -> Bool {
+        cleanupScope == nil
+    }
 }
 
 /// 标准菜单使用当前整理窗口的动作；不依赖工具栏 Menu 是否已被打开。

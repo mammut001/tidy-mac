@@ -235,6 +235,45 @@ struct PersistenceHardeningTests {
         #expect(raw?["schemaVersion"] as? Int == RepositorySnapshot.currentSchemaVersion)
     }
 
+    @Test("更新版本写入的状态文件只读打开：可查看历史，拒绝写入且原文件一字节不变")
+    func newerSchemaStateStaysReadOnlyAndUnmodified() async throws {
+        let (dir, file) = tempStateFile()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var future = RepositorySnapshot()
+        future.schemaVersion = 99
+        let v = version(seed: 42)
+        future.records = [OperationRecord(
+            planID: UUID(), itemID: UUID(), fileID: UUID(), grantID: UUID(), action: .archive,
+            originalRelativePath: "future.pdf", originalDisplayName: "future.pdf",
+            resultingRelativePath: "文档/future.pdf", resultingTrashPath: nil,
+            versionBefore: v, versionAfter: v, categoryID: "documents",
+            status: .succeeded, issue: nil, recordedAt: Date(timeIntervalSince1970: 1_800_000_000)
+        )]
+        var object = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(future)) as? [String: Any])
+        object["futureExtraField"] = "keep-me"
+        let originalData = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        try originalData.write(to: file)
+
+        let repo = FileBackedRepository(fileURL: file)
+        #expect(repo.isReadOnly)
+        #expect(repo.loadNotice != nil)
+        let loaded = await repo.snapshot()
+        #expect(loaded.records.count == 1)
+        #expect(loaded.records.first?.originalDisplayName == "future.pdf")
+        await #expect(throws: PersistenceError.writeFailed) {
+            try await repo.upsertGrant(DirectoryGrant(bookmark: Data(), displayPath: "/x", createdAt: Date()))
+        }
+        #expect(try Data(contentsOf: file) == originalData)
+
+        // 当前版本仍可正常读写。
+        let (_, currentFile) = tempStateFile()
+        let currentRepo = FileBackedRepository(fileURL: currentFile)
+        #expect(!currentRepo.isReadOnly)
+        #expect(currentRepo.loadNotice == nil)
+        try await currentRepo.upsertGrant(DirectoryGrant(bookmark: Data(), displayPath: "/ok", createdAt: Date()))
+        try? FileManager.default.removeItem(at: currentFile.deletingLastPathComponent())
+    }
+
     @Test("状态文件无法读取时先备份并明确告知，不悄悄从空白开始")
     func unreadableStateIsBackedUpAndReported() throws {
         let (dir, file) = tempStateFile()

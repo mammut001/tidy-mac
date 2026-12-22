@@ -97,11 +97,17 @@ struct UserIntentTests {
         await model.removeGrant()
         #expect(model.grant == nil)
         #expect(!model.isAutoSortActive)
+        #expect(model.hasRetiredGrants)
+        #expect(model.records.isEmpty)
+        #expect(model.restoreCandidates.isEmpty)
+        #expect(model.banner?.text.contains("重新选择") == true)
 
         try directory.writeFile("new.pdf", daysAgo: 30)
         await model.authorize(url: directory.root)
         #expect(model.grant?.id == originalID)
+        #expect(!model.hasRetiredGrants)
         await scan(model)
+        #expect(!model.records.isEmpty)
         // 重新添加之后、做出选择之前，什么都不动。
         #expect(model.needsAutoSortChoice)
         #expect(directory.exists("new.pdf"))
@@ -111,6 +117,24 @@ struct UserIntentTests {
         #expect(directory.exists("文档/new.pdf"))
         // 授权 ID 沿用，「始终忽略」接得上。
         #expect(directory.exists("keep-me.pdf"))
+    }
+
+    @Test("移除授权确认状态：未确认前不触发，取消后不会误触发")
+    func removeGrantRequiresConfirmation() {
+        var prompt = GrantRemovalPrompt()
+        #expect(!prompt.isPresented)
+        #expect(!prompt.confirm())
+
+        prompt.request()
+        #expect(prompt.isPresented)
+        prompt.cancel()
+        #expect(!prompt.isPresented)
+        #expect(!prompt.confirm())
+
+        prompt.request()
+        #expect(prompt.confirm())
+        #expect(!prompt.isPresented)
+        #expect(!prompt.confirm())
     }
 
     @Test("还没选目录就打开开关：等授权了具体目录再问，不会直接整理")

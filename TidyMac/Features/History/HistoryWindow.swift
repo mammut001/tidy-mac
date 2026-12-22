@@ -91,7 +91,11 @@ struct HistoryWindow: View {
                 ContentUnavailableView(
                     "还没有整理记录",
                     systemImage: "clock",
-                    description: Text("归档或清理文件后，可以在这里按原名查找去向。")
+                    description: Text(
+                        model.grant == nil && model.hasRetiredGrants
+                            ? String(localized: "已移除目录授权，整理记录和恢复入口已先隐藏（没有丢失）。重新选择同一个目录后会再次显示。")
+                            : String(localized: "归档或清理文件后，可以在这里按原名查找去向。")
+                    )
                 )
             } else {
                 filterBar

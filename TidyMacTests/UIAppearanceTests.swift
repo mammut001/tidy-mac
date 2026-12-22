@@ -44,6 +44,39 @@ struct UIAppearanceTests {
         #expect(size.width > 300)
     }
 
+    @Test("整理工具栏与选择命令只在「整理建议」页可用，切到清理页全部关闭")
+    func reviewCommandsDisabledOnCleanupScopes() {
+        #expect(ReviewCommandAvailability.isAvailable(cleanupScope: nil))
+        for scope in CleanupWindow.CleanupScope.allCases {
+            #expect(!ReviewCommandAvailability.isAvailable(cleanupScope: scope), "切到 \(scope) 时应禁用整理选择命令")
+        }
+    }
+
+    @Test("使用说明列出了所有 ⌘数字 菜单快捷键和清理说明")
+    func helpListsAllCommandMenuNumberShortcutsAndCleanup() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("TidyMac/App/TidyMacApp.swift"), encoding: .utf8)
+        let menuStart = try #require(source.range(of: #"CommandMenu("整理")"#))
+        let menuEnd = try #require(source.range(of: #"CommandGroup(replacing: .help)"#, range: menuStart.upperBound..<source.endIndex))
+        let menuBlock = String(source[menuStart.lowerBound..<menuEnd.lowerBound])
+        let helpStart = try #require(source.range(of: "struct GettingStartedView"))
+        let helpBlock = String(source[helpStart.lowerBound...])
+
+        let regex = try NSRegularExpression(pattern: #"\.keyboardShortcut\("([0-9])",\s*modifiers:\s*\.command\)"#)
+        let matches = regex.matches(in: menuBlock, range: NSRange(menuBlock.startIndex..., in: menuBlock))
+        #expect(!matches.isEmpty)
+        for match in matches {
+            let digitRange = try #require(Range(match.range(at: 1), in: menuBlock))
+            let shortcut = "⌘\(menuBlock[digitRange])"
+            #expect(helpBlock.contains(shortcut), "使用说明缺少快捷键 \(shortcut)")
+        }
+        #expect(helpBlock.contains(#"section("清理""#))
+        #expect(helpBlock.contains("废纸篓"))
+        #expect(helpBlock.contains("终端"))
+        #expect(!helpBlock.contains("本机试用构建"))
+        #expect(!helpBlock.contains("测试目录"))
+    }
+
     @Test("清理窗口在最小尺寸内可以布局")
     func cleanupFits() {
         let overview = makeTestOverview(home: FileManager.default.temporaryDirectory, homeAccess: false)
