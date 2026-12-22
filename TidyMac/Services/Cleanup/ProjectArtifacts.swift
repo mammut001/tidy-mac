@@ -100,6 +100,10 @@ struct ProjectArtifactScanner: Sendable {
     var repositories: @Sendable (URL) -> [URL] = { WorktreeScanner().repositories(home: $0) }
     /// 拿住一个 Rust target 里 cargo 的全部锁；正在编译时返回 nil（规则 6）。测试里可以换掉。
     var cargoLocks: @Sendable (URL) -> CargoLockHold? = CargoBuildLock.acquire
+    /// 现在有没有编译器或构建工具（xcodebuild 等）在运行（读不出来也当作有）。测试里可以换掉。
+    var buildRunning: @Sendable () -> Bool = { TempScanner.isBuildRunning() }
+    /// 正在运行进程的可执行文件路径；读不出来时返回 nil。测试里可以换掉。
+    var runningProcessPaths: @Sendable () -> [String]? = { DevCacheScanner.runningExecutablePaths() }
 
     // l10n:data-begin
     /// 文件夹名 → 种类。
@@ -292,6 +296,8 @@ struct ProjectArtifactScanner: Sendable {
         guard !isCancelled() else { return [] }
         let items = work
         let activityByProject = activities
+        let needsProcessPaths = items.contains { $0.kind == .pythonVenv || $0.kind == .nodeModules }
+        let processPaths = needsProcessPaths ? runningProcessPaths() : nil
         let box = ArtifactBox(count: items.count)
         // 统一走 BoundedParallel，受全进程磁盘遍历上限约束（规则 8）。
         BoundedParallel.forEach(count: items.count, maxConcurrent: Self.sizingWorkers, isCancelled: isCancelled) { index in
@@ -309,9 +315,14 @@ struct ProjectArtifactScanner: Sendable {
             let activity = activityByProject[item.project.path] ?? .distantPast
             let projectActive = item.kind != .rustTarget && now.timeIntervalSince(activity) < Self.recentWindow
             let unpinned = item.kind == .pythonVenv && !Self.hasDependencyManifest(besideVenv: item.url)
+            // .venv、node_modules：进程路径读不出来时不能当作建议项（但不整批挡住）；明确有进程在里面也不建议。
+            let checksProcess = item.kind == .pythonVenv || item.kind == .nodeModules
+            let processUnknown = checksProcess && processPaths == nil
+            let processRunning = checksProcess
+                && processPaths.map { DevCacheScanner.isAnyExecutableInside(item.url, paths: $0) } == true
             box.set(index, ProjectArtifact(project: item.project.path, path: item.url.path, kind: item.kind,
                                            size: measured.size, lastBuilt: built, isRecent: recent,
-                                           isPreselected: selectable && !projectActive && !unpinned && age >= Self.preselectAge,
+                                           isPreselected: selectable && !projectActive && !unpinned && !processUnknown && !processRunning && age >= Self.preselectAge,
                                            isBuilding: building, trimmableSize: measured.trimmable,
                                            projectActivity: activity, isProjectActive: projectActive,
                                            lacksDependencyManifest: unpinned))
@@ -328,42 +339,63 @@ struct ProjectArtifactScanner: Sendable {
         return kind(of: url) == item.kind
     }
 
-    /// 删之前再核对（规则 5、6、7），然后移到废纸篓（`permanently` 时直接删除）。返回动过的项和跳过的个数。
+    /// 删之前再核对（规则 5、6、7），然后移到废纸篓（`permanently` 时直接删除）。返回动过的项、跳过个数与明确原因计数。
     /// Rust 的 target 动的时候拿住 cargo 的锁，动完就放。
     /// `onItem` 在每一项移走（或删除）之后立刻调用，用来马上写进清理记录：整批要几分钟，中途退出或崩溃时已经动过的不会没有记录。
     func remove(_ items: [ProjectArtifact], home: URL, now: Date, mutator: any FileSystemMutating,
                 permanently: Bool = false, onItem: (@Sendable (ProjectArtifactRemoval) -> Void)? = nil)
-        -> (removed: [ProjectArtifactRemoval], skipped: Int) {
+        -> (removed: [ProjectArtifactRemoval], skipped: Int, skippedReasons: [ProjectArtifactSkipReason: Int]) {
         var removed: [ProjectArtifactRemoval] = []
         func record(_ removal: ProjectArtifactRemoval) {
             removed.append(removal)
             onItem?(removal)
         }
         var skipped = 0
+        var skippedReasons: [ProjectArtifactSkipReason: Int] = [:]
+        func skip(_ reason: ProjectArtifactSkipReason? = nil) {
+            if let reason { skippedReasons[reason, default: 0] += 1 }
+            skipped += 1
+        }
+        func checkInUse(_ item: ProjectArtifact, _ url: URL) -> ProjectArtifactSkipReason? {
+            switch item.kind {
+            case .xcodeDerivedData, .swiftBuild:
+                return buildRunning() ? .buildRunning : nil
+            case .pythonVenv, .nodeModules:
+                // 进程路径读不出来（nil）时不整批挡住，只在确认有进程可执行文件在文件夹里时跳过。
+                guard let paths = runningProcessPaths() else { return nil }
+                return DevCacheScanner.isAnyExecutableInside(url, paths: paths) ? .processRunning : nil
+            case .rustTarget, .nextBuild:
+                return nil
+            }
+        }
         // 每个项目动过之后的活动时间：我们自己删东西会改动项目顶层文件夹的修改时间，不能当成别人在用。
         var ownActivity: [String: Date] = [:]
         for item in items {
             let url = URL(fileURLWithPath: item.path, isDirectory: true)
-            guard item.isSelectable, Self.stillMatches(item, url, home: home) else { skipped += 1; continue }
+            guard item.isSelectable, Self.stillMatches(item, url, home: home) else { skip(); continue }
             let projectURL = URL(fileURLWithPath: item.project, isDirectory: true)
             if item.kind != .rustTarget {
                 // 扫描之后项目又有动静、而且是三天内：可能正在用，跳过（规则 4）。
                 let activity = Self.projectActivity(projectURL)
                 let baseline = max(item.projectActivity, ownActivity[item.project] ?? .distantPast)
-                guard activity <= baseline || now.timeIntervalSince(activity) >= Self.recentWindow else { skipped += 1; continue }
+                guard activity <= baseline || now.timeIntervalSince(activity) >= Self.recentWindow else { skip(); continue }
             }
+            if let reason = checkInUse(item, url) { skip(reason); continue }
             var didRemove = false
             defer { if didRemove { ownActivity[item.project] = Self.projectActivity(projectURL) } }
             var hold: CargoLockHold?
             if item.kind == .rustTarget {
                 // 正在编译就不动；拿到的锁一直拿到删完。
-                guard let locks = cargoLocks(url) else { skipped += 1; continue }
+                guard let locks = cargoLocks(url) else { skip(); continue }
                 hold = locks
             } else {
-                guard now.timeIntervalSince(Self.lastBuilt(url)) >= Self.recentWindow else { skipped += 1; continue }
+                guard now.timeIntervalSince(Self.lastBuilt(url)) >= Self.recentWindow else { skip(); continue }
             }
             defer { hold?.release() }
             if permanently {
+                // 失败时要按删除前刚量的大小算腾出多少，避免扫描后变大过导致部分删除算成 0。
+                let sizeBeforeDelete = measure(url, kind: item.kind, now: now).size
+                if let reason = checkInUse(item, url) { skip(reason); continue }
                 do {
                     try mutator.removePermanently(url)
                     didRemove = true
@@ -372,21 +404,21 @@ struct ProjectArtifactScanner: Sendable {
                     // 删到一半失败：重新量一遍剩下的，按实际删掉的记（规则 5）。
                     let left = (try? FileInspection.fileType(at: url)) == nil
                         ? 0 : measure(url, kind: item.kind, now: now).size
-                    let freed = max(0, item.size - left)
+                    let freed = max(0, sizeBeforeDelete - left)
                     if freed > 0 {
                         didRemove = true
                         record(ProjectArtifactRemoval(item: item, trashPath: "", freed: freed, isComplete: false))
                     } else {
-                        skipped += 1
+                        skip()
                     }
                 }
             } else {
-                guard let moved = try? mutator.moveToTrash(url) else { skipped += 1; continue }
+                guard let moved = try? mutator.moveToTrash(url) else { skip(); continue }
                 didRemove = true
                 record(ProjectArtifactRemoval(item: item, trashPath: moved.path))
             }
         }
-        return (removed, skipped)
+        return (removed, skipped, skippedReasons)
     }
 
     /// 「精简」一个 Rust target（规则 6）：再核对一遍，拿住 cargo 的锁，只删三天里没有任何构建用到的部分。直接删除。
@@ -398,6 +430,14 @@ struct ProjectArtifactScanner: Sendable {
         let result = CargoTargetSweep.trim(url, now: now)
         return .trimmed(freed: result.freed, complete: result.isComplete)
     }
+}
+
+/// 删除项目构建产物时因「在用」跳过的具体原因。
+enum ProjectArtifactSkipReason: Equatable, Sendable {
+    /// 有编译器或构建工具（xcodebuild 等）正在运行。
+    case buildRunning
+    /// 有正在运行的进程的可执行文件在这个文件夹里。
+    case processRunning
 }
 
 /// 一项被动过的构建产物：去了哪里（直接删除时没有废纸篓位置）、腾出了多少。

@@ -808,6 +808,152 @@ extension AgentSessionTests {
         #expect(home.exists(brainB + "/scratch/wt/.git"))
     }
 
+    @Test("Antigravity 重新打开后新写 -wal（主 .db 不变）：移走前按 changed 跳过")
+    func antigravityNewWalBlocksTrash() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let db = ".gemini/antigravity/conversations/\(Self.idA).db"
+        try write(home.root, db, ["sqlite-content"])
+        let report = AgentSessionScanner(agents: [.antigravity]).scan(home: home.root, now: Date(), running: [])
+        let session = try #require(report.sessions.first { $0.sessionID == Self.idA })
+
+        // 主 .db 的大小、修改时间、inode 都不变，只在旁边新出现 -wal。
+        let wal = db + "-wal"
+        try write(home.root, wal, ["fresh-wal"], daysAgo: 0)
+        let result = AgentSessionCleanupService.trash([session], home: home.root, running: [],
+                                                      mutator: FakeTrashMutator(trash: trash.root))
+        #expect(result.moved.isEmpty)
+        #expect(result.skipped.map(\.reason) == [.changed])
+        #expect(home.exists(db))
+        #expect(home.exists(wal))
+
+        // -wal 消失后换成新出现的 -shm，同样按 changed 跳过。
+        try FileManager.default.removeItem(at: home.url(wal))
+        let shm = db + "-shm"
+        try write(home.root, shm, ["fresh-shm"], daysAgo: 0)
+        let shmResult = AgentSessionCleanupService.trash([session], home: home.root, running: [],
+                                                         mutator: FakeTrashMutator(trash: trash.root))
+        #expect(shmResult.moved.isEmpty)
+        #expect(shmResult.skipped.map(\.reason) == [.changed])
+        #expect(home.exists(db))
+        #expect(home.exists(shm))
+    }
+
+    @Test("AI 会话附件深处文件改动：扫描时算活跃，扫描后改动则移走前按 changed 跳过")
+    func extraDirectoryDeepModificationChecked() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let root = ".gemini/antigravity"
+        let db = "\(root)/conversations/\(Self.idA).db"
+        let brain = "\(root)/brain/\(Self.idA)"
+        let deepFile = "\(brain)/scratch/sub/note.txt"
+        try write(home.root, db, ["sqlite"])
+        try write(home.root, deepFile, ["old"])
+        // 外层 brain 文件夹设成 40 天前，只有深处文件是新的：扫描应算活跃。
+        try ageDirectory(home.root, brain)
+        let now = Date()
+        try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: home.url(deepFile).path)
+        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-40 * 86_400)],
+                                              ofItemAtPath: home.url(brain).path)
+        let activeReport = AgentSessionScanner(agents: [.antigravity]).scan(home: home.root, now: now, running: [])
+        #expect(activeReport.sessions.first { $0.sessionID == Self.idA }?.isActive == true)
+
+        // 全部改旧后再扫：不活跃，可以选。
+        try ageDirectory(home.root, brain)
+        let idleReport = AgentSessionScanner(agents: [.antigravity]).scan(home: home.root, now: now, running: [])
+        let session = try #require(idleReport.sessions.first { $0.sessionID == Self.idA })
+        #expect(!session.isActive)
+
+        // 扫描之后只改深处文件，外层 brain 文件夹修改时间仍保持 40 天前：移走前按 changed 跳过。
+        try "updated".write(to: home.url(deepFile), atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: home.url(deepFile).path)
+        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-40 * 86_400)],
+                                              ofItemAtPath: home.url(brain).path)
+        let refused = AgentSessionCleanupService.trash([session], home: home.root, running: [],
+                                                       mutator: FakeTrashMutator(trash: trash.root), now: now)
+        #expect(refused.moved.isEmpty)
+        #expect(refused.skipped.map(\.reason) == [.changed])
+        #expect(home.exists(db))
+        #expect(home.exists(deepFile))
+    }
+
+    @Test("Claude 会话登记：目录不存在为空，读不了或近期坏 JSON 返回未知并挡住所有 Claude 会话，旧坏 JSON 忽略")
+    func runningClaudeSessionsUnknownGuardsAll() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(home.root, ".claude/projects/-Users-me-App/\(Self.idA).jsonl", Self.claudeLines)
+        let now = Date()
+
+        // 目录不存在 -> 空集合。
+        #expect(AgentSessionScanner.runningClaudeSessions(home: home.root, now: now) == [])
+
+        // 只有超过一天前的坏 JSON -> 忽略。
+        try write(home.root, ".claude/sessions/111.json", ["{half-written"], daysAgo: 2)
+        #expect(AgentSessionScanner.runningClaudeSessions(home: home.root, now: now) == [])
+
+        // 有最近一天内改过的坏 JSON -> 返回 nil，扫描时所有 Claude 会话算活跃，移走前按 active 跳过。
+        try write(home.root, ".claude/sessions/222.json", ["{half-written"], daysAgo: 0)
+        #expect(AgentSessionScanner.runningClaudeSessions(home: home.root, now: now) == nil)
+        let blockedReport = AgentSessionScanner(agents: [.claudeCode]).scan(home: home.root, now: now, running: nil)
+        #expect(blockedReport.sessions.first { $0.sessionID == Self.idA }?.isActive == true)
+
+        let idleReport = AgentSessionScanner(agents: [.claudeCode]).scan(home: home.root, now: now, running: [])
+        let session = try #require(idleReport.sessions.first { $0.sessionID == Self.idA })
+        let refused = AgentSessionCleanupService.trash([session], home: home.root, running: { nil },
+                                                       mutator: FakeTrashMutator(trash: trash.root), now: now)
+        #expect(refused.moved.isEmpty)
+        #expect(refused.skipped.map(\.reason) == [.active])
+        #expect(home.exists(session.mainPath))
+
+        // .claude/sessions 存在但不是可读目录（例如成了普通文件）-> 返回 nil。
+        let brokenHome = try TestDirectory(); defer { brokenHome.cleanup() }
+        try write(brokenHome.root, ".claude/sessions", ["not a dir"], daysAgo: 10)
+        #expect(AgentSessionScanner.runningClaudeSessions(home: brokenHome.root, now: now) == nil)
+    }
+
+    @Test("批量移走 Claude 会话：每项移走前现查运行中会话，中途打开的会话跳过")
+    func trashRechecksRunningSessionsPerItem() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(home.root, ".claude/projects/-Users-me-App/\(Self.idA).jsonl", Self.claudeLines)
+        try write(home.root, ".claude/projects/-Users-me-App/\(Self.idB).jsonl", Self.claudeLines)
+        let now = Date()
+        let report = AgentSessionScanner(agents: [.claudeCode]).scan(home: home.root, now: now, running: [])
+        let first = try #require(report.sessions.first { $0.sessionID == Self.idA })
+        let second = try #require(report.sessions.first { $0.sessionID == Self.idB })
+
+        final class Flag: @unchecked Sendable {
+            private let lock = NSLock()
+            private var active = false
+            func activate() { lock.withLock { active = true } }
+            var isActive: Bool { lock.withLock { active } }
+        }
+        struct TriggerMutator: FileSystemMutating {
+            let base: FakeTrashMutator
+            let trigger: @Sendable () -> Void
+            func moveToTrash(_ url: URL) throws -> URL {
+                let moved = try base.moveToTrash(url)
+                trigger()
+                return moved
+            }
+            func moveWithoutOverwrite(from: URL, to: URL) throws { try base.moveWithoutOverwrite(from: from, to: to) }
+            func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+        }
+
+        let flag = Flag()
+        let result = AgentSessionCleanupService.trash(
+            [first, second], home: home.root,
+            running: { flag.isActive ? [Self.idB] : [] },
+            mutator: TriggerMutator(base: FakeTrashMutator(trash: trash.root), trigger: { flag.activate() }),
+            now: now
+        )
+        #expect(result.moved.map(\.sessionID) == [Self.idA])
+        #expect(result.skipped.map { ($0.session.sessionID, $0.reason) }.first?.0 == Self.idB)
+        #expect(result.skipped.first?.reason == .active)
+        #expect(!home.exists(first.mainPath))
+        #expect(home.exists(second.mainPath))
+    }
+
     @MainActor
     @Test("Codex thread_history 数据库：只列出大小，不进入任何会话可移走路径，确认文案提醒")
     func codexThreadHistoryDatabaseIsListedOnly() throws {

@@ -568,4 +568,93 @@ struct DevCleanupRecheckTests {
                                          runningBundleIDs: [], mutator: mutator, now: now, catalog: [target])
         #expect(ok.moved.count == 1)
     }
+
+    @Test("开发者缓存清理：每项移动前现查运行中 App，中途打开的 App 跳过")
+    func trashRechecksRunningAppsPerItem() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let base = "Library/Caches/FakeApp"
+        let firstURL = home.root.appendingPathComponent("\(base)/first", isDirectory: true)
+        let secondURL = home.root.appendingPathComponent("\(base)/second", isDirectory: true)
+        let old = Date().addingTimeInterval(-20 * 86_400)
+        for dir in [firstURL, secondURL] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let file = dir.appendingPathComponent("cache.bin")
+            try Data(repeating: 1, count: 8_192).write(to: file)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: dir.path)
+        }
+        let target = DevTarget(id: "fake.app", root: .library, path: "Caches/FakeApp",
+                               layout: .eachChild, owner: .npm,
+                               handling: .cleanable(preselect: true, minimumAge: 0),
+                               runningAppBundleIDs: ["com.example.FakeApp"])
+        let roots: [DevRoot: URL] = [.library: home.root.appendingPathComponent("Library", isDirectory: true)]
+        let report = DevCacheScanner().scan(.init(roots: roots, runningBundleIDs: [], now: Date(), catalog: [target]))
+        let first = try #require(report.candidates.first { $0.homeRelativePath.hasSuffix("/first") })
+        let second = try #require(report.candidates.first { $0.homeRelativePath.hasSuffix("/second") })
+
+        final class Flag: @unchecked Sendable {
+            private let lock = NSLock()
+            private var opened = false
+            func open() { lock.withLock { opened = true } }
+            var isOpen: Bool { lock.withLock { opened } }
+        }
+        struct OpenAfterFirstMutator: FileSystemMutating {
+            let base: FakeTrashMutator
+            let onMove: @Sendable () -> Void
+            func moveToTrash(_ url: URL) throws -> URL {
+                let moved = try base.moveToTrash(url)
+                onMove()
+                return moved
+            }
+            func moveWithoutOverwrite(from: URL, to: URL) throws { try base.moveWithoutOverwrite(from: from, to: to) }
+            func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+        }
+
+        let flag = Flag()
+        let result = DevCleanupService.trash(
+            [first, second], roots: roots,
+            runningBundleIDs: { flag.isOpen ? ["com.example.FakeApp"] : [] },
+            mutator: OpenAfterFirstMutator(base: FakeTrashMutator(trash: trash.root), onMove: { flag.open() }),
+            catalog: [target]
+        )
+        #expect(result.moved.map(\.homeRelativePath) == [first.homeRelativePath])
+        #expect(result.skipped.count == 1)
+        #expect(result.skipped.first?.reason == .appRunning("com.example.FakeApp"))
+        #expect(FileManager.default.fileExists(atPath: secondURL.path))
+    }
+
+    @Test("直接删除部分失败且扫描后文件夹变大过：按删除前刚量的大小计算腾出并标没删干净")
+    func partialPermanentDeleteAfterGrowthReportsActualFreed() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let base = "Library/Developer/Xcode/DerivedData"
+        let dir = home.root.appendingPathComponent("\(base)/Grow-abc", isDirectory: true)
+        let old = Date().addingTimeInterval(-30 * 86_400)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for (name, count) in [("keep.bin", 32_768), ("drop.bin", 65_536)] {
+            let file = dir.appendingPathComponent(name)
+            try Data(repeating: 3, count: count).write(to: file)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
+        }
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: dir.path)
+        let roots: [DevRoot: URL] = [.library: home.root.appendingPathComponent("Library", isDirectory: true)]
+        let scanner = DevCacheScanner()
+        let report = scanner.scan(.init(roots: roots, runningBundleIDs: [], now: Date(), buildRunning: { false }))
+        let candidate = try #require(report.candidates.first { $0.homeRelativePath.hasSuffix("Grow-abc") })
+
+        // 扫描之后文件夹变大过（加上旧时间戳的大文件，避免被「最近用过」拦住）。
+        let extra = dir.appendingPathComponent("grown.bin")
+        try Data(repeating: 9, count: 262_144).write(to: extra)
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: extra.path)
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: dir.path)
+
+        let result = DevCleanupService.trash(
+            [candidate], permanently: true, roots: roots, runningBundleIDs: [],
+            mutator: DevPartialMutator(deleteChild: "drop.bin"), scanner: scanner, buildRunning: { false }
+        )
+        #expect(result.skipped.isEmpty)
+        let entry = try #require(result.moved.first)
+        #expect(entry.isComplete == false)
+        #expect(entry.size >= 65_536 && entry.size < 131_072, "\(entry.size)")
+    }
 }
