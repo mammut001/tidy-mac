@@ -1141,4 +1141,202 @@ struct OperationExecutorTests {
         // 恢复后：仍是原来的字节，没有被分解。
         #expect(try rawNames(in: directory.root).filter { $0 != Data("文档".utf8) } == [expected])
     }
+
+    @Test("原分类文件夹已删除时，纠正到安全箱的记录仍可恢复并重建父目录")
+    func restoreRecreatesDeletedCategoryFolderForCorrectionRecord() async throws {
+        let directory = try TestDirectory(name: "restore-missing-parent-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
+        try directory.writeFile("文档/secret-passwords.csv", contents: "url,username,password")
+        let versionBefore = try FileInspection.version(at: directory.url("文档/secret-passwords.csv"))
+
+        let repository = InMemoryRepository()
+        let grant = makeGrant(for: directory)
+        try await repository.upsertGrant(grant)
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let service = RestoreService(repository: repository, access: TemporaryDirectoryAccess(), executor: executor)
+
+        // 模拟重评估把敏感文件从「文档」纠正到「安全箱」。
+        let movePlan = OperationPlan(
+            grantID: grant.id,
+            action: .archive,
+            targetCategoryID: FileKind.safeBox.categoryID,
+            items: [OperationItem(
+                fileID: UUID(),
+                sourceRelativePath: "文档/secret-passwords.csv",
+                targetRelativePath: "安全箱/secret-passwords.csv",
+                expectedVersion: versionBefore
+            )],
+            status: .confirmed,
+            createdAt: Date(),
+            confirmedAt: Date()
+        )
+        let moved = try await executor.execute(plan: movePlan, grant: grant)
+        #expect(moved.plan.succeededCount == 1)
+
+        // 用户在 Finder 中删掉了已空的「文档」文件夹。
+        try FileManager.default.removeItem(at: directory.url("文档"))
+        #expect(!directory.exists("文档"))
+
+        let candidate = try #require(await service.restoreCandidates().first)
+        #expect(candidate.availability == .available)
+
+        let restorePlan = try #require(try await service.makeRestorePlan(candidate: candidate, grant: grant))
+        let restored = try await executor.execute(plan: restorePlan, grant: grant)
+        #expect(restored.plan.items.first?.status == .succeeded)
+        #expect(directory.contents(of: "文档/secret-passwords.csv") == "url,username,password")
+        #expect(!directory.exists("安全箱/secret-passwords.csv"))
+    }
+
+    @Test("原分类文件夹被换成符号链接时，恢复仍被拒绝且不写入外部目录")
+    func restoreRefusesSymlinkedCategoryParent() async throws {
+        let directory = try TestDirectory(name: "restore-symlink-parent-\(UUID().uuidString)")
+        let outside = try TestDirectory(name: "restore-symlink-outside-\(UUID().uuidString)")
+        defer {
+            directory.cleanup()
+            outside.cleanup()
+        }
+
+        try FileManager.default.createDirectory(at: directory.url("安全箱"), withIntermediateDirectories: true)
+        try directory.writeFile("安全箱/secret-passwords.csv", contents: "keep-in-safebox")
+        let version = try FileInspection.version(at: directory.url("安全箱/secret-passwords.csv"))
+        try FileManager.default.createSymbolicLink(at: directory.url("文档"), withDestinationURL: outside.root)
+
+        let repository = InMemoryRepository()
+        let grant = makeGrant(for: directory)
+        try await repository.upsertGrant(grant)
+        let record = OperationRecord(
+            planID: UUID(),
+            itemID: UUID(),
+            fileID: UUID(),
+            grantID: grant.id,
+            action: .archive,
+            originalRelativePath: "文档/secret-passwords.csv",
+            originalDisplayName: "secret-passwords.csv",
+            resultingRelativePath: "安全箱/secret-passwords.csv",
+            resultingTrashPath: nil,
+            versionBefore: version,
+            versionAfter: version,
+            categoryID: FileKind.safeBox.categoryID,
+            status: .succeeded,
+            issue: nil,
+            recordedAt: Date()
+        )
+        try await repository.appendRecord(record)
+
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let service = RestoreService(repository: repository, access: TemporaryDirectoryAccess(), executor: executor)
+
+        let candidate = try #require(await service.restoreCandidates().first)
+        #expect(candidate.availability == .unavailable(reason: "原位置不在授权范围内"))
+
+        let restorePlan = OperationPlan(
+            grantID: grant.id,
+            action: .restore,
+            targetCategoryID: nil,
+            restoresRecordID: record.id,
+            items: [OperationItem(
+                fileID: record.fileID,
+                sourceRelativePath: "安全箱/secret-passwords.csv",
+                targetRelativePath: "文档/secret-passwords.csv",
+                expectedVersion: version
+            )],
+            status: .confirmed,
+            createdAt: Date(),
+            confirmedAt: Date()
+        )
+        let outcome = try await executor.execute(plan: restorePlan, grant: grant)
+        #expect(outcome.plan.items.first?.status == .skipped)
+        #expect(outcome.plan.items.first?.issue == .pathEscapesGrant)
+        #expect(directory.contents(of: "安全箱/secret-passwords.csv") == "keep-in-safebox")
+        #expect(!outside.exists("secret-passwords.csv"))
+    }
+
+    @Test("从废纸篓恢复时原分类文件夹已删除可重建恢复，符号链接父目录仍被拒绝")
+    func trashRestoreRecreatesMissingParentAndRefusesSymlinkParent() async throws {
+        let root = try TestDirectory(name: "trash-restore-parent-\(UUID().uuidString)")
+        let outside = try TestDirectory(name: "trash-restore-outside-\(UUID().uuidString)")
+        let fakeTrash = try TestDirectory(name: "trash-restore-bin-\(UUID().uuidString)")
+        defer {
+            root.cleanup()
+            outside.cleanup()
+            fakeTrash.cleanup()
+        }
+
+        let trashDir = fakeTrash.url(".Trash")
+        try FileManager.default.createDirectory(at: trashDir, withIntermediateDirectories: true)
+        let trashURL = trashDir.appendingPathComponent("note.txt")
+        try "from-trash".data(using: .utf8)?.write(to: trashURL)
+        let version = try FileInspection.version(at: trashURL)
+        let bookmark = try trashURL.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        )
+
+        let repository = InMemoryRepository()
+        let grant = makeGrant(for: root)
+        try await repository.upsertGrant(grant)
+        let record = OperationRecord(
+            planID: UUID(),
+            itemID: UUID(),
+            fileID: UUID(),
+            grantID: grant.id,
+            action: .trash,
+            originalRelativePath: "文档/note.txt",
+            originalDisplayName: "note.txt",
+            resultingRelativePath: nil,
+            resultingTrashPath: trashURL.path,
+            trashBookmark: bookmark,
+            versionBefore: version,
+            versionAfter: version,
+            categoryID: nil,
+            status: .succeeded,
+            issue: nil,
+            recordedAt: Date()
+        )
+        try await repository.appendRecord(record)
+
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+        let service = RestoreService(repository: repository, access: TemporaryDirectoryAccess(), executor: executor)
+
+        // 先测父目录是符号链接：必须拒绝。
+        try FileManager.default.createSymbolicLink(at: root.url("文档"), withDestinationURL: outside.root)
+        let symlinkCandidate = try #require(await service.restoreCandidates().first)
+        #expect(symlinkCandidate.availability == .unavailable(reason: "原位置不在授权范围内"))
+
+        let symlinkPlan = OperationPlan(
+            grantID: grant.id,
+            action: .restoreFromTrash,
+            targetCategoryID: nil,
+            restoresRecordID: record.id,
+            items: [OperationItem(
+                fileID: record.fileID,
+                sourceRelativePath: trashURL.path,
+                targetRelativePath: "文档/note.txt",
+                expectedVersion: version,
+                trashBookmark: bookmark
+            )],
+            status: .confirmed,
+            createdAt: Date(),
+            confirmedAt: Date()
+        )
+        let symlinkOutcome = try await executor.execute(plan: symlinkPlan, grant: grant)
+        #expect(symlinkOutcome.plan.items.first?.status == .skipped)
+        #expect(symlinkOutcome.plan.items.first?.issue == .pathEscapesGrant)
+        #expect(!outside.exists("note.txt"))
+        #expect(FileManager.default.fileExists(atPath: trashURL.path))
+
+        // 删除符号链接，模拟父目录不存在：应允许并重建父目录完成恢复。
+        try FileManager.default.removeItem(at: root.url("文档"))
+        let missingCandidate = try #require(await service.restoreCandidates().first)
+        #expect(missingCandidate.availability == .available)
+
+        let restorePlan = try #require(try await service.makeRestorePlan(candidate: missingCandidate, grant: grant))
+        let outcome = try await executor.execute(plan: restorePlan, grant: grant)
+        #expect(outcome.plan.items.first?.status == .succeeded)
+        #expect(root.contents(of: "文档/note.txt") == "from-trash")
+        #expect(!FileManager.default.fileExists(atPath: trashURL.path))
+    }
 }

@@ -652,6 +652,20 @@ actor OperationExecutor {
         do {
             sourceURL = try PathSafety.resolve(relative: item.sourceRelativePath, under: root)
             targetURL = try PathSafety.resolve(relative: targetRelative, under: root)
+            try PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root, allowMissingParents: true)
+        } catch {
+            return .skipped(.pathEscapesGrant)
+        }
+
+        let parent = targetURL.deletingLastPathComponent()
+        if (try? FileInspection.fileType(at: parent)) == nil {
+            do {
+                try mutator.createDirectory(at: parent)
+            } catch {
+                return .failed(.targetDirectoryUnavailable)
+            }
+        }
+        do {
             try PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root)
         } catch {
             return .skipped(.pathEscapesGrant)
@@ -662,7 +676,7 @@ actor OperationExecutor {
             // 名字取自记录里的相对路径（扫描时列出来的原样字符串），不从 URL 取：URL 会分解它。
             try mutator.moveWithoutOverwrite(
                 from: sourceURL,
-                toParent: targetURL.deletingLastPathComponent(),
+                toParent: parent,
                 leafName: (targetRelative as NSString).lastPathComponent
             )
         } catch FileSystemMutationError.targetExists {
@@ -723,7 +737,18 @@ actor OperationExecutor {
         }
 
         guard let targetURL = try? PathSafety.resolve(relative: targetRelative, under: root),
-              (try? PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root)) != nil else {
+              (try? PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root, allowMissingParents: true)) != nil else {
+            return .skipped(.pathEscapesGrant)
+        }
+        let parent = targetURL.deletingLastPathComponent()
+        if (try? FileInspection.fileType(at: parent)) == nil {
+            do {
+                try mutator.createDirectory(at: parent)
+            } catch {
+                return .failed(.targetDirectoryUnavailable)
+            }
+        }
+        guard (try? PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root)) != nil else {
             return .skipped(.pathEscapesGrant)
         }
         if (try? FileInspection.fileType(at: targetURL)) != nil {
@@ -734,7 +759,7 @@ actor OperationExecutor {
             // 从废纸篓恢复也要保留原来的名字写法（取自记录，不从 URL 取：URL 会分解它）。
             try mutator.moveWithoutOverwrite(
                 from: trashURL,
-                toParent: targetURL.deletingLastPathComponent(),
+                toParent: parent,
                 leafName: (targetRelative as NSString).lastPathComponent
             )
         } catch FileSystemMutationError.targetExists {
