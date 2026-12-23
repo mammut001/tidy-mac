@@ -1714,6 +1714,72 @@ struct WorktreeTests {
         #expect(branches.contains("rel-missing") && branches.contains("rel-hollow") && branches.contains("rel-other"))
     }
 
+    @Test("相对路径 gitdir：仓库在显式符号链接路径下，缺失和空壳都能清掉，暂存过的不动，绝对路径行为不变")
+    func relativeGitdirUnderSymlinkRepoIsCleanedSafely() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let real = dir.root.appendingPathComponent("real", isDirectory: true)
+        let link = dir.root.appendingPathComponent("link", isDirectory: true)
+        let realRepo = real.appendingPathComponent("Documents/GitHub/repo", isDirectory: true)
+        try FileManager.default.createDirectory(at: realRepo, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        let linkRepo = link.appendingPathComponent("Documents/GitHub/repo", isDirectory: true)
+
+        let initRes = try shell("""
+        git init -q -b main && git config worktree.useRelativePaths true &&
+        echo a > a.txt && git add . && git commit -qm one &&
+        mkdir -p ../../../wts
+        """, in: linkRepo)
+        #expect(initRes.status == 0, "\(initRes.output)")
+        let addRes = try shell("""
+        git worktree add -q -b rel-missing ../../../wts/rel-missing &&
+        git worktree add -q -b rel-hollow ../../../wts/rel-hollow &&
+        git worktree add -q -b rel-staged ../../../wts/rel-staged &&
+        git worktree add -q -b rel-other ../../../wts/rel-other &&
+        git -c worktree.useRelativePaths=false worktree add -q -b abs-missing ../../../wts/abs-missing &&
+        echo staged > ../../../wts/rel-staged/s.txt &&
+        git -C ../../../wts/rel-staged add s.txt &&
+        rm -rf ../../../wts/rel-missing ../../../wts/rel-staged ../../../wts/rel-other ../../../wts/abs-missing &&
+        mkdir -p ../../../wts/rel-hollow/deep/empty &&
+        rm ../../../wts/rel-hollow/.git ../../../wts/rel-hollow/a.txt
+        """, in: linkRepo)
+        #expect(addRes.status == 0, "\(addRes.output)")
+
+        let rawGitdir = try String(contentsOf: linkRepo.appendingPathComponent(".git/worktrees/rel-missing/gitdir"), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard rawGitdir.hasPrefix("../") else { return }
+
+        let found = WorktreeScanner().scan(home: link)
+        let missing = try #require(found.first { $0.name == "rel-missing" })
+        let hollow = try #require(found.first { $0.name == "rel-hollow" })
+        let staged = try #require(found.first { $0.name == "rel-staged" })
+        #expect(missing.isMissing && !missing.isHollow)
+        #expect(hollow.isHollow && !hollow.isMissing)
+        #expect(staged.isMissing)
+        // 构造一个用符号链接路径指向绝对路径登记的工作树：绝对路径行为应保持不变，不按未解析路径放行。
+        let absForced = Worktree(
+            repository: linkRepo.path,
+            path: link.appendingPathComponent("wts/abs-missing").path,
+            branch: "abs-missing",
+            isLocked: false,
+            isMissing: true,
+            size: 0,
+            lastModified: .distantPast
+        )
+
+        let output = try runScript(dir, [missing, hollow, staged, absForced])
+        #expect(output.contains("link/wts/rel-missing: P"), "\(output)")
+        #expect(output.contains("link/wts/rel-hollow: HOLLOW_DONE"), "\(output)")
+        #expect(output.contains("link/wts/rel-staged: RECORD_BUSY"), "\(output)")
+        #expect(output.contains("link/wts/abs-missing: HOLLOW_SKIPPED"), "\(output)")
+        let records = realRepo.path + "/.git/worktrees/"
+        #expect(!FileManager.default.fileExists(atPath: records + "rel-missing"))
+        #expect(!FileManager.default.fileExists(atPath: records + "rel-hollow"))
+        #expect(!FileManager.default.fileExists(atPath: real.appendingPathComponent("wts/rel-hollow").path))
+        #expect(FileManager.default.fileExists(atPath: records + "rel-staged/HEAD"))
+        #expect(FileManager.default.fileExists(atPath: records + "rel-other/HEAD"))
+        #expect(FileManager.default.fileExists(atPath: records + "abs-missing/HEAD"))
+    }
+
     @Test("工作树：终端提示和自动重查机会保存在模型里，清空结果时一并清掉")
     @MainActor
     func terminalNoteAndRescanStatePersistAndClear() throws {
