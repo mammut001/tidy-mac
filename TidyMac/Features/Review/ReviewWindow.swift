@@ -88,6 +88,8 @@ enum FileTypeDisplay {
 /// 整理窗口：建议分类、文件列表与预览详情。
 struct ReviewWindow: View {
     @Environment(AppModel.self) private var model
+    /// 部分测试渲染 `ReviewWindow` 时不注入概览模型，因此按可选读取。
+    @Environment(CleanupOverviewModel.self) private var overview: CleanupOverviewModel?
 
     @State private var selection: Set<UUID> = []
     @State private var focusedItemID: UUID?
@@ -156,6 +158,12 @@ struct ReviewWindow: View {
         .onChange(of: router.reviewRequest) { _, _ in
             guard router.takeReviewRequest() else { return }
             withAnimation(TidyMotion.gentle) { cleanupScope = nil }
+        }
+        .sheet(item: Binding(
+            get: { overview?.reclaimBatch },
+            set: { overview?.reclaimBatch = $0 }
+        )) { batch in
+            ReclaimBatchSheet(batch: batch)
         }
         .toolbar {
             if ReviewCommandAvailability.isAvailable(cleanupScope: cleanupScope) { toolbarContent }

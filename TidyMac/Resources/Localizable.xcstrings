@@ -43891,6 +43891,46 @@
         }
       }
     },
+    "清理已中断": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleanup interrupted"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettoyage interrompu"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सफ़ाई बीच में रुक गई"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリーンアップを中断しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "청소가 중단되었습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理已中断"
+          }
+        }
+      }
+    },
     "清理建议项": {
       "localizations": {
         "en": {
@@ -44047,6 +44087,128 @@
           "stringUnit": {
             "state": "translated",
             "value": "清理记录"
+          }
+        }
+      }
+    },
+    "清理记录写入失败，已停止后续操作。有 %lld 项没有开始。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Couldn't write the cleanup history, so remaining operations were stopped. %lld item was not started."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Couldn't write the cleanup history, so remaining operations were stopped. %lld items were not started."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Échec d’écriture de l’historique du nettoyage ; les opérations suivantes ont été arrêtées. %lld élément n’a pas commencé."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Échec d’écriture de l’historique du nettoyage ; les opérations suivantes ont été arrêtées. %lld éléments n’ont pas commencé."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "सफ़ाई का इतिहास लिखा नहीं जा सका, इसलिए आगे की कार्रवाइयाँ रोक दी गईं। %lld आइटम शुरू नहीं हुआ।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "सफ़ाई का इतिहास लिखा नहीं जा सका, इसलिए आगे की कार्रवाइयाँ रोक दी गईं। %lld आइटम शुरू नहीं हुए।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリーンアップ履歴の書き込みに失敗したため、以降の操作を停止しました。%lld 件は開始されていません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "청소 기록을 쓰지 못해 이후 작업을 중지했습니다. %lld개는 시작되지 않았습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "清理记录写入失败，已停止后续操作。有 %lld 项没有开始。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "清理记录写入失败，已停止后续操作。有 %lld 项没有开始，另有 %lld 项待核对，请查看「整理记录」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't write the cleanup history, so remaining operations were stopped. %lld not started; %lld need checking. Please see the history."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec d’écriture de l’historique du nettoyage ; les opérations suivantes ont été arrêtées. %lld non commencé(s) ; %lld à contrôler. Consultez l’historique."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सफ़ाई का इतिहास लिखा नहीं जा सका, इसलिए आगे की कार्रवाइयाँ रोक दी गईं। %lld आइटम शुरू नहीं हुए और %lld की जाँच बाकी है। कृपया 'इतिहास' देखें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリーンアップ履歴の書き込みに失敗したため、以降の操作を停止しました。%lld 件は開始されず、ほかに %lld 件の確認が必要です。「整理履歴」を確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "청소 기록을 쓰지 못해 이후 작업을 중지했습니다. %lld개는 시작되지 않았고, %lld개는 점검이 필요합니다. '정리 기록'을 확인하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理记录写入失败，已停止后续操作。有 %lld 项没有开始，另有 %lld 项待核对，请查看「整理记录」。"
           }
         }
       }

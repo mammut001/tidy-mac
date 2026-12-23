@@ -6,8 +6,6 @@ struct CleanupOverviewView: View {
     @Environment(AppModel.self) private var model
     @Environment(CleanupOverviewModel.self) private var overview
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// 「清理建议项」窗口（打开时拍下清单，之后不再变）。
-    @State private var reclaimBatch: ReclaimBatchModel?
     /// 点某一项跳到对应的页。
     var open: (CleanupWindow.CleanupScope) -> Void
 
@@ -55,9 +53,6 @@ struct CleanupOverviewView: View {
         // `task(id:)`：概览开着的时候在设置或选择窗口里授权了个人文件夹，也要重新检查一次，
         // 否则构建产物、AI 会话、工作树和模拟器一直缺着，底部却显示刚检查过。
         .task(id: dev.hasHomeAccess) { await overview.refreshIfStale() }
-        .sheet(item: $reclaimBatch) { batch in
-            ReclaimBatchSheet(batch: batch)
-        }
     }
 
     // MARK: 清理建议项
@@ -71,7 +66,7 @@ struct CleanupOverviewView: View {
     /// 正在检查、清理或整理时不能开始，免得两边同时动文件或基于旧列表重新打开弹窗。
     static func isReclaimBusy(overview: CleanupOverviewModel, app: AppModel) -> Bool {
         overview.isChecking || overview.dev.isScanning || app.isScanningCleanup
-            || overview.dev.isCleaning || overview.isReclaimRescanning
+            || overview.dev.isCleaning || overview.isReclaimRescanning || overview.reclaimBatch != nil
             || overview.artifacts?.isScanning == true || overview.artifacts?.isCleaning == true
             || overview.tempFiles?.isScanning == true || overview.tempFiles?.isCleaning == true
             || app.isExecuting || app.isScanning
@@ -83,7 +78,7 @@ struct CleanupOverviewView: View {
 
     private var reclaimButton: some View {
         Button(String(localized: "清理建议项…")) {
-            reclaimBatch = ReclaimBatchModel.make(overview: overview, app: model)
+            overview.reclaimBatch = ReclaimBatchModel.make(overview: overview, app: model)
         }
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
@@ -917,13 +912,19 @@ struct ReclaimBatchResultView: View {
 
     var body: some View {
         let result = batch.result ?? ReclaimBatchModel.Result()
-        Text(result.stopped ? String(localized: "已停止") : String(localized: "清理完成"))
+        Text(Self.title(result))
             .font(.title3.weight(.semibold))
         Label {
             Text("已移到废纸篓 \(result.moved) 项，\(FileInspection.formatBytes(result.size))")
                 .monospacedDigit()
         } icon: {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        }
+        if result.loggingFailed {
+            Text(Self.loggingFailureMessage(result))
+                .font(.callout)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
         }
         if result.skipped > 0 {
             Text("\(result.skipped) 项没有动：核对时发现它们变了、正在使用，或已经不在原处。")
@@ -953,6 +954,18 @@ struct ReclaimBatchResultView: View {
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
         }
+    }
+
+    static func title(_ result: ReclaimBatchModel.Result) -> String {
+        if result.loggingFailed { return String(localized: "清理已中断") }
+        return result.stopped ? String(localized: "已停止") : String(localized: "清理完成")
+    }
+
+    static func loggingFailureMessage(_ result: ReclaimBatchModel.Result) -> String {
+        if result.pending > 0 {
+            return String(localized: "清理记录写入失败，已停止后续操作。有 \(result.notStarted) 项没有开始，另有 \(result.pending) 项待核对，请查看「整理记录」。")
+        }
+        return String(localized: "清理记录写入失败，已停止后续操作。有 \(result.notStarted) 项没有开始。")
     }
 
     static func stoppedMessage(_ result: ReclaimBatchModel.Result) -> String {
