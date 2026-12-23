@@ -173,7 +173,7 @@ struct CleanupOverviewView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(String(localized: "最大的几项"), systemImage: "list.number")
                 .font(.headline)
-            Text("各页查到的最大的单项。点「去处理」会打开那一页、标出这一项，清理前那一页还会让你确认。")
+            Text("各页查到的最大的单项（AI 会话不列在这里，见下面的「AI 会话记录」）。点「去处理」会打开那一页、标出这一项，清理前那一页还会让你确认。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -202,6 +202,13 @@ struct CleanupOverviewView: View {
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                if item.excludedSize > 0 {
+                    Text("另有 \(FileInspection.formatBytes(item.excludedSize)) 已算在「项目构建产物」里")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
             Spacer(minLength: 8)
             Text(FileInspection.formatBytes(item.size))
@@ -343,7 +350,7 @@ struct CleanupOverviewView: View {
                               size: sessionsSummary.total, inUse: sessionsSummary.inUse, scope: .aiSessions)
                 }
                 if worktreesSummary.total > 0 || worktreesSummary.inUse > 0 {
-                    sourceRow(title: String(localized: "Git 工作树（最多，git 核对后才清理）"), symbol: "arrow.triangle.branch",
+                    sourceRow(title: String(localized: "Git 工作树（不含已列在「项目构建产物」里的部分，git 核对后才清理）"), symbol: "arrow.triangle.branch",
                               size: worktreesSummary.total, inUse: worktreesSummary.inUse, scope: .worktrees)
                 }
                 if tempSummary.total > 0 || tempSummary.inUse > 0 {

@@ -5611,42 +5611,42 @@
         }
       }
     },
-    "Git 工作树（最多，git 核对后才清理）": {
+    "Git 工作树（不含已列在「项目构建产物」里的部分，git 核对后才清理）": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Git worktrees (up to; removed only after git checks)"
+            "value": "Git worktrees (excluding items in Project Build Output; cleaned up only after git checks)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Worktrees Git (au maximum ; supprimés après vérification par git)"
+            "value": "Worktrees Git (hors éléments déjà dans Sorties de compilation ; nettoyés après vérification par git)"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Git वर्कट्री (अधिकतम; git की जाँच के बाद ही साफ़)"
+            "value": "Git वर्कट्री (प्रोजेक्ट बिल्ड आउटपुट में शामिल हिस्से को छोड़कर; git जाँच के बाद ही सफ़ाई)"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Git ワークツリー（最大・git の確認後にのみ削除）"
+            "value": "Git ワークツリー（「プロジェクトのビルド出力」に含まれる分を除く・git の確認後にのみ削除）"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Git 워크트리(최대, git 확인 후에만 청소)"
+            "value": "Git 워크트리(「프로젝트 빌드 산출물」에 포함된 항목 제외, git 확인 후에만 청소)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Git 工作树（最多，git 核对后才清理）"
+            "value": "Git 工作树（不含已列在「项目构建产物」里的部分，git 核对后才清理）"
           }
         }
       }
@@ -16703,6 +16703,46 @@
         }
       }
     },
+    "另有 %@ 已算在「项目构建产物」里": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another %@ is already counted in Project Build Output"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ de plus déjà compté dans Sorties de compilation"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "और %@ पहले ही प्रोजेक्ट बिल्ड आउटपुट में गिना गया है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかに %@ が「プロジェクトのビルド出力」に含まれています"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "추가로 %@는 「프로젝트 빌드 산출물」에 이미 포함되어 있습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另有 %@ 已算在「项目构建产物」里"
+          }
+        }
+      }
+    },
     "另有 %@ 正在使用，暂时不能清": {
       "localizations": {
         "en": {
@@ -17911,42 +17951,42 @@
         }
       }
     },
-    "各页查到的最大的单项。点「去处理」会打开那一页、标出这一项，清理前那一页还会让你确认。": {
+    "各页查到的最大的单项（AI 会话不列在这里，见下面的「AI 会话记录」）。点「去处理」会打开那一页、标出这一项，清理前那一页还会让你确认。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The largest single items found on each page. Click Go to Item to open that page with the item highlighted; that page still asks you to confirm before cleaning."
+            "value": "The largest single items found on each page (AI sessions are not listed here; see “AI session history” below). Click Go to Item to open that page with the item highlighted; that page still asks you to confirm before cleaning."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les plus gros éléments trouvés sur chaque page. Cliquez sur « Traiter » pour ouvrir cette page avec l’élément mis en évidence ; la page vous demandera toujours de confirmer avant de nettoyer."
+            "value": "Les plus gros éléments trouvés sur chaque page (les sessions IA ne figurent pas ici ; voir « Historique des sessions IA » ci-dessous). Cliquez sur « Traiter » pour ouvrir cette page avec l’élément mis en évidence ; la page vous demandera toujours de confirmer avant de nettoyer."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "हर पेज पर मिले सबसे बड़े अकेले आइटम। «संभालें» पर क्लिक करने से वह पेज खुलता है और यह आइटम हाइलाइट होता है; साफ़ करने से पहले वह पेज फिर भी आपसे पुष्टि मांगेगा।"
+            "value": "हर पेज पर मिले सबसे बड़े अकेले आइटम (AI सेशन यहाँ सूचीबद्ध नहीं हैं; नीचे «AI सेशन इतिहास» देखें)। «संभालें» पर क्लिक करने से वह पेज खुलता है और यह आइटम हाइलाइट होता है; साफ़ करने से पहले वह पेज फिर भी आपसे पुष्टि मांगेगा।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "各ページで見つかった最も大きい項目です。「処理する」をクリックするとそのページを開いてこの項目を示します。クリーンアップする前に、そのページで改めて確認を求められます。"
+            "value": "各ページで見つかった最も大きい項目です（AI セッションはここには表示されません。下の「AI セッションの履歴」をご覧ください）。「処理する」をクリックするとそのページを開いてこの項目を示します。クリーンアップする前に、そのページで改めて確認を求められます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "각 페이지에서 찾은 가장 큰 항목입니다. 「처리하기」를 클릭하면 해당 페이지가 열리고 이 항목이 표시됩니다. 청소하기 전에 그 페이지에서 다시 확인을 받습니다."
+            "value": "각 페이지에서 찾은 가장 큰 항목입니다(AI 세션은 여기에 표시되지 않으며 아래의 「AI 세션 기록」에서 확인하세요). 「처리하기」를 클릭하면 해당 페이지가 열리고 이 항목이 표시됩니다. 청소하기 전에 그 페이지에서 다시 확인을 받습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "各页查到的最大的单项。点「去处理」会打开那一页、标出这一项，清理前那一页还会让你确认。"
+            "value": "各页查到的最大的单项（AI 会话不列在这里，见下面的「AI 会话记录」）。点「去处理」会打开那一页、标出这一项，清理前那一页还会让你确认。"
           }
         }
       }

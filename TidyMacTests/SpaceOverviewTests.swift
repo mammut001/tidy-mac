@@ -321,6 +321,72 @@ struct CleanupOverviewModelTests {
         #expect(downloads.count == 2)
     }
 
+    @Test("概览授权个人文件夹时并发触发 refreshIfStale：只跑一次带授权的完整检查")
+    func grantHomeAndConcurrentRefreshRunSingleCheck() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let defaults = freshDefaults()
+        let now = Date(timeIntervalSince1970: 3_100_000)
+        let downloads = CallCounter()
+        let access = LateHomeAccess(home: home.root)
+        let dev = DevCleanupModel(
+            access: access,
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.root.appendingPathComponent("log.json")),
+            runningApps: { [] }, buildRunning: { false },
+            requestAccess: { _ in false },
+            requestHome: { access.grantHome(); return true }
+        )
+        var enteredSecondScan = false
+        var secondScanEntered: CheckedContinuation<Void, Never>?
+        var resumeSecondScan: CheckedContinuation<Void, Never>?
+        var overviewRef: CleanupOverviewModel?
+        let overview = CleanupOverviewModel(
+            dev: dev,
+            scanDownloads: { _ in
+                downloads.count += 1
+                if downloads.count == 2 {
+                    enteredSecondScan = true
+                    secondScanEntered?.resume()
+                    secondScanEntered = nil
+                    await withCheckedContinuation { resumeSecondScan = $0 }
+                }
+            },
+            store: SpaceBreakdownStore(url: store.root.appendingPathComponent("space.json")),
+            defaults: defaults,
+            now: { now },
+            readCapacity: { nil },
+            isSystemBusy: { false }
+        )
+        overviewRef = overview
+        // 先跑一次无授权检查，使授权后 authorizationChanged 为 true。
+        await overview.refreshIfStale()
+        await overview.waitForBreakdown()
+        #expect(downloads.count == 1)
+        #expect(!overview.lastCheckHadHomeAccess)
+
+        // 模拟视图 .task(id: dev.hasHomeAccess)：授权状态一翻转就并发触发 refreshIfStale。
+        var refreshTask: Task<Void, Never>?
+        dev.onHomeGranted = {
+            refreshTask = Task { await overviewRef?.refreshIfStale() }
+        }
+        let grantTask = Task { await overview.grantHome() }
+        if !enteredSecondScan {
+            await withCheckedContinuation { secondScanEntered = $0 }
+        }
+        // 让并发的 refreshIfStale（以及旧代码里的 grantHome 后续 check）都跑到 checkGate.acquire。
+        await Task.yield()
+        await Task.yield()
+        resumeSecondScan?.resume()
+        await grantTask.value
+        await refreshTask?.value
+        await overview.waitForBreakdown()
+
+        #expect(dev.hasHomeAccess)
+        #expect(overview.lastCheckHadHomeAccess)
+        #expect(downloads.count == 2, "授权后只应跑一次完整检查，而不是两次")
+    }
+
     @Test("定时检查：到点才检查；关掉后不检查；没授权不检查")
     func scheduledCheck() async throws {
         let home = try TestDirectory(); defer { home.cleanup() }
@@ -875,6 +941,17 @@ struct WorktreeOverlapTests {
         #expect(items.map(\.itemID) == ["/r/wt/new", "/r/wt/old"])
         #expect(items.map(\.size) == [300, 600])
         #expect(items.map(\.status) == [.inUse, .terminal])
+        #expect(items.map(\.excludedSize) == [500, 0], "扣掉的构建产物大小要记下来供界面说明")
+    }
+
+    @Test("概览说明工作树扣掉了已列在「项目构建产物」里的部分，不再标成「最多」")
+    func overviewExplainsExcludedWorktreeArtifactSize() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("TidyMac/Features/Cleanup/CleanupOverviewView.swift"), encoding: .utf8)
+        #expect(!source.contains("Git 工作树（最多，git 核对后才清理）"))
+        #expect(source.contains("Git 工作树（不含已列在「项目构建产物」里的部分，git 核对后才清理）"))
+        #expect(source.contains("item.excludedSize > 0"))
+        #expect(source.contains("已算在「项目构建产物」里"))
     }
 }
 

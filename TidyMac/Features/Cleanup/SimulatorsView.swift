@@ -65,7 +65,7 @@ struct SimulatorsView: View {
         VStack(spacing: 0) {
             if !overview.dev.hasHomeAccess {
                 HomeAccessPrompt()
-            } else if let model, model.isScanning && devices.isEmpty && clones.count == 0 {
+            } else if let model, devices.isEmpty && clones.count == 0 && (model.isScanning || model.scannedAt == .distantPast) {
                 ScanningPlaceholder(text: String(localized: "正在检查模拟器…"))
             } else if devices.isEmpty && clones.count == 0 {
                 ContentUnavailableView(String(localized: "没有找到模拟器"), systemImage: "iphone",
@@ -129,7 +129,7 @@ struct SimulatorsView: View {
             Divider()
             bottomBar
         }
-        .task {
+        .task(id: overview.dev.hasHomeAccess) {
             if overview.dev.hasHomeAccess, let model, model.scannedAt == .distantPast { await model.scan() }
         }
         .onChange(of: model?.scannedAt) { _, _ in
