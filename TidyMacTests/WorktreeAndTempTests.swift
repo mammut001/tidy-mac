@@ -263,7 +263,7 @@ struct WorktreeTests {
         removed: "REMOVED", dirty: "DIRTY", unmerged: "UNMERGED", failed: "FAILED", pruned: "P", done: "DONE",
         removedPushed: "REMOVED_PUSHED", unpushed: "UNPUSHED", unverified: "UNVERIFIED", fetching: "FETCHING",
         offline: "OFFLINE", inUse: "INUSE", recent: "RECENT", ignored: "IGNORED {path}", special: "SPECIAL",
-        locked: "LOCKED", branchLeft: "BRANCH_LEFT {branch}", partial: "PARTIAL",
+        locked: "LOCKED", foreignRepo: "FOREIGN", branchLeft: "BRANCH_LEFT {branch}", partial: "PARTIAL",
         restoreHint: "RESTORE branch={branch} sha={sha}", logNote: "LOGGED {path}")
 
     /// 在同一个仓库里建几个工作树、各跑一段准备命令，生成脚本并运行，返回输出和「名字 → 路径」。
@@ -1475,6 +1475,243 @@ struct WorktreeTests {
         #expect(artifactRepoCalls.count == 0, "项目构建产物应复用概览查到的仓库列表")
         #expect(worktrees.worktrees.count == 1)
         #expect(artifacts.items.count == 1)
+    }
+
+    @Test("复制过的仓库不能认领原仓库的工作树：扫描归回原仓库，脚本不删依赖直接跳过")
+    func copiedRepoCannotClaimForeignWorktree() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let orig = home.root.appendingPathComponent("Documents/app")
+        let copy = home.root.appendingPathComponent("Backup/app")
+        try FileManager.default.createDirectory(at: orig, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let setup = try shell("""
+        git init -q -b main && echo a > a.txt && git add . && git commit -qm one &&
+        git worktree add -q -b zw ../../wt-zw &&
+        mkdir -p ../../wt-zw/node_modules/pkg && echo dep > ../../wt-zw/node_modules/pkg/index.js &&
+        cp -R . ../../Backup/app
+        """, in: orig)
+        #expect(setup.status == 0, "\(setup.output)")
+
+        let origReal = orig.resolvingSymlinksInPath().path
+        let copyReal = copy.resolvingSymlinksInPath().path
+        let wtReal = home.root.appendingPathComponent("wt-zw").resolvingSymlinksInPath().path
+
+        // 扫描时 Backup/app 排在 Documents/app 前面：原工作树仍应归在 Documents/app 名下。
+        let scanned = WorktreeScanner().scan(home: home.root)
+        let wt = try #require(scanned.first { $0.name == "wt-zw" })
+        #expect(URL(fileURLWithPath: wt.repository).resolvingSymlinksInPath().path == origReal, "\(wt.repository)")
+
+        // 脚本层兜底：即使直接把副本仓库和原工作树传进去，也不删 node_modules，直接跳过。
+        let forged = Worktree(repository: copyReal, path: wtReal, branch: "zw",
+                              isLocked: false, isMissing: false, size: 1, lastModified: .now)
+        let script = home.root.appendingPathComponent("clean-copy.sh")
+        try WorktreeCleanupScript.make([forged], messages: Self.testMessages, recentWindow: 0)
+            .write(to: script, atomically: true, encoding: .utf8)
+        let bad = try shell("bash '\(script.path)'", in: home.root).output
+        #expect(bad.contains("wt-zw: FOREIGN"), "\(bad)")
+        #expect(!bad.contains("REMOVED"), "\(bad)")
+        #expect(FileManager.default.fileExists(atPath: wtReal + "/node_modules/pkg/index.js"))
+        #expect(FileManager.default.fileExists(atPath: wtReal + "/a.txt"))
+
+        // .git 缺失或指向不存在的目录时，扫描仍保留条目（不能误隐藏空壳/失效/原仓库已挪走的行）。
+        let movedRepo = home.root.appendingPathComponent("Moved/app")
+        try FileManager.default.createDirectory(at: movedRepo, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: movedRepo.appendingPathComponent(".git/worktrees/ghost"), withIntermediateDirectories: true)
+        let ghostPath = home.root.appendingPathComponent("wt-ghost").path
+        try FileManager.default.createDirectory(atPath: ghostPath, withIntermediateDirectories: true)
+        try "gitdir: /no/such/repo/.git/worktrees/ghost\n".write(toFile: ghostPath + "/.git", atomically: true, encoding: .utf8)
+        try (ghostPath + "/.git\n").write(to: movedRepo.appendingPathComponent(".git/worktrees/ghost/gitdir"), atomically: true, encoding: .utf8)
+        try "ref: refs/heads/ghost\n".write(to: movedRepo.appendingPathComponent(".git/worktrees/ghost/HEAD"), atomically: true, encoding: .utf8)
+        let scannedAgain = WorktreeScanner().scan(home: home.root)
+        #expect(scannedAgain.contains { $0.name == "wt-ghost" })
+
+        // 用指向原仓库的符号链接路径调用脚本：-ef 认定是同一个仓库，照常移除。
+        let alias = home.root.appendingPathComponent("app-link")
+        try FileManager.default.createSymbolicLink(atPath: alias.path, withDestinationPath: origReal)
+        let viaAlias = Worktree(repository: alias.path, path: wtReal, branch: "zw",
+                                isLocked: false, isMissing: false, size: 1, lastModified: .now)
+        try WorktreeCleanupScript.make([viaAlias], messages: Self.testMessages, recentWindow: 0)
+            .write(to: script, atomically: true, encoding: .utf8)
+        let good = try shell("bash '\(script.path)'", in: home.root).output
+        #expect(good.contains("wt-zw: REMOVED"), "\(good)")
+        #expect(!FileManager.default.fileExists(atPath: wtReal))
+    }
+
+    @Test("净改动为空的分支不当作 squash 合并删分支：提交后 revert、空提交、squash 后合回主分支都保留分支；游离 HEAD 跳过")
+    func netEmptyBranchesKeepBranchRef() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let repo = dir.root.appendingPathComponent("repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        let setup = try shell("""
+        git init -q -b main && echo a > a.txt && git add . && git commit -qm one &&
+        git worktree add -q -b reverted ../wt-reverted &&
+        (cd ../wt-reverted && echo exp > exp.txt && git add exp.txt && git commit -qm exp && git revert --no-edit HEAD) &&
+        git worktree add -q -b empty ../wt-empty &&
+        (cd ../wt-empty && git commit -q --allow-empty -m empty) &&
+        git worktree add -q --detach ../wt-detached &&
+        (cd ../wt-detached && echo d > d.txt && git add d.txt && git commit -qm d && git revert --no-edit HEAD) &&
+        git worktree add -q -b squashedback ../wt-squashedback &&
+        (cd ../wt-squashedback && echo s > s.txt && git add s.txt && git commit -qm s) &&
+        git merge -q --squash squashedback && git commit -qm 'squash back' &&
+        (cd ../wt-squashedback && git merge -q --no-edit main)
+        """, in: repo)
+        #expect(setup.status == 0, "\(setup.output)")
+        let real = { (name: String) in dir.root.appendingPathComponent(name).resolvingSymlinksInPath().path }
+        let repoReal = repo.resolvingSymlinksInPath().path
+        let trees = [
+            Worktree(repository: repoReal, path: real("wt-reverted"), branch: "reverted", isLocked: false, isMissing: false, size: 1, lastModified: .now),
+            Worktree(repository: repoReal, path: real("wt-empty"), branch: "empty", isLocked: false, isMissing: false, size: 1, lastModified: .now),
+            Worktree(repository: repoReal, path: real("wt-detached"), branch: nil, isLocked: false, isMissing: false, size: 1, lastModified: .now),
+            Worktree(repository: repoReal, path: real("wt-squashedback"), branch: "squashedback", isLocked: false, isMissing: false, size: 1, lastModified: .now),
+        ]
+        let script = dir.root.appendingPathComponent("clean.sh")
+        try WorktreeCleanupScript.make(trees, includePushed: false, messages: Self.testMessages, recentWindow: 0)
+            .write(to: script, atomically: true, encoding: .utf8)
+        let output = try shell("bash '\(script.path)'", in: dir.root).output
+        // 停在分支上的：移除工作树但保留分支。
+        for name in ["reverted", "empty", "squashedback"] {
+            #expect(output.contains("wt-\(name): REMOVED"), "\(name)\n\(output)")
+            #expect(output.contains("BRANCH_LEFT \(name)"), "\(name)\n\(output)")
+            #expect(!FileManager.default.fileExists(atPath: real("wt-" + name)), "\(name)")
+            #expect(try shell("git rev-parse --verify --quiet refs/heads/\(name)", in: repo).status == 0, "\(name) 分支必须保留")
+        }
+        // 游离 HEAD 的：提交没有分支保护，必须跳过。
+        #expect(output.contains("wt-detached: UNMERGED"), "\(output)")
+        #expect(FileManager.default.fileExists(atPath: real("wt-detached")))
+    }
+
+    @Test("更新远程不覆盖用户的 SSH 配置：core.sshCommand、GIT_SSH_COMMAND、非 ssh 包装脚本和 GIT_SSH 都按原样生效")
+    func fetchPreservesUserSSHConfiguration() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let repo = dir.root.appendingPathComponent("repo")
+        let bin = dir.root.appendingPathComponent("bin")
+        let log = dir.root.appendingPathComponent("ssh.log")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let originPath = dir.root.appendingPathComponent("origin.git").resolvingSymlinksInPath().path
+        let setup = try shell("""
+        git init -q --bare ../origin.git && git init -q -b main &&
+        git remote add origin 'ssh://example.invalid\(originPath)' &&
+        echo a > a.txt && git add . && git commit -qm one &&
+        git push -q ../origin.git main &&
+        git worktree add -q -b pushed ../wt-pushed &&
+        (cd ../wt-pushed && echo p > p.txt && git add p.txt && git commit -qm p && git push -q ../origin.git pushed)
+        """, in: repo)
+        #expect(setup.status == 0, "\(setup.output)")
+        let wtReal = dir.root.appendingPathComponent("wt-pushed").resolvingSymlinksInPath().path
+        let repoReal = repo.resolvingSymlinksInPath().path
+
+        let stubContent = """
+        #!/bin/bash
+        printf '%s\\n' "$@" >> '\(log.path)'
+        last=""
+        for arg in "$@"; do last="$arg"; done
+        exec /bin/sh -c "$last"
+        """
+        for name in ["ssh", "my-wrapper", "my-git-ssh"] {
+            let url = bin.appendingPathComponent(name)
+            try stubContent.write(to: url, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+
+        let tree = Worktree(repository: repoReal, path: wtReal, branch: "pushed",
+                            isLocked: false, isMissing: false, size: 1, lastModified: .now)
+        let script = dir.root.appendingPathComponent("clean.sh")
+        let scriptText = WorktreeCleanupScript.make([tree], includePushed: true, messages: Self.testMessages, recentWindow: 0)
+        #expect(!scriptText.contains("export GIT_SSH_COMMAND="))
+        try scriptText.write(to: script, atomically: true, encoding: .utf8)
+
+        func runFetchOnly(env: String = "") throws -> String {
+            try? FileManager.default.removeItem(at: log)
+            // 只跑 tidy_fetch，不删工作树，便于重复测四种 SSH 配置。
+            let probe = dir.root.appendingPathComponent("probe.sh")
+            let body = scriptText.components(separatedBy: "\n")
+                .filter { !$0.hasPrefix("tidy_clean ") && !$0.hasPrefix("tidy_missing ") && !$0.hasPrefix("tidy_hollow ") }
+                .joined(separator: "\n") + "\nprintf 'FETCHED=%s\\n' \"$FETCHED_OK\"\n"
+            try body.write(to: probe, atomically: true, encoding: .utf8)
+            return try shell("\(env) bash '\(probe.path)'", in: dir.root).output
+        }
+
+        // 1. core.sshCommand（OpenSSH）：保留 -i 等参数并补上 BatchMode/ConnectTimeout。
+        try shell("git config core.sshCommand '\(bin.path)/ssh -i /fake/work_key -o IdentitiesOnly=yes'", in: repo)
+        let out1 = try runFetchOnly()
+        let log1 = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        #expect(out1.contains(repoReal) && !out1.contains("OFFLINE"), "\(out1)")
+        #expect(log1.contains("/fake/work_key") && log1.contains("IdentitiesOnly=yes"), "\(log1)")
+        #expect(log1.contains("BatchMode=yes") && log1.contains("ConnectTimeout=10"), "\(log1)")
+
+        // 2. 环境变量 GIT_SSH_COMMAND（OpenSSH）：优先于 core.sshCommand，同样补上超时选项。
+        let out2 = try runFetchOnly(env: "GIT_SSH_COMMAND='\(bin.path)/ssh -i /fake/env_key'")
+        let log2 = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        #expect(out2.contains(repoReal) && !out2.contains("OFFLINE"), "\(out2)")
+        #expect(log2.contains("/fake/env_key") && !log2.contains("/fake/work_key"), "\(log2)")
+        #expect(log2.contains("BatchMode=yes") && log2.contains("ConnectTimeout=10"), "\(log2)")
+
+        // 3. 非 ssh 包装脚本：原样调用，不附加 OpenSSH 参数。
+        try shell("git config core.sshCommand '\(bin.path)/my-wrapper --custom'", in: repo)
+        let out3 = try runFetchOnly()
+        let log3 = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        #expect(out3.contains(repoReal) && !out3.contains("OFFLINE"), "\(out3)")
+        #expect(log3.contains("--custom") && !log3.contains("BatchMode=yes") && !log3.contains("ConnectTimeout=10"), "\(log3)")
+
+        // 4. GIT_SSH：不设置 GIT_SSH_COMMAND 覆盖它。
+        try shell("git config --unset core.sshCommand", in: repo)
+        let out4 = try runFetchOnly(env: "GIT_SSH='\(bin.path)/my-git-ssh'")
+        let log4 = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        #expect(out4.contains(repoReal) && !out4.contains("OFFLINE"), "\(out4)")
+        #expect(!log4.isEmpty && !log4.contains("BatchMode=yes") && !log4.contains("ConnectTimeout=10"), "\(log4)")
+
+        // 5. 端到端跑一遍完整清理（core.sshCommand）：pushed 工作树被确认并移除。
+        try shell("git config core.sshCommand '\(bin.path)/ssh -i /fake/work_key -o IdentitiesOnly=yes'", in: repo)
+        let full = try shell("bash '\(script.path)'", in: dir.root).output
+        #expect(full.contains("wt-pushed: REMOVED_PUSHED"), "\(full)")
+        #expect(!full.contains("OFFLINE") && !full.contains("UNVERIFIED"), "\(full)")
+        #expect(!FileManager.default.fileExists(atPath: wtReal))
+    }
+
+    @Test("相对路径 gitdir（worktree.useRelativePaths=true）：缺失的登记和空壳都能清掉，不再误报登记里还有暂存内容")
+    func relativeGitdirMissingAndHollowAreCleaned() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let repo = dir.root.appendingPathComponent("Documents/GitHub/repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        let initRes = try shell("""
+        git init -q -b main && git config worktree.useRelativePaths true &&
+        echo a > a.txt && git add . && git commit -qm one &&
+        mkdir -p ../../../wts
+        """, in: repo)
+        #expect(initRes.status == 0, "\(initRes.output)")
+        let addRes = try shell("""
+        git worktree add -q -b rel-missing ../../../wts/rel-missing &&
+        git worktree add -q -b rel-hollow ../../../wts/rel-hollow &&
+        git worktree add -q -b rel-other ../../../wts/rel-other &&
+        rm -rf ../../../wts/rel-missing ../../../wts/rel-other &&
+        mkdir -p ../../../wts/rel-hollow/deep/empty &&
+        rm ../../../wts/rel-hollow/.git ../../../wts/rel-hollow/a.txt
+        """, in: repo)
+        #expect(addRes.status == 0, "\(addRes.output)")
+
+        let rawGitdir = try String(contentsOf: repo.appendingPathComponent(".git/worktrees/rel-missing/gitdir"), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard rawGitdir.hasPrefix("../") else { return }
+
+        let found = WorktreeScanner().scan(home: dir.root)
+        let missing = try #require(found.first { $0.name == "rel-missing" })
+        let hollow = try #require(found.first { $0.name == "rel-hollow" })
+        #expect(missing.isMissing && !missing.isHollow)
+        #expect(hollow.isHollow && !hollow.isMissing)
+
+        let output = try runScript(dir, [missing, hollow])
+        #expect(output.contains("wts/rel-missing: P"), "\(output)")
+        #expect(output.contains("wts/rel-hollow: HOLLOW_DONE"), "\(output)")
+        #expect(!output.contains("RECORD_BUSY"), "\(output)")
+        let records = repo.path + "/.git/worktrees/"
+        #expect(!FileManager.default.fileExists(atPath: records + "rel-missing"))
+        #expect(!FileManager.default.fileExists(atPath: records + "rel-hollow"))
+        #expect(!FileManager.default.fileExists(atPath: dir.root.appendingPathComponent("wts/rel-hollow").path))
+        // 没选中的相对路径失效登记保留不动。
+        #expect(FileManager.default.fileExists(atPath: records + "rel-other/HEAD"))
+        let branches = try shell("git branch --format='%(refname:short)'", in: repo).output
+        #expect(branches.contains("rel-missing") && branches.contains("rel-hollow") && branches.contains("rel-other"))
     }
 }
 
