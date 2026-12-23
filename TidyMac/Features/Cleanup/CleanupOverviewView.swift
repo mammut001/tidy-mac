@@ -802,14 +802,15 @@ struct ReclaimBatchReview: View {
                 .monospacedDigit()
             Spacer()
         }
-        Text("移到废纸篓后，清空废纸篓才真正腾出空间。")
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
         if batch.diskLow {
             Text(CleanupOverviewView.lowDiskTrashWarning)
                 .font(.callout)
                 .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text("移到废纸篓后，清空废纸篓才真正腾出空间。")
+                .font(.callout)
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         HStack {
@@ -851,12 +852,20 @@ struct ReclaimBatchReview: View {
                 .accessibilityLabel(isOpen ? String(localized: "收起") : String(localized: "展开"))
             }
             if isOpen {
-                VStack(alignment: .leading, spacing: 2) {
+                LazyVStack(alignment: .leading, spacing: 4) {
                     ForEach(group.items) { item in
-                        HStack(spacing: 8) {
-                            Text(verbatim: item.name)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(verbatim: item.name)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .help(item.path)
+                                Text(verbatim: item.path)
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
                             Spacer(minLength: 8)
                             Text(FileInspection.formatBytes(item.size))
                                 .monospacedDigit()

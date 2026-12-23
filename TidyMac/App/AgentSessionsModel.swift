@@ -73,6 +73,11 @@ final class AgentSessionsModel {
         }
     }
 
+    /// 清空依赖个人文件夹的扫描结果（保留清理记录）。
+    func clearResults() {
+        report = .empty
+    }
+
     /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
     /// `requireFresh`：刚授权了个人文件夹，必须扫一次请求之后才开始的结果（见 `ScanGate`）。
     func scan(priority: TaskPriority = .utility, requireFresh: Bool = false) async {
@@ -83,7 +88,11 @@ final class AgentSessionsModel {
         var discarded = true
         defer { scanGate.finish(discarded: discarded) }
         // 排队等待期间可能开始了清理或授权没了：这时不扫。
-        guard !isScanning, !isCleaning, let home = access.beginHome() else { return }
+        guard !isScanning, !isCleaning else { return }
+        guard let home = access.beginHome() else {
+            if !access.hasHomeAccess { clearResults() }
+            return
+        }
         isScanning = true
         let stop = StopFlag()
         scanStop = stop
@@ -118,6 +127,10 @@ final class AgentSessionsModel {
         // 用户点了「取消」：不算被丢掉的，排在后面的请求不必再扫。外层任务被取消才让后来的请求补扫。
         guard !stop.isSet else { discarded = false; return }
         guard !Task.isCancelled else { return }
+        guard access.hasHomeAccess else {
+            clearResults()
+            return
+        }
         discarded = false
         report = scanned
     }

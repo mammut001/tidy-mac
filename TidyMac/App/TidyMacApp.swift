@@ -274,13 +274,26 @@ struct TidyMacApp: App {
         let sessions = AgentSessionsModel(access: dev.rootAccess)
         let worktrees = WorktreesModel(access: dev.rootAccess)
         let tempFiles = TempFilesModel(homeAccess: dev.rootAccess)
+        let simulators = SimulatorsModel(access: dev.rootAccess)
+        let artifacts = ProjectArtifactsModel(access: dev.rootAccess)
+        // 移除个人文件夹授权后：立刻清空依赖它的各页旧结果，并重新扫描开发者空间。
+        dev.onHomeRevoked = { [weak dev, weak sessions, weak worktrees, weak simulators, weak artifacts] in
+            sessions?.clearResults()
+            worktrees?.clearResults()
+            simulators?.clearResults()
+            artifacts?.clearResults()
+            guard let dev else { return }
+            Task { @MainActor in
+                await dev.scan(requireFresh: true)
+            }
+        }
         let overview = CleanupOverviewModel(
             dev: dev,
             sessions: sessions,
             worktrees: worktrees,
             tempFiles: tempFiles,
-            simulators: SimulatorsModel(access: dev.rootAccess),
-            artifacts: ProjectArtifactsModel(access: dev.rootAccess),
+            simulators: simulators,
+            artifacts: artifacts,
             scanDownloads: { [weak model] priority in await model?.scanForCleanup(priority: priority) },
             // 概览的「已移到废纸篓、还没清空」要算所有目录的记录：换过目录、移除授权后，
             // 旧目录移进废纸篓的文件还在那里占着空间。历史与恢复仍只看当前目录（AppModel.records）。

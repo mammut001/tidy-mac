@@ -119,7 +119,7 @@ struct AgentSessionsView: View {
             Divider()
             actionBar
         }
-        .task {
+        .task(id: overview.dev.hasHomeAccess) {
             if overview.dev.hasHomeAccess, !hasCompletedScan { await sessions.scan() }
         }
         .onChange(of: agentFilter) {
