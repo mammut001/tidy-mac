@@ -49,6 +49,15 @@ struct CleanupCandidate: Identifiable, Equatable, Sendable {
     var displayName: String { (relativePath as NSString).lastPathComponent }
     var size: Int64 { version.size }
 
+    /// 比较用户确认过的内容是否一致（忽略 `fileID`：未进索引的文件每次扫描都会重新生成随机 ID）。
+    func matchesConfirmed(_ other: CleanupCandidate) -> Bool {
+        relativePath == other.relativePath
+            && version == other.version
+            && reason == other.reason
+            && isSensitive == other.isSensitive
+            && isPreselected == other.isPreselected
+    }
+
     /// 同一批里「保留的那份」也在其中的副本的 id。
     ///
     /// 「保留的那份」自己也可能因为别的理由（已装好的安装包、已解压、又大又久）被列出；两份都移走就一个不剩，
