@@ -50,17 +50,25 @@ struct SpaceAnalyzer: Sendable {
         let (paths, unmeasured) = plan(home: home)
         let box = SpaceItemsBox()
         let sizer = sizer
+        // 没权限读的位置单独记：量出来是 0 会让人以为里面没有东西，其实只是没读到（规则 2）。
+        let unreadableBox = PathBox()
         BoundedParallel.forEach(count: paths.count, maxConcurrent: maxParallel, isCancelled: isCancelled) { index in
             guard !isCancelled() else { return }
-            let path = paths[index]
-            let size = sizer(home.appendingPathComponent(path, isDirectory: true), isCancelled)
+            let url = home.appendingPathComponent(paths[index], isDirectory: true)
+            // 先试着列一下：没权限时不要量（量出来是 0），记成「没读到」。
+            if FileInspection.isPermissionDeniedListing(at: url) {
+                unreadableBox.append(paths[index])
+                return
+            }
+            let size = sizer(url, isCancelled)
             // 量到一半被取消：这个大小是截断的，不当成结果，也不回调。
             guard !isCancelled() else { return }
-            let item = SpaceItem(homeRelativePath: path, size: size)
+            let item = SpaceItem(homeRelativePath: paths[index], size: size)
             box.append(item)
             progress(item)
         }
-        return SpaceBreakdown(items: box.items.sorted { $0.size > $1.size }, unmeasured: unmeasured.sorted(), measuredAt: now)
+        return SpaceBreakdown(items: box.items.sorted { $0.size > $1.size },
+                              unmeasured: (unmeasured + unreadableBox.values).sorted(), measuredAt: now)
     }
 
     /// 真正的子文件夹（不是符号链接）。按名字排序。
@@ -100,6 +108,14 @@ private final class SpaceItemsBox: @unchecked Sendable {
     private var storage: [SpaceItem] = []
     func append(_ item: SpaceItem) { lock.withLock { storage.append(item) } }
     var items: [SpaceItem] { lock.withLock { storage } }
+}
+
+/// 并行写入的路径表（没权限读的位置）。
+private final class PathBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [String] = []
+    func append(_ path: String) { lock.withLock { storage.append(path) } }
+    var values: [String] { lock.withLock { storage } }
 }
 
 /// 磁盘遍历的并行上限（全项目唯一一处）。机器可能已经被磁盘 I/O 拖慢，

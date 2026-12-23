@@ -15,6 +15,8 @@ final class ProjectArtifactsModel {
     private(set) var lastSkipReasons: [ProjectArtifactSkipReason: Int] = [:]
     /// 上次精简：哪个文件夹、结果如何。
     private(set) var lastTrim: (path: String, outcome: ProjectArtifactTrimOutcome)?
+    /// 个人文件夹顶层因为没权限而列不出来的文件夹（规则 3）：不能把「读不到」说成「没有构建产物」。
+    private(set) var unreadableFolders: [String] = []
     /// 上一次写清理记录失败了：界面上要提示，不能让永久删除悄悄没记下来。
     private(set) var logSaveFailed = false
     /// 动过哪些构建产物、去了哪里（直接删除的不可恢复）。
@@ -47,7 +49,8 @@ final class ProjectArtifactsModel {
     /// 暂时动不了的：正在编译的 Rust target，三天内构建过的其他产物。
     var blockedSize: Int64 { items.filter { !$0.isSelectable }.reduce(0) { $0 + $1.size } }
 
-    func scan(priority: TaskPriority = .utility, repositories: [URL]? = nil) async {
+    func scan(priority: TaskPriority = .utility, repositories: [URL]? = nil,
+              discovery: WorktreeScanner.RepositoryDiscovery? = nil) async {
         guard !isCleaning, await scanGate.acquire() else { return }
         var discarded = true
         defer { scanGate.finish(discarded: discarded) }
@@ -55,14 +58,30 @@ final class ProjectArtifactsModel {
         isScanning = true
         defer { isScanning = false }
         let scanner = scanner
-        let found = await runCancellable(priority: priority) { isCancelled in
-            scanner.scan(home: home.url, now: Date(), repositories: repositories, isCancelled: isCancelled)
+        let outcome = await runCancellable(priority: priority) { isCancelled -> (items: [ProjectArtifact], unreadable: [String]) in
+            // 概览检查已经把仓库列表和「哪些顶层文件夹没权限读」找好了，直接用；单独打开这一页时自己找。
+            // 仓库查找走 `scanner.repositories`（测试会替换它），「没权限读」只看个人文件夹顶层一层。
+            let found: [URL]
+            let unreadable: [String]
+            if let discovery {
+                found = repositories ?? discovery.repositories
+                unreadable = discovery.unreadableFolders
+            } else if let repositories {
+                found = repositories
+                unreadable = []
+            } else {
+                found = scanner.repositories(home.url)
+                unreadable = FileInspection.unreadableChildren(of: home.url)
+            }
+            let items = scanner.scan(home: home.url, now: Date(), repositories: found, isCancelled: isCancelled)
+            return (items, unreadable)
         }
         home.end()
         // 被取消：结果不完整，保留上一次的。
         guard !Task.isCancelled else { return }
         discarded = false
-        items = found
+        items = outcome.items
+        unreadableFolders = outcome.unreadable
         scannedAt = Date()
     }
 

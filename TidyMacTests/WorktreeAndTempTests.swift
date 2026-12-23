@@ -1319,6 +1319,39 @@ struct WorktreeTests {
         #expect(checks == 4)
     }
 
+    @Test("仓库查找：没权限读的顶层文件夹要报出来，空文件夹、不存在的都不报")
+    func repositoryDiscoveryReportsUnreadableTopLevelFolders() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        try FileManager.default.createDirectory(at: home.root.appendingPathComponent("Documents"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: home.root.appendingPathComponent("Empty"), withIntermediateDirectories: true)
+        // 沙盒里拒绝访问「文稿」时列举会失败（这里用不可读的权限模拟）。
+        let locked = home.root.appendingPathComponent("Locked", isDirectory: true)
+        try FileManager.default.createDirectory(at: locked.appendingPathComponent("repo/.git"), withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+
+        let discovery = WorktreeScanner().discoverRepositories(home: home.root)
+        #expect(discovery.unreadableFolders == ["Locked"], "\(discovery.unreadableFolders)")
+        #expect(discovery.repositories.isEmpty)
+        // 旧的调用方式照旧只给仓库列表。
+        #expect(WorktreeScanner().repositories(home: home.root).isEmpty)
+    }
+
+    @Test("没权限读时工作树页不显示「没有找到工作树」，而是说明哪个文件夹没读到")
+    @MainActor
+    func unreadableFoldersAreExplained() throws {
+        let folders = ["Documents"]
+        let text = try #require(UnreadableFoldersNotice.text(folders))
+        #expect(text.contains("~/Documents") && text.contains("没有权限") && text.contains("系统设置"))
+        #expect(UnreadableFoldersNotice.text([]) == nil)
+        // 空列表的状态：没权限读时不能显示「没有找到」，真的没有时才显示。
+        #expect(UnreadableFoldersNotice.emptyState(folders) == .unreadable(text))
+        #expect(UnreadableFoldersNotice.emptyState([]) == .nothingFound)
+        // 两个文件夹时都要点名。
+        let both = try #require(UnreadableFoldersNotice.text(["Documents", "Desktop"]))
+        #expect(both.contains("~/Documents") && both.contains("~/Desktop"))
+    }
+
     @Test("仓库查找：仓库里嵌着的仓库也要找到（外层文件夹随手 git init 过）")
     func repositoryDiscoveryFindsNestedRepositories() throws {
         let home = try TestDirectory(); defer { home.cleanup() }

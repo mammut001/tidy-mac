@@ -50,8 +50,10 @@ struct DevCacheScannerTests {
 
     private func scan(_ home: FakeHome, roots: [DevRoot] = DevRoot.allCases, running: Set<String> = [],
                       processes: [String]? = []) -> DevCleanupReport {
+        // 也不看这台 Mac 上有没有程序从构建缓存里运行（DerivedData 的守卫，规则 15、16）。
         DevCacheScanner().scan(.init(roots: home.roots(roots), runningBundleIDs: running, now: Date(),
-                                     buildRunning: { false }, runningProcesses: { processes }))
+                                     buildRunning: { false }, runningProcesses: { processes },
+                                     runningProcessPaths: { [] }))
     }
 
     private func candidate(_ report: DevCleanupReport, _ path: String) -> DevCandidate? {
@@ -685,6 +687,30 @@ struct DevCacheScannerTests {
         let plain = try FakeHome(); defer { plain.dir.cleanup() }
         try plain.folder("\(app)/Cache", daysAgo: 2)
         #expect(scan(plain).candidates.map(\.homeRelativePath) == ["\(app)/Cache"])
+    }
+
+    @Test("pnpm 缓存：只列 v<数字> 版本目录，dlx 下载的安装和 lockfile 记录不碰")
+    func pnpmCacheOnlyVersionFolders() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        try home.folder("Library/Caches/pnpm/v11", daysAgo: 2, bytes: 4_096)
+        try home.folder("Library/Caches/pnpm/v12", daysAgo: 2, bytes: 2_048)
+        // `pnpm dlx` 下载的安装：MCP 服务器可能正从里面运行，复用时不改动文件，看不出在用。
+        try home.folder("Library/Caches/pnpm/dlx/1bfa21f3edfd75976880f3f3c789eadb", daysAgo: 2, bytes: 1_024)
+        try home.marker("Library/Caches/pnpm/lockfile-verified.jsonl", daysAgo: 2)
+        let report = scan(home)
+        let pnpm = report.candidates.filter { $0.targetID == "pnpm.cache" }.map(\.homeRelativePath).sorted()
+        #expect(pnpm == ["Library/Caches/pnpm/v11", "Library/Caches/pnpm/v12"], "\(pnpm)")
+        #expect(report.candidates.filter { $0.targetID == "pnpm.cache" }.allSatisfy { $0.isPreselected })
+        #expect(!report.candidates.contains { $0.homeRelativePath.contains("dlx") })
+        #expect(!report.candidates.contains { $0.homeRelativePath.hasSuffix("lockfile-verified.jsonl") })
+
+        // 清理前核对也只认版本目录：dlx 里的东西再旧也不会被这一项带走。
+        let target = try #require(DevTargetCatalog.all.first { $0.id == "pnpm.cache" })
+        let root = try #require(home.roots()[.library])
+        let locations = Set(DevCacheScanner().locations(of: target, root: root).map { $0.standardizedFileURL.path })
+        #expect(locations == [home.url.appendingPathComponent("Library/Caches/pnpm/v11").standardizedFileURL.path,
+                              home.url.appendingPathComponent("Library/Caches/pnpm/v12").standardizedFileURL.path])
+        #expect(FileManager.default.fileExists(atPath: home.url.appendingPathComponent("Library/Caches/pnpm/dlx").path))
     }
 
     @Test("NuGet、Dart pub 只列出不建议且需整目录授权；pnpm store 只给建议与官方命令")

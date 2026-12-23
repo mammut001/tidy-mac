@@ -145,19 +145,33 @@ struct WorktreeScanner: Sendable {
     static let hiddenAllowed: Set<String> = [".codex", ".claude", ".grok", ".cursor", ".worktrees", ".conductor"]
     // l10n:data-end
 
+    /// 找仓库的结果：找到的仓库，以及个人文件夹顶层因为没权限而列不出来的文件夹（规则 3）。
+    /// 后者用来在界面上说明「结果不完整」，免得一个空列表看起来像「这里没有工作树」。
+    struct RepositoryDiscovery: Sendable, Equatable {
+        var repositories: [URL] = []
+        /// 相对个人文件夹的路径，例如「Documents」。只报告顶层：macOS 的授权是按顶层文件夹问的。
+        var unreadableFolders: [String] = []
+    }
+
     /// 个人文件夹下的 git 仓库（有 .git 文件夹的）。
     /// 找到仓库后仍往下找：外层文件夹随手 `git init` 过、真正的仓库在里面，是常见的摆法。
     /// 每个目录查一次 `isCancelled()`，取消后立即停下（返回不完整结果，调用者需自行丢弃）。
-    func repositories(home: URL, isCancelled: () -> Bool = { false }) -> [URL] {
+    func discoverRepositories(home: URL, isCancelled: () -> Bool = { false }) -> RepositoryDiscovery {
         var found: [URL] = []
+        var unreadable: [String] = []
         var cancelled = false
-        func visit(_ url: URL, depth: Int) {
+        func visit(_ url: URL, depth: Int, relative: String) {
             guard depth <= maxDepth, !cancelled else { return }
             if isCancelled() {
                 cancelled = true
                 return
             }
-            let names = listDirectory(url) ?? []
+            let listed = listDirectory(url)
+            // 列不出来时要知道是不是没权限：没权限的顶层文件夹要报出来，空文件夹、不存在的都不报。
+            if listed == nil, depth == 1, FileInspection.isPermissionDeniedListing(at: url) {
+                unreadable.append(relative)
+            }
+            let names = listed ?? []
             let isRepo = names.contains(".git")
                 && (try? FileInspection.fileType(at: url.appendingPathComponent(".git"))) == .directory
             if isRepo {
@@ -169,11 +183,16 @@ struct WorktreeScanner: Sendable {
                 if name.hasPrefix("."), !Self.hiddenAllowed.contains(name) { continue }
                 let child = url.appendingPathComponent(name, isDirectory: true)
                 guard (try? FileInspection.fileType(at: child)) == .directory else { continue }
-                visit(child, depth: depth + 1)
+                visit(child, depth: depth + 1, relative: relative.isEmpty ? name : relative + "/" + name)
             }
         }
-        visit(home, depth: 0)
-        return found
+        visit(home, depth: 0, relative: "")
+        return RepositoryDiscovery(repositories: found, unreadableFolders: unreadable.sorted())
+    }
+
+    /// 只要仓库列表（旧的调用方式）。
+    func repositories(home: URL, isCancelled: () -> Bool = { false }) -> [URL] {
+        discoverRepositories(home: home, isCancelled: isCancelled).repositories
     }
 
     /// 读一个引用指向的提交：先看单独的引用文件，再看 packed-refs。

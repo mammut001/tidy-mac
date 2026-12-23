@@ -1552,6 +1552,94 @@ struct ProjectArtifactsPriorityTests {
         #expect(FileManager.default.fileExists(atPath: venvB.path))
     }
 
+    @Test("有程序正从构建产物里运行：不建议、可以手动选；删的时候跳过；项目里别的 node 进程不挡住 Rust、.build 和 Xcode 构建数据")
+    func runningProgramFromBuildOutputIsNotSuggested() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let now = Date()
+        let old = now.addingTimeInterval(-30 * 86_400)
+        let repo = home.root.appendingPathComponent("Documents/GitHub/app", isDirectory: true)
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/worktrees"), withIntermediateDirectories: true)
+        for file in [".git/index", ".git/HEAD", "Cargo.toml", "Package.swift", "package.json"] {
+            let url = repo.appendingPathComponent(file)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: url)
+        }
+        func makeFolder(_ relative: String, _ bytes: Int = 4_096) throws -> URL {
+            let url = repo.appendingPathComponent(relative, isDirectory: true)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            try Data(count: bytes).write(to: url.appendingPathComponent("blob.bin"))
+            return url
+        }
+        let target = try makeFolder("target")
+        let swiftBuild = try makeFolder(".build")
+        let nodeModules = try makeFolder("node_modules")
+        let nextBuild = try makeFolder(".next")
+        let derived = repo.appendingPathComponent("build/DerivedData", isDirectory: true)
+        try FileManager.default.createDirectory(at: derived.appendingPathComponent("Build/Intermediates.noindex"), withIntermediateDirectories: true)
+        try Data("plist".utf8).write(to: derived.appendingPathComponent("info.plist"))
+        try Data(count: 4_096).write(to: derived.appendingPathComponent("Build/Intermediates.noindex/x.o"))
+        func ageAll(_ url: URL) {
+            if let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil) {
+                for case let item as URL in enumerator {
+                    try? FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: item.path)
+                }
+            }
+            try? FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+        }
+        ageAll(repo)
+
+        // 对照：没有任何进程在用，全是建议项。
+        let idle = quietScanner().scan(home: home.root, now: now)
+        #expect(idle.count == 5 && idle.allSatisfy { $0.isPreselected }, "\(idle.map { ($0.kind, $0.isPreselected) })")
+
+        // 每种构建产物里都有一个程序正在运行（可执行文件就在里面）。
+        let running: [ProjectArtifact.Kind: String] = [
+            .rustTarget: target.appendingPathComponent("release/tool").path,
+            .swiftBuild: swiftBuild.appendingPathComponent("release/tool").path,
+            .nodeModules: nodeModules.appendingPathComponent(".bin/tsc").path,
+            .nextBuild: nextBuild.appendingPathComponent("server.js").path,
+            .xcodeDerivedData: derived.appendingPathComponent("Build/Products/Debug/App.app/Contents/MacOS/App").path,
+        ]
+        var busy = quietScanner()
+        busy.runningProcessUsage = {
+            running.map { DevCacheScanner.ProcessUsage(executable: $0.value, argumentPaths: [], workingDirectory: nil) }
+        }
+        let busyItems = busy.scan(home: home.root, now: now)
+        for item in busyItems {
+            #expect(!item.isPreselected, "\(item.kind) 里有程序在运行，不能当建议项")
+            #expect(item.isSelectable, "\(item.kind) 仍然可以手动选")
+        }
+        // 删的时候每一项都跳过，什么都没动。
+        let blocked = busy.remove(busyItems, home: home.root, now: now, mutator: FakeTrashMutator(trash: trash.root))
+        #expect(blocked.removed.isEmpty)
+        #expect(blocked.skipped == busyItems.count)
+        #expect(blocked.skippedReasons[.processRunning] == busyItems.count)
+        for url in [target, swiftBuild, nodeModules, nextBuild, derived] {
+            #expect(RustFixture.exists(url))
+        }
+
+        // 项目里有个 node 进程（工作目录在项目里）：挡住 .venv／node_modules／.next，但不挡住 Rust、.build 和 Xcode 构建数据。
+        var nodeInProject = quietScanner()
+        nodeInProject.runningProcessUsage = {
+            [DevCacheScanner.ProcessUsage(executable: "/opt/homebrew/bin/node", argumentPaths: [],
+                                          workingDirectory: repo.path)]
+        }
+        let mixed = Dictionary(uniqueKeysWithValues: nodeInProject.scan(home: home.root, now: now).map { ($0.kind, $0) })
+        #expect(mixed[.nodeModules]?.isPreselected == false)
+        #expect(mixed[.nextBuild]?.isPreselected == false)
+        #expect(mixed[.rustTarget]?.isPreselected == true)
+        #expect(mixed[.swiftBuild]?.isPreselected == true)
+        #expect(mixed[.xcodeDerivedData]?.isPreselected == true)
+
+        // 进程表读不出来：哪一种都不建议，但都不挡住手动选。
+        var unknown = quietScanner()
+        unknown.runningProcessUsage = { nil }
+        let unknownItems = unknown.scan(home: home.root, now: now)
+        #expect(unknownItems.count == 5)
+        #expect(unknownItems.allSatisfy { !$0.isPreselected && $0.isSelectable })
+    }
+
     @Test("Xcode 只是开着（常驻的 XCBBuildService）：项目 .build 和构建数据照常清理；真的在编译或 xcodebuild 在跑时照旧挡住")
     func xcodeResidentServicesDoNotBlockProjectArtifacts() throws {
         #expect(!TempScanner.isProjectBuildRunning(among: ["Xcode", "XCBBuildService", "SWBBuildService"]))

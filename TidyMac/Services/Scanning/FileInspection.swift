@@ -66,6 +66,49 @@ enum FileInspection {
         }
     }
 
+    /// 列出文件夹失败时的错误：只用来分辨「没权限」和「不存在」。能列出来返回 nil。
+    ///
+    /// 沙盒里没授权的文件夹（例如只授权了 ~ 却拒绝 macOS 问的「文稿」）列举会失败，
+    /// 但 `lstat` 还能成功——只看「列不出来」分不清是空文件夹还是没权限，所以要看错误码。
+    static func listingError(at url: URL) -> POSIXErrorCode? {
+        do {
+            _ = try FileManager.default.contentsOfDirectory(atPath: url.path)
+            return nil
+        } catch {
+            let nsError = error as NSError
+            if nsError.domain == NSCocoaErrorDomain, nsError.code == NSFileReadNoPermissionError {
+                return .EACCES
+            }
+            if nsError.domain == NSPOSIXErrorDomain {
+                return POSIXErrorCode(rawValue: Int32(nsError.code))
+            }
+            return nil
+        }
+    }
+
+    /// 是不是「没权限」（EPERM／EACCES）。
+    static func isPermissionDenied(_ code: POSIXErrorCode?) -> Bool {
+        code == .EPERM || code == .EACCES
+    }
+
+    /// 列这个文件夹是不是因为没权限失败的。不存在的（ENOENT）不算：那是文件夹没了，不是没权限。
+    static func isPermissionDeniedListing(at url: URL) -> Bool {
+        isPermissionDenied(listingError(at: url))
+    }
+
+    /// 这一层里因为没权限而列不出来的子文件夹（相对 `directory` 的路径，按名字排序）。
+    ///
+    /// 只报告这一层：macOS 的「文稿」「桌面」「下载」这类授权是按顶层文件夹问的，
+    /// 提示「没读到哪个文件夹」时也应该说顶层那一个。不存在的文件夹不报告。
+    static func unreadableChildren(of directory: URL) -> [String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        return names.sorted().compactMap { name in
+            let url = directory.appendingPathComponent(name, isDirectory: true)
+            guard (try? fileType(at: url)) == .directory else { return nil }
+            return isPermissionDeniedListing(at: url) ? name : nil
+        }
+    }
+
     /// 隐藏项：以「.」开头、带 UF_HIDDEN 标志（Finder 不显示），或以「~$」开头的文件。
     ///
     /// Office 打开文稿时会在旁边建「~$文稿名.pptx」所有者文件，在 APFS 上它只靠 UF_HIDDEN 隐藏，

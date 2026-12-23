@@ -14,6 +14,8 @@ final class CleanupOverviewModel {
     private(set) var isChecking = false
     /// 上次完整检查（开发者空间 + 下载目录 + 容量）的时间。
     private(set) var lastCheckedAt: Date
+    /// 上一次检查时有没有个人文件夹授权（规则 4）：后来才授权的要重新检查，否则概览会缺几页的数据。
+    private(set) var lastCheckHadHomeAccess = false
     /// 定时检查到点了，但电脑正忙（负载高），推迟到下一分钟再看（规则 7）。
     private(set) var scheduledCheckDeferred = false
     /// 移到了废纸篓、还没清空的（按清理记录估计，规则 5）。
@@ -90,11 +92,15 @@ final class CleanupOverviewModel {
 
     /// 打开概览时调用：上次检查不久就只更新容量，否则重新检查。
     /// 上次检查不久、但应用刚启动：各页的结果只在内存里，还是空的，也要检查一次（否则概览显示「0」）。
+    /// 上次检查之后才授权了个人文件夹：那一次检查看不到构建产物、AI 会话、工作树和模拟器，也要重新检查。
     func refreshIfStale() async {
         capacity = readCapacity()
         refreshPendingTrash()
-        if !hasCheckedThisLaunch || now().timeIntervalSince(lastCheckedAt) >= Self.freshness {
-            await check()
+        // 上次检查时还没有个人文件夹授权、现在有了：那一次检查看不到构建产物、AI 会话、工作树和模拟器，
+        // 必须重新检查（而且只认请求之后才开始的扫描），否则概览会一直缺这几页，底部却显示刚检查过。
+        let authorizationChanged = hasCheckedThisLaunch && dev.hasHomeAccess && !lastCheckHadHomeAccess
+        if !hasCheckedThisLaunch || now().timeIntervalSince(lastCheckedAt) >= Self.freshness || authorizationChanged {
+            await check(requireFresh: authorizationChanged)
         } else if needsBreakdown {
             measureBreakdown()
         }
@@ -115,9 +121,12 @@ final class CleanupOverviewModel {
 
     /// 完整检查：容量、开发者空间、下载目录，必要时重新量空间分布。
     /// 扫描默认在 .utility 优先级跑（规则 7），不跟前台抢磁盘。
-    func check(remeasure: Bool = false, priority: TaskPriority = .utility) async {
+    /// `requireFresh`：刚授权了个人文件夹，必须接上请求之后才开始的那次扫描（见 `ScanGate`）。
+    func check(remeasure: Bool = false, priority: TaskPriority = .utility, requireFresh: Bool = false) async {
         // 正在检查就等它：它是被取消（比如切走又切回概览页）而作废的，就由这次接着检查。
-        guard await checkGate.acquire() else { return }
+        guard await checkGate.acquire(requireFresh: requireFresh) else { return }
+        // 这次检查开始时有没有个人文件夹授权：检查完成时记下来，之后授权了就靠它决定要不要重新检查。
+        let hadHomeAccess = dev.hasHomeAccess
         var discarded = true
         isChecking = true
         defer {
@@ -136,31 +145,34 @@ final class CleanupOverviewModel {
         await sessions?.scan(priority: priority)
         guard !Task.isCancelled else { return }
         // 工作树和项目构建产物都在同一次概览检查里时，只找一次仓库列表并共享，避免把 ~/ 走两遍。
-        let sharedRepositories: [URL]?
+        // 顺带记下「哪些顶层文件夹没权限读」：两个页面都要用它说明结果不完整（规则 3）。
+        let discovery: WorktreeScanner.RepositoryDiscovery?
         if let worktrees, artifacts != nil, let home = dev.rootAccess.beginHome() {
             let homeURL = home.url
             let scanner = worktrees.scannerForDiscovery
-            let repos = await runCancellable(priority: priority) { isCancelled in
-                scanner.repositories(home: homeURL, isCancelled: isCancelled)
+            let found = await runCancellable(priority: priority) { isCancelled in
+                scanner.discoverRepositories(home: homeURL, isCancelled: isCancelled)
             }
             home.end()
             guard !Task.isCancelled else { return }
-            sharedRepositories = repos
+            discovery = found
         } else {
-            sharedRepositories = nil
+            discovery = nil
         }
-        await worktrees?.scan(priority: priority, repositories: sharedRepositories)
+        let sharedRepositories = discovery?.repositories
+        await worktrees?.scan(priority: priority, repositories: sharedRepositories, discovery: discovery)
         guard !Task.isCancelled else { return }
         await tempFiles?.scan(priority: priority)
         guard !Task.isCancelled else { return }
         await simulators?.scan(priority: priority)
         guard !Task.isCancelled else { return }
-        await artifacts?.scan(priority: priority, repositories: sharedRepositories)
+        await artifacts?.scan(priority: priority, repositories: sharedRepositories, discovery: discovery)
         // 检查中途被取消：各页保留上一次的结果，这次不算「检查过」。
         guard !Task.isCancelled else { return }
         discarded = false
         lastCheckedAt = now()
         hasCheckedThisLaunch = true
+        lastCheckHadHomeAccess = hadHomeAccess
         defaults.set(lastCheckedAt, forKey: Self.lastCheckKey)
         refreshPendingTrash()
         if remeasure || needsBreakdown { measureBreakdown(priority: priority) }
@@ -200,10 +212,10 @@ final class CleanupOverviewModel {
         return focus.itemID
     }
 
-    /// 一次授权个人文件夹，然后马上检查。
+    /// 一次授权个人文件夹，然后马上检查。授权之前开始的检查看不到新位置，必须扫一次之后才开始的结果。
     func grantHome() async {
         guard await dev.grantHome() else { return }
-        await check(remeasure: true)
+        await check(remeasure: true, requireFresh: true)
     }
 
     private var needsBreakdown: Bool {

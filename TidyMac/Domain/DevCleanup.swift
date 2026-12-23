@@ -39,6 +39,12 @@ import Foundation
 //     SWBBuildService 时，DerivedData 整项不能选（读不出进程表也当作有）；清理前服务层再查一次。
 //     所有项目共用的编译缓存（SDKExplicitPrecompiledModules、ModuleCache.noindex、CompilationCache.noindex）
 //     每次构建都读但只在生成新模块时才写，修改时间看不出在用：永远不是建议项，写明下次构建会重新生成。
+// 15. DerivedData 的源项目已经不存在（info.plist 里的 WorkspacePath）：那个路径不会再构建，这份数据不会再被用到，
+//     所以最短闲置时间从 7 天降到 1 天，行里写明「源项目已经不存在」。判断要保守：只有对路径和它的上级都能正常
+//     lstat、而且明确返回 ENOENT 才算；读不到 plist、没有权限（EPERM／EACCES）、`/Volumes/<名字>` 的卷没挂载，
+//     一律按还在处理。清理前再读一次，源项目又出现了就回到 7 天。
+// 16. 有程序正从构建产物里运行（构建出来的 App、.build/release 里的命令行工具、Rust 的 target/release、
+//     `next start` 用的 .next）时不算建议项，清理时跳过：程序运行不会改动这些文件夹，修改时间看不出在用。
 
 /// 需要你单独授权的位置（沙盒应用只能访问你在弹窗里选过的文件夹）。
 enum DevRoot: String, CaseIterable, Codable, Sendable, Identifiable {
@@ -171,6 +177,9 @@ struct DevTarget: Sendable, Identifiable, Equatable {
     var guardsProcessExecutablePath = false
     /// 仅允许移到废纸篓，不提供直接删除（例如 Claude Cowork 镜像、Playwright 浏览器、Antigravity scratch DerivedData）。
     var trashOnly = false
+    /// 源项目已经不存在的项（规则 15）改用这个最短闲置时间：设了就表示要读 info.plist 里的 WorkspacePath。
+    /// nil 表示这一项不看源项目在不在。
+    var orphanWorkspaceMinimumAge: TimeInterval? = nil
 
     /// Cargo 每次运行都会更新的使用记录（Cargo 1.78 起的 last-use 数据库）。
     static let cargoActivityMarkers = [".global-cache", ".global-cache-wal", ".global-cache-journal"]
@@ -194,6 +203,17 @@ struct DevTarget: Sendable, Identifiable, Equatable {
     static let playwrightInUseBlock = "tidymac.playwrightInUse"
     /// DerivedData 里所有项目共用的编译缓存文件夹（规则 14）。
     static let derivedDataSharedCaches: Set<String> = ["SDKExplicitPrecompiledModules", "ModuleCache.noindex", "CompilationCache.noindex"]
+
+    /// DerivedData 的源项目已经不存在时的最短闲置时间（规则 15）：那个路径不会再构建，一天没用过就够旧了。
+    static let derivedDataOrphanMinimumAge: TimeInterval = 86_400
+
+    /// 实际用的最短闲置时间（规则 15）：源项目已经不存在的 DerivedData 用 `orphanWorkspaceMinimumAge`，
+    /// 其余用目录表写的。扫描、往深处看、清理前复核都用它，三处的门槛才不会各算一套。
+    func minimumAge(orphanWorkspaceMissing: Bool) -> TimeInterval? {
+        guard case let .cleanable(_, minimumAge) = handling else { return nil }
+        guard orphanWorkspaceMissing, let orphanWorkspaceMinimumAge else { return minimumAge }
+        return min(orphanWorkspaceMinimumAge, minimumAge)
+    }
 
     /// 某一项对应的、运行时不能清理的 App。
     func guardingApps(forItemNamed name: String) -> [String] {
@@ -369,7 +389,8 @@ enum DevTargetCatalog {
                   layout: .eachChild, owner: .xcode,
                   handling: .cleanable(preselect: true, minimumAge: 7 * 86_400),
                   runningAppBundleIDs: xcodeBundleIDs,
-                  deepActivityScan: true, guardsBuildProcesses: true, sharedCacheChildren: DevTarget.derivedDataSharedCaches),
+                  deepActivityScan: true, guardsBuildProcesses: true, sharedCacheChildren: DevTarget.derivedDataSharedCaches,
+                  guardsProcessExecutablePath: true, orphanWorkspaceMinimumAge: DevTarget.derivedDataOrphanMinimumAge),
         // 设备支持文件：建议项看「这台设备型号有没有更新的版本」，不看修改时间（那是复制符号的时间，规则 9）。
         DevTarget(id: "xcode.deviceSupport.iOS", root: .library, path: "Developer/Xcode/iOS DeviceSupport",
                   layout: .deviceSupport, owner: .xcode,
@@ -416,7 +437,11 @@ enum DevTargetCatalog {
                   handling: .cleanable(preselect: false, minimumAge: 7 * 86_400)),
         DevTarget(id: "yarn.cache", root: .library, path: "Caches/Yarn", layout: .directory, owner: .yarn,
                   handling: .cleanable(preselect: true, minimumAge: 3_600)),
-        DevTarget(id: "pnpm.cache", root: .library, path: "Caches/pnpm", layout: .directory, owner: .pnpm,
+        // pnpm 的版本缓存（v11、v12…）：装过的包按版本存，删了下次安装会重新下载。
+        // 只认名字是 `v<数字>` 的子文件夹：`dlx/` 是 `pnpm dlx` 下载的、常被 MCP 服务器直接从里面运行的安装
+        // （和 npx 的 `_npx` 一样，复用时不改动任何文件，看不出在用），`lockfile-verified.jsonl` 是校验记录，都不碰。
+        DevTarget(id: "pnpm.cache", root: .library, path: "Caches/pnpm",
+                  layout: .childrenMatching(pattern: #"^v[0-9]+$"#), owner: .pnpm,
                   handling: .cleanable(preselect: true, minimumAge: 3_600)),
         // pnpm 全局存储：links/ 与 projects/ 可能被沙盒外的项目通过符号链接引用，无法安全确认没有项目在用，
         // 只给官方命令 pnpm store prune（由 pnpm 自己判断引用关系），不直接清理。
