@@ -448,6 +448,117 @@ struct DevCleanupLog: Sendable {
     }
 }
 
+/// 清理记录的批量写入器：开发者空间、项目构建产物、临时文件三个模型共用。
+///
+/// 移到废纸篓时，同一批清理最多攒 `batchSize`（默认 50）条或 `flushInterval`（默认 1 秒）写一次，
+/// 避免上限提高到 5000 条后每移一项都重写整个记录文件；批量结束或中途取消时必须把剩下的写掉。
+/// 「直接删除」（`immediate == true`）每一项仍然立刻落盘，因为它找不回来。
+/// 写失败的条目收集起来，在 `finish()` 时补写一次；`DevCleanupLog.append` 按 id 去重，不会重复。
+final class DevCleanupLogBatcher: @unchecked Sendable {
+    static let defaultBatchSize = 50
+    static let defaultFlushInterval: TimeInterval = 1.0
+
+    private let lock = NSLock()
+    private let writer: @Sendable ([DevCleanupLogEntry]) -> Bool
+    private let immediate: Bool
+    private let batchSize: Int
+    private let flushInterval: TimeInterval
+    private let now: @Sendable () -> TimeInterval
+
+    private var pending: [DevCleanupLogEntry] = []
+    private var firstPendingAt: TimeInterval?
+    private var unwritten: [DevCleanupLogEntry] = []
+
+    convenience init(
+        logStore: DevCleanupLog,
+        immediate: Bool,
+        batchSize: Int = DevCleanupLogBatcher.defaultBatchSize,
+        flushInterval: TimeInterval = DevCleanupLogBatcher.defaultFlushInterval,
+        now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    ) {
+        self.init(
+            immediate: immediate,
+            batchSize: batchSize,
+            flushInterval: flushInterval,
+            now: now,
+            writer: { logStore.append($0) }
+        )
+    }
+
+    init(
+        immediate: Bool,
+        batchSize: Int = DevCleanupLogBatcher.defaultBatchSize,
+        flushInterval: TimeInterval = DevCleanupLogBatcher.defaultFlushInterval,
+        now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        writer: @escaping @Sendable ([DevCleanupLogEntry]) -> Bool
+    ) {
+        self.writer = writer
+        self.immediate = immediate
+        self.batchSize = max(1, batchSize)
+        self.flushInterval = max(0, flushInterval)
+        self.now = now
+    }
+
+    /// 记下一条已动过的记录。直接删除时立刻写；移到废纸篓时攒够条数或超时才写。
+    func append(_ entry: DevCleanupLogEntry) {
+        lock.withLock {
+            if immediate {
+                if !writer([entry]) {
+                    unwritten.append(entry)
+                }
+                return
+            }
+            let timestamp = now()
+            pending.append(entry)
+            if firstPendingAt == nil {
+                firstPendingAt = timestamp
+            }
+            if pending.count >= batchSize || timestamp - (firstPendingAt ?? timestamp) >= flushInterval {
+                flushPendingLocked()
+            }
+        }
+    }
+
+    /// 立即把缓冲区里还没写掉的记录落盘（供 `defer` 或中途取消时使用）。
+    /// 写失败的条目转入 `unwritten`，留待 `finish()` 补写。
+    func flushPending() {
+        lock.withLock {
+            flushPendingLocked()
+        }
+    }
+
+    /// 批量结束时调用：写掉剩下的缓冲条目，并把之前写失败的条目补写一次。
+    /// 返回是否全部落盘成功（没有任何条目待写或全部写成功时为 `true`）。
+    @discardableResult
+    func finish() -> Bool {
+        lock.withLock {
+            guard !pending.isEmpty || !unwritten.isEmpty else { return true }
+            let toWrite = unwritten + pending
+            pending.removeAll()
+            firstPendingAt = nil
+            // `DevCleanupLog.append` 期望新的在前，而这里按发生顺序收集，所以倒序传入。
+            if writer(toWrite.reversed()) {
+                unwritten.removeAll()
+                return true
+            } else {
+                unwritten = toWrite
+                return false
+            }
+        }
+    }
+
+    private func flushPendingLocked() {
+        guard !pending.isEmpty else { return }
+        let batch = pending
+        pending.removeAll()
+        firstPendingAt = nil
+        // `DevCleanupLog.append` 期望新的在前，而这里按发生顺序收集，所以倒序传入。
+        if !writer(batch.reversed()) {
+            unwritten.append(contentsOf: batch)
+        }
+    }
+}
+
 // MARK: - 执行
 
 enum DevCleanupService {

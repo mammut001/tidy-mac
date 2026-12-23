@@ -522,6 +522,11 @@ struct DevCacheScanner: Sendable {
 
     /// 解析 `KERN_PROCARGS2` 的缓冲区：先是 `Int32` 的 argc，然后是可执行文件路径，再正好是 argc 个参数；
     /// 参数后面是环境变量。这里只读到最后一个参数为止，环境变量绝不读取、保存或打印。
+    ///
+    /// 只在可执行文件路径之后跳过填充的空字节；从第一个参数开始，每个参数严格到下一个空字节为止，
+    /// 空字符串也算一个参数，避免中间的空参数导致整体错位读进环境变量。
+    /// 若可执行文件路径后有多个空字节，仅靠字节流无法区分填充与空的 `argv[0]`；
+    /// 此时保守地去掉末尾形如 `NAME=VALUE` 的环境变量条目，宁可少读，也绝不把环境变量当成参数。
     /// 缓冲区截断、argc 不合理（≤ 0 或比缓冲区还大）时返回 nil。
     static func parseArguments(_ buffer: [UInt8]) -> ProcessArguments? {
         guard buffer.count > MemoryLayout<Int32>.size else { return nil }
@@ -533,17 +538,38 @@ struct DevCacheScanner: Sendable {
         guard index < buffer.count, let execEnd = buffer[index...].firstIndex(of: 0) else { return nil }
         let executable = String(decoding: buffer[index..<execEnd], as: UTF8.self)
         guard !executable.isEmpty else { return nil }
+        // 只在可执行文件路径之后跳过结尾空字节和填充的空字节。
         index = execEnd
+        while index < buffer.count, buffer[index] == 0 { index += 1 }
+        let paddingNulCount = index - execEnd
         var arguments: [String] = []
         arguments.reserveCapacity(Int(argc))
         for _ in 0..<Int(argc) {
-            // 路径和第一个参数之间、参数之间可能有多个空字节。
-            while index < buffer.count, buffer[index] == 0 { index += 1 }
+            // 从第一个参数起严格到下一个空字节为止，空字符串也算一个参数，不跳过连续空字节。
             guard index < buffer.count, let end = buffer[index...].firstIndex(of: 0) else { return nil }
             arguments.append(String(decoding: buffer[index..<end], as: UTF8.self))
-            index = end
+            index = end + 1
+        }
+        // 有多余的空字节时，填充与空的 argv[0] 无法区分：保守去掉末尾形如环境变量（NAME=VALUE）的条目。
+        if paddingNulCount > 1 {
+            while let last = arguments.last, isEnvironmentEntry(last) {
+                arguments.removeLast()
+            }
         }
         return ProcessArguments(executable: executable, arguments: arguments)
+    }
+
+    /// 是否形如 POSIX 环境变量条目（`NAME=VALUE`，名称以 ASCII 字母或下划线开头，只含字母、数字、下划线）。
+    /// `--flag=/path` 以 `-` 开头，不会被误判。
+    private static func isEnvironmentEntry(_ value: String) -> Bool {
+        guard let equals = value.firstIndex(of: "=") else { return false }
+        let name = value[..<equals]
+        guard let first = name.utf8.first, isASCIIAlpha(first) || first == 95 else { return false }
+        return name.utf8.allSatisfy { isASCIIAlpha($0) || ($0 >= 48 && $0 <= 57) || $0 == 95 }
+    }
+
+    private static func isASCIIAlpha(_ byte: UInt8) -> Bool {
+        (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
     }
 
     /// 参数里像是路径的那些：`--flag=/path` 取等号后面；以 `/` 开头的原样；

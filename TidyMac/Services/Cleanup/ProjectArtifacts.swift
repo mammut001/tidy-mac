@@ -361,21 +361,14 @@ struct ProjectArtifactScanner: Sendable {
             if let reason { skippedReasons[reason, default: 0] += 1 }
             skipped += 1
         }
-        // 进程用到的路径整批只读一次（读内核进程表、每个进程的参数，几十毫秒）。
-        var processUsageCache: [DevCacheScanner.ProcessUsage]??
-        func processUsage() -> [DevCacheScanner.ProcessUsage]? {
-            if let cached = processUsageCache { return cached }
-            let value = runningProcessUsage()
-            processUsageCache = .some(value)
-            return value
-        }
         func checkInUse(_ item: ProjectArtifact, _ url: URL) -> ProjectArtifactSkipReason? {
             switch item.kind {
             case .xcodeDerivedData, .swiftBuild:
                 return buildRunning() ? .buildRunning : nil
             case .pythonVenv, .nodeModules:
+                // 每一项删除前都重新读一次进程用到的路径（批量可能要好几分钟，中途启动的服务也要挡住）。
                 // 进程表读不出来（nil）时不整批挡住，只在确认有进程在用这个文件夹时跳过。
-                guard let usages = processUsage() else { return nil }
+                guard let usages = runningProcessUsage() else { return nil }
                 let inUse = DevCacheScanner.isFolderInUse(url, project: URL(fileURLWithPath: item.project, isDirectory: true),
                                                           usages: usages)
                 return inUse == true ? .processRunning : nil
