@@ -72,9 +72,91 @@ enum AgentSessionParser {
         return isoFull.date(from: text) ?? iso.date(from: text)
     }
 
-    /// 系统注入或命令回显（「<command-name>」「<environment_context>」之类），不算你的提问。
-    static func isInjected(_ text: String) -> Bool {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<")
+    /// 从一条用户消息的若干文本块里取出真正的提问，跳过系统注入内容。
+    /// 按顺序检查每个文本块：
+    /// 1. 含 `<user_query>…</user_query>` 时取最后一个非空内容（兼容 `<\/user_query>` 闭合写法）。
+    /// 2. 否则去掉开头的 `<system-reminder>…</system-reminder>` 块（兼容 `<\` 和 `<\/` 写法）。
+    /// 3. 剩余为空、以 `<` 开头、或以 `# AGENTS.md instructions` 开头则跳过。
+    /// 4. 以 `# Files mentioned by the user` 或 `# Files pasted` 开头时取请求标题后的正文；没有标题就保留原文。
+    static func userPrompt(from texts: [String]) -> String? {
+        for raw in texts {
+            if let prompt = extractUserPrompt(from: raw) { return prompt }
+        }
+        return nil
+    }
+
+    private static func extractUserPrompt(from raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let query = lastUserQuery(in: trimmed) { return query }
+        if trimmed.contains("<user_query>")
+            && (trimmed.contains("</user_query>") || trimmed.contains("<\\/user_query>")) {
+            return nil
+        }
+        var rest = stripLeadingSystemReminders(from: trimmed)
+        guard !rest.isEmpty,
+              !rest.hasPrefix("<"),
+              !rest.hasPrefix("# AGENTS.md instructions") else {
+            return nil
+        }
+        if rest.hasPrefix("# Files mentioned by the user") || rest.hasPrefix("# Files pasted") {
+            rest = extractFilesRequestBody(from: rest)
+        }
+        return rest.isEmpty ? nil : rest
+    }
+
+    private static func lastUserQuery(in text: String) -> String? {
+        let openTag = "<user_query>"
+        let closeTags = ["</user_query>", "<\\/user_query>"]
+        var searchStart = text.startIndex
+        var last: String?
+        while let open = text.range(of: openTag, range: searchStart..<text.endIndex) {
+            let contentStart = open.upperBound
+            let closeRange = closeTags.compactMap {
+                text.range(of: $0, range: contentStart..<text.endIndex)
+            }.min { $0.lowerBound < $1.lowerBound }
+            guard let close = closeRange else { break }
+            let inner = text[contentStart..<close.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !inner.isEmpty { last = inner }
+            searchStart = close.upperBound
+        }
+        return last
+    }
+
+    private static func stripLeadingSystemReminders(from text: String) -> String {
+        let openTags = ["<system-reminder>", "<\\system-reminder>"]
+        let closeTags = ["</system-reminder>", "<\\/system-reminder>"]
+        var rest = text
+        while true {
+            guard let open = openTags.first(where: { rest.hasPrefix($0) }) else { break }
+            let searchStart = rest.index(rest.startIndex, offsetBy: open.count)
+            guard let close = closeTags.compactMap({
+                rest.range(of: $0, range: searchStart..<rest.endIndex)
+            }).min(by: { $0.lowerBound < $1.lowerBound }) else {
+                // 没有闭合标签就停下，交给后续 `<` 前缀规则跳过。
+                break
+            }
+            rest = rest[close.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return rest
+    }
+
+    private static func extractFilesRequestBody(from text: String) -> String {
+        let lines = text.components(separatedBy: "\n")
+        if let index = lines.lastIndex(where: {
+            let lower = $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return lower.hasPrefix("## my request") || lower.hasPrefix("## user request")
+        }) {
+            let body = lines.dropFirst(index + 1).joined(separator: "\n")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !body.isEmpty { return body }
+            let heading = lines[index]
+            if let colon = heading.firstIndex(of: ":") {
+                let inline = heading[heading.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !inline.isEmpty { return inline }
+            }
+        }
+        return text
     }
 
     static func object(_ line: Data) -> [String: Any]? {
@@ -102,7 +184,7 @@ enum AgentSessionParser {
                 let texts = (entry["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }
                 switch entry["role"] as? String {
                 case "user":
-                    if let text = texts.first(where: { !isInjected($0) }) { stats.addPrompt(text) }
+                    if let text = userPrompt(from: texts) { stats.addPrompt(text) }
                 case "assistant":
                     if !texts.isEmpty { repliedMessages.insert(entry["id"] as? String ?? UUID().uuidString) }
                 default: break
@@ -121,12 +203,11 @@ enum AgentSessionParser {
                 guard entry["isSidechain"] as? Bool != true, entry["isMeta"] as? Bool != true,
                       let message = entry["message"] as? [String: Any] else { return }
                 if let text = message["content"] as? String {
-                    if !isInjected(text) { stats.addPrompt(text) }
+                    if let prompt = userPrompt(from: [text]) { stats.addPrompt(prompt) }
                 } else if let blocks = message["content"] as? [[String: Any]],
-                          !blocks.contains(where: { $0["type"] as? String == "tool_result" }),
-                          let text = blocks.first(where: { $0["type"] as? String == "text" })?["text"] as? String,
-                          !isInjected(text) {
-                    stats.addPrompt(text)
+                          !blocks.contains(where: { $0["type"] as? String == "tool_result" }) {
+                    let texts = blocks.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }
+                    if let prompt = userPrompt(from: texts) { stats.addPrompt(prompt) }
                 }
             case "assistant":
                 guard entry["isSidechain"] as? Bool != true,
@@ -165,7 +246,8 @@ enum AgentSessionParser {
         return object(data)
     }
 
-    /// Grok 的会话文件夹：「summary.json」有标题、消息数，「usage.json」有用量。
+    /// Grok 的会话文件夹：「summary.json」有标题和工作目录，「usage.json」有用量，
+    /// 提问和回复逐行记在「chat_history.jsonl」里（读不到就标记 countsKnown = false，不估算）。
     static func grok(_ folder: URL, isCancelled: () -> Bool = { false }) -> AgentSessionStats {
         var stats = AgentSessionStats()
         if let summary = jsonObject(at: folder.appendingPathComponent("summary.json")) {
@@ -173,32 +255,58 @@ enum AgentSessionParser {
             stats.title = (summary["generated_title"] as? String) ?? (summary["session_summary"] as? String)
             stats.workingDirectory = (info["cwd"] as? String) ?? (summary["git_root_dir"] as? String)
             stats.startedAt = date(summary["created_at"])
-            let chat = (summary["num_chat_messages"] as? NSNumber)?.intValue ?? 0
-            // 聊天消息一问一答：大致对半分。
-            stats.prompts = (chat + 1) / 2
-            stats.replies = chat / 2
-            if let title = stats.title { stats.firstPrompts = [title] }
         }
         if let usage = jsonObject(at: folder.appendingPathComponent(grokUsageFileName)),
            let session = usage["session"] as? [String: Any] {
             stats.tokens = (session["totalTokens"] as? NSNumber)?.int64Value ?? 0
             stats.outputTokens = (session["outputTokens"] as? NSNumber)?.int64Value ?? 0
         }
-        // 第一条提问在 chat_history.jsonl 里（可能很大：只读前面几行）。
         let history = folder.appendingPathComponent(grokHistoryFileName)
-        guard (try? FileInspection.fileType(at: history)) == .regular else { return stats }
-        var read = 0
-        JSONLineReader.forEachLine(history, shouldStop: {
-            isCancelled() || read >= 400 || (stats.firstPrompts.count >= 2 && stats.title != nil)
-        }) { line in
-            read += 1
-            guard let line, let entry = object(line),
-                  entry["role"] as? String == "user" else { return }
-            let text = (entry["content"] as? String)
-                ?? (entry["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.first
-            if let text, !isInjected(text) {
-                let short = String(text.prefix(AgentSessionStats.promptPreviewLength))
-                if !stats.firstPrompts.contains(short) { stats.firstPrompts.append(short) }
+        guard (try? FileInspection.fileType(at: history)) == .regular,
+              let handle = try? FileHandle(forReadingFrom: history) else {
+            stats.countsKnown = false
+            return stats
+        }
+        try? handle.close()
+        // 读到末尾才能拿到准确的提问和回复数；兼容新的 `type` 字段和旧的 `role` 字段。
+        JSONLineReader.forEachLine(history, shouldStop: isCancelled) { line in
+            guard let line, let entry = object(line) else { return }
+            let kind = (entry["type"] as? String) ?? (entry["role"] as? String)
+            switch kind {
+            case "user":
+                if let reason = entry["synthetic_reason"] {
+                    if let text = reason as? String {
+                        if !text.isEmpty { return }
+                    } else if !(reason is NSNull) {
+                        return
+                    }
+                }
+                let texts: [String]
+                if let text = entry["content"] as? String {
+                    texts = [text]
+                } else if let blocks = entry["content"] as? [[String: Any]] {
+                    texts = blocks.compactMap { $0["text"] as? String }
+                } else {
+                    texts = []
+                }
+                if let prompt = userPrompt(from: texts) {
+                    stats.addPrompt(prompt)
+                }
+            case "assistant":
+                let hasText: Bool
+                if let text = entry["content"] as? String {
+                    hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                } else if let blocks = entry["content"] as? [[String: Any]] {
+                    hasText = blocks.contains {
+                        guard let text = $0["text"] as? String else { return false }
+                        return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    }
+                } else {
+                    hasText = false
+                }
+                if hasText { stats.replies += 1 }
+            default:
+                break
             }
         }
         return stats
@@ -256,6 +364,26 @@ enum AgentSessionParser {
         return stats
     }
 
+    /// 只读 Codex 明文 rollout 的第一行，取出它继续自哪个会话／分段（`payload.history_base.thread_id`）。
+    /// `.jsonl.zst` 压缩存档读不了，返回 nil。
+    static func codexHistoryBaseID(at url: URL) -> String? {
+        guard (try? FileInspection.fileType(at: url)) == .regular else { return nil }
+        var result: String?
+        var seen = false
+        JSONLineReader.forEachLine(url, maxLineLength: 4 * 1024 * 1024, shouldStop: { seen }) { line in
+            seen = true
+            guard let line,
+                  let entry = object(line),
+                  entry["type"] as? String == "session_meta",
+                  let payload = entry["payload"] as? [String: Any],
+                  let base = payload["history_base"] as? [String: Any],
+                  let threadID = base["thread_id"] as? String,
+                  !threadID.isEmpty else { return }
+            result = threadID
+        }
+        return result
+    }
+
     static func codex(_ url: URL, isCancelled: () -> Bool = { false }) -> AgentSessionStats {
         var stats = AgentSessionStats()
         JSONLineReader.forEachLine(url, shouldStop: isCancelled) { line in
@@ -269,7 +397,7 @@ enum AgentSessionParser {
                 let texts = (payload["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }
                 switch payload["role"] as? String {
                 case "user":
-                    if let text = texts.first(where: { !isInjected($0) }) { stats.addPrompt(text) }
+                    if let text = userPrompt(from: texts) { stats.addPrompt(text) }
                 case "assistant":
                     if !texts.isEmpty { stats.replies += 1 }
                 default: break
@@ -414,6 +542,82 @@ struct AgentSessionScanner: Sendable {
             guard sessionID[separator] == "-" else { return nil }
         }
         return tail
+    }
+
+    /// 取出 Codex rollout 会话 ID 末尾的 36 位 UUID，前面可以是 `-` 或 `_`（分段文件名用 `_<分段 UUID>`）。
+    static func codexRolloutUUID(from sessionID: String) -> String? {
+        guard sessionID.count >= 36 else { return nil }
+        let tail = String(sessionID.suffix(36))
+        guard isSessionID(tail) else { return nil }
+        if sessionID.count > 36 {
+            let separator = sessionID.index(sessionID.endIndex, offsetBy: -37)
+            guard sessionID[separator] == "-" || sessionID[separator] == "_" else { return nil }
+        }
+        return tail
+    }
+
+    /// 扫描 `.codex/sessions` 和 `.codex/archived_sessions` 下所有明文 `.jsonl` rollout，
+    /// 返回 `相对路径 -> history_base.thread_id（小写）`。
+    /// 只读第一行；不跟随符号链接；`.jsonl.zst` 读不了，不在此列。
+    static func codexHistoryBases(home: URL) -> [String: String] {
+        var result: [String: String] = [:]
+        let root = home.standardizedFileURL.path + "/"
+        for folder in [".codex/sessions", ".codex/archived_sessions"] {
+            let base = home.appendingPathComponent(folder, isDirectory: true)
+            guard DevCacheScanner.isRealDirectoryPath(base, under: home),
+                  let enumerator = FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil,
+                                                                  options: [.skipsHiddenFiles]) else { continue }
+            for case let url as URL in enumerator {
+                let name = url.lastPathComponent
+                guard name.hasPrefix("rollout-"), name.hasSuffix(".jsonl"),
+                      codexSessionID(fileName: name) != nil,
+                      DevCacheScanner.isRealDirectoryPath(url.deletingLastPathComponent(), under: home),
+                      (try? FileInspection.fileType(at: url)) == .regular else { continue }
+                let path = url.standardizedFileURL.path
+                guard path.hasPrefix(root) else { continue }
+                let relative = String(path.dropFirst(root.count))
+                if let baseID = AgentSessionParser.codexHistoryBaseID(at: url) {
+                    result[relative] = baseID.lowercased()
+                }
+            }
+        }
+        return result
+    }
+
+    /// 把明文 Codex rollout 的 `history_base` 引用关系沿链传播：
+    /// 所有被直接或间接引用的父会话都标记为不能单独删，并继承子会话最新的活动时间与活跃状态。
+    /// （`.jsonl.zst` 子会话读不了，不在保护范围内。）
+    static func propagateCodexDependents(in sessions: inout [AgentSession], basesByPath: [String: String]) {
+        var indicesByUUID: [String: [Int]] = [:]
+        for (index, session) in sessions.enumerated() where session.agent == .codex {
+            if let uuid = codexRolloutUUID(from: session.sessionID)?.lowercased() {
+                indicesByUUID[uuid, default: []].append(index)
+            }
+        }
+        guard !indicesByUUID.isEmpty else { return }
+        let snapshots = sessions.map { (lastActiveAt: $0.lastActiveAt, isActive: $0.isActive) }
+        for startIndex in sessions.indices where sessions[startIndex].agent == .codex {
+            let source = snapshots[startIndex]
+            var visited: Set<Int> = [startIndex]
+            var queue: [Int] = [startIndex]
+            var cursor = 0
+            while cursor < queue.count {
+                let current = queue[cursor]
+                cursor += 1
+                guard let baseUUID = basesByPath[sessions[current].mainPath],
+                      let baseIndices = indicesByUUID[baseUUID] else { continue }
+                for baseIndex in baseIndices where visited.insert(baseIndex).inserted {
+                    sessions[baseIndex].hasDependentSession = true
+                    if source.lastActiveAt > sessions[baseIndex].lastActiveAt {
+                        sessions[baseIndex].lastActiveAt = source.lastActiveAt
+                    }
+                    if source.isActive {
+                        sessions[baseIndex].isActive = true
+                    }
+                    queue.append(baseIndex)
+                }
+            }
+        }
     }
 
     /// 一次性列出 Codex 按线程 UUID 存放的真实附件目录：
@@ -767,7 +971,9 @@ struct AgentSessionScanner: Sendable {
             var lastActive = activityPaths.compactMap { versions[$0]?.modifiedAt }.max() ?? mainVersion.modifiedAt
             let stats: AgentSessionStats
             let isCacheHit: Bool
-            if let hit = cached[item.main], hit.versions == statisticsVersions {
+            if let hit = cached[item.main],
+               hit.parserVersion == AgentSessionCache.Entry.currentParserVersion,
+               hit.versions == statisticsVersions {
                 stats = hit.stats
                 isCacheHit = true
             } else {
@@ -775,6 +981,11 @@ struct AgentSessionScanner: Sendable {
                 isCacheHit = false
             }
             guard !isCancelled() else { return }
+            // 即使命中缓存，也要读明文 Codex rollout 的第一行，保护被它接着继续的父会话。
+            if item.agent == .codex, !item.main.hasSuffix(".zst"),
+               let baseID = AgentSessionParser.codexHistoryBaseID(at: versionURL) {
+                box.recordCodexHistoryBase(mainPath: item.main, baseID: baseID.lowercased())
+            }
             if !isCacheHit {
                 let parsedCount = box.recordParsed(mainPath: item.main, versions: statisticsVersions, stats: stats)
                 if checkpointInterval > 0, parsedCount.isMultiple(of: checkpointInterval) {
@@ -829,7 +1040,12 @@ struct AgentSessionScanner: Sendable {
             box.flushParsed(to: cache)
             return .empty
         }
-        let sessions = box.values.compactMap { $0 }.sorted { $0.size > $1.size }
+        var sessions = box.values.compactMap { $0 }
+        let codexBases = box.codexHistoryBases
+        if !codexBases.isEmpty {
+            Self.propagateCodexDependents(in: &sessions, basesByPath: codexBases)
+        }
+        sessions.sort { $0.size > $1.size }
         let databases = AgentDatabase.known.flatMap { matchingDatabases(entry: $0, home: home, isCancelled: isCancelled) }
         guard !isCancelled() else {
             box.flushParsed(to: cache)
@@ -843,9 +1059,18 @@ struct AgentSessionScanner: Sendable {
 /// 解析结果缓存：文件没变就不用重新读几百 MB。
 struct AgentSessionCache: Sendable {
     struct Entry: Codable, Sendable {
-        // 旧缓存没有记录所有统计来源，下一次扫描重新读取。
+        /// 解析规则版本：修改提问／回复提取逻辑后递增，旧缓存条目会失效重读。
+        static let currentParserVersion = 2
+        // 旧缓存没有记录所有统计来源或解析规则版本，下一次扫描重新读取。
         let versions: [String: FileVersion]?
         let stats: AgentSessionStats
+        let parserVersion: Int?
+
+        init(versions: [String: FileVersion]?, stats: AgentSessionStats, parserVersion: Int? = Entry.currentParserVersion) {
+            self.versions = versions
+            self.stats = stats
+            self.parserVersion = parserVersion
+        }
     }
 
     let url: URL
@@ -892,12 +1117,17 @@ private final class AgentSessionBox: @unchecked Sendable {
     private let flushLock = NSLock()
     private var storage: [AgentSession?]
     private var parsed: [String: AgentSessionCache.Entry] = [:]
+    private var historyBases: [String: String] = [:]
     private var parsedCount = 0
     private var flushedCount = 0
     private var finished = 0
 
     init(count: Int) { storage = Array(repeating: nil, count: count) }
     func set(_ index: Int, _ value: AgentSession) { lock.withLock { storage[index] = value } }
+    func recordCodexHistoryBase(mainPath: String, baseID: String) {
+        lock.withLock { historyBases[mainPath] = baseID }
+    }
+    var codexHistoryBases: [String: String] { lock.withLock { historyBases } }
     func recordParsed(mainPath: String, versions: [String: FileVersion], stats: AgentSessionStats) -> Int {
         lock.withLock {
             parsed[mainPath] = AgentSessionCache.Entry(versions: versions, stats: stats)
@@ -933,6 +1163,8 @@ enum AgentSessionCleanupService {
         case active
         /// 扫描后文件变了，或者已经不在原处。
         case changed
+        /// 还有别的明文 Codex 会话接着它继续，不能删。
+        case hasDependent
         case trashFailed
     }
 
@@ -994,6 +1226,46 @@ enum AgentSessionCleanupService {
         }
     }
 
+    /// 把要清理的 Codex 会话按「子会话在先、父会话在后」排序，避免同一批里先删了父会话再挡住自己。
+    static func orderCodexChildrenFirst(_ sessions: [AgentSession], basesByPath: [String: String]) -> [AgentSession] {
+        var indicesByUUID: [String: [Int]] = [:]
+        for (index, session) in sessions.enumerated() where session.agent == .codex {
+            if let uuid = AgentSessionScanner.codexRolloutUUID(from: session.sessionID)?.lowercased() {
+                indicesByUUID[uuid, default: []].append(index)
+            }
+        }
+        guard !indicesByUUID.isEmpty else { return sessions }
+        var childrenByIndex: [Int: [Int]] = [:]
+        for (childIndex, session) in sessions.enumerated() where session.agent == .codex {
+            guard let baseUUID = basesByPath[session.mainPath],
+                  let baseIndices = indicesByUUID[baseUUID] else { continue }
+            for baseIndex in baseIndices where baseIndex != childIndex {
+                childrenByIndex[baseIndex, default: []].append(childIndex)
+            }
+        }
+        var visited: Set<Int> = []
+        var ordered: [AgentSession] = []
+        func visit(_ index: Int) {
+            guard visited.insert(index).inserted else { return }
+            for child in childrenByIndex[index] ?? [] {
+                visit(child)
+            }
+            ordered.append(sessions[index])
+        }
+        for index in sessions.indices {
+            visit(index)
+        }
+        return ordered
+    }
+
+    private static func hasRemainingCodexDependent(session: AgentSession, home: URL) -> Bool {
+        guard let uuid = AgentSessionScanner.codexRolloutUUID(from: session.sessionID)?.lowercased() else { return false }
+        let bases = AgentSessionScanner.codexHistoryBases(home: home)
+        return bases.contains { path, baseID in
+            path != session.mainPath && baseID == uuid
+        }
+    }
+
     /// 移动前逐项核对，然后移到废纸篓。调用方负责保持个人文件夹的访问权。
     /// `running` 接收闭包，每一个 Claude 会话移动前现查；返回 `nil` 表示读不出来，当作全部活跃。
     /// `runningGrok` 同理，只对 Grok 会话生效（两个工具各自读自己的登记，一个读不出来不连累另一个）。
@@ -1004,8 +1276,11 @@ enum AgentSessionCleanupService {
                       runningGrok: @Sendable (URL) -> Set<String>? = { AgentSessionScanner.runningGrokSessions(home: $0) },
                       mutator: any FileSystemMutating,
                       now: Date = Date(), onEntry: (@Sendable (AgentSessionLogEntry) -> Void)? = nil) -> Result {
+        let orderedSessions = sessions.contains(where: { $0.agent == .codex })
+            ? orderCodexChildrenFirst(sessions, basesByPath: AgentSessionScanner.codexHistoryBases(home: home))
+            : sessions
         var result = Result()
-        for session in sessions {
+        for session in orderedSessions {
             guard session.allPaths.allSatisfy({ isAllowedPath($0, for: session) }),
                   session.scannedVersions.keys.allSatisfy({ stillMatches($0, session: session, home: home) }),
                   !hasChangedDatabaseSidecar(session: session, home: home),
@@ -1015,6 +1290,11 @@ enum AgentSessionCleanupService {
             let isGrokActive = session.agent == .grok && (runningGrok(home)?.contains(session.sessionID) ?? true)
             if isClaudeActive || isGrokActive || now.timeIntervalSince(session.lastActiveAt) < AgentSessionScanner.activeWindow {
                 result.skipped.append((session, .active)); continue
+            }
+            // 移动 Codex 会话前重读剩下明文 rollout 的第一行：只要还有别的会话接着它继续，就不动。
+            // （.jsonl.zst 子会话读不了，保护范围只覆盖明文 .jsonl 子会话。）
+            if session.agent == .codex, hasRemainingCodexDependent(session: session, home: home) {
+                result.skipped.append((session, .hasDependent)); continue
             }
 
             // 检查之后那个会话文件夹里可能又建了 git 工作树：整个会话都不动，请重新检查。

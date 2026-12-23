@@ -284,12 +284,12 @@ struct AgentSessionsView: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 10) {
                 Toggle(isOn: Binding(
-                    get: { !session.isActive && selection.contains(session.id) },
+                    get: { !session.isUnselectable && selection.contains(session.id) },
                     set: { on in if on { selection.insert(session.id) } else { selection.remove(session.id) } }
                 )) { EmptyView() }
                 .toggleStyle(.checkbox)
                 .labelsHidden()
-                .disabled(session.isActive)
+                .disabled(session.isUnselectable)
                 .accessibilityLabel(String(localized: "选择 \(session.displayTitle ?? session.sessionID)"))
                 .accessibilityHint(Text(verbatim: "~/" + session.mainPath))
 
@@ -299,7 +299,7 @@ struct AgentSessionsView: View {
                         .lineLimit(1)
                     Text(Self.subtitle(session))
                         .font(.caption)
-                        .foregroundStyle(session.isActive ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(session.isUnselectable ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Text(Self.counts(session))
@@ -350,7 +350,7 @@ struct AgentSessionsView: View {
             if isExpanded { detail(session).transition(TidyMotion.slideIn(reduceMotion: reduceMotion)) }
         }
         .padding(.vertical, 4)
-        .opacity(session.isActive ? 0.6 : 1)
+        .opacity(session.isUnselectable ? 0.6 : 1)
     }
 
     private func detail(_ session: AgentSession) -> some View {
@@ -412,6 +412,10 @@ struct AgentSessionsView: View {
             }
             if session.isCompressed {
                 Text("Codex 把这个会话压缩存档了（.jsonl.zst），Tidy Mac 读不出里面聊了什么。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if session.agent == .grok && !session.stats.countsKnown {
+                Text("没有找到或读不了对话记录文件，看不到提问内容。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else if session.stats.firstPrompts.isEmpty {
@@ -507,6 +511,9 @@ struct AgentSessionsView: View {
     }
 
     static func subtitle(_ session: AgentSession) -> String {
+        if session.hasContinuingSession {
+            return String(localized: "\(session.agent.displayName) · 另一个会话接着它继续，不能选")
+        }
         if session.isActive {
             return String(localized: "\(session.agent.displayName) · 正在进行，不能选")
         }
@@ -531,7 +538,11 @@ struct AgentSessionsView: View {
     static func counts(_ session: AgentSession) -> String {
         if session.isCompressed { return String(localized: "已压缩，看不到内容") }
         let stats = session.stats
-        guard stats.countsKnown else { return String(localized: "存在数据库里，读不出提问和用量") }
+        guard stats.countsKnown else {
+            return session.agent == .grok
+                ? String(localized: "读不出提问和回复数")
+                : String(localized: "存在数据库里，读不出提问和用量")
+        }
         let tokens = stats.tokens.formatted(.number.notation(.compactName))
         return String(localized: "提问 \(stats.prompts) · 回复 \(stats.replies) · \(tokens) tokens")
     }
