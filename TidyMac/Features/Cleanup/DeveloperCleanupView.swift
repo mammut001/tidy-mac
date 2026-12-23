@@ -794,8 +794,6 @@ struct DeveloperCleanupView: View {
         case "go.buildCache": String(localized: "Go 构建缓存（可能含 fuzz 语料）")
         case "android.avd": String(localized: "Android 模拟器：\(notice.name.replacingOccurrences(of: ".avd", with: ""))")
         case "pnpm.store": String(localized: "pnpm 全局存储：\(notice.name)")
-        case "go.buildCache":
-            String(localized: "这个目录里有非空的 fuzz 语料库，或无法确认里面的 fuzz 目录，不会整项清理以免丢掉不会重新生成的测试输入。请在终端运行 go clean -cache，它只清构建缓存、保留 fuzz 语料库。")
         case "simulator.devices": String(localized: "模拟器设备")
         case "simulator.testDevices": String(localized: "测试用的设备副本")
         case "codex.sessions": String(localized: "Codex 会话记录")

@@ -140,12 +140,17 @@ enum SensitiveContentDetector {
     private static let strictCredentialAllowTokens: Set<String> = [
         "my", "all", "list", "export", "backup", "chrome", "firefox", "safari",
         "aws", "account", "accounts", "login", "logins",
+        "wifi", "email", "gmail", "website", "websites", "bank", "router",
+        "icloud", "google", "github", "work", "home", "personal", "saved",
+        "important", "our", "family",
         // 既有测试 `mon mot de passe.txt`（法语「我的密码」）依赖此词。
         "mon",
     ]
     // l10n:data-begin
     private static let strictCredentialAllowSubstrings: [String] = [
         "我的", "账号", "导出", "备份", "管理", "本",
+        "银行卡", "银行", "微信", "支付宝", "邮箱", "网站", "网银",
+        "常用", "各种", "所有", "手机", "电脑", "路由器", "家里", "公司",
     ]
     // l10n:data-end
 

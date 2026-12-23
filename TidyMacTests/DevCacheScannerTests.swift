@@ -1112,7 +1112,7 @@ struct DevCacheScannerTests {
         #expect(fuzzNotice.owner == .go)
         #expect((fuzzNotice.size ?? 0) > 0)
         #expect(fuzzNotice.measuresSize)
-        #expect(DeveloperCleanupView.noticeTitle(fuzzNotice).contains("fuzz"))
+        #expect(DeveloperCleanupView.noticeTitle(fuzzNotice) == "Go 构建缓存（可能含 fuzz 语料）")
         #expect(DeveloperCleanupView.noticeExplanation("go.buildCache").contains("go clean -cache"))
 
         // fuzz 是符号链接：保守改为只给建议，不列为可清理。
