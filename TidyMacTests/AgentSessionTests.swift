@@ -163,6 +163,81 @@ struct AgentSessionTests {
         #expect(report.sessions.first { $0.sessionID == Self.idA }?.isActive == true)
     }
 
+    @Test("Grok 登记为运行中的会话不能选（文件一小时没改也一样），进程不在了的登记不算；读不出来时挡住所有 Grok 会话")
+    func grokRunningRegistry() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let id = "88888888-7777-6666-5555-444444444444"
+        let dead = "99999999-7777-6666-5555-444444444444"
+        for session in [id, dead] {
+            try write(home.root, ".grok/sessions/group/\(session)/summary.json", [#"{"generated_title":"Grok"}"#])
+            try write(home.root, ".grok/sessions/group/\(session)/chat_history.jsonl", [#"{"role":"user","content":"hi"}"#])
+        }
+        // 两个会话的文件都是几十小时前改的：光看文件时间会当成闲置。
+        let stamp = Date().addingTimeInterval(-72 * 86_400)
+        for session in [id, dead] {
+            try FileManager.default.setAttributes([.modificationDate: stamp], ofItemAtPath: home.url(".grok/sessions/group/\(session)").path)
+        }
+
+        // 登记里：一个是活进程，一个是早就没了的进程。
+        try write(home.root, ".grok/active_sessions.json", [
+            #"[{"session_id":"\#(id)","pid":\#(getpid()),"pid_start":"1"},{"session_id":"\#(dead)","pid":999999,"pid_start":"1"}]"#
+        ])
+        #expect(AgentSessionScanner.runningGrokSessions(home: home.root) == [id])
+
+        let scanner = AgentSessionScanner(agents: [.grok])
+        let report = scanner.scan(home: home.root, now: Date(), running: [])
+        let byID = Dictionary(uniqueKeysWithValues: report.sessions.map { ($0.sessionID, $0) })
+        #expect(byID[id]?.isActive == true, "Grok 还开着：文件没改也不能选")
+        #expect(byID[dead]?.isActive == false, "进程不在了的登记不算")
+
+        // 动之前再查一遍：扫描之后会话又被打开了，不动。
+        let idle = try #require(byID[dead])
+        let reopened = AgentSessionCleanupService.trash([idle], home: home.root, running: { [] },
+                                                        runningGrok: { _ in [dead] },
+                                                        mutator: FakeTrashMutator(trash: trash.root))
+        #expect(reopened.moved.isEmpty)
+        #expect(reopened.skipped.map(\.reason) == [.active])
+        #expect(home.exists(idle.mainPath))
+
+        // 登记读不出来（nil）：所有 Grok 会话都当作活跃。
+        let unknown = AgentSessionCleanupService.trash([idle], home: home.root, running: { [] },
+                                                       runningGrok: { _ in nil },
+                                                       mutator: FakeTrashMutator(trash: trash.root))
+        #expect(unknown.moved.isEmpty)
+        #expect(unknown.skipped.map(\.reason) == [.active])
+
+        // 扫描时读不出来：同样当作活跃。
+        var blocked = scanner
+        blocked.runningGrok = { _ in nil }
+        let blockedReport = blocked.scan(home: home.root, now: Date(), running: [])
+        #expect(blockedReport.sessions.allSatisfy { $0.isActive })
+
+        // 文件不存在：空集合，不挡住。
+        try FileManager.default.removeItem(at: home.url(".grok/active_sessions.json"))
+        #expect(AgentSessionScanner.runningGrokSessions(home: home.root) == [])
+        // 文件坏了：nil（不知道）。
+        try write(home.root, ".grok/active_sessions.json", ["{not json"])
+        #expect(AgentSessionScanner.runningGrokSessions(home: home.root) == nil)
+        // 坏掉的是文件而不是目录。
+        try FileManager.default.removeItem(at: home.url(".grok/active_sessions.json"))
+        try write(home.root, ".grok/active_sessions.json/inner", ["x"])
+        #expect(AgentSessionScanner.runningGrokSessions(home: home.root) == nil)
+    }
+
+    @Test("Grok 的登记不影响 Claude 会话：一个工具读不出来不连累另一个")
+    func grokRegistryDoesNotAffectClaudeSessions() throws {
+        let home = try makeHome(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let report = AgentSessionScanner().scan(home: home.root, now: Date(), running: [])
+        let claude = try #require(report.sessions.first { $0.sessionID == Self.idA })
+        // Grok 的登记读不出来：Claude 会话照样能清。
+        let result = AgentSessionCleanupService.trash([claude], home: home.root, running: { [] },
+                                                      runningGrok: { _ in nil },
+                                                      mutator: FakeTrashMutator(trash: trash.root))
+        #expect(result.moved.map(\.sessionID) == [Self.idA])
+    }
+
     @Test("缓存：文件没变就用缓存的统计，变了就重新读")
     func cacheReuse() throws {
         let home = try makeHome(); defer { home.cleanup() }

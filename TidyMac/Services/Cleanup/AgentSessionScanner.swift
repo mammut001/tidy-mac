@@ -308,6 +308,8 @@ struct AgentSessionScanner: Sendable {
     var checkpointInterval: Int = 50
     /// 附件文件夹里找最新改动最多看这么多项；看不完就当作没查完（不随会话移走，也不挡住会话本身）。测试里调小。
     var deepLimit: Int = TempScanner.deepScanLimit
+    /// Grok 自己登记的运行中会话（`.grok/active_sessions.json`）；读不出来返回 `nil`（当作全部活跃）。测试里可以换掉。
+    var runningGrok: @Sendable (URL) -> Set<String>? = { AgentSessionScanner.runningGrokSessions(home: $0) }
 
     static func allocatedSize(_ url: URL, isCancelled: @Sendable () -> Bool = { false }) -> Int64 {
         guard !isCancelled() else { return 0 }
@@ -591,6 +593,35 @@ struct AgentSessionScanner: Sendable {
         return ids
     }
 
+    /// Grok 登记为运行中的会话（`.grok/active_sessions.json`：顶层数组，每项有 `session_id`、`pid`、`pid_start`）。
+    /// 文件不存在返回空集合；存在但读不了、解析不了，返回 `nil`（不知道，所有 Grok 会话都当作活跃）。
+    ///
+    /// 只看进程还在不在：进程号被复用只会多保护一个会话，不会误删。`pid_start` 不参与判断。
+    static func runningGrokSessions(home: URL) -> Set<String>? {
+        let file = home.appendingPathComponent(".grok/active_sessions.json")
+        let type: FileType
+        do {
+            type = try FileInspection.fileType(at: file)
+        } catch let error as POSIXError where error.code == .ENOENT || error.code == .ENOTDIR {
+            return []
+        } catch {
+            return nil
+        }
+        guard type == .regular,
+              let data = try? Data(contentsOf: file),
+              let entries = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return nil }
+        var ids: Set<String> = []
+        for entry in entries {
+            guard let id = entry["session_id"] as? String, !id.isEmpty else { continue }
+            if let pid = (entry["pid"] as? NSNumber)?.int32Value, pid > 0 {
+                // 进程不在了：登记是残留的。没权限查看（EPERM）说明进程还在。
+                guard kill(pid, 0) == 0 || errno == EPERM else { continue }
+            }
+            ids.insert(id)
+        }
+        return ids
+    }
+
     /// 只核对实际目录下的普通文件或文件夹，避免跟随中途出现的符号链接。
     static func version(of path: String, under home: URL) -> FileVersion? {
         guard let url = try? PathSafety.resolve(relative: path, under: home),
@@ -659,6 +690,8 @@ struct AgentSessionScanner: Sendable {
         let checkpointInterval = checkpointInterval
         let deepLimit = deepLimit
         let cached = cache?.load() ?? [:]
+        // Grok 自己登记的运行中会话：整次扫描只读一次（读不出来当作全部活跃，只影响 Grok）。
+        let grokRunning = runningGrok(home)
         BoundedParallel.forEach(count: total, maxConcurrent: DiskWalk.maxParallel, isCancelled: isCancelled) { index in
             guard !isCancelled() else { return }
             defer {
@@ -761,8 +794,10 @@ struct AgentSessionScanner: Sendable {
             guard !isCancelled() else { return }
             let size = mainSize + extraSizes.values.reduce(0, +)
             let claudeRunning = item.agent == .claudeCode && (running?.contains(item.sessionID) ?? true)
+            // Grok 自己记着哪些会话还开着：文件一小时没改也可能还在等输入或批准。
+            let grokActive = item.agent == .grok && (grokRunning?.contains(item.sessionID) ?? true)
             // 规则 2：只有还在写、或者深处刚改过的会话才当作正在进行；附件文件夹没查完不算（只把那部分留下）。
-            let active = claudeRunning || now.timeIntervalSince(lastActive) < Self.activeWindow
+            let active = claudeRunning || grokActive || now.timeIntervalSince(lastActive) < Self.activeWindow
             box.set(index, AgentSession(agent: item.agent, sessionID: item.sessionID, mainPath: item.main,
                                         extraPaths: movableExtras, sharedPaths: shared, size: size, versionPath: item.version,
                                         scannedVersions: versions, statisticsVersions: statisticsVersions,
@@ -944,10 +979,13 @@ enum AgentSessionCleanupService {
 
     /// 移动前逐项核对，然后移到废纸篓。调用方负责保持个人文件夹的访问权。
     /// `running` 接收闭包，每一个 Claude 会话移动前现查；返回 `nil` 表示读不出来，当作全部活跃。
+    /// `runningGrok` 同理，只对 Grok 会话生效（两个工具各自读自己的登记，一个读不出来不连累另一个）。
     ///
     /// `onEntry` 在每个文件移到废纸篓之后立刻调用，带着这个会话到目前为止的记录（同一个会话的 id 不变，后来的覆盖先前的）：
     /// 批量清理要几分钟，中途退出或崩溃时，已经移走的东西也有「放回原处」的记录。
-    static func trash(_ sessions: [AgentSession], home: URL, running: @Sendable () -> Set<String>?, mutator: any FileSystemMutating,
+    static func trash(_ sessions: [AgentSession], home: URL, running: @Sendable () -> Set<String>?,
+                      runningGrok: @Sendable (URL) -> Set<String>? = { AgentSessionScanner.runningGrokSessions(home: $0) },
+                      mutator: any FileSystemMutating,
                       now: Date = Date(), onEntry: (@Sendable (AgentSessionLogEntry) -> Void)? = nil) -> Result {
         var result = Result()
         for session in sessions {
@@ -957,7 +995,8 @@ enum AgentSessionCleanupService {
                   !hasChangedExtraDirectory(session: session, home: home)
             else { result.skipped.append((session, .changed)); continue }
             let isClaudeActive = session.agent == .claudeCode && (running()?.contains(session.sessionID) ?? true)
-            if isClaudeActive || now.timeIntervalSince(session.lastActiveAt) < AgentSessionScanner.activeWindow {
+            let isGrokActive = session.agent == .grok && (runningGrok(home)?.contains(session.sessionID) ?? true)
+            if isClaudeActive || isGrokActive || now.timeIntervalSince(session.lastActiveAt) < AgentSessionScanner.activeWindow {
                 result.skipped.append((session, .active)); continue
             }
 
@@ -1004,6 +1043,11 @@ enum AgentSessionCleanupService {
                 }
                 if path == session.mainPath, session.agent == .claudeCode,
                    running()?.contains(session.sessionID) ?? true {
+                    stopReason = .active; break
+                }
+                // Grok 也一样：移动主文件夹前现查它自己的登记（中途又打开的会话不动）。
+                if path == session.mainPath, session.agent == .grok,
+                   runningGrok(home)?.contains(session.sessionID) ?? true {
                     stopReason = .active; break
                 }
                 do {

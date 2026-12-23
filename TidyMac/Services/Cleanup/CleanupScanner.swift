@@ -68,6 +68,9 @@ struct CleanupScanner: Sendable {
         let name: String
         let version: FileVersion
         let isDirectory: Bool
+        /// iCloud 还没下载到本地的占位项（dataless）：大小是云端的大小，删掉也腾不出空间，
+        /// 读它反而会让 macOS 下载。默认 false，旧调用方不受影响。
+        var isCloudPlaceholder: Bool = false
     }
 
     struct Input: Sendable {
@@ -92,11 +95,13 @@ struct CleanupScanner: Sendable {
     var partialHasher: @Sendable (URL, @Sendable () -> Bool) -> String? = CleanupScanner.partialDigest(of:isCancelled:)
     /// 全文件 SHA-256 计算函数（可注入用于测试）。
     var hasher: @Sendable (URL, @Sendable () -> Bool) -> String? = CleanupScanner.sha256(of:isCancelled:)
+    /// 是不是 iCloud 还没下载的占位项（可注入用于测试：真实的占位项只在登录 iCloud 的机器上有）。
+    var isCloudPlaceholder: @Sendable (URL) -> Bool = FileInspection.isCloudPlaceholder(at:)
 
     // MARK: 列举
 
     /// 列出顶层的普通文件与普通文件夹。隐藏项、符号链接、包（.app、.download…）不列。
-    static func listTopLevel(root: URL) -> [Entry] {
+    static func listTopLevel(root: URL, isCloudPlaceholder: @Sendable (URL) -> Bool = FileInspection.isCloudPlaceholder(at:)) -> [Entry] {
         guard let urls = try? FileManager.default.contentsOfDirectory(
             at: root,
             includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .isPackageKey],
@@ -107,7 +112,8 @@ struct CleanupScanner: Sendable {
             switch type {
             case .regular:
                 guard let version = try? FileInspection.version(at: url) else { return nil }
-                return Entry(name: url.lastPathComponent, version: version, isDirectory: false)
+                return Entry(name: url.lastPathComponent, version: version, isDirectory: false,
+                             isCloudPlaceholder: isCloudPlaceholder(url))
             case .directory:
                 guard !FileInspection.isPackage(at: url),
                       let version = try? FileInspection.version(at: url) else { return nil }
@@ -121,7 +127,9 @@ struct CleanupScanner: Sendable {
     // MARK: 扫描
 
     func scan(_ input: Input, isCancelled: @Sendable () -> Bool = { false }) -> CleanupReport {
-        let files = input.entries.filter { !$0.isDirectory }
+        // iCloud 没下载的占位项不进 `files`：删它腾不出空间，读内容还会让 macOS 下载。
+        // 但名字要留在 `siblingNames` 里：旁边还有 `.aria2` 时那是还没下完的数据，不是残余。
+        let files = input.entries.filter { !$0.isDirectory && !$0.isCloudPlaceholder }
         let folders = Set(input.entries.filter(\.isDirectory).map(\.name))
         let siblingNames = Set(input.entries.map(\.name))
 

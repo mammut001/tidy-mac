@@ -390,7 +390,9 @@ enum WorktreeCleanupScript {
     static let regenerableTopLevelNames = ["venv", "dist", "build"]
     /// 被 .gitignore 忽略时，这些文件夹在任何一层都算可重新生成（项目自己说了不用管）。
     static let ignoredFolderNames = ["target", ".build", "DerivedData", "Pods", ".swiftpm", "coverage", ".nyc_output",
-                                     ".nuxt", ".svelte-kit", "out", ".expo", ".tox", ".dart_tool", ".cache", "xcuserdata"]
+                                     ".nuxt", ".svelte-kit", "out", ".expo", ".tox", ".dart_tool", ".cache", "xcuserdata",
+                                     // Playwright 的测试输出：跑一次测试就重新生成，不该挡住整个工作树。
+                                     "test-results", "playwright-report"]
     /// 被忽略的、可重新生成的单个文件（正则，匹配最后一层的名字）。
     static let ignoredFilePatterns = [#"\.DS_Store"#, #".*\.py[co]"#, #".*\.tsbuildinfo"#, #"next-env\.d\.ts"#, #"\.eslintcache"#, #".*\.egg-info/"#, #"\.husky/_/"#]
     // l10n:data-end
@@ -505,7 +507,7 @@ enum WorktreeCleanupScript {
             // 名字像构建产物的文件夹里往下几层有没有别的 git 仓库。node_modules、.build 这类只由工具写的不查；CMake 的 _deps、Xcode 的 SourcePackages 是下载的。
             #"tidy_nested_repo() {"#,
             #"  [ -L "$1" ] && return 1; [ -e "$1/.git" ] && return 0"#,
-            #"  case "${1##*/}" in build|dist|out|target|.cache|coverage) ;; *) return 1;; esac"#,
+            #"  case "${1##*/}" in build|dist|out|target|.cache|coverage|test-results|playwright-report) ;; *) return 1;; esac"#,
             #"  local n; n=$(find "$1" -maxdepth 4 -name _deps -prune -o -name SourcePackages -prune -o -name node_modules -prune -o -name .git -print 2>/dev/null) || return 0; [ -n "$n" ]"#,
             #"}"#,
             // 登记目录里有没有没做完的合并、变基、拣选、二分查找。
