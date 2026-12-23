@@ -85,11 +85,18 @@ extension AppSettings {
         lastDigestAt = try container.decodeIfPresent(Date.self, forKey: .lastDigestAt)
         notifiedFileIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .notifiedFileIDs) ?? []
         showMoveToast = try container.decodeIfPresent(Bool.self, forKey: .showMoveToast) ?? true
+        lastMoveBatch = try container.decodeIfPresent(PersistedMoveBatch.self, forKey: .lastMoveBatch)
     }
 
     private enum LegacyKeys: String, CodingKey {
         case autoSortDelayHours
     }
+}
+
+/// 最近一次整理（归档或移到废纸篓）对应的授权与计划 ID，供重启后「恢复这一批」精准定位。
+struct PersistedMoveBatch: Sendable, Equatable, Codable {
+    var grantID: UUID
+    var planIDs: Set<UUID>
 }
 
 /// 应用设置。存 UserDefaults；内容分析、模型与自动整理默认关闭。
@@ -116,6 +123,8 @@ struct AppSettings: Sendable, Equatable, Codable {
     var notifiedFileIDs: Set<UUID>
     /// 整理搬动文件后，在屏幕右上角用动画告诉你「搬去了哪」。默认开启：这是只读提示，不动文件。
     var showMoveToast: Bool = true
+    /// 最近一次整理批次对应的授权与计划 ID，重启后用于恢复完整批次。
+    var lastMoveBatch: PersistedMoveBatch? = nil
 
     static let `default` = AppSettings(
         contentAnalysisEnabled: false,

@@ -1280,6 +1280,212 @@ struct AppModelFlowTests {
         #expect(directory.contents(of: "a.pdf") == "new-content")
         #expect(model.latestRestoreBatch == nil)
     }
+
+    @Test("重启后最近一批仍包含多类别自动整理的全部计划，且清除记录后一并清空")
+    func latestRestoreBatchPersistsAcrossRelaunchForMultiCategoryAutoSort() async throws {
+        let directory = try TestDirectory(name: "batch-restore-relaunch-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("report.pdf", contents: "pdf", daysAgo: 30)
+        try directory.writeFile("photo.png", contents: "png", daysAgo: 30)
+        try directory.writeFile("tool.dmg", contents: "dmg", daysAgo: 30)
+
+        let repository = InMemoryRepository()
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+        let settingsStore = InMemorySettingsStore(settings)
+
+        let firstModel = AppModel(
+            repository: repository, access: TemporaryDirectoryAccess(),
+            thresholds: .default, classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: settingsStore, watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await firstModel.bootstrap()
+        await firstModel.authorize(url: directory.root)
+        firstModel.startScan()
+        try await waitForScan(firstModel)
+
+        let initialBatch = try #require(firstModel.latestRestoreBatch)
+        #expect(initialBatch.planIDs.count == 3)
+        #expect(initialBatch.available.count == 3)
+
+        // 用同一仓储与设置存储重建模型，模拟重启应用。
+        let relaunched = AppModel(
+            repository: repository, access: TemporaryDirectoryAccess(),
+            thresholds: .default, classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: settingsStore, watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await relaunched.bootstrap()
+
+        let restoredBatch = try #require(relaunched.latestRestoreBatch)
+        #expect(restoredBatch.planIDs == initialBatch.planIDs)
+        #expect(restoredBatch.available.count == 3)
+        #expect(restoredBatch.unavailable.isEmpty)
+
+        await relaunched.clearOperationHistory()
+        #expect(settingsStore.load().lastMoveBatch == nil)
+        #expect(relaunched.latestRestoreBatch == nil)
+    }
+
+    @Test("批量恢复在保存保护设置前就持有执行锁，并保留保存期间的停止信号")
+    func restoreBatchHoldsLockAndPreservesStopDuringSaveDecisions() async throws {
+        let directory = try TestDirectory(name: "batch-restore-lock-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf", contents: "orig-a", daysAgo: 30)
+
+        let base = InMemoryRepository()
+        let repository = GatedSaveDecisionsRepository(base: base)
+        let model = AppModel(
+            repository: repository, access: TemporaryDirectoryAccess(),
+            thresholds: .default, classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(Self.autoSortOff()), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        let selected = Set(model.reviewItems.map(\.id))
+        let overrides = Dictionary(uniqueKeysWithValues: selected.map { ($0, ArchiveCategories.work.id) })
+        let plan = try model.makePlan(action: .archive, selectedIDs: selected, categoryOverrides: overrides)
+        _ = await model.execute(plan)
+        await model.waitUntilIdle()
+
+        let batch = try #require(model.latestRestoreBatch)
+        #expect(batch.available.count == 1)
+
+        // 第一轮：保存保护设置时暂停，断言执行锁已持有且停止信号不会被后续覆盖。
+        repository.pauseNextSave = true
+        let restoreTask = Task { await model.restoreBatch(batch.available) }
+        try await awaitCondition("等待批量恢复进入 saveDecisions") { repository.saveEntered }
+
+        #expect(model.isExecuting)
+        model.stopExecution()
+        repository.releaseSave()
+
+        let stoppedResult = await restoreTask.value
+        await model.waitUntilIdle()
+        #expect(stoppedResult.stoppedByUser)
+        #expect(stoppedResult.restoredCount == 0)
+        #expect(stoppedResult.skippedCount == 1)
+        #expect(!model.isExecuting)
+        #expect(!directory.exists("a.pdf"))
+        let holdsAfterStop = await base.snapshot().decisions.filter { $0.kind == .noAutoSort }
+        #expect(holdsAfterStop.isEmpty)
+
+        // 第二轮：saveDecisions 失败时 defer 仍会释放执行锁。
+        repository.failNextSave = true
+        let failedResult = await model.restoreBatch(batch.available)
+        await model.waitUntilIdle()
+        #expect(failedResult.loggingFailed)
+        #expect(!model.isExecuting)
+    }
+}
+
+/// 可在 `saveDecisions` 处暂停并注入失败的仓储包装，用来确定性地测试批量恢复加锁时机。
+private final class GatedSaveDecisionsRepository: Repository, @unchecked Sendable {
+    private let base: InMemoryRepository
+    private let lock = NSLock()
+    private var _pauseNextSave = false
+    private var _failNextSave = false
+    private var _saveEntered = false
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    init(base: InMemoryRepository) {
+        self.base = base
+    }
+
+    var pauseNextSave: Bool {
+        get { lock.withLock { _pauseNextSave } }
+        set {
+            lock.withLock {
+                _pauseNextSave = newValue
+                if newValue { _saveEntered = false }
+            }
+        }
+    }
+
+    var failNextSave: Bool {
+        get { lock.withLock { _failNextSave } }
+        set { lock.withLock { _failNextSave = newValue } }
+    }
+
+    var saveEntered: Bool { lock.withLock { _saveEntered } }
+
+    func releaseSave() {
+        let cont = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+            let current = continuation
+            continuation = nil
+            return current
+        }
+        cont?.resume()
+    }
+
+    func snapshot() async -> RepositorySnapshot { await base.snapshot() }
+    func upsertGrant(_ grant: DirectoryGrant) async throws { try await base.upsertGrant(grant) }
+    func removeGrant(id: UUID) async throws { try await base.removeGrant(id: id) }
+    func applyScanResult(grantID: UUID, discovered: [FileRecord], vanishedFileIDs: [UUID]) async throws {
+        try await base.applyScanResult(grantID: grantID, discovered: discovered, vanishedFileIDs: vanishedFileIDs)
+    }
+    func saveSuggestions(_ suggestions: [Suggestion]) async throws { try await base.saveSuggestions(suggestions) }
+    func updateSuggestionStatus(ids: [UUID], status: SuggestionStatus) async throws {
+        try await base.updateSuggestionStatus(ids: ids, status: status)
+    }
+    func saveEnhancedSuggestion(_ suggestion: Suggestion, expectedBaseSuggestionID: UUID, expectedFileVersion: FileVersion) async throws -> Bool {
+        try await base.saveEnhancedSuggestion(suggestion, expectedBaseSuggestionID: expectedBaseSuggestionID, expectedFileVersion: expectedFileVersion)
+    }
+    func saveDecision(_ decision: UserDecision) async throws { try await base.saveDecision(decision) }
+    func saveDecisions(_ decisions: [UserDecision]) async throws {
+        let shouldPause = lock.withLock { () -> Bool in
+            guard _pauseNextSave else { return false }
+            _pauseNextSave = false
+            _saveEntered = true
+            return true
+        }
+        if shouldPause {
+            await withCheckedContinuation { cont in
+                lock.withLock { continuation = cont }
+            }
+        }
+        let shouldFail = lock.withLock { () -> Bool in
+            guard _failNextSave else { return false }
+            _failNextSave = false
+            return true
+        }
+        if shouldFail {
+            throw PersistenceError.writeFailed
+        }
+        try await base.saveDecisions(decisions)
+    }
+    func removeDecisions(forFileID fileID: UUID) async throws { try await base.removeDecisions(forFileID: fileID) }
+    func removeDecision(id: UUID) async throws { try await base.removeDecision(id: id) }
+    func removeIgnoreDecisions(fileID: UUID, identity: FileIdentity) async throws {
+        try await base.removeIgnoreDecisions(fileID: fileID, identity: identity)
+    }
+    func removeDecisions(kind: DecisionKind, fileID: UUID, identity: FileIdentity) async throws {
+        try await base.removeDecisions(kind: kind, fileID: fileID, identity: identity)
+    }
+    func savePlan(_ plan: OperationPlan) async throws { try await base.savePlan(plan) }
+    func updatePlan(_ plan: OperationPlan) async throws { try await base.updatePlan(plan) }
+    func appendRecord(_ record: OperationRecord) async throws { try await base.appendRecord(record) }
+    func appendRecordAndUpdatePlan(_ record: OperationRecord, plan: OperationPlan) async throws {
+        try await base.appendRecordAndUpdatePlan(record, plan: plan)
+    }
+    func updateRecord(_ record: OperationRecord) async throws { try await base.updateRecord(record) }
+    func savePreferenceRule(_ rule: PreferenceRule) async throws { try await base.savePreferenceRule(rule) }
+    func deletePreferenceRule(id: UUID) async throws { try await base.deletePreferenceRule(id: id) }
+    func remapDeviceID(grantID: UUID, from oldDeviceID: UInt64, to newDeviceID: UInt64) async throws -> Bool {
+        try await base.remapDeviceID(grantID: grantID, from: oldDeviceID, to: newDeviceID)
+    }
+    func clearOperationHistory() async throws { try await base.clearOperationHistory() }
+    func clearSuggestionCache() async throws { try await base.clearSuggestionCache() }
+    func resetAll() async throws { try await base.resetAll() }
 }
 
 /// 授权还在、但目录已经进不去（外接盘拔掉）：用来验证「请重新授权」这条路径。

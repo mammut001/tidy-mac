@@ -423,7 +423,7 @@ struct OperationExecutorTests {
         return (makePlan(directory: directory, items: items), first, second)
     }
 
-    @Test("A08a 执行中状态写入失败：该项不移动，后续项不动，两项都留给重启核对")
+    @Test("A08a 执行中状态写入失败：该项不移动，后续项不动，两项都标为跳过")
     func executingStateWriteFailureLeavesFileUnmoved() async throws {
         let directory = try TestDirectory()
         defer { directory.cleanup() }
@@ -437,7 +437,8 @@ struct OperationExecutorTests {
 
         let snapshot = await repository.snapshot()
         #expect(outcome.abortedByLoggingFailure)
-        #expect(outcome.plan.items.map(\.status) == [.needsReconciliation, .needsReconciliation])
+        #expect(outcome.plan.items.map(\.status) == [.skipped, .skipped])
+        #expect(outcome.plan.items.allSatisfy { $0.issue == nil && $0.finishedAt != nil })
         #expect(directory.exists(run.first))
         #expect(directory.exists(run.second))
         #expect(!directory.exists("已归档/票据/\(run.first)"))
@@ -460,7 +461,7 @@ struct OperationExecutorTests {
 
         var snapshot = await repository.snapshot()
         #expect(outcome.abortedByLoggingFailure)
-        #expect(outcome.plan.items.map(\.status) == [.needsReconciliation, .needsReconciliation])
+        #expect(outcome.plan.items.map(\.status) == [.needsReconciliation, .skipped])
         #expect(directory.exists("已归档/票据/\(run.first)"))
         #expect(!directory.exists(run.first))
         #expect(directory.exists(run.second))
@@ -477,6 +478,43 @@ struct OperationExecutorTests {
         #expect(snapshot.records.first?.status == .succeeded)
         #expect(snapshot.plans.first?.items.map(\.status) == [.succeeded, .skipped])
         #expect(directory.exists(run.second))
+    }
+
+    @Test("写入失败后重试落盘再核对：从未开始的条目不会被误标待核对")
+    func flushAfterWriteFailureDoesNotMarkNeverStartedItemAsNeedsCheck() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let run = try makeTwoFileRun(directory)
+        let grant = makeGrant(for: directory)
+        let repository = InMemoryRepository()
+        try await repository.upsertGrant(grant)
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+
+        // 放行 savePlan(running) 和第 1 项的 updatePlan(executing)；记账和收尾写入都失败。
+        repository.failWrites(after: 2)
+        let outcome = try await executor.execute(plan: run.plan, grant: grant)
+        #expect(outcome.abortedByLoggingFailure)
+
+        // 模拟在恢复写入之前，第 2 项（从未开始）的目标位置已经出现另一个同名文件。
+        try directory.writeFile("已归档/票据/\(run.second)", contents: "other")
+
+        repository.stopFailingWrites()
+        let flushed = await executor.flushUnsavedFinalPlans(grantID: grant.id)
+        #expect(flushed)
+
+        let service = ReconciliationService(repository: repository, access: TemporaryDirectoryAccess())
+        let report = await service.reconcilePendingWork(grantID: grant.id)
+        let snapshot = await repository.snapshot()
+
+        #expect(!report.writeFailed)
+        #expect(report.inspectedItems == 1)
+        #expect(report.completedRecords == 1)
+        #expect(report.needsAttention == 0)
+        #expect(snapshot.records.count == 1)
+        #expect(snapshot.records.first?.itemID == run.plan.items[0].id)
+        #expect(snapshot.plans.first?.items.map(\.status) == [.succeeded, .skipped])
+        #expect(directory.exists(run.second))
+        #expect(directory.contents(of: "已归档/票据/\(run.second)") == "other")
     }
 
     @Test("A08c 记录与计划在同一次写入里：不会出现「记录已写、计划还显示执行中」的半截状态")
