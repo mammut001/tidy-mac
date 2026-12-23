@@ -47,12 +47,30 @@ struct ProjectArtifactsView: View {
                 if isInitialScan {
                     ScanningPlaceholder(text: String(localized: "正在项目里找构建产物…"))
                 } else if !visibility.usesListContainer {
-                    ContentUnavailableView(String(localized: "没有找到构建产物"), systemImage: "checkmark.seal",
-                                           description: Text("会在个人文件夹的 git 项目和工作树里找 target、node_modules、.next、.build、.venv 和 Xcode 构建数据。"))
+                    // 规则 3：有文件夹没权限读时，空列表不能装作「没有找到构建产物」。
+                    switch UnreadableFoldersNotice.emptyState(model?.unreadableFolders ?? []) {
+                    case let .unreadable(text):
+                        ContentUnavailableView {
+                            Label(String(localized: "有文件夹没能读取"), systemImage: "lock.fill")
+                        } description: {
+                            Text(text)
+                        }
                         .frame(maxHeight: .infinity)
+                    case .nothingFound:
+                        ContentUnavailableView(String(localized: "没有找到构建产物"), systemImage: "checkmark.seal",
+                                               description: Text("会在个人文件夹的 git 项目和工作树里找 target、node_modules、.next、.build、.venv 和 Xcode 构建数据。"))
+                            .frame(maxHeight: .infinity)
+                    }
                 } else {
                     ScrollViewReader { proxy in
                     List {
+                        // 规则 3：部分项目在没权限的文件夹里时，列表上面也要说明结果不完整。
+                        if let unreadable = UnreadableFoldersNotice.text(model?.unreadableFolders ?? []) {
+                            Label(unreadable, systemImage: "lock.fill")
+                                .font(.callout)
+                                .foregroundStyle(.orange)
+                                .listRowSeparator(.hidden)
+                        }
                         if let result = model?.lastResult {
                             Label(Self.resultText(result, skipReasons: model?.lastSkipReasons ?? [:]),
                                   systemImage: Self.resultSymbol(result))
@@ -73,10 +91,22 @@ struct ProjectArtifactsView: View {
                                 .font(.callout).foregroundStyle(.tint)
                         }
                         if visibility.showEmptyState {
-                            ContentUnavailableView(String(localized: "没有找到构建产物"), systemImage: "checkmark.seal",
-                                                   description: Text("会在个人文件夹的 git 项目和工作树里找 target、node_modules、.next、.build、.venv 和 Xcode 构建数据。"))
+                            switch UnreadableFoldersNotice.emptyState(model?.unreadableFolders ?? []) {
+                            case let .unreadable(text):
+                                // 规则 3：有文件夹没权限读，不能显示「没有找到构建产物」。
+                                ContentUnavailableView {
+                                    Label(String(localized: "有文件夹没能读取"), systemImage: "lock.fill")
+                                } description: {
+                                    Text(text)
+                                }
                                 .frame(maxWidth: .infinity, minHeight: 200)
                                 .listRowSeparator(.hidden)
+                            case .nothingFound:
+                                ContentUnavailableView(String(localized: "没有找到构建产物"), systemImage: "checkmark.seal",
+                                                       description: Text("会在个人文件夹的 git 项目和工作树里找 target、node_modules、.next、.build、.venv 和 Xcode 构建数据。"))
+                                    .frame(maxWidth: .infinity, minHeight: 200)
+                                    .listRowSeparator(.hidden)
+                            }
                         } else {
                             Section {
                                 Text("都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时一般会重新生成（Python 虚拟环境要靠 requirements.txt、pyproject.toml 或锁文件才装得回来）。两周没构建过、项目三天内也没有改动的是建议项；没有依赖清单的虚拟环境不算建议项。三天内构建过的可能正在用，不能选。Rust 的 target 例外：只要 cargo 没在编译就能选，也可以只「精简」，保留当前构建。指向别处的链接不会列出。")

@@ -299,8 +299,9 @@ struct ProjectArtifactScanner: Sendable {
         guard !isCancelled() else { return [] }
         let items = work
         let activityByProject = activities
-        let needsProcessUsage = items.contains { $0.kind == .pythonVenv || $0.kind == .nodeModules }
-        let processUsage = needsProcessUsage ? runningProcessUsage() : nil
+        // 每一种都要看有没有程序正从里面运行（规则 16）：构建出来的 App、.build/release 里的工具、
+        // target/release 里的二进制、`next start` 用的 .next 被运行时都不会改动文件夹，修改时间看不出在用。
+        let processUsage = items.isEmpty ? nil : runningProcessUsage()
         let box = ArtifactBox(count: items.count)
         // 统一走 BoundedParallel，受全进程磁盘遍历上限约束（规则 8）。
         BoundedParallel.forEach(count: items.count, maxConcurrent: Self.sizingWorkers, isCancelled: isCancelled) { index in
@@ -318,12 +319,14 @@ struct ProjectArtifactScanner: Sendable {
             let activity = activityByProject[item.project.path] ?? .distantPast
             let projectActive = item.kind != .rustTarget && now.timeIntervalSince(activity) < Self.recentWindow
             let unpinned = item.kind == .pythonVenv && !Self.hasDependencyManifest(besideVenv: item.url)
-            // .venv、node_modules：进程用到的路径读不出来时不能当作建议项（但不整批挡住）；
-            // 明确有进程在里面用（可执行文件、参数里的路径、解释器的工作目录）也不建议。
-            let checksProcess = item.kind == .pythonVenv || item.kind == .nodeModules
-            let processInUse = checksProcess
-                ? DevCacheScanner.isFolderInUse(item.url, project: item.project, usages: processUsage) : false
-            let processUnknown = checksProcess && processInUse == nil
+            // 有程序在用这个文件夹：不建议，但可以手动选（规则 16）。
+            // 进程用到的路径读不出来时不能当作建议项（但不整批挡住）。
+            // 只有 .venv、node_modules、.next 才看「解释器的工作目录在项目里」：项目里随便一个 node 进程
+            // 不该挡住 Rust 的 target、.build 和 Xcode 构建数据（那几种看进程自己用到的路径）。
+            let processProject = item.kind == .pythonVenv || item.kind == .nodeModules || item.kind == .nextBuild
+            let processInUse = DevCacheScanner.isFolderInUse(item.url, project: processProject ? item.project : nil,
+                                                            usages: processUsage)
+            let processUnknown = processInUse == nil
             let processRunning = processInUse == true
             box.set(index, ProjectArtifact(project: item.project.path, path: item.url.path, kind: item.kind,
                                            size: measured.size, lastBuilt: built, isRecent: recent,
@@ -364,17 +367,17 @@ struct ProjectArtifactScanner: Sendable {
         func checkInUse(_ item: ProjectArtifact, _ url: URL) -> ProjectArtifactSkipReason? {
             switch item.kind {
             case .xcodeDerivedData, .swiftBuild:
-                return buildRunning() ? .buildRunning : nil
-            case .pythonVenv, .nodeModules:
-                // 每一项删除前都重新读一次进程用到的路径（批量可能要好几分钟，中途启动的服务也要挡住）。
-                // 进程表读不出来（nil）时不整批挡住，只在确认有进程在用这个文件夹时跳过。
-                guard let usages = runningProcessUsage() else { return nil }
-                let inUse = DevCacheScanner.isFolderInUse(url, project: URL(fileURLWithPath: item.project, isDirectory: true),
-                                                          usages: usages)
-                return inUse == true ? .processRunning : nil
-            case .rustTarget, .nextBuild:
-                return nil
+                if buildRunning() { return .buildRunning }
+            case .pythonVenv, .nodeModules, .nextBuild, .rustTarget:
+                break
             }
+            // 规则 16：每一项删除前都重新读一次进程用到的路径（批量可能要好几分钟，中途启动的服务也要挡住）。
+            // 进程表读不出来（nil）时不整批挡住，只在确认有进程在用这个文件夹时跳过。
+            guard let usages = runningProcessUsage() else { return nil }
+            let processProject = item.kind == .pythonVenv || item.kind == .nodeModules || item.kind == .nextBuild
+            let inUse = DevCacheScanner.isFolderInUse(url, project: processProject ? URL(fileURLWithPath: item.project, isDirectory: true) : nil,
+                                                      usages: usages)
+            return inUse == true ? .processRunning : nil
         }
         // 每个项目动过之后的活动时间：我们自己删东西会改动项目顶层文件夹的修改时间，不能当成别人在用。
         var ownActivity: [String: Date] = [:]

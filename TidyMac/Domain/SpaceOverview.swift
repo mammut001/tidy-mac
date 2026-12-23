@@ -59,13 +59,31 @@ struct SpaceItem: Codable, Sendable, Identifiable, Equatable {
 /// 空间分布：个人文件夹里各个大文件夹各占多少。
 struct SpaceBreakdown: Codable, Sendable, Equatable {
     var items: [SpaceItem]
-    /// 没有进去量的位置（系统保护）。
+    /// 没有进去量的位置：系统保护的和没权限读的（规则 2）。
     var unmeasured: [String]
     var measuredAt: Date
 
     static let empty = SpaceBreakdown(items: [], unmeasured: [], measuredAt: .distantPast)
 
     var measuredTotal: Int64 { items.reduce(0) { $0 + $1.size } }
+
+    /// 系统保护、本来就不进去量的位置（`~/Library/Containers` 等，规则 2）。
+    static func isProtectedLocation(_ homeRelativePath: String) -> Bool {
+        let name = (homeRelativePath as NSString).lastPathComponent
+        if homeRelativePath.hasPrefix("Library/") {
+            let parent = (homeRelativePath as NSString).deletingLastPathComponent
+            return parent == "Library" && SpaceAnalyzer.unmeasuredLibraryChildren.contains(name)
+        }
+        return SpaceAnalyzer.unmeasuredHomeChildren.contains(name)
+    }
+
+    /// 没权限读、所以没有数字的位置（相对个人文件夹的路径，按名字排序）。
+    /// 「系统、应用程序和其他 App 的数据」会把它们的体积算进去，所以要单独说一句，不能让人以为里面没东西。
+    var unreadableFolders: [String] { Self.unreadableFolders(in: unmeasured) }
+
+    static func unreadableFolders(in unmeasured: [String]) -> [String] {
+        unmeasured.filter { !isProtectedLocation($0) }.sorted()
+    }
 
     /// 从大到小，只留够大的（小的合成一项「其他」由界面处理）。
     func largest(_ count: Int, atLeast minimum: Int64) -> [SpaceItem] {

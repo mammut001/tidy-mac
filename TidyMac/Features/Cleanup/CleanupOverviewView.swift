@@ -74,7 +74,9 @@ struct CleanupOverviewView: View {
             Divider()
             footer
         }
-        .task { await overview.refreshIfStale() }
+        // `task(id:)`：概览开着的时候在设置或选择窗口里授权了个人文件夹，也要重新检查一次，
+        // 否则构建产物、AI 会话、工作树和模拟器一直缺着，底部却显示刚检查过。
+        .task(id: dev.hasHomeAccess) { await overview.refreshIfStale() }
     }
 
     // MARK: 授权
@@ -463,14 +465,29 @@ struct CleanupOverviewView: View {
                 }
             }
             if items.isEmpty {
-                Text(overview.isMeasuring
-                     ? String(localized: "正在量个人文件夹里的各个文件夹，几百 GB 要一两分钟。")
-                     : String(localized: "还没有量过。"))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                // 规则 2：一个位置都量不到时，也要说清是「还没量过」还是「没权限读」。
+                if !overview.isMeasuring, let unreadable = Self.unreadableFoldersNote(overview.breakdown.unmeasured) {
+                    Label(unreadable, systemImage: "lock.fill")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(overview.isMeasuring
+                         ? String(localized: "正在量个人文件夹里的各个文件夹，几百 GB 要一两分钟。")
+                         : String(localized: "还没有量过。"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             } else {
                 ForEach(items) { item in
                     distributionRow(item, fraction: Double(item.size) / Double(largest))
+                }
+                if let unreadable = Self.unreadableFoldersNote(overview.breakdown.unmeasured) {
+                    // 规则 2：没权限读的位置没有数字，不说清楚会被当成「里面没东西」。
+                    Label(unreadable, systemImage: "lock.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let capacity = overview.capacity, !overview.isMeasuring {
                     let rest = capacity.used - overview.breakdown.measuredTotal
@@ -574,6 +591,15 @@ struct CleanupOverviewView: View {
     }
 
     // MARK: 文案
+
+    /// 「没权限读」那一句（规则 2）：说明是哪几个文件夹没读到、可以去哪里打开。
+    /// 没有这样的文件夹时返回 nil（系统保护的位置不算：它们本来就不进去量）。
+    static func unreadableFoldersNote(_ unmeasured: [String]) -> String? {
+        let folders = SpaceBreakdown.unreadableFolders(in: unmeasured)
+        guard !folders.isEmpty else { return nil }
+        let names = folders.map { title(for: $0) }.formatted(.list(type: .and))
+        return String(localized: "没能读取 \(names)：请到「系统设置 › 隐私与安全性 › 文件与文件夹」里允许 Tidy Mac 访问，这几个文件夹的大小没有算进这里。")
+    }
 
     /// 常见文件夹的名字；其他的显示最后一段路径。
     static func title(for homeRelativePath: String) -> String {

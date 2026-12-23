@@ -68,6 +68,29 @@ enum CleanupBusyNotice {
     static var text: String { String(localized: "正在检查，这次没有动任何东西，请稍后再试。") }
 }
 
+/// 「有几个文件夹没权限读」的说明（清理规则 3）：读不到不等于里面没有东西，
+/// 空列表不能装作「这里没有构建产物／工作树」，否则用户会以为不用清理。
+enum UnreadableFoldersNotice {
+    /// 列表为空时该显示哪一种状态。
+    enum EmptyState: Equatable {
+        /// 有文件夹没权限读：说明是哪个，不能说「没有找到」。
+        case unreadable(String)
+        /// 真的没有东西：可以显示「没有找到…」。
+        case nothingFound
+    }
+
+    static func text(_ folders: [String]) -> String? {
+        guard !folders.isEmpty else { return nil }
+        let paths = folders.map { "~/" + $0 }.formatted(.list(type: .and))
+        return String(localized: "没有权限读取 \(paths)，结果不完整。请到「系统设置 › 隐私与安全性 › 文件与文件夹」里允许 Tidy Mac 访问。")
+    }
+
+    /// 列表为空时显示哪一种状态（两个清理页共用，免得有一页忘了）。
+    static func emptyState(_ folders: [String]) -> EmptyState {
+        text(folders).map(EmptyState.unreadable) ?? .nothingFound
+    }
+}
+
 /// 清理里的「Git 工作树」：列出来由你勾选，删除交给终端里的 git（只删已进主分支、没改动的；
 /// 你另外打开开关时，没进主分支但已推送到远程的也删）。
 struct WorktreesView: View {
@@ -105,6 +128,20 @@ struct WorktreesView: View {
                 HomeAccessPrompt()
             } else if model.isScanning && model.worktrees.isEmpty {
                 ScanningPlaceholder(text: String(localized: "正在找仓库里登记的工作树…"))
+            } else if model.worktrees.isEmpty, let unreadable = UnreadableFoldersNotice.text(model.unreadableFolders) {
+                // 规则 3：有文件夹没权限读，不能说「没有找到工作树」。
+                List {
+                    Label(unreadable, systemImage: "lock.fill")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                    if let note {
+                        Label(note, systemImage: "terminal")
+                            .font(.callout)
+                            .foregroundStyle(.tint)
+                    }
+                }
+                .listStyle(.inset)
+                .scrollContentBackground(.hidden)
             } else if model.worktrees.isEmpty {
                 let visibility = CleanupListVisibility.resolve(
                     itemsEmpty: true, isScanning: false, hasResult: note != nil, hasLog: false
@@ -129,6 +166,13 @@ struct WorktreesView: View {
             } else {
                 ScrollViewReader { proxy in
                 List {
+                    // 规则 3：部分仓库在没权限的文件夹里时，列表上面也要说明结果不完整。
+                    if let unreadable = UnreadableFoldersNotice.text(model.unreadableFolders) {
+                        Label(unreadable, systemImage: "lock.fill")
+                            .font(.callout)
+                            .foregroundStyle(.orange)
+                            .listRowSeparator(.hidden)
+                    }
                     if let note {
                         Label(note, systemImage: "terminal").font(.callout).foregroundStyle(.tint)
                     }

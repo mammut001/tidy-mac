@@ -7853,6 +7853,46 @@
         }
       }
     },
+    "pnpm 缓存：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pnpm cache: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache pnpm : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pnpm कैश: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pnpm キャッシュ：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pnpm 캐시: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pnpm 缓存：%@"
+          }
+        }
+      }
+    },
     "~/%@ · Antigravity 对话 scratch 里的 Xcode 构建数据，只移到废纸篓；下次构建会重新生成": {
       "localizations": {
         "en": {
@@ -8409,6 +8449,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "~/%@ · 源项目已经不存在。构建输出，移到废纸篓可以放回；直接删除不能恢复，但不会丢东西"
+          }
+        }
+      }
+    },
+    "~/%@ · 源项目已经不存在，这份构建缓存不会再被用到。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · The source project no longer exists, so this build cache won't be used again. Moved to the Trash it can be put back; permanently deleted it cannot, but nothing is lost."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Le projet source n'existe plus : ce cache de compilation ne servira plus. Mis à la corbeille, il peut être remis en place ; supprimé définitivement, il ne peut pas être récupéré, mais rien n'est perdu."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · मूल प्रोजेक्ट अब मौजूद नहीं है, इसलिए यह बिल्ड कैश फिर उपयोग नहीं होगा। ट्रैश में भेजने पर इसे वापस रखा जा सकता है; स्थायी रूप से हटाने पर वापस नहीं आता, पर कुछ भी खोता नहीं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 元のプロジェクトはもう存在しないため、このビルドキャッシュが使われることはありません。ゴミ箱に移した場合は元に戻せます。完全に削除した場合は戻りませんが、失われるものはありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 원본 프로젝트가 더 이상 없어서 이 빌드 캐시는 다시 쓰이지 않습니다. 휴지통으로 옮기면 되돌릴 수 있고, 완전히 삭제하면 되돌릴 수 없지만 잃는 것은 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 源项目已经不存在，这份构建缓存不会再被用到。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西"
           }
         }
       }
@@ -34524,6 +34604,46 @@
         }
       }
     },
+    "有文件夹没能读取": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some folders couldn't be read"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certains dossiers n'ont pas pu être lus"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कुछ फ़ोल्डर पढ़े नहीं जा सके"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "読み取れないフォルダーがあります"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "읽지 못한 폴더가 있습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有文件夹没能读取"
+          }
+        }
+      }
+    },
     "有设备没清：「模拟器」App 正在运行。退出它之后再试。": {
       "localizations": {
         "en": {
@@ -39088,6 +39208,46 @@
         }
       }
     },
+    "没有权限读取 %@，结果不完整。请到「系统设置 › 隐私与安全性 › 文件与文件夹」里允许 Tidy Mac 访问。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No permission to read %@, so these results are incomplete. Allow Tidy Mac access in System Settings › Privacy & Security › Files and Folders."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas l'autorisation de lire %@ : ces résultats sont incomplets. Autorisez Tidy Mac dans Réglages Système › Confidentialité et sécurité › Fichiers et dossiers."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ पढ़ने की अनुमति नहीं है, इसलिए परिणाम अधूरे हैं। सिस्टम सेटिंग्स › गोपनीयता और सुरक्षा › फ़ाइलें और फ़ोल्डर में Tidy Mac को अनुमति दें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を読み取る権限がありません。結果は不完全です。システム設定 › プライバシーとセキュリティ › ファイルとフォルダ で Tidy Mac にアクセスを許可してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@을(를) 읽을 권한이 없어 결과가 불완전합니다. 시스템 설정 › 개인정보 보호 및 보안 › 파일 및 폴더에서 Tidy Mac의 접근을 허용해 주세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有权限读取 %@，结果不完整。请到「系统设置 › 隐私与安全性 › 文件与文件夹」里允许 Tidy Mac 访问。"
+          }
+        }
+      }
+    },
     "没有清掉任何已下载的系统资源。": {
       "localizations": {
         "en": {
@@ -40128,6 +40288,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "没能移除"
+          }
+        }
+      }
+    },
+    "没能读取 %@：请到「系统设置 › 隐私与安全性 › 文件与文件夹」里允许 Tidy Mac 访问，这几个文件夹的大小没有算进这里。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't read %@: allow Tidy Mac access in System Settings › Privacy & Security › Files and Folders. The size of these folders isn't counted here."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de lire %@ : autorisez Tidy Mac dans Réglages Système › Confidentialité et sécurité › Fichiers et dossiers. La taille de ces dossiers n'est pas comptée ici."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ पढ़ा नहीं जा सका: सिस्टम सेटिंग्स › गोपनीयता और सुरक्षा › फ़ाइलें और फ़ोल्डर में Tidy Mac को अनुमति दें। इन फ़ोल्डरों का आकार यहाँ नहीं गिना गया है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を読み取れませんでした。システム設定 › プライバシーとセキュリティ › ファイルとフォルダ で Tidy Mac にアクセスを許可してください。これらのフォルダーのサイズはここに含まれていません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@을(를) 읽지 못했습니다. 시스템 설정 › 개인정보 보호 및 보안 › 파일 및 폴더에서 Tidy Mac의 접근을 허용해 주세요. 이 폴더의 크기는 여기에 포함되지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能读取 %@：请到「系统设置 › 隐私与安全性 › 文件与文件夹」里允许 Tidy Mac 访问，这几个文件夹的大小没有算进这里。"
           }
         }
       }

@@ -8,6 +8,8 @@ final class WorktreesModel {
     private(set) var worktrees: [Worktree] = []
     private(set) var scannedAt: Date = .distantPast
     private(set) var isScanning = false
+    /// 个人文件夹顶层因为没权限而列不出来的文件夹（规则 3）：空列表不能装作「这里没有工作树」。
+    private(set) var unreadableFolders: [String] = []
 
     @ObservationIgnored private let access: any DevRootAccessing
     @ObservationIgnored private let scanner: WorktreeScanner
@@ -27,7 +29,9 @@ final class WorktreesModel {
 
     /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
     /// `requireFresh`：刚授权了新位置或刚在终端里删过东西，必须扫一次请求之后才开始的结果（见 `ScanGate`）。
-    func scan(priority: TaskPriority = .utility, repositories: [URL]? = nil, requireFresh: Bool = false) async {
+    /// `discovery`：概览检查已经找过仓库时传进来，连「哪些文件夹没权限读」一起复用。
+    func scan(priority: TaskPriority = .utility, repositories: [URL]? = nil, requireFresh: Bool = false,
+              discovery: WorktreeScanner.RepositoryDiscovery? = nil) async {
         guard await scanGate.acquire(requireFresh: requireFresh) else { return }
         var discarded = true
         defer { scanGate.finish(discarded: discarded) }
@@ -35,14 +39,20 @@ final class WorktreesModel {
         isScanning = true
         defer { isScanning = false }
         let scanner = scanner
-        let found = await runCancellable(priority: priority) { isCancelled in
-            scanner.scan(home: home.url, repositories: repositories, isCancelled: isCancelled)
+        let outcome = await runCancellable(priority: priority) { isCancelled -> (found: [Worktree], unreadable: [String]) in
+            // 已经有仓库列表（概览检查给的）就不再找一遍；没有才自己找，顺带记下哪些顶层文件夹没权限读。
+            let discovery = discovery ?? (repositories == nil
+                ? scanner.discoverRepositories(home: home.url, isCancelled: isCancelled) : nil)
+            let found = scanner.scan(home: home.url, repositories: repositories ?? discovery?.repositories ?? [],
+                                     isCancelled: isCancelled)
+            return (found, discovery?.unreadableFolders ?? [])
         }
         home.end()
         // 被取消：结果不完整，保留上一次的。
         guard !Task.isCancelled else { return }
         discarded = false
-        worktrees = found
+        worktrees = outcome.found
+        unreadableFolders = outcome.unreadable
         scannedAt = Date()
     }
 }

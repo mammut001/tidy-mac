@@ -689,7 +689,11 @@ enum DevCleanupService {
                 result.skipped.append((candidate, .recentlyUsed)); continue
             }
             // 规则 13：扫描之后可能又开始用了，移动前再看一遍。
-            if case let .cleanable(_, minimumAge) = target.handling {
+            // 规则 15：DerivedData 的源项目在这里重新读一次（源项目又出现了就回到 7 天，不能拿扫描时的结论）。
+            let orphanWorkspaceMissing = target.orphanWorkspaceMinimumAge != nil
+                && DevCacheScanner.isOrphanWorkspace(at: url)
+            let minimumAge = target.minimumAge(orphanWorkspaceMissing: orphanWorkspaceMissing) ?? 0
+            if case .cleanable = target.handling {
                 if DevCacheScanner.isRecentlyUsed(target: target, url: url, minimumAge: minimumAge, now: now) {
                     result.skipped.append((candidate, .recentlyUsed)); continue
                 }
@@ -738,8 +742,7 @@ enum DevCleanupService {
                 result.skipped.append((candidate, .buildRunning)); continue
             }
             // 与扫描一致：第一层看起来够旧的才往深处看；用户明确选了的较新项目照旧（有构建在跑时上面已经挡住）。
-            if target.deepActivityScan, case let .cleanable(_, minimumAge) = target.handling,
-               !target.sharedCacheChildren.contains(url.lastPathComponent),
+            if target.deepActivityScan, !target.sharedCacheChildren.contains(url.lastPathComponent),
                now.timeIntervalSince(DevCacheScanner.latestModification(of: url)) >= minimumAge {
                 if let deep = scanner.deepWalker(url, scanner.deepLimit, isCancelled) {
                     guard now.timeIntervalSince(deep) >= minimumAge else {

@@ -235,6 +235,92 @@ struct CleanupOverviewModelTests {
         #expect(downloads.count == 1, "这次启动已经检查过、又不久：不再检查")
     }
 
+    /// 可以先只授权单个位置、之后才授权整个个人文件夹的假访问层（模拟在设置里补授权）。
+    private final class LateHomeAccess: DevRootAccessing, @unchecked Sendable {
+        let home: URL
+        private let lock = NSLock()
+        private var homeGranted = false
+
+        init(home: URL) { self.home = home }
+
+        func grantHome() { lock.withLock { homeGranted = true } }
+
+        var hasHomeAccess: Bool { lock.withLock { homeGranted } }
+        func grantedRoots() -> Set<DevRoot> {
+            lock.withLock { homeGranted ? Set(DevRoot.allCases) : [.library] }
+        }
+        func beginHome() -> (url: URL, end: @Sendable () -> Void)? {
+            lock.withLock { homeGranted } ? (home, {}) : nil
+        }
+        func begin(_ root: DevRoot) -> (url: URL, end: @Sendable () -> Void)? {
+            guard grantedRoots().contains(root) else { return nil }
+            return (home.appendingPathComponent(root.homeRelativePath, isDirectory: true), {})
+        }
+        func invalidateCache() {}
+    }
+
+    @Test("先检查、之后才授权个人文件夹：回到概览要重新检查，不能拿没有授权的旧结果当作刚检查过")
+    func grantHomeAfterCheckTriggersRecheck() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        try FileManager.default.createDirectory(at: home.url("Library/Developer/Xcode/DerivedData/Old-abc"),
+                                                withIntermediateDirectories: true)
+        try Data(count: 100).write(to: home.url("Library/Developer/Xcode/DerivedData/Old-abc/data.bin"))
+        try FileManager.default.createDirectory(at: home.url("Documents/GitHub/app/.git/worktrees"),
+                                                withIntermediateDirectories: true)
+        try "{}".write(to: home.url("Documents/GitHub/app/package.json"), atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(at: home.url("Documents/GitHub/app/node_modules"),
+                                                withIntermediateDirectories: true)
+        try Data(count: 100).write(to: home.url("Documents/GitHub/app/node_modules/a.bin"))
+        let defaults = freshDefaults()
+        let now = Date(timeIntervalSince1970: 3_000_000)
+        let downloads = CallCounter()
+        // 只授权了 ~/Library（升级上来的老用户）：第一次检查看不到构建产物、AI 会话、工作树和模拟器。
+        let access = LateHomeAccess(home: home.root)
+        let dev = DevCleanupModel(
+            access: access,
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.root.appendingPathComponent("log.json")),
+            runningApps: { [] }, buildRunning: { false },
+            requestAccess: { _ in false },
+            requestHome: { access.grantHome(); return true }
+        )
+        let artifacts = ProjectArtifactsModel(access: access, mutator: FakeTrashMutator(trash: store.root),
+                                              logStore: DevCleanupLog(url: store.root.appendingPathComponent("art.json")))
+        let overview = CleanupOverviewModel(
+            dev: dev,
+            worktrees: WorktreesModel(access: access),
+            artifacts: artifacts,
+            scanDownloads: { _ in downloads.count += 1 },
+            store: SpaceBreakdownStore(url: store.root.appendingPathComponent("space.json")),
+            defaults: defaults,
+            now: { now },
+            readCapacity: { nil },
+            isSystemBusy: { false }
+        )
+        await overview.refreshIfStale()
+        await overview.waitForBreakdown()
+        #expect(downloads.count == 1)
+        #expect(overview.lastCheckedAt == now)
+        #expect(!overview.lastCheckHadHomeAccess)
+        #expect(artifacts.scannedAt == .distantPast, "没有个人文件夹授权时构建产物扫不了")
+
+        // 在设置或选择窗口里补授权了个人文件夹（走真实入口；它只重扫开发者空间）。
+        #expect(await dev.grantHome())
+        #expect(dev.hasHomeAccess)
+        #expect(artifacts.scannedAt == .distantPast, "授权入口只扫开发者空间，构建产物还要等概览检查")
+        // 十分钟内回到概览（同一时刻）：必须重新检查，不能拿没有授权的旧结果当作刚检查过。
+        await overview.refreshIfStale()
+        await overview.waitForBreakdown()
+        #expect(overview.lastCheckHadHomeAccess)
+        #expect(artifacts.scannedAt != .distantPast, "授权之后必须真的扫一次构建产物")
+        #expect(!artifacts.items.isEmpty)
+        #expect(downloads.count == 2)
+        // 已经是带授权的检查了：十分钟内再回来不重复检查。
+        await overview.refreshIfStale()
+        #expect(downloads.count == 2)
+    }
+
     @Test("定时检查：到点才检查；关掉后不检查；没授权不检查")
     func scheduledCheck() async throws {
         let home = try TestDirectory(); defer { home.cleanup() }
@@ -537,6 +623,34 @@ struct OverviewHonestyTests {
         #expect(probe.peak <= 3)
         #expect(probe.seen.sorted() == Array(0..<count))
         #expect(analyzer.maxParallel == 3)
+    }
+
+    @Test("没权限读的位置不量（不记 0），记进 unmeasured 并在界面上点名；系统保护的位置不算没权限")
+    func unreadableRootsAreNotMeasuredAsZero() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        try FileManager.default.createDirectory(at: home.url("Documents"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: home.url("Empty"), withIntermediateDirectories: true)
+        let locked = home.root.appendingPathComponent("Locked", isDirectory: true)
+        try FileManager.default.createDirectory(at: locked.appendingPathComponent("inner"), withIntermediateDirectories: true)
+        try Data(count: 10).write(to: locked.appendingPathComponent("inner/x.bin"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+        var analyzer = SpaceAnalyzer()
+        analyzer.sizer = { _, _ in 5 }
+        let result = analyzer.measure(home: home.root, now: Date(timeIntervalSince1970: 100))
+        // 没权限读的那个没有数字（不记 0），单独记进 unmeasured。
+        #expect(!result.items.contains { $0.homeRelativePath == "Locked" })
+        #expect(result.unmeasured.contains("Locked"))
+        #expect(result.unreadableFolders == ["Locked"])
+        #expect(result.items.contains { $0.homeRelativePath == "Documents" })
+        // 系统保护的位置也在 unmeasured 里，但不算「没权限」。
+        #expect(!result.unreadableFolders.contains { $0.hasPrefix("Library/") })
+        #expect(SpaceBreakdown.isProtectedLocation("Library/Containers"))
+        #expect(!SpaceBreakdown.isProtectedLocation("Documents"))
+        // 界面上点名：说清是哪个文件夹、去哪里打开权限。
+        let note = try #require(CleanupOverviewView.unreadableFoldersNote(result.unmeasured))
+        #expect(note.contains("Locked") && note.contains("系统设置"))
+        #expect(CleanupOverviewView.unreadableFoldersNote(["Library/Containers", ".Trash"]) == nil)
     }
 
     @Test("规则 7：后台优先级量空间分布最多用 2 个名额，留一个给用户发起的扫描")

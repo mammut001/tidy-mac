@@ -61,6 +61,8 @@ struct DevCacheScanner: Sendable {
         // 并行算大小：都是读元数据，SSD 上并行能快好几倍。
         let sizes = SizeBox(count: work.count)
         let deepResults = DeepActivityBox(count: work.count)
+        // 规则 15：DerivedData 的源项目还在不在（读 info.plist，一个很小的文件）。并行读一次，后面复用。
+        let orphanWorkspaces = BoolBox(count: work.count)
         let sizer = sizer
         let deepLimit = deepLimit
         let deepWalker = deepWalker
@@ -68,9 +70,15 @@ struct DevCacheScanner: Sendable {
         BoundedParallel.forEach(count: work.count, maxConcurrent: DiskWalk.maxParallel, isCancelled: isCancelled) { index in
             if isCancelled() { return }
             let item = work[index]
-            if case let .cleanable(_, minimumAge) = item.target.handling {
+            // 规则 15：只看目录表写明要看源项目的项。
+            if item.target.orphanWorkspaceMinimumAge != nil {
+                orphanWorkspaces.set(index, Self.isOrphanWorkspace(at: item.url))
+            }
+            if case .cleanable = item.target.handling {
                 sizes.set(index, sizer(item.url, isCancelled))
                 // 规则 14：只对第一层看起来已经够旧的项往深处看（其余的反正不是建议项），共用的编译缓存不看。
+                // 规则 15：源项目已经不在的项门槛更低（1 天），所以这里也要用同一个门槛。
+                let minimumAge = item.target.minimumAge(orphanWorkspaceMissing: orphanWorkspaces.get(index)) ?? 0
                 if item.target.deepActivityScan, !item.target.sharedCacheChildren.contains(item.url.lastPathComponent),
                    now.timeIntervalSince(Self.latestModification(of: item.url)) >= minimumAge, !isCancelled() {
                     let deep = deepWalker(item.url, deepLimit, isCancelled)
@@ -126,9 +134,12 @@ struct DevCacheScanner: Sendable {
         for (index, item) in work.enumerated() {
             let target = item.target
             switch target.handling {
-            case let .cleanable(preselect, minimumAge):
+            case let .cleanable(preselect, _):
                 let size = sizes.get(index) ?? 0
                 guard size > 0 else { continue }   // 没有可腾的空间就不列
+                // 规则 15：DerivedData 的源项目已经不存在时，最短闲置时间从 7 天降到 1 天。
+                let orphanWorkspace = orphanWorkspaces.get(index)
+                let minimumAge = target.minimumAge(orphanWorkspaceMissing: orphanWorkspace) ?? 0
                 var modified = Self.latestModification(of: item.url)
                 if let within = target.skipIfModifiedWithin, input.now.timeIntervalSince(modified) < within {
                     continue
@@ -195,7 +206,8 @@ struct DevCacheScanner: Sendable {
                         blocked = DevTarget.recentlyUsedBlock
                     }
                 }
-                let isOrphan = target.orphanProjectFile.map { Self.isOrphanProject(at: item.url, file: $0) } ?? false
+                let isOrphan = (target.orphanProjectFile.map { Self.isOrphanProject(at: item.url, file: $0) } ?? false)
+                    || orphanWorkspace
                 let oldEnough = lastActivity.map { input.now.timeIntervalSince($0) >= minimumAge } ?? false
                 if blocked == nil, case .latest = deepResults.get(index), !oldEnough { blocked = DevTarget.recentActivityBlock }
                 let keptForModel = newestForModel.contains(item.url.standardizedFileURL.path)
@@ -1091,6 +1103,85 @@ struct DevCacheScanner: Sendable {
         return lstat(path, &info) != 0 && errno == ENOENT
     }
 
+    // l10n:data
+    /// DerivedData 的 info.plist 里记着源项目路径的键。
+    static let derivedDataWorkspaceKey = "WorkspacePath"
+    /// 读 info.plist 的上限：真实的文件只有几 KB。
+    static let derivedDataInfoPlistLimit = 64 * 1024
+
+    /// 规则 15：DerivedData 的源项目已经不在了。读 `<DerivedData>/info.plist` 里的 `WorkspacePath`，
+    /// 只有那个路径（以及它的每一层上级）都能正常查看、并且明确不存在时才算。
+    ///
+    /// 保守的地方（任何一条不满足都当作「还在」）：
+    /// - 没有 info.plist、不是普通文件、太大、读不出来、解析不了、没有这个键；
+    /// - 值不是绝对路径；
+    /// - 路径上任何一层 `lstat` 失败但不是 ENOENT（EPERM／EACCES：沙盒里看不到，例如没授权 ~/Documents）；
+    /// - 第一个不存在的层级所在的那个上级文件夹自己列不出来（同样可能是没权限）；
+    /// - `/Volumes/<名字>` 的卷没有挂载：外接盘可能只是暂时拔掉了。
+    static func isOrphanWorkspace(at derivedData: URL) -> Bool {
+        guard let path = derivedDataWorkspacePath(at: derivedData) else { return false }
+        return workspaceIsMissing(path)
+    }
+
+    /// 读 DerivedData 的 `info.plist` 里记的源项目路径（不跟随符号链接）。读不出来返回 nil。
+    static func derivedDataWorkspacePath(at derivedData: URL) -> String? {
+        let file = derivedData.appendingPathComponent("info.plist")
+        let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
+        guard attributes?[.type] as? FileAttributeType == .typeRegular,
+              let size = attributes?[.size] as? NSNumber, size.intValue > 0,
+              size.intValue <= derivedDataInfoPlistLimit,
+              let data = try? Data(contentsOf: file),
+              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let dictionary = plist as? [String: Any],
+              let raw = dictionary[derivedDataWorkspaceKey] as? String
+        else { return nil }
+        let path = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard path.hasPrefix("/"), path.count > 1, !path.contains("\0"), !path.contains("\n") else { return nil }
+        return path
+    }
+
+    /// 路径确实不存在：从根开始一层层 `lstat`，只有「第一个不存在的那一层之上都存在、并且它明确返回 ENOENT」才算。
+    /// 其他任何失败（EPERM／EACCES 等）都当作「不确定」，返回 false。
+    ///
+    /// 还要确认那个 ENOENT 可信：macOS 对没授权的「文稿」「桌面」这类 TCC 保护的文件夹，连里面**存在**的东西
+    /// 也会报 ENOENT（沙盒里实测），直接信它会把还在用的项目当成孤儿。所以放它的那个文件夹必须真的能列出来；
+    /// 列不出来时只有系统临时目录（沙盒允许在那里查元数据、只挡读取内容）才信——relay 的一次性工作目录正是那种地方。
+    static func workspaceIsMissing(_ path: String) -> Bool {
+        // 外接盘：卷没挂载时整个路径当然「不存在」，但那不代表项目没了。
+        let components = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        guard !components.isEmpty else { return false }
+        if components.first == "Volumes", components.count >= 2 {
+            var info = stat()
+            guard lstat("/Volumes/" + components[1], &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { return false }
+        }
+        var current = ""
+        for component in components {
+            guard component != ".", component != ".." else { return false }
+            current += "/" + component
+            var info = stat()
+            if lstat(current, &info) == 0 { continue }
+            // 只有明确「不存在」才算：没权限（EPERM／EACCES）、链接环、I/O 错误都不确定。
+            guard errno == ENOENT else { return false }
+            return canTrustMissingEntry(in: (current as NSString).deletingLastPathComponent)
+        }
+        return false   // 整条路径都在：源项目还在
+    }
+
+    /// 「这一层明确不存在」可不可信：文件夹能列出来就信；列不出来时只有系统临时目录才信。
+    private static func canTrustMissingEntry(in directory: String) -> Bool {
+        guard !directory.isEmpty, directory != "/" else { return false }
+        if (try? FileManager.default.contentsOfDirectory(atPath: directory)) != nil { return true }
+        return isSystemTemporaryPath(directory)
+    }
+
+    // l10n:data
+    /// 系统临时目录（relay、agent 的一次性工作目录都在这里）。
+    static let systemTemporaryPrefixes = ["/var/folders/", "/private/var/folders/", "/tmp", "/private/tmp"]
+
+    static func isSystemTemporaryPath(_ path: String) -> Bool {
+        systemTemporaryPrefixes.contains { path == $0 || path.hasPrefix($0.hasSuffix("/") ? $0 : $0 + "/") }
+    }
+
     private static func readSmallRegularFile(_ file: URL, limit: Int) -> String? {
         let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
         guard attributes?[.type] as? FileAttributeType == .typeRegular,
@@ -1218,4 +1309,15 @@ private final class SizeBox: @unchecked Sendable {
 
     func set(_ index: Int, _ value: Int64) { lock.withLock { values[index] = value } }
     func get(_ index: Int) -> Int64? { lock.withLock { values[index] } }
+}
+
+/// 并行写入的布尔表（规则 15：DerivedData 的源项目在不在）。
+private final class BoolBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [Bool]
+
+    init(count: Int) { values = Array(repeating: false, count: count) }
+
+    func set(_ index: Int, _ value: Bool) { lock.withLock { values[index] = value } }
+    func get(_ index: Int) -> Bool { lock.withLock { values[index] } }
 }

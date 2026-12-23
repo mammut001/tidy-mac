@@ -60,7 +60,9 @@ struct DerivedDataGuardTests {
 
     private func scan(_ home: Home, buildRunning: Bool = false, running: Set<String> = [],
                       scanner: DevCacheScanner = DevCacheScanner()) -> DevCleanupReport {
-        scanner.scan(.init(roots: home.roots(), runningBundleIDs: running, now: Date(), buildRunning: { buildRunning }))
+        // 不看这台 Mac 上真的在跑什么：DerivedData 现在也按「有没有程序从里面运行」守卫。
+        scanner.scan(.init(roots: home.roots(), runningBundleIDs: running, now: Date(), buildRunning: { buildRunning },
+                           runningProcessPaths: { [] }))
     }
 
     private func candidate(_ report: DevCleanupReport, _ path: String) -> DevCandidate? {
@@ -208,7 +210,7 @@ struct DerivedDataGuardTests {
         let mutator = FakeTrashMutator(trash: trash.root)
         for permanently in [false, true] {
             let result = DevCleanupService.trash([item], permanently: permanently, roots: home.roots(), runningBundleIDs: [],
-                                                 mutator: mutator, buildRunning: { true })
+                                                 mutator: mutator, buildRunning: { true }, runningProcessPaths: { [] })
             #expect(result.moved.isEmpty)
             #expect(result.skipped.map { $0.reason } == [.buildRunning])
         }
@@ -216,7 +218,7 @@ struct DerivedDataGuardTests {
         #expect(mutator.trashed.isEmpty)
         // 构建结束：照常移到废纸篓。
         let ok = DevCleanupService.trash([item], roots: home.roots(), runningBundleIDs: [], mutator: mutator,
-                                         buildRunning: { false })
+                                         buildRunning: { false }, runningProcessPaths: { [] })
         #expect(ok.moved.count == 1)
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
@@ -235,7 +237,7 @@ struct DerivedDataGuardTests {
         try home.setDate(url.appendingPathComponent("Logs/Package"), daysAgo: 30)
         let mutator = FakeTrashMutator(trash: trash.root)
         let result = DevCleanupService.trash([item], roots: home.roots(), runningBundleIDs: [], mutator: mutator,
-                                             buildRunning: { false })
+                                             buildRunning: { false }, runningProcessPaths: { [] })
         #expect(result.moved.isEmpty)
         #expect(result.skipped.map { $0.reason } == [.buildRunning])
         #expect(FileManager.default.fileExists(atPath: url.path))
@@ -256,7 +258,7 @@ struct DerivedDataGuardTests {
                                        owner: item.owner, size: item.size, modifiedAt: item.modifiedAt,
                                        blockedBy: nil, isPreselected: true)
         let skipped = DevCleanupService.trash([preselected], roots: home.roots(), runningBundleIDs: [],
-                                              mutator: mutator, scanner: scanner, buildRunning: { false })
+                                              mutator: mutator, scanner: scanner, buildRunning: { false }, runningProcessPaths: { [] })
         #expect(skipped.moved.isEmpty)
         #expect(skipped.skipped.map { $0.reason } == [.buildRunning])
         #expect(FileManager.default.fileExists(atPath: url.path))
@@ -266,7 +268,7 @@ struct DerivedDataGuardTests {
                                   owner: item.owner, size: item.size, modifiedAt: item.modifiedAt,
                                   blockedBy: nil, isPreselected: false)
         let moved = DevCleanupService.trash([chosen], roots: home.roots(), runningBundleIDs: [],
-                                            mutator: mutator, scanner: scanner, buildRunning: { false })
+                                            mutator: mutator, scanner: scanner, buildRunning: { false }, runningProcessPaths: { [] })
         #expect(moved.moved.count == 1)
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
@@ -283,7 +285,7 @@ struct DerivedDataGuardTests {
                                   blockedBy: nil, isPreselected: false)
         let result = DevCleanupService.trash([chosen], roots: home.roots(), runningBundleIDs: [],
                                              mutator: FakeTrashMutator(trash: trash.root),
-                                             buildRunning: { false })
+                                             buildRunning: { false }, runningProcessPaths: { [] })
         #expect(result.moved.isEmpty)
         #expect(result.skipped.map { $0.reason } == [.buildRunning])
         #expect(FileManager.default.fileExists(atPath: url.path))
@@ -296,8 +298,115 @@ struct DerivedDataGuardTests {
         try home.project("Library/Caches/Homebrew", daysAgo: 30)
         let item = try #require(candidate(scan(home), "Library/Caches/Homebrew"))
         let result = DevCleanupService.trash([item], roots: home.roots(), runningBundleIDs: [],
-                                             mutator: FakeTrashMutator(trash: trash.root), buildRunning: { true })
+                                             mutator: FakeTrashMutator(trash: trash.root), buildRunning: { true },
+                                             runningProcessPaths: { [] })
         #expect(result.moved.count == 1)
+    }
+
+    // MARK: 源项目已经不存在（规则 15）
+
+    /// 给 DerivedData 文件夹写一份 info.plist（Xcode 记源项目路径用的就是这一项）。
+    /// 写文件会改动文件夹自己的修改时间，写完再把它拨回去（`home.project` 设成的那一天）。
+    private func writeWorkspace(_ folder: URL, _ workspace: String, folderDaysAgo: Double = 2) throws {
+        let plist: [String: Any] = ["WorkspacePath": workspace, "LastUpgradeCheck": "1600"]
+        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        let file = folder.appendingPathComponent("info.plist")
+        try data.write(to: file)
+        let date = Date().addingTimeInterval(-folderDaysAgo * 86_400)
+        for url in [file, folder] {
+            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+        }
+    }
+
+    @Test("源项目已经不存在的 DerivedData：两天没用过就是建议项；源项目还在的仍要等一周")
+    func orphanWorkspaceIsSuggestedAfterOneDay() throws {
+        let home = try Home(); defer { home.dir.cleanup() }
+        let gone = home.url.appendingPathComponent("Documents/Gone/App.xcodeproj").path
+        let live = home.url.appendingPathComponent("Documents/GitHub/app/App.xcodeproj")
+        try FileManager.default.createDirectory(at: live.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: live)
+        let orphan = try home.project("\(derived)/Gone-abc", daysAgo: 2)
+        try writeWorkspace(orphan, gone)
+        let kept = try home.project("\(derived)/Live-def", daysAgo: 2)
+        try writeWorkspace(kept, live.path)
+
+        let report = scan(home)
+        let orphanItem = try #require(candidate(report, "\(derived)/Gone-abc"))
+        #expect(orphanItem.isOrphan)
+        #expect(orphanItem.isPreselected && orphanItem.blockedBy == nil)
+        #expect(DeveloperCleanupView.detail(for: orphanItem).contains("源项目已经不存在"))
+        // 源项目还在：两天不够，照旧要等一周。
+        let keptItem = try #require(candidate(report, "\(derived)/Live-def"))
+        #expect(!keptItem.isOrphan)
+        #expect(!keptItem.isPreselected)
+        #expect(!DeveloperCleanupView.detail(for: keptItem).contains("源项目已经不存在"))
+        // 深处一天内有改动：照样当作还在用。
+        let busy = try home.project("\(derived)/Busy-ghi", daysAgo: 2, deepDaysAgo: 0.5)
+        try writeWorkspace(busy, gone)
+        let busyItem = try #require(candidate(scan(home), "\(derived)/Busy-ghi"))
+        #expect(!busyItem.isPreselected && busyItem.blockedBy == DevTarget.recentActivityBlock)
+    }
+
+    @Test("源项目不存在要保守：没 plist、读不出、相对路径、外接盘没挂载、没有权限都按还在处理")
+    func orphanWorkspaceIsConservative() throws {
+        let home = try Home(); defer { home.dir.cleanup() }
+        let gone = home.url.appendingPathComponent("Documents/Gone/App.xcodeproj").path
+        // 没有 info.plist。
+        let noPlist = try home.project("\(derived)/NoPlist-abc", daysAgo: 2)
+        try FileManager.default.removeItem(at: noPlist.appendingPathComponent("info.plist"))
+        #expect(!DevCacheScanner.isOrphanWorkspace(at: noPlist))
+        // plist 读不出来（不是合法的属性列表）。
+        let garbage = try home.project("\(derived)/Garbage-abc", daysAgo: 2)
+        try Data(repeating: 1, count: 64).write(to: garbage.appendingPathComponent("info.plist"))
+        #expect(!DevCacheScanner.isOrphanWorkspace(at: garbage))
+        // 相对路径。
+        let relative = try home.project("\(derived)/Relative-abc", daysAgo: 2)
+        try writeWorkspace(relative, "App.xcodeproj")
+        #expect(!DevCacheScanner.isOrphanWorkspace(at: relative))
+        // 外接盘：卷没挂载时整条路径当然「不存在」，但那不代表项目没了。
+        let volume = try home.project("\(derived)/Volume-abc", daysAgo: 2)
+        try writeWorkspace(volume, "/Volumes/TidyMacNoSuchDisk/App/App.xcodeproj")
+        #expect(!DevCacheScanner.isOrphanWorkspace(at: volume))
+        // 路径还在。
+        let live = home.url.appendingPathComponent("Documents/GitHub/app/App.xcodeproj")
+        try FileManager.default.createDirectory(at: live.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: live)
+        let existing = try home.project("\(derived)/Existing-abc", daysAgo: 2)
+        try writeWorkspace(existing, live.path)
+        #expect(!DevCacheScanner.isOrphanWorkspace(at: existing))
+        // 目录能读、里面明确不存在。
+        let orphan = try home.project("\(derived)/Gone-abc", daysAgo: 2)
+        try writeWorkspace(orphan, gone)
+        #expect(DevCacheScanner.isOrphanWorkspace(at: orphan))
+        // 没有权限看上级（沙盒里没授权的文件夹）：EPERM／EACCES 不算孤儿。
+        let lockedParent = home.url.appendingPathComponent("Locked")
+        try FileManager.default.createDirectory(at: lockedParent, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: lockedParent.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: lockedParent.path) }
+        let locked = try home.project("\(derived)/Locked-abc", daysAgo: 2)
+        try writeWorkspace(locked, lockedParent.appendingPathComponent("App.xcodeproj").path)
+        #expect(!DevCacheScanner.isOrphanWorkspace(at: locked), "上级看不到时不能断定项目没了")
+    }
+
+    @Test("清理前再读一次源项目：又出现了就回到一周的规矩，这次不动")
+    func cleanRechecksOrphanWorkspace() throws {
+        let home = try Home(); defer { home.dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let workspace = home.url.appendingPathComponent("Documents/GitHub/app/App.xcodeproj")
+        let folder = try home.project("\(derived)/Gone-abc", daysAgo: 2)
+        try writeWorkspace(folder, workspace.path)
+        let item = try #require(candidate(scan(home), "\(derived)/Gone-abc"))
+        #expect(item.isPreselected)
+
+        // 扫描之后源项目又出现了（relay 用同一个路径重新检出）：不再是孤儿，两天不够旧。
+        try FileManager.default.createDirectory(at: workspace.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: workspace)
+        let result = DevCleanupService.trash([item], roots: home.roots(), runningBundleIDs: [],
+                                             mutator: FakeTrashMutator(trash: trash.root),
+                                             buildRunning: { false }, runningProcessPaths: { [] })
+        #expect(result.moved.isEmpty)
+        #expect(result.skipped.map { $0.reason } == [.recentlyUsed])
+        #expect(FileManager.default.fileExists(atPath: folder.path))
     }
 
     // MARK: 文案
