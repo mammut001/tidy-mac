@@ -136,7 +136,7 @@ struct AgentSession: Identifiable, Sendable, Equatable, Codable {
     /// 主文件、核对文件和附件在扫描时的身份及版本。
     let scannedVersions: [String: FileVersion]
     let statisticsVersions: [String: FileVersion]
-    let lastActiveAt: Date
+    var lastActiveAt: Date
     let stats: AgentSessionStats
     /// 扫描后被跳过、不纳入清理的会话附件目录（例如含 git 工作树的 brain 目录）。
     var excludedWorktreePaths: [String]? = nil
@@ -148,6 +148,13 @@ struct AgentSession: Identifiable, Sendable, Equatable, Codable {
     var extraDeepModifiedAt: [String: Date]? = nil
     /// 不能选的原因（正在进行）。
     var isActive: Bool
+    /// 还有别的会话（Codex）接着它继续，不能单独删。
+    var hasDependentSession: Bool? = nil
+
+    /// 还有别的会话接着它继续。
+    var hasContinuingSession: Bool { hasDependentSession == true }
+    /// 不能选：正在进行，或者还有别的会话接着它继续。
+    var isUnselectable: Bool { isActive || hasContinuingSession }
 
     var allPaths: [String] { [mainPath] + extraPaths }
 
@@ -204,17 +211,17 @@ struct AgentSessionReport: Sendable, Equatable {
     }
 
     func selectableIDs(for agent: AgentKind?, matching query: String = "") -> Set<String> {
-        Set(filtered(for: agent, matching: query).lazy.filter { !$0.isActive }.map(\.id))
+        Set(filtered(for: agent, matching: query).lazy.filter { !$0.isUnselectable }.map(\.id))
     }
 
     func totalSize(of ids: Set<String>) -> Int64 {
         sessions.filter { ids.contains($0.id) }.reduce(0) { $0 + $1.size }
     }
 
-    /// 「多久没用过」的会话（不含正在进行的）。
+    /// 「多久没用过」的会话（不含正在进行或被别的会话接着继续的）。
     func idle(for interval: TimeInterval, now: Date, agent: AgentKind? = nil, matching query: String = "") -> [AgentSession] {
         filtered(for: agent, matching: query)
-            .filter { !$0.isActive && now.timeIntervalSince($0.lastActiveAt) >= interval }
+            .filter { !$0.isUnselectable && now.timeIntervalSince($0.lastActiveAt) >= interval }
     }
 }
 

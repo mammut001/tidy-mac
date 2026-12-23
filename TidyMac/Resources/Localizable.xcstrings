@@ -746,6 +746,46 @@
         }
       }
     },
+    "%@ · 另一个会话接着它继续，不能选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · continued by another session, can't be selected"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · poursuivie par une autre session, impossible à sélectionner"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · दूसरा सत्र यहीं से जारी है, चुना नहीं जा सकता"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 別のセッションがこの続きから進んでいるため選択できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 다른 세션이 이 대화를 이어서 계속하고 있어 선택할 수 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 另一个会话接着它继续，不能选"
+          }
+        }
+      }
+    },
     "%@ · 只剩空文件夹，登记已失效（只清掉登记和空文件夹）": {
       "localizations": {
         "en": {
@@ -41113,6 +41153,46 @@
         }
       }
     },
+    "没有找到或读不了对话记录文件，看不到提问内容。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The conversation history file is missing or unreadable, so prompts can't be shown."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le fichier d’historique de conversation est introuvable ou illisible ; les questions ne peuvent pas être affichées."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बातचीत की इतिहास फ़ाइल नहीं मिली या पढ़ी नहीं जा सकी, इसलिए सवाल नहीं दिखाए जा सकते।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会話履歴ファイルが見つからないか読み取れないため、質問内容を表示できません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대화 기록 파일을 찾을 수 없거나 읽을 수 없어 질문 내용을 표시할 수 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有找到或读不了对话记录文件，看不到提问内容。"
+          }
+        }
+      }
+    },
     "没有找到构建产物": {
       "localizations": {
         "en": {
@@ -50396,6 +50476,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "请选择「%@」本身，而不是它里面的某个文件夹。"
+          }
+        }
+      }
+    },
+    "读不出提问和回复数": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prompts and replies can't be read"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questions et réponses illisibles"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सवाल और जवाब की संख्या पढ़ी नहीं जा सकी"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "質問数と返信数は読み取れません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "질문 수와 답변 수를 읽을 수 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读不出提问和回复数"
           }
         }
       }

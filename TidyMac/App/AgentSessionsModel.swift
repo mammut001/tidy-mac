@@ -149,7 +149,7 @@ final class AgentSessionsModel {
               !isCleaning, !isScanning, let home = access.beginHome() else { return false }
         isCleaning = true
         restoreNotice = nil
-        let selected = report.sessions.filter { batch.ids.contains($0.id) && !$0.isActive }
+        let selected = report.sessions.filter { batch.ids.contains($0.id) && !$0.isUnselectable }
         let mutator = mutator
         let stamp = now()
         let runningSessions = runningSessions

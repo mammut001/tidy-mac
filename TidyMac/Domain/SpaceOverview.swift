@@ -158,11 +158,11 @@ struct ReclaimableSummary: Sendable, Equatable {
         return summary
     }
 
-    /// AI 会话：一律要你确认；正在进行的选不了。
+    /// AI 会话：一律要你确认；正在进行或被别的会话接着继续的选不了。
     static func sessions(_ sessions: [AgentSession]) -> ReclaimableSummary {
         var summary = ReclaimableSummary()
         for session in sessions {
-            if session.isActive { summary.inUse += session.size } else { summary.review += session.size }
+            if session.isUnselectable { summary.inUse += session.size } else { summary.review += session.size }
         }
         return summary
     }

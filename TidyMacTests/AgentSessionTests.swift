@@ -1144,6 +1144,258 @@ extension AgentSessionTests {
         }
         #expect(lines == ["first"])
     }
+
+    @MainActor
+    @Test("Codex 被其他明文会话继续（含分段 _UUID 和多层链）：缓存命中也保护、传递活跃状态、不可选、删除前复核且子先父后")
+    func codexContinuedSessionChainProtectsBases() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let trashRoot = trash.url(".Trash")
+        try FileManager.default.createDirectory(at: trashRoot, withIntermediateDirectories: true)
+
+        let baseUUID = "11111111-1111-1111-1111-111111111111"
+        let segUUID = "22222222-2222-2222-2222-222222222222"
+        let childUUID = "33333333-3333-3333-3333-333333333333"
+        let lateChildUUID = "44444444-4444-4444-4444-444444444444"
+
+        let baseID = "rollout-2026-09-01T00-00-00-\(baseUUID)"
+        let middleID = "rollout-2026-09-10T00-00-00-\(baseUUID)_\(segUUID)"
+        let childID = "rollout-2026-12-01T00-00-00-\(childUUID)"
+        #expect(AgentSessionScanner.codexThreadUUID(from: middleID) == nil)
+        #expect(AgentSessionScanner.codexRolloutUUID(from: middleID) == segUUID)
+        #expect(AgentSessionScanner.codexRolloutUUID(from: baseID) == baseUUID)
+
+        let basePath = ".codex/sessions/2026/09/01/\(baseID).jsonl"
+        let middlePath = ".codex/sessions/2026/09/10/\(middleID).jsonl"
+        let childPath = ".codex/sessions/2026/12/01/\(childID).jsonl"
+
+        try write(home.root, basePath, [
+            #"{"type":"session_meta","payload":{"cwd":"/Users/me/App","timestamp":"2026-09-01T00:00:00.000Z"}}"#,
+            #"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"初始问题"}]}}"#,
+        ], daysAgo: 60)
+        try write(home.root, middlePath, [
+            #"{"type":"session_meta","payload":{"cwd":"/Users/me/App","timestamp":"2026-09-10T00:00:00.000Z","history_base":{"thread_id":"\#(baseUUID)"}}}"#,
+            #"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"分段继续"}]}}"#,
+        ], daysAgo: 45)
+        try write(home.root, childPath, [
+            #"{"type":"session_meta","payload":{"cwd":"/Users/me/App","timestamp":"2026-12-01T00:00:00.000Z","history_base":{"thread_id":"\#(segUUID)"}}}"#,
+            #"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"最新分叉"}]}}"#,
+        ], daysAgo: 0)
+
+        let now = Date()
+        let cache = AgentSessionCache(url: home.url("cache.json"))
+        let scanner = AgentSessionScanner(agents: [.codex])
+
+        // 第一次扫描写入缓存，第二次命中缓存仍要识别 history_base 并沿链传播活跃状态。
+        _ = scanner.scan(home: home.root, now: now, running: [], cache: cache)
+        let activeReport = scanner.scan(home: home.root, now: now, running: [], cache: cache)
+        let activeByID = Dictionary(uniqueKeysWithValues: activeReport.sessions.map { ($0.sessionID, $0) })
+        let activeBase = try #require(activeByID[baseID])
+        let activeMiddle = try #require(activeByID[middleID])
+        let activeChild = try #require(activeByID[childID])
+
+        #expect(activeChild.isActive)
+        #expect(!activeChild.hasContinuingSession)
+        #expect(activeMiddle.hasContinuingSession)
+        #expect(activeMiddle.isActive)
+        #expect(activeMiddle.lastActiveAt == activeChild.lastActiveAt)
+        #expect(activeBase.hasContinuingSession)
+        #expect(activeBase.isActive)
+        #expect(activeBase.lastActiveAt == activeChild.lastActiveAt)
+        #expect(activeReport.selectableIDs(for: .codex).isEmpty)
+        #expect(AgentSessionsView.subtitle(activeBase).contains("另一个会话接着它继续，不能选"))
+        #expect(AgentSessionsView.subtitle(activeMiddle).contains("另一个会话接着它继续，不能选"))
+        #expect(ReclaimableSummary.sessions(activeReport.sessions).review == 0)
+        #expect(ReclaimableSummary.sessions(activeReport.sessions).inUse == activeReport.totalSize)
+
+        // 把子会话也改成闲置（40 天前）：只有叶子子会话能选，两个父会话仍不可选。
+        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-40 * 86_400)],
+                                              ofItemAtPath: home.url(childPath).path)
+        let idleReport = scanner.scan(home: home.root, now: now, running: [], cache: cache)
+        let idleByID = Dictionary(uniqueKeysWithValues: idleReport.sessions.map { ($0.sessionID, $0) })
+        let idleBase = try #require(idleByID[baseID])
+        let idleMiddle = try #require(idleByID[middleID])
+        let idleChild = try #require(idleByID[childID])
+
+        #expect(!idleBase.isActive && idleBase.hasContinuingSession)
+        #expect(!idleMiddle.isActive && idleMiddle.hasContinuingSession)
+        #expect(!idleChild.isActive && !idleChild.hasContinuingSession)
+        #expect(idleReport.selectableIDs(for: .codex) == [idleChild.id])
+        #expect(idleReport.idle(for: 30 * 86_400, now: now).map(\.id) == [idleChild.id])
+        #expect(AgentSessionsView.subtitle(idleBase).contains("另一个会话接着它继续，不能选"))
+        #expect(ReclaimableSummary.sessions(idleReport.sessions).review == idleChild.size)
+        #expect(ReclaimableSummary.sessions(idleReport.sessions).inUse == idleBase.size + idleMiddle.size)
+
+        // 单独删父会话会被 trash() 复核拦下。
+        let mutator = FakeTrashMutator(trash: trashRoot)
+        let blockedBase = AgentSessionCleanupService.trash([idleBase], home: home.root, running: [], mutator: mutator, now: now)
+        #expect(blockedBase.moved.isEmpty)
+        #expect(blockedBase.skipped.map(\.reason) == [.hasDependent])
+        #expect(home.exists(basePath))
+
+        // 扫描之后新出现一个继续自 child 的明文会话：trash([idleChild]) 必须跳过。
+        let latePath = ".codex/sessions/2026/12/02/rollout-2026-12-02T00-00-00-\(lateChildUUID).jsonl"
+        try write(home.root, latePath, [
+            #"{"type":"session_meta","payload":{"cwd":"/Users/me/App","history_base":{"thread_id":"\#(childUUID)"}}}"#,
+        ], daysAgo: 40)
+        let blockedByNewChild = AgentSessionCleanupService.trash([idleChild], home: home.root, running: [], mutator: mutator, now: now)
+        #expect(blockedByNewChild.moved.isEmpty)
+        #expect(blockedByNewChild.skipped.map(\.reason) == [.hasDependent])
+        #expect(home.exists(childPath))
+
+        // 移走新增子会话后，一次性传入 [base, middle, child] 会按「子在先、父在后」顺序全部移走。
+        try FileManager.default.removeItem(at: home.url(latePath))
+        let movedAll = AgentSessionCleanupService.trash([idleBase, idleMiddle, idleChild],
+                                                        home: home.root, running: [], mutator: mutator, now: now)
+        #expect(movedAll.skipped.isEmpty)
+        #expect(movedAll.moved.map(\.sessionID) == [childID, middleID, baseID])
+    }
+
+    @Test("用户提问提取：处理 user_query、system-reminder、AGENTS.md、Files 标题和后续文本块，保留普通 # 提问")
+    func userPromptFilteringAndExtraction() throws {
+        // 直接测试共享 helper 的各种规则。
+        #expect(AgentSessionParser.userPrompt(from: [
+            "<system-reminder>x</system-reminder><user_query>第一句</user_query><user_query>最后一句</user_query>"
+        ]) == "最后一句")
+        #expect(AgentSessionParser.userPrompt(from: [
+            "<\\system-reminder>注入<\\/system-reminder>\n真正的提问"
+        ]) == "真正的提问")
+        #expect(AgentSessionParser.userPrompt(from: [
+            "<system-reminder>一</system-reminder>\n<system-reminder>二</system-reminder>\n正文"
+        ]) == "正文")
+        #expect(AgentSessionParser.userPrompt(from: [
+            "<user_query>   </user_query>"
+        ]) == nil)
+        #expect(AgentSessionParser.userPrompt(from: [
+            "# AGENTS.md instructions for /Users/me/repo\n\n<INSTRUCTIONS>rules</INSTRUCTIONS>"
+        ]) == nil)
+        #expect(AgentSessionParser.userPrompt(from: [
+            "# Files mentioned by the user:\n\n## a.swift: /repo/a.swift\n\n## My request for Codex:\n修一下列表"
+        ]) == "修一下列表")
+        #expect(AgentSessionParser.userPrompt(from: [
+            "# Files pasted by the user:\n\n```md\n## My request:\n假标题\n```\n\n## My request:\n解释这段"
+        ]) == "解释这段")
+        let filesNoHeading = "# Files mentioned by the user:\n直接帮我看下 foo.swift"
+        #expect(AgentSessionParser.userPrompt(from: [filesNoHeading]) == filesNoHeading)
+        #expect(AgentSessionParser.userPrompt(from: ["# 任务\n修 3 个问题"]) == "# 任务\n修 3 个问题")
+        #expect(AgentSessionParser.userPrompt(from: ["#126 这个 PR 看看"]) == "#126 这个 PR 看看")
+        #expect(AgentSessionParser.userPrompt(from: [
+            "<environment_context>ctx</environment_context>",
+            "第二个块里的提问"
+        ]) == "第二个块里的提问")
+
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+
+        // WorkBuddy：system-reminder + user_query 包裹的提问不能再被丢掉。
+        try write(dir.root, "workbuddy.jsonl", [
+            #"{"type":"message","role":"user","id":"u1","content":[{"type":"input_text","text":"<system-reminder>sys</system-reminder>\n<user_query>WorkBuddy 真实提问</user_query>"}]}"#,
+            #"{"type":"message","role":"assistant","id":"a1","content":[{"type":"output_text","text":"好的"}]}"#,
+        ])
+        let wbStats = AgentSessionParser.claudeCode(dir.url("workbuddy.jsonl"))
+        #expect(wbStats.prompts == 1)
+        #expect(wbStats.firstPrompts == ["WorkBuddy 真实提问"])
+        #expect(wbStats.replies == 1)
+
+        // Claude Code：第一个文本块是注入标签、第二个文本块是真实提问。
+        try write(dir.root, "claude.jsonl", [
+            #"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"<system-reminder>note</system-reminder>"},{"type":"text","text":"Claude 第二块提问"}]}}"#,
+        ])
+        let claudeStats = AgentSessionParser.claudeCode(dir.url("claude.jsonl"))
+        #expect(claudeStats.prompts == 1)
+        #expect(claudeStats.firstPrompts == ["Claude 第二块提问"])
+
+        // Codex：跳过 AGENTS.md 注入，从 Files mentioned 里提取请求正文。
+        try write(dir.root, "codex.jsonl", [
+            #"{"type":"session_meta","payload":{"cwd":"/Users/me/Repo","timestamp":"2026-10-12T01:37:52.000Z"}}"#,
+            ##"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"# AGENTS.md instructions for /Users/me/Repo\n<INSTRUCTIONS>x</INSTRUCTIONS>"}]}}"##,
+            ##"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"# Files mentioned by the user:\n\n## a.swift\n\n## My request for Codex:\n修好筛选"}]}}"##,
+            #"{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"已修好"}]}}"#,
+        ])
+        let codexStats = AgentSessionParser.codex(dir.url("codex.jsonl"))
+        #expect(codexStats.prompts == 1)
+        #expect(codexStats.firstPrompts == ["修好筛选"])
+        #expect(codexStats.replies == 1)
+    }
+
+    @Test("会话缓存缺少 parserVersion 时会失效并重新解析")
+    func cacheInvalidatesWhenParserVersionDiffers() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let main = ".codex/sessions/2026/10/12/rollout-2026-10-12-\(Self.idA).jsonl"
+        try write(home.root, main, Self.codexLines)
+        let version = try FileInspection.version(at: home.url(main))
+
+        // 写入没有 parserVersion 字段的旧缓存（版本元数据匹配，但统计是旧的错误值）。
+        let cacheURL = home.url("cache.json")
+        let encoder = JSONEncoder()
+        let encodedVersion = String(decoding: try encoder.encode(version), as: UTF8.self)
+        let legacyJSON = """
+        {"\(main)":{"versions":{"\(main)":\(encodedVersion)},"stats":{"prompts":99,"replies":88,"tokens":0,"outputTokens":0,"countsKnown":true,"firstPrompts":["旧标题"],"title":"旧标题"}}}
+        """
+        try Data(legacyJSON.utf8).write(to: cacheURL)
+
+        let cache = AgentSessionCache(url: cacheURL)
+        let report = AgentSessionScanner(agents: [.codex]).scan(home: home.root, now: Date(), running: [], cache: cache)
+        let session = try #require(report.sessions.first)
+        #expect(session.stats.prompts == 1)
+        #expect(session.stats.replies == 2)
+        #expect(session.stats.firstPrompts == ["修一下登录页"])
+        #expect(cache.load()[main]?.parserVersion == AgentSessionCache.Entry.currentParserVersion)
+    }
+
+    @Test("Grok 按 type 字段读到 chat_history.jsonl 末尾（超过 400 行），跳过 user_info 和 synthetic_reason，不拿 num_chat_messages 估算")
+    func grokParsesTypeEntriesBeyond400LinesAndSkipsSyntheticAndUserInfo() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let folder = ".grok/sessions/group/type-shape"
+        try write(home.root, folder + "/summary.json", [
+            #"{"generated_title":"生成标题","num_chat_messages":52,"info":{"cwd":"/Users/me/Repo"}}"#
+        ])
+        try write(home.root, folder + "/usage.json", [
+            #"{"session":{"totalTokens":1234,"outputTokens":234}}"#
+        ])
+        var lines: [String] = [
+            #"{"type":"user","content":"<user_info>os: macOS</user_info>"}"#,
+            #"{"type":"user","synthetic_reason":"compact","content":"<user_query>合成消息</user_query>"}"#,
+            #"{"type":"user","content":"<user_query>第一个问题</user_query>"}"#,
+            #"{"type":"assistant","content":"好的，我来处理"}"#,
+            #"{"type":"assistant","content":""}"#,
+            #"{"type":"reasoning","content":"思考中"}"#,
+        ]
+        for i in 0..<450 {
+            lines.append(#"{"type":"tool_result","content":"result \#(i)"}"#)
+        }
+        lines.append(#"{"type":"user","content":"<user_query>第 450 行后的问题</user_query>"}"#)
+        lines.append(#"{"type":"assistant","content":[{"type":"text","text":"处理完了"}]}"#)
+        try write(home.root, folder + "/chat_history.jsonl", lines)
+
+        let stats = AgentSessionParser.grok(home.url(folder))
+        #expect(stats.countsKnown)
+        #expect(stats.title == "生成标题")
+        #expect(stats.prompts == 2)
+        #expect(stats.replies == 2)
+        #expect(stats.firstPrompts == ["第一个问题", "第 450 行后的问题"])
+        #expect(stats.lastPrompt == "第 450 行后的问题")
+        #expect(stats.tokens == 1234)
+        #expect(stats.outputTokens == 234)
+    }
+
+    @MainActor
+    @Test("Grok 缺少 chat_history.jsonl 时 countsKnown 为 false，不估算也不说存在数据库里")
+    func grokMissingHistorySetsCountsKnownFalseWithNeutralText() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let folder = ".grok/sessions/group/no-history"
+        try write(home.root, folder + "/summary.json", [
+            #"{"generated_title":"缺失历史","num_chat_messages":20}"#
+        ])
+        let report = AgentSessionScanner(agents: [.grok]).scan(home: home.root, now: Date(), running: [])
+        let session = try #require(report.sessions.first)
+        #expect(!session.stats.countsKnown)
+        #expect(session.stats.prompts == 0)
+        #expect(session.stats.replies == 0)
+        #expect(session.stats.firstPrompts.isEmpty)
+        let countsText = AgentSessionsView.counts(session)
+        #expect(countsText == String(localized: "读不出提问和回复数"))
+        #expect(!countsText.contains("数据库"))
+    }
 }
 
 @MainActor
