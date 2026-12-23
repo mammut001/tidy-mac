@@ -1025,6 +1025,389 @@ struct CleanupCancellationTests {
                 "补算被停掉后没人接着算，那一行会一直显示「计算中」，也不进「最大的几项」")
         #expect(!model.isMeasuringNotices)
     }
+
+    /// 可在测试里模拟移除授权或单次打开书签失败的个人文件夹访问层。
+    private final class RevocableHomeAccess: DevRootAccessing, @unchecked Sendable {
+        let home: URL
+        private let lock = NSLock()
+        private var granted = true
+        private var failBeginHomeOnce = false
+
+        init(home: URL) { self.home = home }
+
+        var hasHomeAccess: Bool { lock.withLock { granted } }
+        func revoke() { lock.withLock { granted = false } }
+        func failNextBeginHome() { lock.withLock { failBeginHomeOnce = true } }
+        func grantedRoots() -> Set<DevRoot> { lock.withLock { granted ? Set(DevRoot.allCases) : [] } }
+
+        func beginHome() -> (url: URL, end: @Sendable () -> Void)? {
+            lock.withLock {
+                guard granted else { return nil }
+                if failBeginHomeOnce {
+                    failBeginHomeOnce = false
+                    return nil
+                }
+                return (home, {})
+            }
+        }
+
+        func begin(_ root: DevRoot) -> (url: URL, end: @Sendable () -> Void)? {
+            lock.withLock {
+                guard granted else { return nil }
+                return (home.appendingPathComponent(root.homeRelativePath, isDirectory: true), {})
+            }
+        }
+    }
+
+    @Test("移除个人文件夹授权后：回调触发，四个依赖它的模型在重扫或扫描结束时清空旧结果，但保留记录和模拟器保留列表；单次打开失败不清空")
+    func revokedHomeClearsFourModelsButPreservesLogsAndTransientFailure() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+
+        // 构建产物
+        let repo = home.root.appendingPathComponent("Documents/GitHub/app")
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/worktrees"), withIntermediateDirectories: true)
+        try "{}".write(to: repo.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
+        try makeDirs(home.root, ["Documents/GitHub/app/node_modules"])
+        // 工作树
+        let tree = home.root.appendingPathComponent("Documents/GitHub/app-wt/feature")
+        try makeDirs(home.root, ["Documents/GitHub/app-wt/feature"])
+        let admin = home.url("Documents/GitHub/app/.git/worktrees/feature")
+        try FileManager.default.createDirectory(at: admin, withIntermediateDirectories: true)
+        try (tree.path + "/.git\n").write(to: admin.appendingPathComponent("gitdir"), atomically: true, encoding: .utf8)
+        try "ref: refs/heads/feat/x\n".write(to: admin.appendingPathComponent("HEAD"), atomically: true, encoding: .utf8)
+        // 模拟器
+        let udid = "00000000-AAAA-BBBB-CCCC-DDDDDDDDDDDD"
+        try makeDirs(home.root, ["Library/Developer/CoreSimulator/Devices/\(udid)/data"])
+        // AI 会话
+        let sessionFile = home.url(".codex/sessions/rollout-revoke.jsonl")
+        try FileManager.default.createDirectory(at: sessionFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{\"type\":\"message\"}\n".utf8).write(to: sessionFile)
+
+        let access = RevocableHomeAccess(home: home.root)
+        let artLog = DevCleanupLog(url: store.url("art-log.json"))
+        _ = artLog.append([DevCleanupLogEntry(id: UUID(), at: Date(), homeRelativePath: "a", size: 1, trashPath: "")])
+        let simLog = DevCleanupLog(url: store.url("sim-log.json"))
+        _ = simLog.append([DevCleanupLogEntry(id: UUID(), at: Date(), homeRelativePath: "s", size: 2, trashPath: "")])
+        let sessionLog = AgentSessionLog(url: store.url("sessions-log.json"))
+        _ = try sessionLog.append([AgentSessionLogEntry(
+            id: UUID(), at: Date(), agent: .codex, sessionID: "s1",
+            title: "t", project: nil, prompts: 1, replies: 1, tokens: 10, size: 3, trashPaths: []
+        )])
+
+        let simSuite = "TidyMacTests.revokesim.\(UUID().uuidString)"
+        let simDefaults = UserDefaults(suiteName: simSuite)!
+        defer { simDefaults.removePersistentDomain(forName: simSuite) }
+
+        let artifacts = ProjectArtifactsModel(access: access, mutator: FakeTrashMutator(trash: store.root), logStore: artLog)
+        let worktrees = WorktreesModel(access: access)
+        let simulators = SimulatorsModel(access: access, defaults: simDefaults, logStore: simLog, isSimulatorAppRunning: { false })
+        simulators.setKept(udid, true)
+        let sessions = AgentSessionsModel(access: access, logStore: sessionLog, cache: nil, runningSessions: { _ in [] })
+
+        // 先各自扫出结果。
+        await artifacts.scan()
+        await worktrees.scan()
+        await simulators.scan()
+        await sessions.scan()
+        #expect(!artifacts.items.isEmpty)
+        #expect(!worktrees.worktrees.isEmpty)
+        #expect(!simulators.devices.isEmpty)
+        #expect(!sessions.report.sessions.isEmpty)
+
+        // 授权仍在、只是单次 beginHome 失败：不能把结果清空。
+        access.failNextBeginHome(); await artifacts.scan()
+        access.failNextBeginHome(); await worktrees.scan()
+        access.failNextBeginHome(); await simulators.scan()
+        access.failNextBeginHome(); await sessions.scan()
+        #expect(!artifacts.items.isEmpty)
+        #expect(!worktrees.worktrees.isEmpty)
+        #expect(!simulators.devices.isEmpty)
+        #expect(!sessions.report.sessions.isEmpty)
+
+        // 撤销后重新 scan：四个模型都应清空结果，并保留记录与模拟器保留列表。
+        access.revoke()
+        await artifacts.scan()
+        await worktrees.scan()
+        await simulators.scan()
+        await sessions.scan()
+        #expect(artifacts.items.isEmpty)
+        #expect(artifacts.unreadableFolders.isEmpty)
+        #expect(artifacts.scannedAt == .distantPast)
+        #expect(artifacts.log.count == 1)
+
+        #expect(worktrees.worktrees.isEmpty)
+        #expect(worktrees.unreadableFolders.isEmpty)
+        #expect(worktrees.scannedAt == .distantPast)
+
+        #expect(simulators.devices.isEmpty)
+        #expect(simulators.testClones == .empty)
+        #expect(simulators.scannedAt == .distantPast)
+        #expect(simulators.kept.contains(udid))
+        #expect(simulators.log.count == 1)
+
+        #expect(sessions.report == .empty)
+        #expect(sessions.log.count == 1)
+
+        // DevCleanupModel.revokeHome() 失败时不触发 onHomeRevoked，成功时触发。
+        final class DummyBusy { var isCleaning = true }
+        let devAccess = RevocableHomeAccess(home: home.root)
+        let dev = DevCleanupModel(
+            access: devAccess,
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("dev-log.json")),
+            runningApps: { [] }, buildRunning: { false },
+            requestAccess: { _ in false }, requestHome: { false },
+            revokeHome: { devAccess.revoke() }
+        )
+        var revokedCalls = 0
+        dev.onHomeRevoked = { revokedCalls += 1 }
+        let busy = DummyBusy()
+        CleanupActivity.register(busy) { $0.isCleaning }
+        defer { busy.isCleaning = false }
+        #expect(!dev.revokeHome())
+        #expect(revokedCalls == 0)
+        busy.isCleaning = false
+        #expect(dev.revokeHome())
+        #expect(revokedCalls == 1)
+    }
+
+    @Test("扫描进行中移除个人文件夹授权：扫描结束后不会把旧结果写回去")
+    func revokeDuringScanDoesNotPublishStaleResults() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+
+        let repo = home.root.appendingPathComponent("Documents/GitHub/app")
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/worktrees"), withIntermediateDirectories: true)
+        try "{}".write(to: repo.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
+        try makeDirs(home.root, ["Documents/GitHub/app/node_modules"])
+        let tree = home.root.appendingPathComponent("Documents/GitHub/app-wt/feature")
+        try makeDirs(home.root, ["Documents/GitHub/app-wt/feature"])
+        let admin = home.url("Documents/GitHub/app/.git/worktrees/feature")
+        try FileManager.default.createDirectory(at: admin, withIntermediateDirectories: true)
+        try (tree.path + "/.git\n").write(to: admin.appendingPathComponent("gitdir"), atomically: true, encoding: .utf8)
+        try "ref: refs/heads/feat/x\n".write(to: admin.appendingPathComponent("HEAD"), atomically: true, encoding: .utf8)
+        let udid = "00000000-AAAA-BBBB-CCCC-DDDDDDDDDDDD"
+        try makeDirs(home.root, ["Library/Developer/CoreSimulator/Devices/\(udid)/data"])
+        let sessionFile = home.url(".codex/sessions/rollout-revoke-inflight.jsonl")
+        try FileManager.default.createDirectory(at: sessionFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{\"type\":\"message\"}\n".utf8).write(to: sessionFile)
+
+        // 构建产物
+        let artAccess = RevocableHomeAccess(home: home.root)
+        let artBlocker = FirstCallBlocker()
+        var artScanner = ProjectArtifactScanner()
+        artScanner.sizer = { _, _ in artBlocker.blockIfFirst(); return 7 }
+        let artifacts = ProjectArtifactsModel(access: artAccess, scanner: artScanner, mutator: FakeTrashMutator(trash: store.root), logStore: DevCleanupLog(url: store.url("a.json")))
+        let artTask = Task { await artifacts.scan() }
+        try await artBlocker.waitUntilEntered()
+        artAccess.revoke()
+        artBlocker.release()
+        await artTask.value
+        #expect(artifacts.items.isEmpty)
+        #expect(artifacts.scannedAt == .distantPast)
+
+        // 工作树
+        let wtAccess = RevocableHomeAccess(home: home.root)
+        let wtBlocker = FirstCallBlocker()
+        var wtScanner = WorktreeScanner()
+        wtScanner.sizer = { _, _ in wtBlocker.blockIfFirst(); return 7 }
+        let worktrees = WorktreesModel(access: wtAccess, scanner: wtScanner)
+        let wtTask = Task { await worktrees.scan() }
+        try await wtBlocker.waitUntilEntered()
+        wtAccess.revoke()
+        wtBlocker.release()
+        await wtTask.value
+        #expect(worktrees.worktrees.isEmpty)
+        #expect(worktrees.scannedAt == .distantPast)
+
+        // 模拟器
+        let simAccess = RevocableHomeAccess(home: home.root)
+        let simBlocker = FirstCallBlocker()
+        var simScanner = SimulatorScanner()
+        simScanner.deviceSizer = { _, prefixes, _ in simBlocker.blockIfFirst(); return (7, Array(repeating: 0, count: prefixes.count)) }
+        let simSuite = "TidyMacTests.revokesiminflight.\(UUID().uuidString)"
+        let simulators = SimulatorsModel(access: simAccess, scanner: simScanner, defaults: UserDefaults(suiteName: simSuite)!, logStore: DevCleanupLog(url: store.url("s.json")), isSimulatorAppRunning: { false })
+        defer { UserDefaults(suiteName: simSuite)?.removePersistentDomain(forName: simSuite) }
+        let simTask = Task { await simulators.scan() }
+        try await simBlocker.waitUntilEntered()
+        simAccess.revoke()
+        simBlocker.release()
+        await simTask.value
+        #expect(simulators.devices.isEmpty)
+        #expect(simulators.scannedAt == .distantPast)
+
+        // AI 会话
+        let sesAccess = RevocableHomeAccess(home: home.root)
+        let sesBlocker = FirstCallBlocker()
+        var sesScanner = AgentSessionScanner()
+        sesScanner.sizer = { _, _ in sesBlocker.blockIfFirst(); return 7 }
+        let sessions = AgentSessionsModel(access: sesAccess, logStore: AgentSessionLog(url: store.url("ses.json")), cache: nil, scanner: sesScanner, runningSessions: { _ in [] })
+        let sesTask = Task { await sessions.scan() }
+        try await sesBlocker.waitUntilEntered()
+        sesAccess.revoke()
+        sesBlocker.release()
+        await sesTask.value
+        #expect(sessions.report == .empty)
+    }
+
+    @Test("概览：暂停会停掉定时检查发起的开发者大目录补算，但不停用户发起的补算")
+    func pauseStopsScheduledNoticeMeasuringOnly() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        try makeDirs(home.root, [".cache/huggingface"])
+
+        let noticeSpin = SpinningSizer()
+        noticeSpin.armed.set()
+        var devScanner = DevCacheScanner()
+        devScanner.sizer = { url, isCancelled in
+            if url.lastPathComponent == "huggingface", noticeSpin.spinIfArmed(isCancelled) { return 999 }
+            return 7
+        }
+        let dev = DevCleanupModel(
+            access: FakeDevRootAccess(home: home.root, granted: Set(DevRoot.allCases)),
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("dev-log.json")),
+            runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false }, scanner: devScanner
+        )
+        let paused = BusyFlag()
+        let name = "TidyMacTests.pausenotice.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let past = Date(timeIntervalSince1970: 1_000_000)
+        defaults.set(past, forKey: CleanupOverviewModel.lastCheckKey)
+        let overview = CleanupOverviewModel(
+            dev: dev, scanDownloads: { _ in },
+            store: SpaceBreakdownStore(url: store.url("space.json")),
+            defaults: defaults, now: { past.addingTimeInterval(2 * 86_400) },
+            readCapacity: { nil }, isSystemBusy: { false }, isPaused: { paused.value }
+        )
+
+        // 定时检查跑完 dev.scan 后，补算在后台卡住；暂停应停掉它。
+        let scheduled = Task { await overview.runScheduledCheckIfDue() }
+        try await noticeSpin.waitUntilEntered()
+        #expect(dev.isMeasuringNotices)
+        paused.value = true
+        overview.cancelScheduledCheck()
+        await scheduled.value
+        await dev.waitForNoticeSizes()
+        await overview.waitForBreakdown()
+        #expect(noticeSpin.sawCancel.isSet, "暂停必须传到定时检查发起的大目录补算")
+        #expect(!dev.isMeasuringNotices)
+        #expect(dev.report.notices.first { $0.targetID == "huggingface.models" }?.size == nil)
+
+        // 用户手动发起的扫描：补算不应该被 cancelScheduledCheck() 停掉。
+        let userSpin = SpinningSizer()
+        userSpin.armed.set()
+        var userScanner = DevCacheScanner()
+        userScanner.sizer = { url, isCancelled in
+            if url.lastPathComponent == "huggingface", userSpin.spinIfArmed(isCancelled) { return 999 }
+            return 7
+        }
+        let userDev = DevCleanupModel(
+            access: FakeDevRootAccess(home: home.root, granted: Set(DevRoot.allCases)),
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("user-dev-log.json")),
+            runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false }, scanner: userScanner
+        )
+        let userOverview = CleanupOverviewModel(
+            dev: userDev, scanDownloads: { _ in },
+            store: SpaceBreakdownStore(url: store.url("user-space.json")),
+            defaults: defaults, now: { past.addingTimeInterval(2 * 86_400) },
+            readCapacity: { nil }, isSystemBusy: { false }
+        )
+        await userDev.scan()
+        try await userSpin.waitUntilEntered()
+        userOverview.cancelScheduledCheck()
+        #expect(userDev.isMeasuringNotices, "用户发起的补算不能被暂停定时检查误停")
+        #expect(!userSpin.sawCancel.isSet)
+        // 收尾：重扫取消 spinning。
+        userDev.stopScheduledMeasuring()
+        await userDev.scan() // 不再 armed（SpinningSizer 仅 spin 一次）
+        await userDev.waitForNoticeSizes()
+    }
+
+    @Test("概览：暂停发生在定时检查的开发者扫描中时，不会为保留下来的未测量大目录再启动补算")
+    func pauseDuringScheduledDevScanDoesNotResumeNoticeSizing() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        try makeDirs(home.root, [".cache/huggingface"])
+
+        let firstSpin = SpinningSizer()
+        firstSpin.armed.set()
+        let candidateSpin = SpinningSizer()
+        let noticeCalls = SizerCallCounter()
+        let watchNotices = StopFlag()
+        var scanner = DevCacheScanner()
+        scanner.sizer = { url, isCancelled in
+            switch url.lastPathComponent {
+            case "huggingface":
+                if watchNotices.isSet { noticeCalls.bump(); return 7 }
+                return firstSpin.spinIfArmed(isCancelled) ? 999 : 7
+            case "Old-abc":
+                return candidateSpin.spinIfArmed(isCancelled) ? 999 : 7
+            default:
+                return 7
+            }
+        }
+        let dev = DevCleanupModel(
+            access: FakeDevRootAccess(home: home.root, granted: Set(DevRoot.allCases)),
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("dev-log.json")),
+            runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false },
+            scanner: scanner
+        )
+        let paused = BusyFlag()
+        let name = "TidyMacTests.pauseschedresume.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let past = Date(timeIntervalSince1970: 1_000_000)
+        defaults.set(past, forKey: CleanupOverviewModel.lastCheckKey)
+        let overview = CleanupOverviewModel(
+            dev: dev, scanDownloads: { _ in },
+            store: SpaceBreakdownStore(url: store.url("space.json")),
+            defaults: defaults, now: { past.addingTimeInterval(2 * 86_400) },
+            readCapacity: { nil }, isSystemBusy: { false }, isPaused: { paused.value }
+        )
+
+        // 第一次定时检查：补算刚卡在 huggingface，立刻暂停使 notice 保持 size == nil。
+        let first = Task { await overview.runScheduledCheckIfDue() }
+        try await firstSpin.waitUntilEntered()
+        paused.value = true
+        overview.cancelScheduledCheck()
+        await first.value
+        await dev.waitForNoticeSizes()
+        await overview.waitForBreakdown()
+        #expect(dev.report.notices.first { $0.targetID == "huggingface.models" }?.size == nil)
+
+        // 第二次定时检查：卡在 Old-abc 的扫描里，此时暂停不应再为保留的 huggingface 启动补算。
+        // 用新的 overview 避免第一次在暂停前恰好写过 lastCheckedAt 导致不到点。
+        let name2 = "TidyMacTests.pauseschedresume2.\(UUID().uuidString)"
+        let defaults2 = UserDefaults(suiteName: name2)!
+        defer { defaults2.removePersistentDomain(forName: name2) }
+        defaults2.set(past, forKey: CleanupOverviewModel.lastCheckKey)
+        let overview2 = CleanupOverviewModel(
+            dev: dev, scanDownloads: { _ in },
+            store: SpaceBreakdownStore(url: store.url("space2.json")),
+            defaults: defaults2, now: { past.addingTimeInterval(2 * 86_400) },
+            readCapacity: { nil }, isSystemBusy: { false }, isPaused: { paused.value }
+        )
+        try makeDirs(home.root, ["Library/Developer/Xcode/DerivedData/Old-abc"])
+        paused.value = false
+        watchNotices.set()
+        candidateSpin.armed.set()
+        let second = Task { await overview2.runScheduledCheckIfDue() }
+        try await candidateSpin.waitUntilEntered()
+        paused.value = true
+        overview2.cancelScheduledCheck()
+        await second.value
+        await dev.waitForNoticeSizes()
+        await overview2.waitForBreakdown()
+
+        #expect(candidateSpin.sawCancel.isSet)
+        #expect(!dev.isMeasuringNotices)
+        #expect(noticeCalls.count == 0, "定时检查被暂停取消后，不应再启动大目录补算")
+    }
 }
 
 final class PriorityLog: @unchecked Sendable {

@@ -49,12 +49,22 @@ final class ProjectArtifactsModel {
     /// 暂时动不了的：正在编译的 Rust target，三天内构建过的其他产物。
     var blockedSize: Int64 { items.filter { !$0.isSelectable }.reduce(0) { $0 + $1.size } }
 
+    /// 清空依赖个人文件夹的扫描结果（保留清理记录）。
+    func clearResults() {
+        items = []
+        unreadableFolders = []
+        scannedAt = .distantPast
+    }
+
     func scan(priority: TaskPriority = .utility, repositories: [URL]? = nil,
               discovery: WorktreeScanner.RepositoryDiscovery? = nil) async {
         guard !isCleaning, await scanGate.acquire() else { return }
         var discarded = true
         defer { scanGate.finish(discarded: discarded) }
-        guard let home = access.beginHome() else { return }
+        guard let home = access.beginHome() else {
+            if !access.hasHomeAccess { clearResults() }
+            return
+        }
         isScanning = true
         defer { isScanning = false }
         let scanner = scanner
@@ -77,8 +87,12 @@ final class ProjectArtifactsModel {
             return (items, unreadable)
         }
         home.end()
-        // 被取消：结果不完整，保留上一次的。
+        // 被取消：结果不完整，保留上一次的；授权已移除：清空旧结果，不把扫描期间的数据写回去。
         guard !Task.isCancelled else { return }
+        guard access.hasHomeAccess else {
+            clearResults()
+            return
+        }
         discarded = false
         items = outcome.items
         unreadableFolders = outcome.unreadable

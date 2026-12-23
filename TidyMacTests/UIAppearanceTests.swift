@@ -145,6 +145,35 @@ struct UIAppearanceTests {
         #expect(simulators.contains(".task(id: overview.dev.hasHomeAccess)"))
     }
 
+    @Test("构建产物和 AI 会话页在外部授权个人文件夹后重新触发扫描")
+    func artifactsAndSessionsRescanAfterExternalGrant() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let artifacts = try String(contentsOf: root.appendingPathComponent("TidyMac/Features/Cleanup/ProjectArtifactsView.swift"), encoding: .utf8)
+        #expect(artifacts.contains(".task(id: overview.dev.hasHomeAccess)"))
+
+        let sessions = try String(contentsOf: root.appendingPathComponent("TidyMac/Features/Cleanup/AgentSessionsView.swift"), encoding: .utf8)
+        #expect(sessions.contains(".task(id: overview.dev.hasHomeAccess)"))
+    }
+
+    @Test("清理建议项确认页：磁盘快满时只显示橙色提示，展开项用 LazyVStack 显示路径")
+    func reclaimBatchReviewShowsSingleTrashWarningAndLazyItemPaths() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("TidyMac/Features/Cleanup/CleanupOverviewView.swift"), encoding: .utf8)
+        let start = try #require(source.range(of: "struct ReclaimBatchReview: View"))
+        let end = try #require(source.range(of: "struct ReclaimBatchProgress: View", range: start.upperBound..<source.endIndex))
+        let block = String(source[start.lowerBound..<end.lowerBound])
+
+        #expect(block.contains("if batch.diskLow {"))
+        #expect(block.contains("} else {"))
+        #expect(block.contains("CleanupOverviewView.lowDiskTrashWarning"))
+        #expect(block.contains("移到废纸篓后，清空废纸篓才真正腾出空间。"))
+        #expect(block.contains("LazyVStack("))
+        #expect(block.contains(".help(item.path)"))
+        #expect(block.contains("Text(verbatim: item.path)"))
+        #expect(block.contains(".truncationMode(.middle)"))
+        #expect(block.contains(".lineLimit(1)"))
+    }
+
     @Test("菜单栏面板的「查看记录」按钮不因当前目录无记录而禁用，避免挡住待核对记录入口")
     func menuBarHistoryButtonRemainsEnabled() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

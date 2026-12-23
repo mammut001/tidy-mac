@@ -162,6 +162,8 @@ final class CleanupOverviewModel {
         if measurementStartedByScheduledRun, isMeasuring {
             measureTask?.cancel()
         }
+        // 开发者空间里由定时检查发起的大目录补算也要一起停。
+        dev.stopScheduledMeasuring()
     }
 
     /// 完整检查：容量、开发者空间、下载目录，必要时重新量空间分布。
@@ -185,7 +187,7 @@ final class CleanupOverviewModel {
         capacity = readCapacity()
         // 每一步之间查一次取消：被取消后不要再去开下一个整盘扫描（比如 AI 会话的大文件解析）。
         guard !Task.isCancelled else { return }
-        await dev.scan(priority: priority, requireFresh: requireFresh)
+        await dev.scan(priority: priority, requireFresh: requireFresh, scheduled: scheduledRunActive)
         guard !Task.isCancelled else { return }
         await scanDownloads(priority)
         guard !Task.isCancelled else { return }

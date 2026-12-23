@@ -31,9 +31,13 @@ final class DevCleanupModel {
     @ObservationIgnored private let scanner: DevCacheScanner
     /// 清理页成功授权个人文件夹后的回调（用于自动尝试恢复失效的整理目录授权）。
     @ObservationIgnored var onHomeGranted: (@MainActor () -> Void)?
+    /// 成功移除个人文件夹授权后的回调（清空依赖个人文件夹的各页结果，并重扫开发者空间）。
+    @ObservationIgnored var onHomeRevoked: (@MainActor () -> Void)?
     /// 每次扫描加一：旧扫描补算出的大小不能写进新结果。
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var measureTask: Task<Void, Never>?
+    /// 正在进行的补算是不是定时检查发起的：暂停时只停定时检查的补算，不停用户手动发起的。
+    @ObservationIgnored private var measureStartedByScheduledRun = false
     @ObservationIgnored private let scanGate = ScanGate()
 
     init(
@@ -82,6 +86,7 @@ final class DevCleanupModel {
         guard !isCleaning, !CleanupActivity.isBusy else { return false }
         revokeHomeAction()
         refreshGrants()
+        onHomeRevoked?()
         return true
     }
 
@@ -124,7 +129,8 @@ final class DevCleanupModel {
 
     /// 扫描默认在 .utility 优先级跑：电脑卡的时候不跟前台抢磁盘（定时检查传 .background）。
     /// `requireFresh`：刚授权了新位置，必须扫一次请求之后才开始的结果（见 `ScanGate`）。
-    func scan(priority: TaskPriority = .utility, requireFresh: Bool = false) async {
+    /// `scheduled`：这次扫描是不是由定时检查发起的（暂停时只停定时检查的补算，取消后也不再续跑补算）。
+    func scan(priority: TaskPriority = .utility, requireFresh: Bool = false, scheduled: Bool = false) async {
         guard !isCleaning, await scanGate.acquire(requireFresh: requireFresh) else { return }
         var discarded = true
         isScanning = true
@@ -147,6 +153,7 @@ final class DevCleanupModel {
         generation += 1
         let current = generation
         measureTask?.cancel()
+        measureStartedByScheduledRun = false
         isMeasuringNotices = false
         // 先出可以清理的项；只给建议、受保护的大目录随后在后台补算大小。
         // 扫描要读几十万个文件的元数据，不能和你手上的工作（编译等）抢磁盘：默认 .utility，定时检查用 .background。
@@ -155,20 +162,24 @@ final class DevCleanupModel {
         }
         // 被取消：扫描器返回的是空的、不完整的结果，保留上一次的。
         guard !Task.isCancelled else {
-            // 上一次的结果留着，但它的补算刚被上面停掉了：没算完大小的行不能一直停在「计算中」。
-            // 这里接着补算保留的那些（只挑还没有大小的；没有就什么也不做）。
-            measureNotices(generation: current, priority: priority)
+            // 定时检查被取消（暂停）：不再重新启动补算，等下一次检查再算。
+            // 用户发起的扫描被取消：上一次的结果留着，但它的补算刚被上面停掉了；
+            // 没算完大小的行不能一直停在「计算中」，这里接着补算保留的那些。
+            if !scheduled {
+                measureNotices(generation: current, priority: priority, scheduled: false)
+            }
             return
         }
         discarded = false
         report = scanned
-        measureNotices(generation: current, priority: priority)
+        measureNotices(generation: current, priority: priority, scheduled: scheduled)
     }
 
-    private func measureNotices(generation current: Int, priority: TaskPriority) {
+    private func measureNotices(generation current: Int, priority: TaskPriority, scheduled: Bool) {
         let notices = report.notices.filter { $0.size == nil && $0.measuresSize }
         guard !notices.isEmpty else { return }
         isMeasuringNotices = true
+        measureStartedByScheduledRun = scheduled
         let session = beginAll()
         let roots = session.roots
         let scanner = scanner
@@ -184,7 +195,16 @@ final class DevCleanupModel {
                 return copy
             }
             self.isMeasuringNotices = false
+            self.measureStartedByScheduledRun = false
         }
+    }
+
+    /// 暂停时停掉定时检查发起的补算大小（用户发起的补算不受影响）。
+    func stopScheduledMeasuring() {
+        guard measureStartedByScheduledRun else { return }
+        measureTask?.cancel()
+        measureStartedByScheduledRun = false
+        isMeasuringNotices = false
     }
 
     /// 等补算大小结束（测试与快照用）。

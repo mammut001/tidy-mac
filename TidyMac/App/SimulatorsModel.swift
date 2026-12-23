@@ -80,13 +80,23 @@ final class SimulatorsModel {
         kept = keepList.load()
     }
 
+    /// 清空依赖个人文件夹的扫描结果（保留清理记录和「保留」列表）。
+    func clearResults() {
+        devices = []
+        testClones = .empty
+        scannedAt = .distantPast
+    }
+
     /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
     /// `requireFresh`：刚在终端里删过模拟器，必须扫一次请求之后才开始的结果（见 `ScanGate`）。
     func scan(priority: TaskPriority = .utility, requireFresh: Bool = false) async {
         guard !isCleaning, await scanGate.acquire(requireFresh: requireFresh) else { return }
         var discarded = true
         defer { scanGate.finish(discarded: discarded) }
-        guard let home = access.beginHome() else { return }
+        guard let home = access.beginHome() else {
+            if !access.hasHomeAccess { clearResults() }
+            return
+        }
         isScanning = true
         defer { isScanning = false }
         let scanner = scanner
@@ -94,8 +104,12 @@ final class SimulatorsModel {
             (scanner.scan(home: home.url, isCancelled: isCancelled), scanner.testClones(home: home.url, isCancelled: isCancelled))
         }
         home.end()
-        // 被取消：结果不完整，保留上一次的。
+        // 被取消：结果不完整，保留上一次的；授权已移除：清空旧结果，不把扫描期间的数据写回去。
         guard !Task.isCancelled else { return }
+        guard access.hasHomeAccess else {
+            clearResults()
+            return
+        }
         discarded = false
         devices = result.0
         testClones = result.1

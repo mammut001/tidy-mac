@@ -27,6 +27,13 @@ final class WorktreesModel {
     var terminalStaging: TerminalScriptStaging { TerminalScriptStaging(access: access) }
     var totalSize: Int64 { worktrees.filter { !$0.isOutsideHome }.reduce(0) { $0 + $1.size } }
 
+    /// 清空依赖个人文件夹的扫描结果。
+    func clearResults() {
+        worktrees = []
+        unreadableFolders = []
+        scannedAt = .distantPast
+    }
+
     /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
     /// `requireFresh`：刚授权了新位置或刚在终端里删过东西，必须扫一次请求之后才开始的结果（见 `ScanGate`）。
     /// `discovery`：概览检查已经找过仓库时传进来，连「哪些文件夹没权限读」一起复用。
@@ -35,7 +42,10 @@ final class WorktreesModel {
         guard await scanGate.acquire(requireFresh: requireFresh) else { return }
         var discarded = true
         defer { scanGate.finish(discarded: discarded) }
-        guard let home = access.beginHome() else { return }
+        guard let home = access.beginHome() else {
+            if !access.hasHomeAccess { clearResults() }
+            return
+        }
         isScanning = true
         defer { isScanning = false }
         let scanner = scanner
@@ -48,8 +58,12 @@ final class WorktreesModel {
             return (found, discovery?.unreadableFolders ?? [])
         }
         home.end()
-        // 被取消：结果不完整，保留上一次的。
+        // 被取消：结果不完整，保留上一次的；授权已移除：清空旧结果，不把扫描期间的数据写回去。
         guard !Task.isCancelled else { return }
+        guard access.hasHomeAccess else {
+            clearResults()
+            return
+        }
         discarded = false
         worktrees = outcome.found
         unreadableFolders = outcome.unreadable

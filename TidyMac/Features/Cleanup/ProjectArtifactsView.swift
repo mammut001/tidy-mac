@@ -164,7 +164,7 @@ struct ProjectArtifactsView: View {
             .padding(.vertical, 12)
             .background(.bar)
         }
-        .task {
+        .task(id: overview.dev.hasHomeAccess) {
             if overview.dev.hasHomeAccess, let model, model.scannedAt == .distantPast { await model.scan() }
         }
         .onChange(of: model?.scannedAt) { _, _ in
