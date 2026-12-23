@@ -378,7 +378,8 @@ struct DevCleanupFlowTests {
         // 以前这里按 500 条淘汰，会把还在废纸篓里的旧记录挤掉；现在只按硬上限淘汰。
         #expect(entries.count == DevCleanupLog.limit + 6)
         #expect(entries.first?.homeRelativePath == "p999")
-        #expect(entries.last?.homeRelativePath == "p0", "旧的还在")
+        #expect(entries.last?.homeRelativePath == "p\(DevCleanupLog.limit + 4)", "同一次写入的条目按传入顺序保存")
+        #expect(entries.contains { $0.homeRelativePath == "p0" }, "旧的还在")
     }
 
     @Test("记录上限：一次批量清理写入 600 条时，旧记录和这 600 条都还在、不重复；直接删除的记录仍按 500 条上限淘汰")

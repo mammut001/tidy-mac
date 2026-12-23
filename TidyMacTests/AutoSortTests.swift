@@ -1184,6 +1184,7 @@ struct AutoSortIntegrationTests {
         try await waitForScan(model)
 
         // 第一批里每个文件都会失败（执行器已经提交了），但只提交这一批，不再继续。
+        #expect(!model.records.isEmpty)
         #expect(model.records.count <= 4)
         #expect(model.records.allSatisfy { $0.issue == .volumeUnsupported })
         #expect(model.banner?.text.contains("这个磁盘不支持安全的移动方式") == true)
