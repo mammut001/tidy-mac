@@ -391,7 +391,7 @@ struct CleanupOverviewView: View {
         let isWarning: Bool
     }
 
-    static func downloadsRowDisplay(state: AppModel.CleanupPageState, total: Int64) -> DownloadsRowDisplay {
+    nonisolated static func downloadsRowDisplay(state: AppModel.CleanupPageState, total: Int64) -> DownloadsRowDisplay {
         switch state {
         case .noGrant:
             DownloadsRowDisplay(size: nil, note: String(localized: "还没有选择目录"), isWarning: false)
@@ -601,7 +601,7 @@ struct CleanupOverviewView: View {
 
     /// 「没权限读」那一句（规则 2）：说明是哪几个文件夹没读到、可以去哪里打开。
     /// 没有这样的文件夹时返回 nil（系统保护的位置不算：它们本来就不进去量）。
-    static func unreadableFoldersNote(_ unmeasured: [String]) -> String? {
+    nonisolated static func unreadableFoldersNote(_ unmeasured: [String]) -> String? {
         let folders = SpaceBreakdown.unreadableFolders(in: unmeasured)
         guard !folders.isEmpty else { return nil }
         let names = folders.map { title(for: $0) }.formatted(.list(type: .and))
@@ -609,7 +609,7 @@ struct CleanupOverviewView: View {
     }
 
     /// 常见文件夹的名字；其他的显示最后一段路径。
-    static func title(for homeRelativePath: String) -> String {
+    nonisolated static func title(for homeRelativePath: String) -> String {
         switch homeRelativePath {
         case "Documents": String(localized: "文稿")
         case "Downloads": String(localized: "下载")

@@ -100,9 +100,14 @@ enum FileInspection {
     ///
     /// 只报告这一层：macOS 的「文稿」「桌面」「下载」这类授权是按顶层文件夹问的，
     /// 提示「没读到哪个文件夹」时也应该说顶层那一个。不存在的文件夹不报告。
-    static func unreadableChildren(of directory: URL) -> [String] {
+    /// 默认与 `WorktreeScanner.discoverRepositories` 同一口径，跳过 `.Trash` 等不会进去找仓库的文件夹。
+    static func unreadableChildren(
+        of directory: URL,
+        including: (String) -> Bool = WorktreeScanner.shouldEnterDirectory(named:)
+    ) -> [String] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
         return names.sorted().compactMap { name in
+            guard including(name) else { return nil }
             let url = directory.appendingPathComponent(name, isDirectory: true)
             guard (try? fileType(at: url)) == .directory else { return nil }
             return isPermissionDeniedListing(at: url) ? name : nil

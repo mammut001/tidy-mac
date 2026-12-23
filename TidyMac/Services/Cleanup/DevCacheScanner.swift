@@ -18,6 +18,9 @@ struct DevCacheScanner: Sendable {
         /// 当前用户正在运行的进程可执行文件路径（用于按目录守卫版本文件夹）；只在需要时问一次。
         /// 返回 nil 表示读不出来，按正在运行处理。测试里替换。
         var runningProcessPaths: @Sendable () -> [String]? = { DevCacheScanner.runningExecutablePaths() }
+        /// 当前用户正在运行的进程用到的路径（可执行文件与命令行参数路径）；只在需要时问一次。
+        /// 返回 nil 表示读不出来，按正在使用处理。测试里替换。
+        var runningProcessUsage: @Sendable () -> [ProcessUsage]? = { DevCacheScanner.runningProcessUsages() }
         /// 已授权的整个个人文件夹（Playwright `.links` 检查边界时用；未授权整目录时传 nil）。
         var homeURL: URL? = nil
     }
@@ -122,6 +125,13 @@ struct DevCacheScanner: Sendable {
             processPathsCache = .some(value)
             return value
         }
+        var processUsageCache: [ProcessUsage]??
+        func runningProcessUsage() -> [ProcessUsage]? {
+            if let cached = processUsageCache { return cached }
+            let value = input.runningProcessUsage()
+            processUsageCache = .some(value)
+            return value
+        }
         var playwrightUsageCache: [String: PlaywrightUsage] = [:]
         func playwrightUsage(for target: DevTarget, root: URL) -> PlaywrightUsage {
             let key = "\(target.root.rawValue)/\(target.path)"
@@ -184,6 +194,10 @@ struct DevCacheScanner: Sendable {
                 }
                 if blocked == nil, target.guardsProcessExecutablePath,
                    Self.isAnyExecutableInside(item.url, paths: runningProcessPaths()) {
+                    blocked = DevTarget.processRunningBlock
+                }
+                if blocked == nil, target.guardsProcessUsage,
+                   Self.isFolderInUse(item.url, project: nil, usages: runningProcessUsage()) != false {
                     blocked = DevTarget.processRunningBlock
                 }
                 // 规则 14：深处最近有改动：当作还在用；文件太多没查完：可以手动选，但不预勾、写明没查完。

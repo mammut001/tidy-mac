@@ -624,7 +624,6 @@ struct DeveloperCleanupView: View {
             String(localized: "Android Studio 缓存：\(candidate.parentDirectoryName)")
         case "firefox.cache": String(localized: "Firefox 缓存：\(candidate.profileAndName)")
         case "swiftpm.cache": String(localized: "Swift 包缓存")
-        case "antigravity.cache": String(localized: "Antigravity 缓存")
         case "simulator.orphanLogs": String(localized: "已删除模拟器的日志：\(String(candidate.name.prefix(8)))")
         case "android.avdSnapshots":
             String(localized: "Android 模拟器快照：\(candidate.avdName)")

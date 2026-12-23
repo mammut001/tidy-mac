@@ -145,6 +145,13 @@ struct WorktreeScanner: Sendable {
     static let hiddenAllowed: Set<String> = [".codex", ".claude", ".grok", ".cursor", ".worktrees", ".conductor"]
     // l10n:data-end
 
+    /// 找仓库时会不会进入这个名字的子文件夹（`discoverRepositories` 与 `FileInspection.unreadableChildren(of:)` 共用）。
+    static func shouldEnterDirectory(named name: String) -> Bool {
+        if skippedNames.contains(name) || name == ".git" { return false }
+        if name.hasPrefix("."), !hiddenAllowed.contains(name) { return false }
+        return true
+    }
+
     /// 找仓库的结果：找到的仓库，以及个人文件夹顶层因为没权限而列不出来的文件夹（规则 3）。
     /// 后者用来在界面上说明「结果不完整」，免得一个空列表看起来像「这里没有工作树」。
     struct RepositoryDiscovery: Sendable, Equatable {
@@ -179,8 +186,7 @@ struct WorktreeScanner: Sendable {
             }
             for name in names.sorted() {
                 if cancelled { return }
-                guard !Self.skippedNames.contains(name), name != ".git" else { continue }
-                if name.hasPrefix("."), !Self.hiddenAllowed.contains(name) { continue }
+                guard Self.shouldEnterDirectory(named: name) else { continue }
                 let child = url.appendingPathComponent(name, isDirectory: true)
                 guard (try? FileInspection.fileType(at: child)) == .directory else { continue }
                 visit(child, depth: depth + 1, relative: relative.isEmpty ? name : relative + "/" + name)

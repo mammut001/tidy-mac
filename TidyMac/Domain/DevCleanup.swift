@@ -175,6 +175,8 @@ struct DevTarget: Sendable, Identifiable, Equatable {
     var guardsAVDLock = false
     /// 检查是否有正在运行的进程（proc_pidpath）的可执行文件位于该项目录内；读不出进程表或路径时保守当作在用。
     var guardsProcessExecutablePath = false
+    /// 检查是否有正在运行的进程（可执行文件或命令行参数路径）正在使用该目录；读不出进程表或路径时保守当作在用。
+    var guardsProcessUsage = false
     /// 仅允许移到废纸篓，不提供直接删除（例如 Claude Cowork 镜像、Playwright 浏览器、Antigravity scratch DerivedData）。
     var trashOnly = false
     /// 源项目已经不存在的项（规则 15）改用这个最短闲置时间：设了就表示要读 info.plist 里的 WorkspacePath。
@@ -434,7 +436,8 @@ enum DevTargetCatalog {
         // npx 下载的包，每个一个文件夹。MCP 服务器常从这里运行，而 npx 复用缓存时不改动任何文件，
         // 所以「多久没改过」看不出是不是正在跑：只列出、不算建议项，删了下次 npx 会重新下载。
         DevTarget(id: "npm.npx", root: .npm, path: "_npx", layout: .eachChild, owner: .npm,
-                  handling: .cleanable(preselect: false, minimumAge: 7 * 86_400)),
+                  handling: .cleanable(preselect: false, minimumAge: 7 * 86_400),
+                  guardsProcessUsage: true),
         DevTarget(id: "yarn.cache", root: .library, path: "Caches/Yarn", layout: .directory, owner: .yarn,
                   handling: .cleanable(preselect: true, minimumAge: 3_600)),
         // pnpm 的缓存（v11、v12… 以及 pnpm 10 及更早的 metadata-v1.3、metadata-full-v1.3、metadata-ff-v1.3）：
@@ -502,7 +505,8 @@ enum DevTargetCatalog {
                   guardsAVDLock: true),
         // uv 的虚拟环境常常和缓存共用硬链接：删了腾出的空间可能远小于显示的大小，重新下载也慢。只列出。
         DevTarget(id: "uv.cache", root: .dotCache, path: "uv", layout: .directory, owner: .uv,
-                  handling: .cleanable(preselect: false, minimumAge: 3_600)),
+                  handling: .cleanable(preselect: false, minimumAge: 3_600),
+                  guardsProcessUsage: true),
         // 模型文件受保护；Playwright 浏览器按 `.links/*/browsers.json` 判断孤儿修订版（不预勾、仅移到废纸篓，拿不准全当在用）。
         // `.links` 只在 `playwright install` 时写，项目 B 复用已有浏览器时不会再写：没有活链接不等于没人用。
         // 所以再看一遍有没有进程正从这个文件夹里运行（浏览器、Playwright MCP 服务器），有就不动。
@@ -558,15 +562,12 @@ enum DevTargetCatalog {
         DevTarget(id: "antigravity.appCache", root: .library, path: "Caches/com.google.antigravity",
                   layout: .directory, owner: .antigravity, handling: .cleanable(preselect: true, minimumAge: 3_600),
                   runningAppBundleIDs: [antigravityBundleID]),
-        DevTarget(id: "codex.logs", root: .codex, path: "logs", layout: .directory, owner: .codex,
-                  handling: .cleanable(preselect: true, minimumAge: 86_400),
-                  runningAppBundleIDs: ["com.openai.codex"]),
+        DevTarget(id: "codex.logs", root: .library, path: "Logs/com.openai.codex", layout: .directory, owner: .codex,
+                  handling: .cleanable(preselect: false, minimumAge: 86_400),
+                  runningAppBundleIDs: [codexBundleID],
+                  deepActivityScan: true),
         DevTarget(id: "codex.sessions", root: .codex, path: "sessions", layout: .directory, owner: .codex,
                   handling: .advisory(command: nil)),
-        DevTarget(id: "antigravity.cache", root: .gemini, path: ".",
-                  layout: .matchingChildren(prefixes: ["antigravity", "gemini-cli"], subpath: "cache"),
-                  owner: .antigravity, handling: .cleanable(preselect: true, minimumAge: 3_600),
-                  runningAppBundleIDs: ["com.google.antigravity"]),
         // Antigravity 脑区 scratch 里按内容识别的 Xcode DerivedData（深度 <= 2）：不碰 brain 其他内容和 .system_generated；
         // 含 .git 的跳过；所属对话 1 小时内活跃时不可选；构建进程运行时不可选；不预勾、仅移到废纸篓。
         DevTarget(id: "antigravity.scratchDerivedData", root: .gemini, path: ".",
