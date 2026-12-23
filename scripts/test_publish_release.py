@@ -147,12 +147,26 @@ if args[:2] == ["run", "list"]:
     print(json.dumps([{{"status": "completed", "conclusion": "success", "workflowName": "验证"}}]))
 elif args[:2] == ["release", "view"]:
     # 只有测试显式建了这个标记文件，才认为线上已经有 release
-    sys.exit(0 if os.path.exists({str(tmp / "release-exists")!r}) else 1)
+    if not os.path.exists({str(tmp / "release-exists")!r}):
+        sys.exit(1)
+    # 默认是完整发布的 release；测试可用标记文件模拟草稿或缺资产
+    assets = [{{"name": "TidyMac-0.3.3-macos.zip"}}, {{"name": "appcast.xml"}}]
+    if os.path.exists({str(tmp / "release-draft")!r}):
+        assets = []
+    if os.path.exists({str(tmp / "release-missing-asset")!r}):
+        assets = assets[:1]
+    print(json.dumps({{
+        "isDraft": os.path.exists({str(tmp / "release-draft")!r}),
+        "assets": assets,
+    }}))
 elif args[:2] == ["release", "create"]:
     # 模拟 release 上传完成，更新线上 appcast
     if os.path.exists({str(tmp / "gh-create-fails")!r}):
         sys.exit(1)
-    shutil.copy2({str(rel / "appcast.xml")!r}, {str(live_appcast)!r})
+    open({str(tmp / "release-exists")!r}, "w", encoding="utf-8").close()
+    # 模拟 CDN 还没跟上：release 建好了，但 releases/latest 上的 appcast 仍是旧版本
+    if not os.path.exists({str(tmp / "stale-live-appcast")!r}):
+        shutil.copy2({str(rel / "appcast.xml")!r}, {str(live_appcast)!r})
 else:
     sys.exit(1)
 """,
@@ -277,16 +291,118 @@ if "-x" in sys.argv:
 
     def test_preflight_blocks_published_tag(self):
         with tempfile.TemporaryDirectory() as td:
-            work, _, _, env = self._setup_sandbox(Path(td))
+            tmp = Path(td)
+            work, _, _, env = self._setup_sandbox(tmp)
             subprocess.run(["git", "-C", str(work), "tag", "-a", "v0.3.3", "-m", "x", "HEAD"], check=True)
-            # 线上已经有这个 release：不能再续跑
-            (Path(td) / "release-exists").write_text("", encoding="utf-8")
+            # 线上已经有这个 release，但还是草稿：不能当成「只重跑复核」
+            (tmp / "release-exists").write_text("", encoding="utf-8")
+            (tmp / "release-draft").write_text("", encoding="utf-8")
             res = subprocess.run(
                 ["bash", "scripts/publish-release.sh", "0.3.3", "8"],
                 cwd=work, env=env, capture_output=True, text=True,
             )
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("已经存在", res.stderr)
+
+    def test_preflight_blocks_release_with_missing_assets(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            work, _, _, env = self._setup_sandbox(tmp)
+            subprocess.run(["git", "-C", str(work), "tag", "-a", "v0.3.3", "-m", "x", "HEAD"], check=True)
+            # 上传只做了一半：release 建好了，但 appcast.xml 还没传上去
+            (tmp / "release-exists").write_text("", encoding="utf-8")
+            (tmp / "release-missing-asset").write_text("", encoding="utf-8")
+            res = subprocess.run(
+                ["bash", "scripts/publish-release.sh", "0.3.3", "8"],
+                cwd=work, env=env, capture_output=True, text=True,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("已经存在", res.stderr)
+            self.assertIn("gh release delete", res.stderr)
+
+    def test_published_release_rerun_only_verifies(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            work, bare, log_file, env = self._setup_sandbox(tmp)
+            # 第一次正常发布：release 已经完整地在线上了
+            res = subprocess.run(
+                ["bash", "scripts/publish-release.sh", "0.3.3", "8", "--publish"],
+                cwd=work, env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+
+            # 重跑同一条命令：只复核，不再建 tag、不再上传
+            log_file.write_text("", encoding="utf-8")
+            res2 = subprocess.run(
+                ["bash", "scripts/publish-release.sh", "0.3.3", "8", "--publish"],
+                cwd=work, env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(res2.returncode, 0, res2.stderr + res2.stdout)
+            self.assertIn("只重跑线上复核", res2.stdout)
+            self.assertIn("发布与线上复核全部通过", res2.stdout)
+            logs = log_file.read_text(encoding="utf-8").splitlines()
+            self.assertEqual([l for l in logs if l.startswith("gh release create")], [])
+            self.assertEqual(
+                subprocess.check_output(["git", "-C", str(work), "tag", "--list"], text=True).strip(), "v0.3.3"
+            )
+            self.assertEqual(
+                subprocess.check_output(["git", "-C", str(bare), "tag", "--list"], text=True).strip(), "v0.3.3"
+            )
+
+    def test_dry_run_of_published_release_plans_verify_only(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            work, _, log_file, env = self._setup_sandbox(tmp)
+            subprocess.run(["git", "-C", str(work), "tag", "-a", "v0.3.3", "-m", "x", "HEAD"], check=True)
+            (tmp / "release-exists").write_text("", encoding="utf-8")
+            res = subprocess.run(
+                ["bash", "scripts/publish-release.sh", "0.3.3", "8"],
+                cwd=work, env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            self.assertIn("[DRY-RUN]", res.stdout)
+            self.assertIn("只重跑线上复核", res.stdout)
+            self.assertNotIn("gh release create", log_file.read_text(encoding="utf-8"))
+
+    def test_poll_timeout_says_release_is_public_and_rerun_recovers(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            work, bare, log_file, env = self._setup_sandbox(tmp)
+            # CDN 还没跟上：release 建好了，releases/latest 上的 appcast 还是旧的
+            (tmp / "stale-live-appcast").write_text("", encoding="utf-8")
+            res = subprocess.run(
+                ["bash", "scripts/publish-release.sh", "0.3.3", "8", "--publish"],
+                cwd=work, env=env, capture_output=True, text=True,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("轮询", res.stderr)
+            # 失败时必须说清楚：这个版本已经公开，以及怎么重试 / 怎么撤回
+            self.assertIn("已经公开", res.stderr)
+            self.assertIn("--draft", res.stderr)
+            self.assertIn("gh release edit v0.3.3 --repo mammut001/tidy-mac --draft", res.stderr)
+
+            # CDN 追上之后重跑同一条命令：不再打 tag、不再上传，只复核
+            (tmp / "stale-live-appcast").unlink()
+            shutil.copy2(work / "build" / "release" / "appcast.xml", tmp / "live-appcast.xml")
+            log_file.write_text("", encoding="utf-8")
+            res2 = subprocess.run(
+                ["bash", "scripts/publish-release.sh", "0.3.3", "8", "--publish"],
+                cwd=work, env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(res2.returncode, 0, res2.stderr + res2.stdout)
+            self.assertIn("只重跑线上复核", res2.stdout)
+            self.assertIn("发布与线上复核全部通过", res2.stdout)
+            logs = log_file.read_text(encoding="utf-8").splitlines()
+            self.assertEqual([l for l in logs if l.startswith("gh release create")], [])
+            # 线上 zip 仍然只下载一次
+            self.assertEqual(
+                len([l for l in logs if l.startswith("curl ") and l.endswith("TidyMac-0.3.3-macos.zip")]), 1
+            )
+            remote_commit = subprocess.check_output(
+                ["git", "-C", str(bare), "rev-parse", "refs/tags/v0.3.3^{commit}"], text=True
+            ).strip()
+            head_sha = subprocess.check_output(["git", "-C", str(work), "rev-parse", "HEAD"], text=True).strip()
+            self.assertEqual(remote_commit, head_sha)
 
     def test_preflight_blocks_zip_from_another_commit(self):
         with tempfile.TemporaryDirectory() as td:
