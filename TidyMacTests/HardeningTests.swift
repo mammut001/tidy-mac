@@ -339,6 +339,50 @@ struct SensitiveDetectorHardeningTests {
         #expect(SensitiveContentDetector.shouldBlockModelSubmission(fileName: t4WithName))
     }
 
+    @Test("带年份和周期／计划词的 W2 文件不会被误判成税表，带税务线索或纯雇主名的 W-2 仍会命中")
+    func w2WeekNumberDocumentsStayOutOfSafeBox() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        for name in [
+            "Weekly Report 2026-W2.pdf",
+            "Team schedule W2 2026.docx",
+            "Sprint plan W2 2026.pdf",
+            "2026-W2 周报.pdf",
+            "2026 W2 週報.pdf",
+            "2026 W2 予定.pdf",
+            "2026 W2 주간.pdf",
+        ] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(!detection.signals.contains(.financialRecord), "\(name) 不该被判成财务记录")
+            #expect(!routed(name), "\(name) 不该进安全箱")
+
+            let file = FileRecord(
+                id: UUID(), grantID: UUID(), relativePath: name, displayName: name,
+                version: FileVersion(
+                    identity: FileIdentity(deviceID: 1, fileID: 1), size: 10,
+                    modifiedAt: now.addingTimeInterval(-30 * 86_400), statusChangedAt: now
+                ),
+                contentTypeIdentifier: nil, byteCount: 10,
+                firstSeenAt: now.addingTimeInterval(-30 * 86_400), lastSeenAt: now,
+                archivedRelativePath: nil, isPresentAtSource: true
+            )
+            let decision = AutoSorter(clock: MutableDateProvider(now))
+                .evaluate(files: [file], decisions: [], preferenceRules: [], autoSortEnabled: true)[0]
+            #expect(decision.kind != .safeBox, "\(name) 不该被分进安全箱")
+        }
+        // 新词表不并入 courseOrHardwareTokens：不明确的文件仍拦截送给模型。
+        #expect(SensitiveContentDetector.shouldBlockModelSubmission(fileName: "Weekly Report 2026-W2.pdf"))
+        // 含税务佐证词（即使同时含 report）以及不含周期词的 W-2 税表仍会命中。
+        for name in [
+            "W2 tax form 2026 report.pdf",
+            "W2_2023_JohnSmith.pdf",
+            "2024 W-2 Acme Corp.pdf",
+        ] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(detection.signals.contains(.financialRecord), "\(name) 应当识别为财务记录")
+            #expect(routed(name), "\(name) 应当进安全箱")
+        }
+    }
+
     @Test("普通 txt／xlsx 文件名里的 secrets／password／密码子 不会被当成凭证泄漏，但仍拦截送给模型")
     func looseCredentialNamesInOfficeAndTextFilesStayOutOfSafeBox() {
         for name in [

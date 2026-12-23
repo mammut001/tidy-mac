@@ -259,6 +259,19 @@ enum SensitiveContentDetector {
     private static let courseOrHardwareTokens: Set<String> = [
         "lecture", "week", "class", "homework", "slides", "datasheet", "gpu", "nvidia",
     ]
+    /// 表示周期或日程／计划的词：与 `w2` + 年份同现时多半指第 2 周，而不是 W-2 税表。
+    /// 单独成表，不并入 `courseOrHardwareTokens`，以免影响 `hasBroadTaxSlipName` 拦截送给模型。
+    private static let periodOrPlanningTokens: Set<String> = [
+        "weekly", "weeks", "report", "schedule", "plan", "planning", "sprint",
+        "timesheet", "agenda", "notes", "meeting", "minutes", "standup", "status",
+        "update", "review", "roadmap", "calendar", "menu", "roster", "rota",
+        "q1", "q2", "q3", "q4",
+    ]
+    // l10n:data-begin
+    private static let periodOrPlanningSubstrings: [String] = [
+        "周报", "周计划", "计划", "日程", "排班", "会议", "例会", "週報", "予定", "주간",
+    ]
+    // l10n:data-end
     private static let financialSubstrings: [String] = ["对账单", "银行流水", "支付交易", "工资单", "报税"] // l10n:data
 
     private static let medicalPhrases: [[String]] = [["medical", "record"]]
@@ -564,6 +577,11 @@ enum SensitiveContentDetector {
         let stemWords = tokens(of: lowerStem)
         let hasYear = stemWords.contains { $0.count == 4 && $0.allSatisfy { $0.isASCII && $0.isNumber } }
         guard hasYear else { return false }
+        // 含周期／计划／会议等词时，带年份的 W2 多半指第 2 周（例如 `Weekly Report 2026-W2.pdf`）；
+        // 放在 `financialSupportTokens` 之后，确保 `W2 tax form 2026 report.pdf` 仍被识别为税表。
+        let isPeriodOrPlanning = !periodOrPlanningTokens.isDisjoint(with: stemWords)
+            || periodOrPlanningSubstrings.contains { lowerStem.contains($0) }
+        guard !isPeriodOrPlanning else { return false }
         if stemWords.contains("w2") || hasPhrase(stemWords, ["w", "2"]) {
             return true
         }
