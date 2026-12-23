@@ -80,7 +80,7 @@ class PublishReleaseScriptTests(unittest.TestCase):
         )
         (work / "docs" / "release-notes").mkdir(parents=True)
         (work / "docs" / "release-notes" / "0.3.3.md").write_text("- 新版本测试说明\n", encoding="utf-8")
-        (work / ".gitignore").write_text("build/\n", encoding="utf-8")
+        shutil.copy2(REPO_ROOT / ".gitignore", work / ".gitignore")
 
         subprocess.run(["git", "init", "--bare", "-b", "main", str(bare)], check=True, capture_output=True)
         subprocess.run(["git", "init", "-b", "main", str(work)], check=True, capture_output=True)
