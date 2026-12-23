@@ -1106,6 +1106,44 @@ extension AgentSessionTests {
         )
         #expect(message.contains("Codex 还会在历史数据库里保留一份对话副本，清理会话不会移除它。"))
     }
+
+    @Test("JSONLineReader：读取数百 MB 稀疏文件时内存占用不会随文件大小暴涨")
+    func jsonLineReaderKeepsMemoryBounded() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let url = dir.url("large-session.jsonl")
+        try makeSparseFile(at: url, size: 256 * 1024 * 1024)
+
+        let growth = try autoreleasepool { () -> Int64 in
+            let before = try #require(currentPhysFootprintBytes())
+            JSONLineReader.forEachLine(url, chunkSize: 4 * 1024 * 1024) { _ in }
+            let after = try #require(currentPhysFootprintBytes())
+            return after - before
+        }
+        #expect(growth < 64 * 1024 * 1024, "读取 256 MB 稀疏 JSONL 后内存增长了 \(growth) 字节")
+    }
+
+    @Test("JSONLineReader：块内触发停止时立即结束，不再投递末尾未换行的内容")
+    func jsonLineReaderStopsMidChunkWithoutTrailingLine() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let url = dir.url("stop-mid-chunk.jsonl")
+        try Data("first\nsecond".utf8).write(to: url)
+
+        var lines: [String] = []
+        var stopOnce = false
+        JSONLineReader.forEachLine(url, shouldStop: {
+            if stopOnce {
+                stopOnce = false
+                return true
+            }
+            return false
+        }) { data in
+            if let data, let text = String(data: data, encoding: .utf8) {
+                lines.append(text)
+                stopOnce = true
+            }
+        }
+        #expect(lines == ["first"])
+    }
 }
 
 @MainActor
