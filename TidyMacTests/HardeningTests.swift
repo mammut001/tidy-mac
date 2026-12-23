@@ -1928,6 +1928,103 @@ struct AppModelHardeningTests {
         #expect(model.scansStarted == before + 1)
         #expect(directory.exists("文档/late.pdf"))
     }
+
+    @Test("首次扫描被取消后 30 分钟内定时检查和回到前台不再自启扫描；满 30 分钟、手动重扫或换目录后恢复")
+    func cancelledFirstScanDoesNotRestartItselfWithinCooldown() async throws {
+        let dirA = try TestDirectory(name: "cancel-a-\(UUID().uuidString)")
+        let dirB = try TestDirectory(name: "cancel-b-\(UUID().uuidString)")
+        defer { dirA.cleanup(); dirB.cleanup() }
+        try dirA.writeFile("a.pdf", daysAgo: 1)
+        try dirB.writeFile("b.pdf", daysAgo: 1)
+
+        final class ScanHoldFlag: @unchecked Sendable {
+            private let lock = NSLock()
+            private var hold = false
+            func arm() { lock.withLock { hold = true } }
+            func take() -> Bool { lock.withLock { let value = hold; hold = false; return value } }
+        }
+        let holdNext = ScanHoldFlag()
+        let scanGate = CoalesceWindow()
+        let clock = MutableDateProvider(Date())
+        let model = makeModel(
+            settings: settings(enabled: false),
+            clock: clock,
+            scanWait: { _ in
+                if holdNext.take() {
+                    let semaphore = DispatchSemaphore(value: 0)
+                    Task {
+                        await scanGate.waitForRelease()
+                        semaphore.signal()
+                    }
+                    semaphore.wait()
+                }
+            }
+        )
+
+        // 先 bootstrap（此时还没有授权，不会提前扫完），再授权并立刻发起首次扫描。
+        await model.bootstrap()
+        await model.authorize(url: dirA.root)
+        // 首次扫描被取消：先停在稳定观察里再点取消。
+        holdNext.arm()
+        let beforeFirst = model.scansStarted
+        model.startScan(userInitiated: true)
+        try await awaitCondition("等待扫描进入稳定观察") { scanGate.waiterCount == 1 }
+        model.cancelScan()
+        scanGate.release()
+        await requireIdle(model)
+        #expect(model.lastScanIssue == .cancelled)
+        #expect(model.lastCompletedScanGrantID == nil)
+        #expect(model.scansStarted == beforeFirst + 1)
+
+        // 取消后立刻和 29 分 59 秒后：定时检查与回到前台都不会再自己启动扫描。
+        let afterCancel = model.scansStarted
+        model.runScheduledScanIfNeeded()
+        clock.advance(by: 1_799)
+        model.runScheduledScanIfNeeded()
+        await model.resumeAfterActivation()
+        await requireIdle(model)
+        #expect(model.scansStarted == afterCancel)
+
+        // 满 30 分钟（1800 秒）后恢复自动兜底补扫。
+        clock.advance(by: 1)
+        model.runScheduledScanIfNeeded()
+        await requireIdle(model)
+        #expect(model.scansStarted == afterCancel + 1)
+        #expect(model.lastCompletedScanGrantID == model.grant?.id)
+
+        // 再次取消后，手动重扫不受冷却影响；换目录（performAuthorize）也会清除冷却记录。
+        let secondGate = CoalesceWindow()
+        let modelForSwitch = makeModel(
+            settings: settings(enabled: false),
+            clock: clock,
+            scanWait: { _ in
+                if holdNext.take() {
+                    let semaphore = DispatchSemaphore(value: 0)
+                    Task {
+                        await secondGate.waitForRelease()
+                        semaphore.signal()
+                    }
+                    semaphore.wait()
+                }
+            }
+        )
+        await modelForSwitch.bootstrap()
+        await modelForSwitch.authorize(url: dirA.root)
+        holdNext.arm()
+        modelForSwitch.startScan(userInitiated: true)
+        try await awaitCondition("等待切换用例扫描进入稳定观察") { secondGate.waiterCount == 1 }
+        modelForSwitch.cancelScan()
+        secondGate.release()
+        await requireIdle(modelForSwitch)
+        #expect(modelForSwitch.lastScanIssue == .cancelled)
+        #expect(modelForSwitch.lastCompletedScanGrantID == nil)
+
+        let beforeSwitch = modelForSwitch.scansStarted
+        await modelForSwitch.authorize(url: dirB.root)
+        modelForSwitch.runScheduledScanIfNeeded()
+        await requireIdle(modelForSwitch)
+        #expect(modelForSwitch.scansStarted == beforeSwitch + 1)
+    }
 }
 
 /// 归档目录事件的合并窗口：窗口内的连续事件只换来一次刷新。

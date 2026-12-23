@@ -9383,42 +9383,42 @@
         }
       }
     },
-    "⌘O 选择目录　⌘R 扫描\n⌘1 整理建议　⌘2 整理记录\n⌘3 文件去向　⌘4 清理\n⌘⇧A 勾选可见项　⌘⇧D 清除勾选\n⌘⇧Return 切换当前勾选\n⌘, 设置　⌘⇧P 暂停／恢复\n⌘Q 退出；使用说明位于帮助菜单": {
+    "⌘O 选择目录　⌘R 扫描\n⌘1 整理建议　⌘2 整理记录\n⌘3 文件去向　⌘4 清理\n⌘⇧A 勾选可见项　⌘⇧D 清除勾选\n⌘⇧Return 切换当前勾选\n⌘, 设置　⌘⇧P 暂停／恢复\n⌘Q 退出；使用说明位于菜单栏面板": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O Choose folder　⌘R Scan\n⌘1 Suggestions　⌘2 History\n⌘3 Whereabouts　⌘4 Cleanup\n⌘⇧A Select visible　⌘⇧D Clear selection\n⌘⇧Return Toggle current selection\n⌘, Settings　⌘⇧P Pause / Resume\n⌘Q Quit; Help guide is in the Help menu"
+            "value": "⌘O Choose folder　⌘R Scan\n⌘1 Suggestions　⌘2 History\n⌘3 Whereabouts　⌘4 Cleanup\n⌘⇧A Select visible　⌘⇧D Clear selection\n⌘⇧Return Toggle current selection\n⌘, Settings　⌘⇧P Pause / Resume\n⌘Q Quit; Help guide is in the menu bar panel"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O Choisir un dossier　⌘R Analyser\n⌘1 Suggestions　⌘2 Historique\n⌘3 Emplacements　⌘4 Nettoyage\n⌘⇧A Tout sélectionner　⌘⇧D Tout désélectionner\n⌘⇧Return Basculer la sélection\n⌘, Réglages　⌘⇧P Pause / Reprendre\n⌘Q Quitter ; guide disponible dans le menu Aide"
+            "value": "⌘O Choisir un dossier　⌘R Analyser\n⌘1 Suggestions　⌘2 Historique\n⌘3 Emplacements　⌘4 Nettoyage\n⌘⇧A Tout sélectionner　⌘⇧D Tout désélectionner\n⌘⇧Return Basculer la sélection\n⌘, Réglages　⌘⇧P Pause / Reprendre\n⌘Q Quitter ; guide disponible dans le panneau de la barre des menus"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O फ़ोल्डर चुनें　⌘R स्कैन\n⌘1 सुझाव　⌘2 इतिहास\n⌘3 फ़ाइल कहाँ गई　⌘4 क्लीनअप\n⌘⇧A दिख रहे आइटम चुनें　⌘⇧D चयन हटाएँ\n⌘⇧Return वर्तमान चयन टॉगल करें\n⌘, सेटिंग्स　⌘⇧P रोकें / फिर से शुरू करें\n⌘Q बंद करें; सहायता मार्गदर्शिका सहायता मेनू में है"
+            "value": "⌘O फ़ोल्डर चुनें　⌘R स्कैन\n⌘1 सुझाव　⌘2 इतिहास\n⌘3 फ़ाइल कहाँ गई　⌘4 क्लीनअप\n⌘⇧A दिख रहे आइटम चुनें　⌘⇧D चयन हटाएँ\n⌘⇧Return वर्तमान चयन टॉगल करें\n⌘, सेटिंग्स　⌘⇧P रोकें / फिर से शुरू करें\n⌘Q बंद करें; सहायता मार्गदर्शिका मेनू बार पैनल में है"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O フォルダを選択　⌘R スキャン\n⌘1 整理の提案　⌘2 整理履歴\n⌘3 ファイルの行き先　⌘4 クリーンアップ\n⌘⇧A 表示項目を選択　⌘⇧D 選択を解除\n⌘⇧Return 現在の項目の選択を切り替え\n⌘, 設定　⌘⇧P 一時停止／再開\n⌘Q 終了。使い方はヘルプメニューにあります"
+            "value": "⌘O フォルダを選択　⌘R スキャン\n⌘1 整理の提案　⌘2 整理履歴\n⌘3 ファイルの行き先　⌘4 クリーンアップ\n⌘⇧A 表示項目を選択　⌘⇧D 選択を解除\n⌘⇧Return 現在の項目の選択を切り替え\n⌘, 設定　⌘⇧P 一時停止／再開\n⌘Q 終了。使い方はメニューバーパネルにあります"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O 폴더 선택　⌘R 스캔\n⌘1 정리 제안　⌘2 정리 기록\n⌘3 파일 위치　⌘4 정리\n⌘⇧A 표시 항목 선택　⌘⇧D 선택 해제\n⌘⇧Return 현재 항목 선택 전환\n⌘, 설정　⌘⇧P 일시 정지 / 재개\n⌘Q 종료. 사용 안내는 도움말 메뉴에 있습니다"
+            "value": "⌘O 폴더 선택　⌘R 스캔\n⌘1 정리 제안　⌘2 정리 기록\n⌘3 파일 위치　⌘4 청소\n⌘⇧A 보이는 항목 선택　⌘⇧D 선택 해제\n⌘⇧Return 현재 항목 선택 전환\n⌘, 설정　⌘⇧P 일시 정지 / 재개\n⌘Q 종료; 사용 설명서는 메뉴 막대 패널에 있습니다"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O 选择目录　⌘R 扫描\n⌘1 整理建议　⌘2 整理记录\n⌘3 文件去向　⌘4 清理\n⌘⇧A 勾选可见项　⌘⇧D 清除勾选\n⌘⇧Return 切换当前勾选\n⌘, 设置　⌘⇧P 暂停／恢复\n⌘Q 退出；使用说明位于帮助菜单"
+            "value": "⌘O 选择目录　⌘R 扫描\n⌘1 整理建议　⌘2 整理记录\n⌘3 文件去向　⌘4 清理\n⌘⇧A 勾选可见项　⌘⇧D 清除勾选\n⌘⇧Return 切换当前勾选\n⌘, 设置　⌘⇧P 暂停／恢复\n⌘Q 退出；使用说明位于菜单栏面板"
           }
         }
       }
@@ -31591,6 +31591,46 @@
         }
       }
     },
+    "整理、恢复或清理还没结束": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sorting, restore, or cleanup isn’t finished"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le tri, la restauration ou le nettoyage n’est pas terminé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "व्यवस्थित करना, पुनर्स्थापना या सफ़ाई अभी पूरी नहीं हुई है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理・復元・クリーンアップがまだ終わっていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리, 복원 또는 청소가 아직 끝나지 않았습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理、恢复或清理还没结束"
+          }
+        }
+      }
+    },
     "整理中": {
       "comment": "menu bar badge (short)",
       "localizations": {
@@ -31796,42 +31836,42 @@
         }
       }
     },
-    "整理只移动文件；删除只发生在「清理」窗口。可通过菜单栏面板「清理…」、菜单「整理 › 清理…」（⌘4）或主窗口侧栏打开。打开页面不会默认勾选任何项，删什么都由你决定；移到废纸篓不会立即释放磁盘空间，清空废纸篓后才会腾出空间。各页面分别处理：概览（显示磁盘占用、可腾出空间和最大的几项；可以用「清理建议项…」把各页的建议项一次移到废纸篓，动手前先让你确认）；下载目录（重复副本、安装包、压缩包等，移到废纸篓）；开发者空间（目录表里写明的缓存和更新包，移到废纸篓或直接删除）；模拟器（缓存和日志直接删除，抹掉内容或删除设备在终端运行确认后的脚本）；项目构建产物（依赖和编译输出，移到废纸篓或直接删除，Rust target 也可精简）；AI 会话（本机对话记录，移到废纸篓）；Git 工作树（已合并且无改动的工作树，在终端运行确认后的脚本）；临时文件（/tmp 和系统临时文件夹里的陈旧文件，移到废纸篓或直接删除）。涉及终端的操作都会先请你确认，且无法撤销。": {
+    "整理只移动文件；删除只发生在「清理」窗口。可通过菜单栏面板「清理…」、⌘4 或主窗口侧栏打开。打开页面不会默认勾选任何项，删什么都由你决定；移到废纸篓不会立即释放磁盘空间，清空废纸篓后才会腾出空间。各页面分别处理：概览（显示磁盘占用、可腾出空间和最大的几项；可以用「清理建议项…」把各页的建议项一次移到废纸篓，动手前先让你确认）；下载目录（重复副本、安装包、压缩包等，移到废纸篓）；开发者空间（目录表里写明的缓存和更新包，移到废纸篓或直接删除）；模拟器（缓存和日志直接删除，抹掉内容或删除设备在终端运行确认后的脚本）；项目构建产物（依赖和编译输出，移到废纸篓或直接删除，Rust target 也可精简）；AI 会话（本机对话记录，移到废纸篓）；Git 工作树（已合并且无改动的工作树，在终端运行确认后的脚本）；临时文件（/tmp 和系统临时文件夹里的陈旧文件，移到废纸篓或直接删除）。涉及终端的操作都会先请你确认，且无法撤销。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sorting only moves files; deletion happens only in Clean Up. Open it from Clean Up… in the menu bar panel, Sort › Clean Up… (⌘4), or the main window sidebar. Nothing is pre-checked when a page opens, so you decide every item. Moving to the Trash does not free disk space until you empty the Trash. Pages: Overview (disk usage, reclaimable space, and largest items; Clean up suggested items… moves suggested items from all pages to the Trash after you confirm); Downloads (duplicates, installers, archives, moved to the Trash); Developer space (cataloged caches and update packages, moved to the Trash or deleted directly); Simulator (caches and logs deleted directly; erasing or deleting devices runs a confirmed script in Terminal); Project Build Output (dependencies and build output, moved to the Trash or deleted directly, with Rust target trimming); AI Sessions (local chat logs, moved to the Trash); Git Worktrees (merged, clean worktrees removed via a confirmed script in Terminal); Temporary Files (old files in /tmp and the system temp folder, moved to the Trash or deleted directly). Terminal actions ask for confirmation first and cannot be undone."
+            "value": "Sorting only moves files; deletion happens only in Clean Up. Open it from Clean Up… in the menu bar panel, ⌘4, or the main window sidebar. Nothing is pre-checked when a page opens, so you decide every item. Moving to the Trash does not free disk space until you empty the Trash. Pages: Overview (disk usage, reclaimable space, and largest items; Clean up suggested items… moves suggested items from all pages to the Trash after you confirm); Downloads (duplicates, installers, archives, moved to the Trash); Developer space (cataloged caches and update packages, moved to the Trash or deleted directly); Simulator (caches and logs deleted directly; erasing or deleting devices runs a confirmed script in Terminal); Project Build Output (dependencies and build output, moved to the Trash or deleted directly, with Rust target trimming); AI Sessions (local chat logs, moved to the Trash); Git Worktrees (merged, clean worktrees removed via a confirmed script in Terminal); Temporary Files (old files in /tmp and the system temp folder, moved to the Trash or deleted directly). Terminal actions ask for confirmation first and cannot be undone."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le tri ne fait que déplacer les fichiers ; la suppression a lieu uniquement dans Nettoyer. Ouvrez-le depuis Nettoyer… dans la barre des menus, Ranger › Nettoyer… (⌘4) ou la barre latérale de la fenêtre principale. Rien n'est précoché à l'ouverture : vous choisissez chaque élément. Placer dans la Corbeille ne libère de l'espace qu'après avoir vidé la Corbeille. Pages : Aperçu (espace utilisé, récupérable et plus gros éléments ; Nettoyer les éléments suggérés… place les suggestions de chaque page dans la Corbeille après confirmation) ; Téléchargements (doublons, installateurs, archives, vers la Corbeille) ; Espace développeur (caches et paquets de mise à jour répertoriés, vers la Corbeille ou supprimés directement) ; Simulateur (caches et journaux supprimés directement ; effacer ou supprimer des appareils lance un script confirmé dans Terminal) ; Sorties de compilation (dépendances et sorties de build, vers la Corbeille ou supprimés directement, avec allègement de target Rust) ; Sessions IA (journaux de discussion locaux, vers la Corbeille) ; Worktrees Git (worktrees fusionnés et propres retirés via un script confirmé dans Terminal) ; Fichiers temporaires (anciens fichiers dans /tmp et le dossier temporaire système, vers la Corbeille ou supprimés directement). Les actions dans Terminal demandent confirmation et sont irréversibles."
+            "value": "Le tri ne fait que déplacer les fichiers ; la suppression a lieu uniquement dans Nettoyer. Ouvrez-le depuis Nettoyer… dans la barre des menus, ⌘4 ou la barre latérale de la fenêtre principale. Rien n'est précoché à l'ouverture : vous choisissez chaque élément. Placer dans la Corbeille ne libère de l'espace qu'après avoir vidé la Corbeille. Pages : Aperçu (espace utilisé, récupérable et plus gros éléments ; Nettoyer les éléments suggérés… place les suggestions de chaque page dans la Corbeille après confirmation) ; Téléchargements (doublons, installateurs, archives, vers la Corbeille) ; Espace développeur (caches et paquets de mise à jour répertoriés, vers la Corbeille ou supprimés directement) ; Simulateur (caches et journaux supprimés directement ; effacer ou supprimer des appareils lance un script confirmé dans Terminal) ; Sorties de compilation (dépendances et sorties de build, vers la Corbeille ou supprimés directement, avec allègement de target Rust) ; Sessions IA (journaux de discussion locaux, vers la Corbeille) ; Worktrees Git (worktrees fusionnés et propres retirés via un script confirmé dans Terminal) ; Fichiers temporaires (anciens fichiers dans /tmp et le dossier temporaire système, vers la Corbeille ou supprimés directement). Les actions dans Terminal demandent confirmation et sont irréversibles."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "व्यवस्थित करना केवल फ़ाइलें स्थानांतरित करता है; हटाना केवल ‘सफ़ाई’ में होता है। इसे मेनू बार पैनल के ‘सफ़ाई…’, मेनू ‘व्यवस्थित करें › सफ़ाई…’ (⌘4), या मुख्य विंडो के साइडबार से खोलें। पेज खुलने पर कुछ भी पहले से चुना हुआ नहीं होता; हर आइटम आप तय करते हैं। ट्रैश में ले जाने से तब तक जगह खाली नहीं होती जब तक आप ट्रैश खाली न करें। पेज: सारांश (डिस्क उपयोग, खाली की जा सकने वाली जगह और सबसे बड़े आइटम; सुझाई गई चीज़ें साफ़ करें… पुष्टि के बाद सभी पेजों की सुझाई गई चीज़ों को एक साथ ट्रैश में भेजता है); डाउनलोड (डुप्लिकेट, इंस्टॉलर, आर्काइव — ट्रैश में); डेवलपर स्पेस (सूचीबद्ध कैश और अपडेट पैकेज — ट्रैश में या सीधे हटाना); सिम्युलेटर (कैश और लॉग सीधे हटाना; मिटाना या हटाना पुष्टि के बाद टर्मिनल स्क्रिप्ट चलाकर); प्रोजेक्ट बिल्ड आउटपुट (डिपेंडेंसी और बिल्ड आउटपुट — ट्रैश में या सीधे हटाना, Rust target ट्रिम करने के विकल्प सहित); AI सेशन (स्थानीय चैट लॉग — ट्रैश में); Git वर्कट्री (मर्ज और साफ़ वर्कट्री पुष्टि के बाद टर्मिनल स्क्रिप्ट से); अस्थायी फ़ाइलें (/tmp और सिस्टम टेम्प फ़ोल्डर की पुरानी फ़ाइलें — ट्रैश में या सीधे हटाना)। टर्मिनल कार्रवाइयों से पहले पुष्टि ली जाती है और वे पूर्ववत नहीं की जा सकतीं।"
+            "value": "व्यवस्थित करना केवल फ़ाइलें स्थानांतरित करता है; हटाना केवल ‘सफ़ाई’ में होता है। इसे मेनू बार पैनल के ‘सफ़ाई…’, ⌘4, या मुख्य विंडो के साइडबार से खोलें। पेज खुलने पर कुछ भी पहले से चुना हुआ नहीं होता; हर आइटम आप तय करते हैं। ट्रैश में ले जाने से तब तक जगह खाली नहीं होती जब तक आप ट्रैश खाली न करें। पेज: सारांश (डिस्क उपयोग, खाली की जा सकने वाली जगह और सबसे बड़े आइटम; सुझाई गई चीज़ें साफ़ करें… पुष्टि के बाद सभी पेजों की सुझाई गई चीज़ों को एक साथ ट्रैश में भेजता है); डाउनलोड (डुप्लिकेट, इंस्टॉलर, आर्काइव — ट्रैश में); डेवलपर स्पेस (सूचीबद्ध कैश और अपडेट पैकेज — ट्रैश में या सीधे हटाना); सिम्युलेटर (कैश और लॉग सीधे हटाना; मिटाना या हटाना पुष्टि के बाद टर्मिनल स्क्रिप्ट चलाकर); प्रोजेक्ट बिल्ड आउटपुट (डिपेंडेंसी और बिल्ड आउटपुट — ट्रैश में या सीधे हटाना, Rust target ट्रिम करने के विकल्प सहित); AI सेशन (स्थानीय चैट लॉग — ट्रैश में); Git वर्कट्री (मर्ज और साफ़ वर्कट्री पुष्टि के बाद टर्मिनल स्क्रिप्ट से); अस्थायी फ़ाइलें (/tmp और सिस्टम टेम्प फ़ोल्डर की पुरानी फ़ाइलें — ट्रैश में या सीधे हटाना)। टर्मिनल कार्रवाइयों से पहले पुष्टि ली जाती है और वे पूर्ववत नहीं की जा सकतीं।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "整理はファイルを移動するだけです。削除は「クリーンアップ」画面でのみ行います。メニューバーパネルの「クリーンアップ…」、メニュー「整理 › クリーンアップ…」（⌘4）、またはメインウィンドウのサイドバーから開けます。ページを開いても何も事前選択されません。ゴミ箱に移動しても、ゴミ箱を空にするまで空き容量は増えません。各ページ：概要（ディスク使用量・空き容量候補・大きな項目を表示。「提案された項目をクリーンアップ…」で各ページの提案項目を確認後にまとめてゴミ箱へ移動可能）、ダウンロード（重複・インストーラ・アーカイブなどをゴミ箱へ）、開発者スペース（カタログ記載のキャッシュと更新パッケージをゴミ箱へ、または直接削除）、シミュレータ（キャッシュとログを直接削除。消去・削除は確認後にターミナルでスクリプトを実行）、プロジェクトのビルド出力（依存関係やビルド出力をゴミ箱へ、または直接削除。Rust の target はスリム化も可）、AI セッション（ローカルの会話履歴をゴミ箱へ）、Git ワークツリー（マージ済み・変更なしのものを確認後にターミナルでスクリプト実行）、一時ファイル（/tmp やシステム一時フォルダの古いファイルをゴミ箱へ、または直接削除）。ターミナル操作は必ず確認を求め、取り消せません。"
+            "value": "整理はファイルを移動するだけです。削除は「クリーンアップ」画面でのみ行います。メニューバーパネルの「クリーンアップ…」、⌘4、またはメインウィンドウのサイドバーから開けます。ページを開いても何も事前選択されません。ゴミ箱に移動しても、ゴミ箱を空にするまで空き容量は増えません。各ページ：概要（ディスク使用量・空き容量候補・大きな項目を表示。「提案された項目をクリーンアップ…」で各ページの提案項目を確認後にまとめてゴミ箱へ移動可能）、ダウンロード（重複・インストーラ・アーカイブなどをゴミ箱へ）、開発者スペース（カタログ記載のキャッシュと更新パッケージをゴミ箱へ、または直接削除）、シミュレータ（キャッシュとログを直接削除。消去・削除は確認後にターミナルでスクリプトを実行）、プロジェクトのビルド出力（依存関係やビルド出力をゴミ箱へ、または直接削除。Rust の target はスリム化も可）、AI セッション（ローカルの会話履歴をゴミ箱へ）、Git ワークツリー（マージ済み・変更なしのものを確認後にターミナルでスクリプト実行）、一時ファイル（/tmp やシステム一時フォルダの古いファイルをゴミ箱へ、または直接削除）。ターミナル操作は必ず確認を求め、取り消せません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리는 파일만 이동하며 삭제는 ‘청소’ 화면에서만 이루어집니다. 메뉴 막대 패널의 ‘청소…’, 메뉴 ‘정리 › 청소…’(⌘4), 또는 기본 창 사이드바에서 열 수 있습니다. 페이지를 열 때 아무 항목도 미리 체크되지 않으며, 무엇을 삭제할지는 직접 결정합니다. 휴지통으로 옮겨도 휴지통을 비우기 전에는 디스크 공간이 확보되지 않습니다. 각 페이지: 개요(디스크 사용량, 확보 가능 공간, 큰 항목 표시. ‘추천 항목 청소…’로 각 페이지의 추천 항목을 확인 후 한 번에 휴지통으로 이동 가능), 다운로드(중복, 설치 파일, 압축 파일 등을 휴지통으로), 개발자 공간(목록에 명시된 캐시와 업데이트 패키지를 휴지통으로 또는 직접 삭제), 시뮬레이터(캐시와 로그는 직접 삭제, 지우기·삭제는 확인 후 터미널에서 스크립트 실행), 프로젝트 빌드 산출물(의존성 및 빌드 출력을 휴지통으로 또는 직접 삭제, Rust target 줄이기 가능), AI 세션(로컬 대화 기록을 휴지통으로), Git 워크트리(병합되고 변경 사항 없는 워크트리를 확인 후 터미널에서 스크립트 실행), 임시 파일(/tmp 및 시스템 임시 폴더의 오래된 파일을 휴지통으로 또는 직접 삭제). 터미널 작업은 먼저 확인을 요청하며 되돌릴 수 없습니다."
+            "value": "정리는 파일만 이동하며 삭제는 ‘청소’ 화면에서만 이루어집니다. 메뉴 막대 패널의 ‘청소…’, ⌘4, 또는 기본 창 사이드바에서 열 수 있습니다. 페이지를 열 때 아무 항목도 미리 체크되지 않으며, 무엇을 삭제할지는 직접 결정합니다. 휴지통으로 옮겨도 휴지통을 비우기 전에는 디스크 공간이 확보되지 않습니다. 각 페이지: 개요(디스크 사용량, 확보 가능 공간, 큰 항목 표시. ‘추천 항목 청소…’로 각 페이지의 추천 항목을 확인 후 한 번에 휴지통으로 이동 가능), 다운로드(중복, 설치 파일, 압축 파일 등을 휴지통으로), 개발자 공간(목록에 명시된 캐시와 업데이트 패키지를 휴지통으로 또는 직접 삭제), 시뮬레이터(캐시와 로그는 직접 삭제, 지우기·삭제는 확인 후 터미널에서 스크립트 실행), 프로젝트 빌드 산출물(의존성 및 빌드 출력을 휴지통으로 또는 직접 삭제, Rust target 줄이기 가능), AI 세션(로컬 대화 기록을 휴지통으로), Git 워크트리(병합되고 변경 사항 없는 워크트리를 확인 후 터미널에서 스크립트 실행), 임시 파일(/tmp 및 시스템 임시 폴더의 오래된 파일을 휴지통으로 또는 직접 삭제). 터미널 작업은 먼저 확인을 요청하며 되돌릴 수 없습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "整理只移动文件；删除只发生在「清理」窗口。可通过菜单栏面板「清理…」、菜单「整理 › 清理…」（⌘4）或主窗口侧栏打开。打开页面不会默认勾选任何项，删什么都由你决定；移到废纸篓不会立即释放磁盘空间，清空废纸篓后才会腾出空间。各页面分别处理：概览（显示磁盘占用、可腾出空间和最大的几项；可以用「清理建议项…」把各页的建议项一次移到废纸篓，动手前先让你确认）；下载目录（重复副本、安装包、压缩包等，移到废纸篓）；开发者空间（目录表里写明的缓存和更新包，移到废纸篓或直接删除）；模拟器（缓存和日志直接删除，抹掉内容或删除设备在终端运行确认后的脚本）；项目构建产物（依赖和编译输出，移到废纸篓或直接删除，Rust target 也可精简）；AI 会话（本机对话记录，移到废纸篓）；Git 工作树（已合并且无改动的工作树，在终端运行确认后的脚本）；临时文件（/tmp 和系统临时文件夹里的陈旧文件，移到废纸篓或直接删除）。涉及终端的操作都会先请你确认，且无法撤销。"
+            "value": "整理只移动文件；删除只发生在「清理」窗口。可通过菜单栏面板「清理…」、⌘4 或主窗口侧栏打开。打开页面不会默认勾选任何项，删什么都由你决定；移到废纸篓不会立即释放磁盘空间，清空废纸篓后才会腾出空间。各页面分别处理：概览（显示磁盘占用、可腾出空间和最大的几项；可以用「清理建议项…」把各页的建议项一次移到废纸篓，动手前先让你确认）；下载目录（重复副本、安装包、压缩包等，移到废纸篓）；开发者空间（目录表里写明的缓存和更新包，移到废纸篓或直接删除）；模拟器（缓存和日志直接删除，抹掉内容或删除设备在终端运行确认后的脚本）；项目构建产物（依赖和编译输出，移到废纸篓或直接删除，Rust target 也可精简）；AI 会话（本机对话记录，移到废纸篓）；Git 工作树（已合并且无改动的工作树，在终端运行确认后的脚本）；临时文件（/tmp 和系统临时文件夹里的陈旧文件，移到废纸篓或直接删除）。涉及终端的操作都会先请你确认，且无法撤销。"
           }
         }
       }
@@ -44011,46 +44051,6 @@
         }
       }
     },
-    "清理还没结束": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cleanup isn’t finished"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le nettoyage n’est pas terminé"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "सफ़ाई अभी पूरी नहीं हुई है"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "クリーンアップはまだ終わっていません"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "청소가 아직 끝나지 않았습니다"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "清理还没结束"
-          }
-        }
-      }
-    },
     "清理页会停止读取个人文件夹，单独选过的整理目录不受影响，你的文件不会被移动或删除。": {
       "localizations": {
         "en": {
@@ -50681,6 +50681,46 @@
         }
       }
     },
+    "请在「系统设置 › 通用 › 登录项」中允许 Tidy Mac 登录时启动。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Tidy Mac to open at login in System Settings › General › Login Items."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez Tidy Mac à s’ouvrir à la connexion dans Réglages Système › Général › Ouverture et extensions."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिस्टम सेटिंग्स › सामान्य › लॉगिन आइटम में Tidy Mac को लॉगिन पर खोलने की अनुमति दें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「システム設定 › 一般 › ログイン項目」で Tidy Mac のログイン時の起動を許可してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 설정 › 일반 › 로그인 항목에서 Tidy Mac의 로그인 시 실행을 허용해 주세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在「系统设置 › 通用 › 登录项」中允许 Tidy Mac 登录时启动。"
+          }
+        }
+      }
+    },
     "请在上方选择一个文件夹。": {
       "localizations": {
         "en": {
@@ -50761,42 +50801,42 @@
         }
       }
     },
-    "请等清理结束后再退出 Tidy Mac。现在退出，正在处理的那一项可能只做了一半。": {
+    "请等整理、恢复或清理结束后再退出 Tidy Mac。现在退出，正在处理的那一项可能只做了一半。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wait for the cleanup to finish before quitting Tidy Mac. Quitting now could leave the item being processed half done."
+            "value": "Wait for sorting, restoring, or cleanup to finish before quitting Tidy Mac. Quitting now could leave the item being processed half done."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Attendez la fin du nettoyage avant de quitter Tidy Mac. Quitter maintenant pourrait laisser l’élément en cours à moitié traité."
+            "value": "Attendez la fin du tri, de la restauration ou du nettoyage avant de quitter Tidy Mac. Quitter maintenant pourrait laisser l’élément en cours à moitié traité."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tidy Mac बंद करने से पहले सफ़ाई पूरी होने का इंतज़ार करें। अभी बंद करने पर जिस आइटम पर काम चल रहा है, वह अधूरा रह सकता है।"
+            "value": "Tidy Mac बंद करने से पहले व्यवस्थित करना, पुनर्स्थापना या सफ़ाई पूरी होने का इंतज़ार करें। अभी बंद करने पर जिस आइटम पर काम चल रहा है, वह अधूरा रह सकता है।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "クリーンアップが終わってから Tidy Mac を終了してください。今終了すると、処理中の項目が途中までになるおそれがあります。"
+            "value": "整理・復元・クリーンアップが終わってから Tidy Mac を終了してください。今終了すると、処理中の項目が途中までになるおそれがあります。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "청소가 끝난 뒤에 Tidy Mac을 종료하세요. 지금 종료하면 처리 중인 항목이 절반만 처리될 수 있습니다."
+            "value": "정리, 복원 또는 청소가 끝난 뒤에 Tidy Mac을 종료하세요. 지금 종료하면 처리 중인 항목이 절반만 처리될 수 있습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请等清理结束后再退出 Tidy Mac。现在退出，正在处理的那一项可能只做了一半。"
+            "value": "请等整理、恢复或清理结束后再退出 Tidy Mac。现在退出，正在处理的那一项可能只做了一半。"
           }
         }
       }

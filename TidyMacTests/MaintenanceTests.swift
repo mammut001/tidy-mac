@@ -507,6 +507,37 @@ struct MaintenanceRoutingTests {
         #expect(!model.settings.launchAtLoginEnabled)
     }
 
+    @Test("系统设置里关掉登录项后，refreshLoginItemStatus 和 resumeAfterActivation（暂停或无授权时）会同步开关")
+    func loginItemStatusRefreshesFromSystemAndCoversRequiresApproval() async {
+        let loginItems = FakeLoginItemManager()
+        let model = makeModel(loginItems: loginItems)
+        await model.bootstrap()
+
+        await model.setLaunchAtLogin(true)
+        #expect(model.settings.launchAtLoginEnabled)
+        #expect(loginItems.isEnabled)
+
+        // 模拟用户在系统设置里关掉登录项：调用 refreshLoginItemStatus 前是旧状态，刷新后同步为关。
+        _ = loginItems.setEnabled(false)
+        #expect(model.settings.launchAtLoginEnabled)
+        model.refreshLoginItemStatus()
+        #expect(!model.settings.launchAtLoginEnabled)
+
+        // 再打开，暂停且没有授权目录时回到前台仍要同步登录项状态。
+        await model.setLaunchAtLogin(true)
+        await model.setPaused(true)
+        #expect(model.grant == nil)
+        #expect(model.settings.isPaused)
+        _ = loginItems.setEnabled(false)
+        await model.resumeAfterActivation()
+        #expect(!model.settings.launchAtLoginEnabled)
+
+        // 注册后若系统仍在等待批准，要给出明确提示而不是悄悄拨回开关。
+        let message = SystemLoginItemManager.enableFailureMessage(for: .requiresApproval)
+        #expect(message?.contains("登录项") == true)
+        #expect(SystemLoginItemManager.enableFailureMessage(for: .enabled) == nil)
+    }
+
     // MARK: 通知
 
     @Test("通知授权失败时不把开关打开")

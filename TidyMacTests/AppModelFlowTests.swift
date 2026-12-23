@@ -1473,6 +1473,57 @@ struct AppModelFlowTests {
         #expect(failedResult.loggingFailed)
         #expect(!model.isExecuting)
     }
+
+    @Test("文件批次执行中退出被挡下且不影响 CleanupActivity.isBusy；结束后允许退出")
+    func quitIsBlockedWhileAppModelIsExecutingWithoutPollutingCleanupActivity() async throws {
+        let directory = try TestDirectory(name: "quit-guard-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf", contents: "orig-a", daysAgo: 30)
+
+        let base = InMemoryRepository()
+        let repository = GatedSaveDecisionsRepository(base: base)
+        let model = AppModel(
+            repository: repository, access: TemporaryDirectoryAccess(),
+            thresholds: .default, classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(Self.autoSortOff()), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        let previousMovingFiles = AppDelegate.isMovingFiles
+        defer { AppDelegate.isMovingFiles = previousMovingFiles }
+        AppDelegate.isMovingFiles = { [weak model] in model?.isExecuting ?? false }
+        let delegate = AppDelegate()
+
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        let selected = Set(model.reviewItems.map(\.id))
+        let overrides = Dictionary(uniqueKeysWithValues: selected.map { ($0, ArchiveCategories.work.id) })
+        let plan = try model.makePlan(action: .archive, selectedIDs: selected, categoryOverrides: overrides)
+        _ = await model.execute(plan)
+        await model.waitUntilIdle()
+
+        let batch = try #require(model.latestRestoreBatch)
+        repository.pauseNextSave = true
+        let restoreTask = Task { await model.restoreBatch(batch.available) }
+        try await awaitCondition("等待批量恢复进入 saveDecisions") { repository.saveEntered }
+
+        var warned = 0
+        #expect(model.isExecuting)
+        #expect(AppDelegate.isMovingFiles())
+        #expect(!CleanupActivity.isBusy, "AppModel 不应登记进全局 CleanupActivity")
+        #expect(delegate.terminateReply(warn: { warned += 1 }) == .terminateCancel)
+        #expect(warned == 1)
+
+        repository.releaseSave()
+        _ = await restoreTask.value
+        await model.waitUntilIdle()
+        #expect(!model.isExecuting)
+        #expect(!AppDelegate.isMovingFiles())
+        #expect(delegate.terminateReply(warn: { warned += 1 }) == .terminateNow)
+        #expect(warned == 1)
+    }
 }
 
 /// 可在 `saveDecisions` 处暂停并注入失败的仓储包装，用来确定性地测试批量恢复加锁时机。

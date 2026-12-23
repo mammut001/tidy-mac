@@ -319,10 +319,10 @@ struct LocalizationHarnessTests {
         #expect(problems.isEmpty, "英语废纸篓说明不成句，共 \(problems.count) 处：\n\(problems.prefix(40).joined(separator: "\n"))")
     }
 
-    @Test("帮助里的菜单路径和页面名要和界面上的叫法一致")
+    @Test("帮助里的清理说明和页面名要和界面上的叫法一致，且不指向不存在的菜单栏")
     func helpUsesRealMenuAndPageNames() throws {
         let entries = try Self.loadCatalog().entries
-        let helpKey = "整理只移动文件；删除只发生在「清理」窗口。可通过菜单栏面板「清理…」、菜单「整理 › 清理…」（⌘4）或主窗口侧栏打开。"
+        let helpKey = "整理只移动文件；删除只发生在「清理」窗口。可通过菜单栏面板「清理…」、⌘4 或主窗口侧栏打开。"
             + "打开页面不会默认勾选任何项，删什么都由你决定；移到废纸篓不会立即释放磁盘空间，清空废纸篓后才会腾出空间。"
             + "各页面分别处理：概览（显示磁盘占用、可腾出空间和最大的几项；可以用「清理建议项…」把各页的建议项一次移到废纸篓，动手前先让你确认）；下载目录（重复副本、安装包、压缩包等，移到废纸篓）；"
             + "开发者空间（目录表里写明的缓存和更新包，移到废纸篓或直接删除）；模拟器（缓存和日志直接删除，抹掉内容或删除设备在终端运行确认后的脚本）；"
@@ -330,14 +330,19 @@ struct LocalizationHarnessTests {
             + "Git 工作树（已合并且无改动的工作树，在终端运行确认后的脚本）；临时文件（/tmp 和系统临时文件夹里的陈旧文件，移到废纸篓或直接删除）。"
             + "涉及终端的操作都会先请你确认，且无法撤销。"
         let entry = try #require(entries.first { $0.key == helpKey }, "帮助里的清理说明找不到")
-        let menuPath: [String: String] = [
+        let obsoleteMenuPath: [String: String] = [
             "en": "Sort › Clean Up…", "fr": "Ranger › Nettoyer…", "ja": "整理 › クリーンアップ…",
             "ko": "정리 › 청소…", "hi": "व्यवस्थित करें › सफ़ाई…",
         ]
         var problems: [String] = []
-        for (language, needle) in menuPath {
-            for value in Self.allValues(entry, language) where !value.contains(needle) {
-                problems.append("\(language) 没写对菜单路径「\(needle)」→ \(value)")
+        for (language, forbidden) in obsoleteMenuPath {
+            for value in Self.allValues(entry, language) {
+                if !value.contains("⌘4") {
+                    problems.append("\(language) 缺少快捷键 ⌘4 → \(value)")
+                }
+                if value.contains(forbidden) {
+                    problems.append("\(language) 不应再写不存在的菜单路径「\(forbidden)」→ \(value)")
+                }
             }
         }
         // 帮助里列出的页面名要和侧栏一致。

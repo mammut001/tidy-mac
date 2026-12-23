@@ -23,6 +23,7 @@ struct SystemLoginItemManager: LoginItemManaging {
                 // 已启用时重复注册会抛错，先判断。
                 if service.status == .enabled { return nil }
                 try service.register()
+                return Self.enableFailureMessage(for: service.status)
             } else {
                 if service.status != .enabled { return nil }
                 try service.unregister()
@@ -32,6 +33,12 @@ struct SystemLoginItemManager: LoginItemManaging {
             // 常见原因：ad-hoc 签名或未安装到 /Applications。
             return String(localized: "无法更改开机启动：\(error.localizedDescription)")
         }
+    }
+
+    /// register() 返回后若系统还在等用户确认，如实提示去哪里允许。
+    static func enableFailureMessage(for status: SMAppService.Status) -> String? {
+        guard status == .requiresApproval else { return nil }
+        return String(localized: "请在「系统设置 › 通用 › 登录项」中允许 Tidy Mac 登录时启动。")
     }
 }
 

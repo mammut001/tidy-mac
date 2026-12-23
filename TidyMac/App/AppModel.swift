@@ -218,6 +218,13 @@ final class AppModel {
     /// 最近一次完整（未取消、未出错）扫描所属的授权目录 ID。
     /// `lastScanFinishedAt` 是跨目录的会话状态；换目录后不能拿旧目录的扫描当作新目录已扫完。
     private(set) var lastCompletedScanGrantID: UUID?
+    /// 最近一次用户取消扫描的时间；30 分钟内定时检查和回到前台不再自己重扫。
+    private var scanCancelledAt: Date?
+    /// 用户刚取消过扫描（30 分钟内）：定时检查和回到前台先别自己重扫。
+    private var isScanCancellationActive: Bool {
+        guard let scanCancelledAt else { return false }
+        return clock.now.timeIntervalSince(scanCancelledAt) < 1_800
+    }
     /// 本应用刚移动过的文件（顶层名称 → 时间）。用于识别「自己的操作」引起的目录事件，
     /// 避免每次整理完又触发一轮没有意义的扫描。
     private var recentlyMovedSources: [String: Date] = [:]
@@ -656,6 +663,7 @@ final class AppModel {
             volumeIdentityMismatchBannerID = nil
             unavailableGrantBannerID = nil
             lastCompletedScanGrantID = nil
+            scanCancelledAt = nil
             autoSortPreviewGeneration += 1
             activeEnablePreview = nil
             autoSortPreview = .empty
@@ -849,7 +857,10 @@ final class AppModel {
 
     /// 用户点「取消」：记下这次扫描没有完成，界面不能再把旧结果当成「已经检查过」。
     func cancelScan() {
-        if isScanning { lastScanIssue = .cancelled }
+        if isScanning {
+            lastScanIssue = .cancelled
+            scanCancelledAt = clock.now
+        }
         abortScan()
     }
 
@@ -905,6 +916,7 @@ final class AppModel {
         let startEpoch = mutationEpoch
         isScanning = true
         lastScanIssue = nil
+        scanCancelledAt = nil
         scansStarted += 1
         scanProgress = 0
         let startedAt = Date()
@@ -2876,6 +2888,7 @@ final class AppModel {
             return
         }
         guard let grant, grant.status == .active else { return }
+        if isScanCancellationActive { return }
         let due = isAutoSortActive
             && (autoSortPreview.nextEligibleAt.map { $0 <= now } ?? false)
         let stale = lastCompletedScanGrantID != grant.id
@@ -3298,11 +3311,14 @@ final class AppModel {
     /// 回到前台／唤醒时补扫离线变化，监视和模型状态都在授权加载后处理。
     func resumeAfterActivation() async {
         guard isBootstrapped else { return }
+        refreshLoginItemStatus()
         await refreshClassifierAvailability()
         await refreshNotificationPermission()
         await startMaintenance()
         guard grant?.status == .active, !settings.isPaused else { return }
-        startScan()
+        if !isScanCancellationActive {
+            startScan()
+        }
         await checkDuePrompts()
     }
 
@@ -3410,6 +3426,14 @@ final class AppModel {
             settings.notifiedFileIDs = []
         }
         await maybeSendDigest()
+    }
+
+    /// 刷新登录项状态（只读查询；用户在系统设置里改过后，回来要跟着更新开关）。
+    func refreshLoginItemStatus() {
+        let enabled = loginItems.isEnabled
+        if settings.launchAtLoginEnabled != enabled {
+            updateSettings { $0.launchAtLoginEnabled = enabled }
+        }
     }
 
     /// 用户切换开机启动。失败时如实显示原因并恢复开关。
