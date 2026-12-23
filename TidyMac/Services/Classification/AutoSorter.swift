@@ -62,6 +62,11 @@ struct AutoSorter: Sendable {
     ///     不必再等「到达」后的延迟，只看最后修改时间。nil 表示没有积压，所有文件都要等。
     ///   - topLevelFolders: 顶层文件夹的名字。另存的网页（`页面.html` + `页面_files/`）
     ///     只搬走 html 会让页面失去图片和样式，所以有配套文件夹的网页留在原地。
+    ///   - lockedIdentities: 带 UF_IMMUTABLE／SF_IMMUTABLE 的文件身份。锁定的文件改名一定失败，
+    ///     不放进计划也不放进「现在就会移动」的预览；解锁之后下一次扫描自然就能移动。
+    ///   - retryHoldIdentities: 本次运行里已经失败过、版本还没变的文件身份。自动整理暂时不再重试它们，
+    ///     预览也不能再说「马上会移入」。
+    ///   - volumeUnsupported: 这个卷不支持不覆盖的原子改名（例如 exFAT）。整批都不会移动，原因说清楚。
     func evaluate(
         files: [FileRecord],
         decisions: [UserDecision],
@@ -72,6 +77,9 @@ struct AutoSorter: Sendable {
         sortedMediaStems: Set<String> = [],
         topLevelFolders: Set<String> = [],
         restoredIdentities: Set<FileIdentity> = [],
+        lockedIdentities: Set<FileIdentity> = [],
+        retryHoldIdentities: Set<FileIdentity> = [],
+        volumeUnsupported: Bool = false,
         ignoreDelay: Bool = false
     ) -> [AutoSortDecision] {
         let delay = delayMinutes ?? thresholds.autoSortDelayMinutes
@@ -131,6 +139,18 @@ struct AutoSorter: Sendable {
                 )
             }
 
+            // 这个卷不支持不覆盖的原子改名：整批都动不了，说清楚原因，别每个文件都试一次再记一条失败。
+            if volumeUnsupported {
+                return AutoSortDecision(
+                    fileID: file.id,
+                    relativePath: file.relativePath,
+                    displayName: displayName,
+                    kind: kind,
+                    shouldMove: false,
+                    reason: String(localized: "这个磁盘不支持安全的移动方式", comment: "Auto-sort reason: the volume does not support RENAME_EXCL, e.g. exFAT")
+                )
+            }
+
             // 防御：带目录分隔符的路径不该由这里处理。
             // 正常路径下扫描器只产出顶层文件名，因此这条不会触发；
             // 但一旦发生，按名拼接目标会得到「文档/文档/a.pdf」这种错误路径。
@@ -184,6 +204,32 @@ struct AutoSorter: Sendable {
                 )
             }
 
+            // 锁定的文件（Finder「已锁定」）改名一定失败。不放进计划、不放进「现在就会移动」的预览，
+            // 也不每次扫描都提交一次再记一条「未知错误」。用户解锁后下一次扫描就会移动它。
+            if lockedIdentities.contains(file.version.identity) {
+                return AutoSortDecision(
+                    fileID: file.id,
+                    relativePath: file.relativePath,
+                    displayName: displayName,
+                    kind: kind,
+                    shouldMove: false,
+                    reason: String(localized: "文件已锁定，不会自动整理", comment: "Auto-sort reason: the file has the Finder \"Locked\" flag")
+                )
+            }
+
+            // 这次运行里已经失败过、版本还没变：先不再重试（用户点「现在整理」时不受此限制）。
+            // 预览也要如实，不能继续说「马上会移入」。
+            if !ignoreDelay, retryHoldIdentities.contains(file.version.identity) {
+                return AutoSortDecision(
+                    fileID: file.id,
+                    relativePath: file.relativePath,
+                    displayName: displayName,
+                    kind: kind,
+                    shouldMove: false,
+                    reason: String(localized: "刚才没能移动它，等文件变化或重新打开应用后再试", comment: "Auto-sort reason: the last attempt failed and the file has not changed")
+                )
+            }
+
             // 刚出现不久的文件先不动：可能还在下载或正在使用。
             // 用户在菜单栏点「立即整理」时传 ignoreDelay = true 跳过等待时间，仍受前面所有安全边界约束。
             let readyAt = settleTime(for: file, delayMinutes: delay, backlogCutoff: backlogCutoff)
@@ -224,14 +270,17 @@ struct AutoSorter: Sendable {
     ///   证件／签证／财务这类靠文件名判断的，只在新文件入库时采信，
     ///   不拿来搬动用户已经归好类的文件——万一判错，用户会找不到它。
     /// - Parameter suppressedIdentities: 用户表达过意图的文件身份（始终忽略、仍有效的保留／稍后、
-    ///   恢复过的、被用户自己挪过位置的）。这些文件即使命中也不再搬：用户把它从安全箱拿回「文档」，
+    ///   恢复过的、被用户自己挪过位置的、用户亲手确认过归档的）。这些文件即使命中也不再搬：用户把它从安全箱拿回「文档」，
     ///   就是在说「我知道，放这儿」。
+    /// - Parameter lockedIdentities: 带锁定标志的文件身份：改名会失败，不放进计划。
     func reclassification(
         for filed: FiledFile,
         preferenceRules: [PreferenceRule],
-        suppressedIdentities: Set<FileIdentity> = []
+        suppressedIdentities: Set<FileIdentity> = [],
+        lockedIdentities: Set<FileIdentity> = []
     ) -> AutoSortDecision? {
         guard !suppressedIdentities.contains(filed.version.identity) else { return nil }
+        guard !lockedIdentities.contains(filed.version.identity) else { return nil }
         let resolved = resolveKind(
             forFileName: filed.displayName,
             contentTypeIdentifier: nil,

@@ -87,6 +87,22 @@ enum FileInspection {
         (try? url.resourceValues(forKeys: [.isPackageKey]))?.isPackage ?? false
     }
 
+    /// 文件是否被锁定（Finder「显示简介 › 已锁定」，即 `UF_IMMUTABLE`／`SF_IMMUTABLE`）。
+    ///
+    /// 锁定的文件改名会以 EPERM 失败。自动整理与重评估据此先把它们排除在计划之外，
+    /// 否则每次扫描都会提交一次、写一条「未知错误」的失败记录，文件却一直留在原处。
+    /// 与 `isHidden` 一样用 `lstat` 读取，不跟随符号链接；读不到时按「没锁定」处理，
+    /// 由后面的类型检查报告真正的原因。
+    static func isLocked(at url: URL) -> Bool {
+        var info = stat()
+        let result = url.withUnsafeFileSystemRepresentation { path -> Int32 in
+            guard let path else { return -1 }
+            return lstat(path, &info)
+        }
+        guard result == 0 else { return false }
+        return info.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE) != 0
+    }
+
     /// 云端占位项：iCloud 未下载。第一版不触发下载。
     static func isCloudPlaceholder(at url: URL) -> Bool {
         guard let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]),

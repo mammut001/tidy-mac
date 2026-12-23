@@ -8,6 +8,12 @@ import Darwin
 protocol FileSystemMutating: Sendable {
     /// 归档移动：目标已存在时必须失败，绝不覆盖。
     func moveWithoutOverwrite(from: URL, to: URL) throws
+    /// 归档移动，但目标最后一级名字按 `leafName` 的 UTF-8 原样传给系统。
+    ///
+    /// `URL.appendingPathComponent` 会把文件名转成文件系统表示（NFC 变成 NFD），
+    /// 于是磁盘上的名字被悄悄改写：`한é.pdf` 变成分解的 jamo／重音，拷到 Windows／Linux
+    /// 或上传到别的系统后名字对不上。源路径与父目录仍用文件系统表示，只把最后一级按原字节传。
+    func moveWithoutOverwrite(from: URL, toParent parent: URL, leafName: String) throws
     /// 移到系统废纸篓，返回系统给出的新位置（可能之后不可访问）。
     func moveToTrash(_ url: URL) throws -> URL
     /// 直接删除（不经过废纸篓）。只用于工具会自己重建的缓存，且调用方已经让你确认。
@@ -25,6 +31,11 @@ enum FileSystemMutationError: Error, Equatable {
 }
 
 extension FileSystemMutating {
+    /// 默认实现：退回按 URL 拼接的目标。真实实现会覆盖它，以保留文件名的原始字节。
+    func moveWithoutOverwrite(from: URL, toParent parent: URL, leafName: String) throws {
+        try moveWithoutOverwrite(from: from, to: parent.appendingPathComponent(leafName, isDirectory: false))
+    }
+
     func removePermanently(_ url: URL) throws {
         try FileManager.default.removeItem(at: url)
     }
@@ -46,6 +57,38 @@ struct POSIXFileSystemMutator: FileSystemMutating {
 
         guard result == 0 else {
             let code = errno
+            if code == EEXIST {
+                throw FileSystemMutationError.targetExists
+            }
+            throw FileSystemMutationError.operationRejected(code)
+        }
+    }
+
+    func moveWithoutOverwrite(from: URL, toParent parent: URL, leafName: String) throws {
+        // 只把最后一级名字换成原样字节：`appendingPathComponent` 会把它转成文件系统表示，
+        // 磁盘上的 NFC 名字就变成 NFD 了。父目录与源路径仍用文件系统表示。
+        let leaf = Array(leafName.utf8) + [0]
+        var failureCode: Int32 = 0
+        let result = from.withUnsafeFileSystemRepresentation { source -> Int32 in
+            guard let source else { return -1 }
+            return parent.withUnsafeFileSystemRepresentation { parentPath -> Int32 in
+                guard let parentPath else { return -1 }
+                return leaf.withUnsafeBufferPointer { name -> Int32 in
+                    guard let name = name.baseAddress else { return -1 }
+                    let parentFD = open(parentPath, O_RDONLY | O_DIRECTORY)
+                    guard parentFD >= 0 else { return -1 }
+                    // 仍然是不覆盖的原子改名；exFAT 等卷会返回 ENOTSUP，由上层说明原因。
+                    let renamed = renameatx_np(AT_FDCWD, source, parentFD, name, UInt32(RENAME_EXCL))
+                    // 立刻取 errno：随后的 close 可能把它改掉。
+                    if renamed != 0 { failureCode = errno }
+                    close(parentFD)
+                    return renamed
+                }
+            }
+        }
+
+        guard result == 0 else {
+            let code = failureCode != 0 ? failureCode : errno
             if code == EEXIST {
                 throw FileSystemMutationError.targetExists
             }

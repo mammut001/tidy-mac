@@ -90,6 +90,11 @@ protocol Repository: Sendable {
     ) async throws -> Bool
 
     func saveDecision(_ decision: UserDecision) async throws
+    /// 一次写入多条决定：整批只重写一次状态文件。
+    ///
+    /// 「勾选可见项」后一次忽略上千个文件时，逐条 `saveDecision` 会把整份状态编码并 fsync 上千次，
+    /// 界面还要每条刷新一次列表。
+    func saveDecisions(_ decisions: [UserDecision]) async throws
     func removeDecisions(forFileID fileID: UUID) async throws
     /// 只删一条决定（例如恢复失败时撤回刚记下的「始终忽略」），不碰同一文件的其他决定。
     func removeDecision(id: UUID) async throws
@@ -406,6 +411,18 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
         }
     }
 
+    func saveDecisions(_ decisions: [UserDecision]) async throws {
+        guard !decisions.isEmpty else { return }
+        try mutate { snapshot in
+            for decision in decisions {
+                snapshot.decisions.removeAll {
+                    $0.fileID == decision.fileID && $0.kind == decision.kind
+                }
+                snapshot.decisions.append(decision)
+            }
+        }
+    }
+
     func removeDecisions(forFileID fileID: UUID) async throws {
         try mutate { snapshot in
             snapshot.decisions.removeAll { $0.fileID == fileID }
@@ -698,14 +715,25 @@ enum RepositoryRules {
     /// 每次变更都要把整个状态文件重写并 fsync；自动整理一年下来会有上万条记录，
     /// 每个被移动的文件至少落盘 3 次，状态文件一大，整理就会越来越慢。
     ///
-    /// 只清理「已完全成功、且早已结束」的计划：它们的每个条目在 `records` 里都有对应记录，
-    /// 历史查询与恢复入口都读 `records`，不读计划。仍在运行、待核对、或带问题结束的计划一律保留，
-    /// 启动核对与「需要核对」的提示依赖它们。
+    /// 只清理「已经收尾、且早已结束」的计划：
+    /// - `.completed`：每个条目在 `records` 里都有对应记录，历史查询与恢复入口都读 `records`，不读计划。
+    /// - `.completedWithIssues`，但已经没有待核对条目：逐项结果（跳过、失败）都记在 `records` 里，
+    ///   启动核对与「需要核对」的提示只看未定条目。以前这类计划一条都不删，
+    ///   一个锁定的文件每天就能留下几十条，状态文件无限变大。
+    ///
+    /// 仍在运行、有待核对条目的计划一律保留。
     static func compact(_ snapshot: inout RepositorySnapshot, now: Date, planRetention: TimeInterval = 30 * 86_400) {
         let cutoff = now.addingTimeInterval(-planRetention)
         snapshot.plans.removeAll { plan in
-            guard plan.status == .completed, let finished = plan.finishedAt else { return false }
-            return finished < cutoff
+            guard let finished = plan.finishedAt, finished < cutoff else { return false }
+            switch plan.status {
+            case .completed:
+                return true
+            case .completedWithIssues:
+                return plan.pendingReconciliationCount == 0
+            default:
+                return false
+            }
         }
     }
 
@@ -789,6 +817,8 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
     var failWrites = false
     /// 剩余允许成功的写操作数。降到 0 之后，所有写操作抛错；nil 表示不按次数限制。
     private var remainingSuccessfulWrites: Int?
+    /// 已经成功提交了几次写事务（测试用：确认批量操作只写一次）。
+    private(set) var writeCount = 0
 
     /// 再放行 `count` 次写操作，之后的写操作一律失败，直到调用 `stopFailingWrites()`。
     /// 用来确定性地让"第 N 次写入"失败，不依赖时间。每次调用都会重新计数。
@@ -817,6 +847,7 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
             var updated = storage
             try body(&updated)
             storage = updated
+            writeCount += 1
             // 只有真正写入成功的操作才消耗额度（例如 updatePlan 找不到计划时不算）。
             if let remaining = remainingSuccessfulWrites { remainingSuccessfulWrites = remaining - 1 }
         }
@@ -889,6 +920,16 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
         try mutate { snapshot in
             snapshot.decisions.removeAll { $0.fileID == decision.fileID && $0.kind == decision.kind }
             snapshot.decisions.append(decision)
+        }
+    }
+
+    func saveDecisions(_ decisions: [UserDecision]) async throws {
+        guard !decisions.isEmpty else { return }
+        try mutate { snapshot in
+            for decision in decisions {
+                snapshot.decisions.removeAll { $0.fileID == decision.fileID && $0.kind == decision.kind }
+                snapshot.decisions.append(decision)
+            }
         }
     }
 

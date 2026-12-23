@@ -208,6 +208,17 @@ final class AppModel {
     private var grantTransitionInProgress = false
     /// 上次尝试恢复失效授权的时间（定时检查里节流用）。
     private var lastAccessRetryAt: Date?
+    /// 本次运行里自动整理失败过的（身份, 版本）：版本变了或重新打开应用才再试。
+    ///
+    /// 文件被锁定、卷不支持等情况下文件留在原处且仍然「符合条件」，不记住就会每次扫描
+    /// （每个目录事件、每次唤醒、至少每 30 分钟）都提交一次、写一条失败记录。
+    /// 用户自己点「现在整理」时不受此限制。
+    private var failedAutoSortVersions: [FileIdentity: FileVersion] = [:]
+    /// 这个卷不支持安全的移动方式（RENAME_EXCL 返回 ENOTSUP，例如 exFAT）。
+    /// 记下是哪个授权，之后不再自动整理它，也不每个文件记一条失败。
+    private var unsupportedVolumeGrantID: UUID?
+    /// 这一轮自动整理刚发现卷不支持安全移动：收尾时提示一次。
+    private var showUnsupportedVolumeBanner = false
     /// 卷身份核对没成功（存不进去）：在它解决之前不扫描、不自动整理，
     /// 否则会按旧设备号把每个文件当成「另一个文件」。
     private var volumeIdentityMismatch = false
@@ -294,7 +305,8 @@ final class AppModel {
         self.settingsStore = settingsStore
         self.scanner = DirectoryScanner(thresholds: thresholds)
         self.suggester = RuleBasedSuggester(thresholds: thresholds)
-        self.composer = ReviewComposer(thresholds: thresholds)
+        // 列表的抑制判断与到期检查必须用同一个时钟：注入固定时钟的测试才能确定「保留期刚过」这种状态。
+        self.composer = ReviewComposer(thresholds: thresholds, clock: clock)
         // mutator 只给测试注入（例如放慢每次移动，验证「停止」「暂停」能在批次之间生效）。
         self.executor = OperationExecutor(
             repository: repository,
@@ -414,6 +426,7 @@ final class AppModel {
     /// 也就是说授权必然来自一次真实的目录选择。代码中没有任何自动授权路径。
     func authorize(url: URL) async {
         guard !isUpdatingHistory else { return }
+        let previousGrantID = grant?.id
         grantTransitionInProgress = true
         defer { grantTransitionInProgress = false }
         do {
@@ -501,6 +514,16 @@ final class AppModel {
             lastCompletedScanGrantID = nil
             autoSortPreview = .empty
             topLevelFolders = []
+            // 换了目录：上一批「刚刚搬去了哪」和「上次整理了几个」都是旧目录的事，
+            // 留着会让「文件去哪了」把旧目录的相对路径拼到新目录上，报一堆假的「文件已不在」。
+            // 同一个文件夹重新授权则保留：那还是同一批文件。
+            if previousGrantID != newGrant.id {
+                lastMoveBatch = nil
+                lastAutoSortSummary = nil
+                // 新目录的失败记忆与卷结论不沿用旧目录的。
+                failedAutoSortVersions.removeAll()
+                unsupportedVolumeGrantID = nil
+            }
             // 换目录后旧访问权必须释放，否则会一直占着上一份授权。
             uiAccess?.end()
             uiAccess = nil
@@ -583,6 +606,11 @@ final class AppModel {
         reviewItems = []
         records = []
         restoreCandidates = []
+        // 「刚刚搬去了哪」和「上次整理了几个」都属于刚被移除的那个目录，留着会指向不存在的位置。
+        lastMoveBatch = nil
+        lastAutoSortSummary = nil
+        failedAutoSortVersions.removeAll()
+        unsupportedVolumeGrantID = nil
         banner = Banner(level: .info, text: String(localized: "已移除目录授权。文件没有移动或删除；整理记录已保留，重新选择同一目录后会再显示。"))
     }
 
@@ -828,13 +856,27 @@ final class AppModel {
 
         // 生成建议：只有超过缓冲期或被手动整理的文件才进入清单。
         // 手动扫描允许查看近期文件，但界面会标注"刚发现"。
+        //
+        // 已经有同版本的活动模型建议、而这次规则仍然只能说「需要你判断」时不要重建：
+        // 否则每次扫描都会把模型给好的类别换成 needsReview（列表先退回「需要你判断」，
+        // 再被缓存里的模型结果一条条改回来），并且每个文件都要整文件重写一次状态。
+        // 偏好与设置变化走 `regenerateRulesOnly`，那里会主动丢弃模型建议。
+        var modelSuggestionsByFile: [UUID: Suggestion] = [:]
+        for suggestion in snapshot.suggestions
+        where suggestion.status == .active && suggestion.source == .model {
+            modelSuggestionsByFile[suggestion.fileID] = suggestion
+        }
         var suggestions: [Suggestion] = []
         for record in output.records {
-            if let suggestion = suggester.suggestion(
+            guard let suggestion = suggester.suggestion(
                 for: RuleBasedSuggester.Context(file: record, preferenceRules: rules)
-            ) {
-                suggestions.append(suggestion)
+            ) else { continue }
+            if suggestion.kind == .needsReview,
+               let model = modelSuggestionsByFile[record.id],
+               model.fileVersion.matches(record.version) {
+                continue
             }
+            suggestions.append(suggestion)
         }
         try await repository.saveSuggestions(suggestions)
 
@@ -1069,7 +1111,18 @@ final class AppModel {
     // MARK: 决策
 
     func applyDecision(_ kind: DecisionKind, to item: ReviewItem, snoozeDays: Int? = nil) async {
-        let now = Date()
+        await applyDecision(kind, to: [item], snoozeDays: snoozeDays)
+    }
+
+    /// 一次把同一个决定应用到多个文件：只写一次状态文件，列表只重建一次。
+    ///
+    /// 「勾选可见项」后一次忽略上千个文件时，逐条走 `applyDecision(_:to:)` 会把整份状态
+    /// 编码并 fsync 上千次，主线程还要把列表重新合成、排序上千次，中途退出只处理了一半。
+    func applyDecision(_ kind: DecisionKind, to items: [ReviewItem], snoozeDays: Int? = nil) async {
+        guard !items.isEmpty else { return }
+        // 到期时刻与列表、到期检查用同一个时钟：三处口径不一致时，
+        // 界面会出现「刚选完保留就到期」或「到期了却还抑制着」。
+        let now = clock.now
         let expiresAt: Date?
         switch kind {
         case .keep:
@@ -1080,20 +1133,27 @@ final class AppModel {
             expiresAt = nil
         }
 
-        let decision = UserDecision(
-            fileID: item.file.id,
-            fileVersion: item.file.version,
-            kind: kind,
-            expiresAt: expiresAt,
-            createdAt: now
-        )
+        let decisions = items.map { item in
+            UserDecision(
+                fileID: item.file.id,
+                fileVersion: item.file.version,
+                kind: kind,
+                expiresAt: expiresAt,
+                createdAt: now
+            )
+        }
 
         do {
-            try await repository.saveDecision(decision)
-            // 人工决策优先：该文件的在途模型结果必须作废，
+            try await repository.saveDecisions(decisions)
+            // 人工决策优先：这些文件的在途模型结果必须作废，
             // 由 RepositoryRules 的条件提交再次兜底。
-            analysisIssues.removeValue(forKey: item.file.id)
+            for item in items {
+                analysisIssues.removeValue(forKey: item.file.id)
+            }
             await refreshFromRepository()
+            // 新的决定可能让某些文件不再被抑制，也可能清掉刚刚到期的那条：
+            // 到期清单跟着刷新，界面上的「已重新进入列表」才不会说错。
+            await refreshDueItems()
         } catch {
             banner = Banner(level: .error, text: String(localized: "没能保存这次选择，文件没有任何变化。"))
         }
@@ -1112,6 +1172,7 @@ final class AppModel {
         do {
             try await repository.removeDecisions(forFileID: item.file.id)
             await refreshFromRepository()
+            await refreshDueItems()
             await runAutoSortIfNeeded()
             await refreshAutoSortPreview()
         } catch {
@@ -1131,6 +1192,7 @@ final class AppModel {
             }
             await refreshFromRepository()
             // 撤销后可能已经到点：现在就按规则处理，而不是等下一次补扫。
+            await refreshDueItems()
             await runAutoSortIfNeeded()
             await refreshAutoSortPreview()
         } catch {
@@ -1443,6 +1505,9 @@ final class AppModel {
         guard !grantTransitionInProgress, isAutoSortActive, !settings.isPaused, let grant, grant.status == .active else { return }
         // 卷身份没换成功：现在整理会把文件当成新文件，用户说过的「始终忽略」会失效。
         guard !volumeIdentityMismatch else { return }
+        // 这个卷不支持不覆盖的原子改名（exFAT 等）：整理一定失败，再试只会每次扫描记一批失败。
+        // 用户自己点「现在整理」时照常再试一次（也许换了盘，或用户想再确认一次原因）。
+        guard unsupportedVolumeGrantID != grant.id || ignoreDelay else { return }
         // 与手动整理走同一道闸：存储不可用时不动文件；有别的整理在进行时不叠加。
         guard storageIssue == nil, !isExecuting, !isUpdatingHistory else { return }
 
@@ -1466,7 +1531,17 @@ final class AppModel {
         guard !files.isEmpty else { return }
         let filesByID = Dictionary(files.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
+        // 失败记忆只留还在原位、版本也没变的文件：版本变了就是另一次机会，文件走了就不必再记。
+        let versionsByIdentity = Dictionary(
+            files.map { ($0.version.identity, $0.version) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        failedAutoSortVersions = failedAutoSortVersions.filter { identity, version in
+            versionsByIdentity[identity].map(version.matches) ?? false
+        }
+
         let mediaStems = await archivedMediaStems(for: grant)
+        let lockedIdentities = await lockedIdentities(of: files, root: accessibleRootURL)
         let decisions = autoSorter.evaluate(
             files: files,
             decisions: snapshot.decisions,
@@ -1477,6 +1552,10 @@ final class AppModel {
             backlogCutoff: backlogCutoff(for: grant),
             sortedMediaStems: mediaStems,
             topLevelFolders: topLevelFolderNames,
+            lockedIdentities: lockedIdentities,
+            retryHoldIdentities: retryHoldIdentities(for: files, ignoreDelay: ignoreDelay),
+            // 已经知道这个卷不支持安全移动：预览里也说清楚，而不是继续承诺「马上会移入」。
+            volumeUnsupported: unsupportedVolumeGrantID == grant.id && !ignoreDelay,
             ignoreDelay: ignoreDelay
         )
 
@@ -1545,6 +1624,8 @@ final class AppModel {
                 )
                 for item in outcome.plan.items where item.status == .succeeded {
                     markRecentlyMoved(item.sourceRelativePath)
+                    // 成功的文件从失败记忆里移除：它已经不是「走不动」的那个了。
+                    failedAutoSortVersions.removeValue(forKey: item.expectedVersion.identity)
                 }
                 finishedPlans.append(outcome.plan)
                 moved += outcome.plan.succeededCount
@@ -1556,12 +1637,32 @@ final class AppModel {
                     requestAutoSortStop()
                     break
                 }
+                // 这个卷不支持安全的移动方式：整轮停在这里，只提示一次，不再每个文件记一条失败。
+                // 绝不退回会覆盖的改名方式。
+                if OperationExecutor.containsUnsupportedVolume(outcome.plan) {
+                    unsupportedVolumeGrantID = grant.id
+                    showUnsupportedVolumeBanner = true
+                    requestAutoSortStop()
+                    break
+                }
+                // 失败的文件记住（身份, 版本）：版本没变就不再每次扫描都重试一遍。
+                for item in outcome.plan.items where item.status == .failed {
+                    failedAutoSortVersions[item.expectedVersion.identity] = item.expectedVersion
+                }
                 // 执行器在这一批里收到了停止：剩下的批次也不做。
                 if autoSortStop.isSet { break }
             } catch {
                 // 自动整理失败不打断用户：保留原文件，下次扫描再试。
                 continue
             }
+        }
+
+        if showUnsupportedVolumeBanner {
+            showUnsupportedVolumeBanner = false
+            banner = Banner(
+                level: .warning,
+                text: String(localized: "这个磁盘不支持安全的移动方式，自动整理已停止。你的文件没有被改动。", comment: "Auto-sort stopped because the volume does not support RENAME_EXCL")
+            )
         }
 
         if unusable != unusableCategoryFolders {
@@ -1688,19 +1789,22 @@ final class AppModel {
         let filed = await runDetached(priority: .utility) { reader.collect(root, records) }
         guard !filed.isEmpty else { return }
 
-        // 用户表达过意图的文件（忽略、保留、恢复过、自己挪过位置的）不再纠正。
+        // 用户表达过意图的文件（忽略、保留、恢复过、自己挪过位置的、亲手确认过归档的）不再纠正。
         let userPlaced = FiledFileIndex.identitiesUserPlaced(
             filed: filed,
             records: records,
             decisions: snapshot.decisions,
             now: clock.now
         )
+        // 锁定的文件改名一定失败：不放进计划，别每次扫描都记一条失败。
+        let locked = await lockedIdentities(of: filed.map { ($0.relativePath, $0.version.identity) }, root: root)
         var groups: [FileKind: [AutoSortDecision]] = [:]
         for item in filed {
             guard let decision = autoSorter.reclassification(
                 for: item,
                 preferenceRules: snapshot.preferenceRules,
-                suppressedIdentities: userPlaced
+                suppressedIdentities: userPlaced,
+                lockedIdentities: locked
             ) else { continue }
             groups[decision.kind, default: []].append(decision)
         }
@@ -1710,6 +1814,7 @@ final class AppModel {
         executionProgress = (0, total)
         var finished = 0
         var moved = 0
+        var finishedPlans: [OperationPlan] = []
         for (kind, group) in groups.sorted(by: { $0.key.directoryName < $1.key.directoryName }) {
             guard shouldContinueAutoSort(grantID: grant.id) else { break }
             defer {
@@ -1744,6 +1849,10 @@ final class AppModel {
                 plan: plan, grant: grant, chainStop: autoSortStop,
                 onItemUpdate: executionProgressHandler(offset: finished)
             ) {
+                finishedPlans.append(outcome.plan)
+                for item in outcome.plan.items where item.status == .succeeded {
+                    markRecentlyMoved(item.sourceRelativePath)
+                }
                 moved += outcome.plan.succeededCount
                 if outcome.abortedByLoggingFailure {
                     requestAutoSortStop()
@@ -1757,6 +1866,8 @@ final class AppModel {
 
         guard moved > 0 else { return }
         await refreshFromRepository()
+        // 纠正也是搬动文件：不提示的话，用户会发现文件从刚选好的文件夹里不见了。
+        publishMoves(plans: finishedPlans, origin: .autoSort)
     }
 
     /// 用户切换自动整理。
@@ -1900,7 +2011,12 @@ final class AppModel {
     ///
     /// `includeMediaStems` 决定要不要列「音视频」目录来判断落单字幕：这要读整个目录，
     /// 自动整理没开时，扫描后的例行刷新没人会看到这一项，传 false 跳过；开启前的预览要如实，保持默认。
-    func computeAutoSortPreview(includeMediaStems: Bool = true) async -> AutoSortPreview {
+    /// `includeReclassification` 决定要不要枚举分类目录、算出「开启后会被纠正几个文件」：
+    /// 这要遍历所有分类目录，只有开启前的预览需要。
+    func computeAutoSortPreview(
+        includeMediaStems: Bool = true,
+        includeReclassification: Bool = false
+    ) async -> AutoSortPreview {
         guard let grant else { return .empty }
         let snapshot = await repository.snapshot()
         let files = snapshot.files.filter {
@@ -1915,16 +2031,62 @@ final class AppModel {
             delayMinutes: settings.autoSortDelayMinutes,
             backlogCutoff: backlogCutoff(for: grant),
             sortedMediaStems: mediaStems,
-            topLevelFolders: topLevelFolderNames
+            topLevelFolders: topLevelFolderNames,
+            // 锁定的文件不会移动：预览里也要如实说明，不能说「马上会移入」。
+            lockedIdentities: await lockedIdentities(of: files, root: accessibleRootURL),
+            // 刚才失败过的文件同样不会重试：预览也要如实。
+            retryHoldIdentities: retryHoldIdentities(for: files, ignoreDelay: false),
+            // 已知这个卷不支持安全移动：预览也不能说「马上会移入」。
+            volumeUnsupported: unsupportedVolumeGrantID == grant.id
         )
 
-        return AutoSortPreview(decisions: decisions)
+        var preview = AutoSortPreview(decisions: decisions)
+        // 开启自动整理时还会立刻纠正分类目录里放错的敏感文件：预览必须把这一部分也算进去，
+        // 否则对话框会说「不会立刻移动任何东西」，点下去却有文件被搬走。
+        if includeReclassification {
+            preview.reclassifiedCount = await reclassificationCandidates(for: grant).count
+        }
+        return preview
+    }
+
+    /// 开启自动整理时会立刻被纠正（移入安全箱）的已归档文件。只读：枚举分类目录、套用同一套规则。
+    ///
+    /// 与 `reclassifyFiledFilesIfNeeded` 用同一份输入（枚举、用户意图、锁定、规则），
+    /// 只是不执行；预览与执行各算一次，结果应当一致。
+    private func reclassificationCandidates(for grant: DirectoryGrant) async -> [AutoSortDecision] {
+        guard grant.status == .active, let grantAccess = try? access.beginAccess(grant: grant) else { return [] }
+        defer { grantAccess.end() }
+        let root = grantAccess.rootURL
+        let snapshot = await repository.snapshot()
+        let records = snapshot.records.filter { $0.grantID == grant.id }
+        let reader = archiveReader
+        let filed = await runDetached(priority: .utility) { reader.collect(root, records) }
+        guard !filed.isEmpty else { return [] }
+        let userPlaced = FiledFileIndex.identitiesUserPlaced(
+            filed: filed,
+            records: records,
+            decisions: snapshot.decisions,
+            now: clock.now
+        )
+        let locked = await lockedIdentities(of: filed.map { ($0.relativePath, $0.version.identity) }, root: root)
+        return filed.compactMap { item in
+            autoSorter.reclassification(
+                for: item,
+                preferenceRules: snapshot.preferenceRules,
+                suppressedIdentities: userPlaced,
+                lockedIdentities: locked
+            )
+        }
     }
 
     /// - Parameter forEnableDecision: 为「开启前的预览」刷新。自动整理没开时，例行刷新跳过列「音视频」目录。
     func refreshAutoSortPreview(forEnableDecision: Bool = false) async {
         let includeMediaStems = forEnableDecision || isAutoSortActive
-        autoSortPreview = await computeAutoSortPreview(includeMediaStems: includeMediaStems)
+        autoSortPreview = await computeAutoSortPreview(
+            includeMediaStems: includeMediaStems,
+            // 例行刷新不算「开启后会被纠正几个文件」：那要遍历所有分类目录，只有开启前的预览需要。
+            includeReclassification: forEnableDecision
+        )
     }
 
     /// 「音视频」目录里已有媒体的主干名，在后台线程读取。
@@ -1932,6 +2094,37 @@ final class AppModel {
         let root = accessibleRootURL ?? URL(fileURLWithPath: grant.displayPath)
         let reader = archiveReader
         return await runDetached(priority: .utility) { reader.mediaStems(root) }
+    }
+
+    /// 这次运行里已经失败过、版本还没变的文件身份：自动整理暂时不再重试它们。
+    /// 用户自己点「现在整理」（`ignoreDelay`）时照常再试一次。
+    private func retryHoldIdentities(for files: [FileRecord], ignoreDelay: Bool) -> Set<FileIdentity> {
+        guard !ignoreDelay, !failedAutoSortVersions.isEmpty else { return [] }
+        return files.reduce(into: Set<FileIdentity>()) { result, file in
+            if let failed = failedAutoSortVersions[file.version.identity], failed.matches(file.version) {
+                result.insert(file.version.identity)
+            }
+        }
+    }
+
+    /// 这些文件里哪些被锁定（Finder「已锁定」）。每个文件要 lstat 一次，放到后台线程。
+    private func lockedIdentities(
+        of entries: [(relativePath: String, identity: FileIdentity)],
+        root: URL?
+    ) async -> Set<FileIdentity> {
+        guard let root else { return [] }
+        return await runDetached(priority: .utility) {
+            var result: Set<FileIdentity> = []
+            for entry in entries {
+                guard let url = try? PathSafety.resolve(relative: entry.relativePath, under: root) else { continue }
+                if FileInspection.isLocked(at: url) { result.insert(entry.identity) }
+            }
+            return result
+        }
+    }
+
+    private func lockedIdentities(of files: [FileRecord], root: URL?) async -> Set<FileIdentity> {
+        await lockedIdentities(of: files.map { ($0.relativePath, $0.version.identity) }, root: root)
     }
 
     typealias AutoSortPreviewReadiness = TidyMac.AutoSortPreviewReadiness
@@ -2298,7 +2491,14 @@ final class AppModel {
     /// 应用运行中定期检查到期事项（启动、唤醒、定时器都可调用）。
     func checkDuePrompts() async {
         guard !settings.isPaused else { return }
+        let before = dueItems
         await refreshDueItems()
+        // 到期清单变了：列表里的抑制状态是按上一次刷新算的。只刷到期清单的话，
+        // 提示条说「已重新进入列表」，文件却还留在「已忽略或稍后」下面、勾选框是灰的，
+        // 点「刷新」也看不出任何变化。
+        if before != dueItems {
+            await refreshFromRepository()
+        }
         await maybeSendDigest()
     }
 

@@ -102,6 +102,39 @@ struct UserIntentTests {
         #expect(!model.isAutoSortActive)
     }
 
+    @Test("换目录后「刚刚搬去了哪」和「上次整理」跟着清空，不会拿旧目录的相对路径去新目录里找")
+    func switchingDirectoriesClearsLastMoveBatch() async throws {
+        let first = try TestDirectory(name: "batch-a-\(UUID().uuidString)")
+        let second = try TestDirectory(name: "batch-b-\(UUID().uuidString)")
+        defer { first.cleanup(); second.cleanup() }
+        try first.writeFile("a.pdf", daysAgo: 30)
+        try second.writeFile("b.pdf", daysAgo: 30)
+        let model = makeModel(settings: .default)
+
+        await model.authorize(url: first.root)
+        await scan(model)
+        await model.chooseAutoSort(true)
+        await model.waitUntilIdle()
+        #expect(first.exists("文档/a.pdf"))
+        let batch = try #require(model.lastMoveBatch)
+        #expect(batch.moves.map(\.displayName) == ["a.pdf"])
+        #expect(model.lastAutoSortSummary != nil)
+
+        await model.authorize(url: second.root)
+        // 旧目录的那一批不属于新目录：「文件去哪了」不能把它拼到新目录上。
+        #expect(model.lastMoveBatch == nil)
+        #expect(model.lastAutoSortSummary == nil)
+
+        // 移除授权时同样清掉。
+        await scan(model)
+        await model.chooseAutoSort(true)
+        await model.waitUntilIdle()
+        #expect(model.lastMoveBatch != nil)
+        await model.removeGrant()
+        #expect(model.lastMoveBatch == nil)
+        #expect(model.lastAutoSortSummary == nil)
+    }
+
     @Test("移除授权后重新添加：先重新询问；之前的「始终忽略」仍然有效")
     func removeAndReAddKeepsIgnoreAndAsksAgain() async throws {
         let directory = try TestDirectory(name: "readd-\(UUID().uuidString)")
@@ -204,6 +237,36 @@ struct UserIntentTests {
         // 预览期间什么都没动。
         #expect(directory.exists("a.pdf"))
         #expect(directory.exists("b.png"))
+    }
+
+    @Test("开启预览把分类目录里会被纠正的文件也算进去：顶层没有可整理项时不会说「不会移动任何东西」")
+    func previewIncludesReclassifiedFiles() async throws {
+        let directory = try TestDirectory(name: "preview-reclass-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        // 顶层没有可整理的文件，但「文档」里有一份密码导出：开启后会被立刻搬进安全箱。
+        try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
+        try directory.writeFile("文档/firefox-passwords-temporary.csv", contents: "url,user,pw", daysAgo: 30)
+        let model = makeModel(settings: .default)
+
+        await model.authorize(url: directory.root)
+        #expect(await model.prepareAutoSortPreview() == .ready)
+
+        #expect(model.autoSortPreview.movableNowCount == 0)
+        #expect(model.autoSortPreview.reclassifiedCount == 1)
+        #expect(model.autoSortPreview.immediateMoveCount == 1)
+        // 预览是只读的。
+        #expect(directory.exists("文档/firefox-passwords-temporary.csv"))
+
+        // 与真正开启后的行为一致：文件确实被搬进安全箱，而且有「刚刚搬去了哪」的提示。
+        var movedBatch: MoveBatch?
+        model.onMovesCompleted = { movedBatch = $0 }
+        await model.chooseAutoSort(true)
+        await model.waitUntilIdle()
+
+        #expect(directory.exists("安全箱/firefox-passwords-temporary.csv"))
+        #expect(!directory.exists("文档/firefox-passwords-temporary.csv"))
+        let batch = try #require(movedBatch, "重评估搬了文件却没有「刚刚搬去了哪」的提示")
+        #expect(batch.moves.contains { $0.displayName == "firefox-passwords-temporary.csv" })
     }
 
     // MARK: 停止与暂停

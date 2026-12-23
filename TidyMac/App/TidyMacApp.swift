@@ -553,7 +553,12 @@ enum AutoSortConsent {
         ]
         if preview.movableNowCount > 0 {
             lines.append(String(localized: "现在就有 \(preview.movableNowCount) 个文件符合条件，开启后会立刻移动：\(preview.movableSummary)。"))
-        } else {
+        }
+        if preview.reclassifiedCount > 0 {
+            // 这些文件不在顶层，`movableNowCount` 看不到它们，但开启时同样会被立刻搬走。
+            lines.append(String(localized: "分类文件夹里另有 \(preview.reclassifiedCount) 个文件名看起来像私钥、证件或密码导出，开启后会立刻移入「安全箱」。", comment: "The files already sit in category folders and will be moved to Safe Box as soon as auto-sort is turned on"))
+        }
+        if preview.immediateMoveCount == 0 {
             lines.append(String(localized: "现在没有符合条件的文件，不会立刻移动任何东西。"))
         }
         if preview.waitingCount > 0 {
@@ -561,7 +566,7 @@ enum AutoSortConsent {
         }
 
         if !model.topLevelFolderNames.isEmpty {
-            lines.append(String(localized: "顶层的 \(model.topLevelFolderNames.count) 个文件夹不会被移动：自动整理只处理顶层文件。"))
+            lines.append(String(localized: "顶层的 \(model.topLevelFolderNames.count) 个文件夹不会被移动：自动整理不处理文件夹。"))
         }
 
         let alert = NSAlert()

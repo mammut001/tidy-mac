@@ -303,4 +303,40 @@ struct ReclassificationIntegrationTests {
 
         #expect(directory.exists("文档/firefox-passwords-temporary.csv"))
     }
+
+    @Test("用户在整理窗口亲手把密码导出归档进「文档」：之后的扫描不再把它搬进安全箱")
+    func manuallyArchivedSensitiveFileStaysPut() async throws {
+        let directory = try TestDirectory(name: "manual-archive-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("passwords.csv", contents: "url,username,password", daysAgo: 30)
+
+        let model = makeModel(in: directory, settings: .default)
+        await model.authorize(url: directory.root)
+        await model.waitUntilIdle()
+        model.startScan()
+        await model.waitUntilIdle()
+
+        // 用户在整理窗口里选「文档」并确认归档：这是明确的意图。
+        let item = try #require(model.reviewItems.first { $0.file.displayName == "passwords.csv" })
+        let plan = try model.makePlan(
+            action: .archive,
+            selectedIDs: [item.id],
+            categoryOverrides: [item.id: FileKind.documents.categoryID]
+        )
+        _ = await model.execute(plan)
+        await model.waitUntilIdle()
+        #expect(directory.exists("文档/passwords.csv"))
+        #expect(model.records.contains { $0.origin == .manual && $0.resultingRelativePath == "文档/passwords.csv" })
+
+        // 打开自动整理，再扫两次：文件名看起来敏感，但用户已经亲手决定放「文档」。
+        await model.chooseAutoSort(true)
+        await model.waitUntilIdle()
+        model.startScan()
+        await model.waitUntilIdle()
+        model.startScan()
+        await model.waitUntilIdle()
+
+        #expect(directory.exists("文档/passwords.csv"))
+        #expect(!directory.exists("安全箱/passwords.csv"))
+    }
 }

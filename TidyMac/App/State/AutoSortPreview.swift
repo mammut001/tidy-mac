@@ -20,6 +20,9 @@ struct AutoSortPreview: Equatable, Sendable {
     var nextEligibleAt: Date?
     /// 不会自动移动的文件数（认不出类型、或你选择了保留／忽略）。
     var heldBackCount: Int
+    /// 开启时还会立刻被纠正（移入安全箱）的已归档文件数：分类目录里文件名看起来敏感的文件。
+    /// 这些文件不在顶层，`movableNow` 看不到它们，但开启自动整理时会被搬走，预览必须如实说明。
+    var reclassifiedCount: Int = 0
     /// 每个文件各自的情况，整理窗口据此直接告诉你「它什么时候会被整理」或「为什么不会」。
     var fileStatus: [UUID: FileStatus] = [:]
     /// 接下来会被自动整理的文件和它们的去处，最早的在前（`eta` 为 nil 表示下一次整理就走）。
@@ -39,6 +42,9 @@ struct AutoSortPreview: Equatable, Sendable {
     }
 
     var movableNowCount: Int { movableNow.values.reduce(0, +) }
+
+    /// 开启后立刻会移动的文件总数（顶层文件 + 分类目录里要被纠正的文件）。
+    var immediateMoveCount: Int { movableNowCount + reclassifiedCount }
 
     static let empty = AutoSortPreview(movableNow: [:], waitingCount: 0, nextEligibleAt: nil, heldBackCount: 0)
 

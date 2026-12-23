@@ -510,6 +510,47 @@ struct ContentAnalysisTests {
 
     // MARK: FM06
 
+    @Test("FM06b 模型已给出类别的文件，下一次扫描不会被规则建议打回「需要你判断」")
+    func fm06_ruleSuggestionDoesNotReplaceActiveModelSuggestion() async throws {
+        let directory = try TestDirectory(name: "fm06c-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("invoice.pdf", daysAgo: 20)
+
+        let classifier = FakeClassifier()
+        classifier.defaultCategory = .receipts
+        let repository = InMemoryRepository()
+        let model = makeModel(
+            in: directory,
+            classifier: classifier,
+            extractor: FakeExtractor(),
+            repository: repository
+        )
+
+        await model.authorize(url: directory.root)
+        try await seedScan(model)
+        await model.setContentAnalysisEnabled(true)
+        try await waitForAnalysis(model)
+        #expect(model.reviewItems.first?.suggestion.source == .model)
+
+        // 之后模型不可用：缓存命中也不会再把建议写回去。这样「规则建议有没有把模型建议顶掉」
+        // 就是确定的结果，不用和后台分析赛跑。
+        classifier.setAvailability(.modelNotReady)
+        model.startScan()
+        await model.waitUntilIdle(timeout: 8)
+        try await awaitCondition("分析结束") {
+            if case .running = await model.analysisState { return false }
+            if case .cancelling = await model.analysisState { return false }
+            return true
+        }
+
+        let item = try #require(model.reviewItems.first)
+        #expect(item.suggestion.source == .model, "规则建议把仍然有效的模型建议顶掉了")
+        #expect(item.suggestion.kind == .archive(categoryID: ArchiveCategories.receipts.id))
+        let active = await repository.snapshot().suggestions.filter { $0.status == .active }
+        #expect(active.count == 1)
+        #expect(active.first?.source == .model)
+    }
+
     @Test("FM06 人工保留后模型结果无法覆盖")
     func fm06_manualDecisionWinsOverLateModelResult() async throws {
         let directory = try TestDirectory(name: "fm06-\(UUID().uuidString)")
