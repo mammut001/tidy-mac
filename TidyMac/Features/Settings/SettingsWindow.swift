@@ -212,8 +212,6 @@ struct SettingsWindow: View {
                     Button("选择整理目录…") { DirectoryPicker.present(for: model) }
                 }
 
-                Divider()
-
                 if devCleanup.hasHomeAccess {
                     LabeledContent("个人文件夹") {
                         Text("已授权")
