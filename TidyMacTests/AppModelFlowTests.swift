@@ -1095,7 +1095,8 @@ struct AppModelFlowTests {
         model.startScan()
         try await waitForScan(model)
         let selected = Set(model.reviewItems.map(\.id))
-        let plan = try model.makePlan(action: .archive, selectedIDs: selected, categoryOverrides: [:])
+        let overrides = Dictionary(uniqueKeysWithValues: selected.map { ($0, ArchiveCategories.work.id) })
+        let plan = try model.makePlan(action: .archive, selectedIDs: selected, categoryOverrides: overrides)
         _ = await model.execute(plan)
         await model.waitUntilIdle()
 
