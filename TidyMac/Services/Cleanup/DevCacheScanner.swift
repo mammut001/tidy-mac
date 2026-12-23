@@ -73,7 +73,9 @@ struct DevCacheScanner: Sendable {
                 // 规则 14：只对第一层看起来已经够旧的项往深处看（其余的反正不是建议项），共用的编译缓存不看。
                 if item.target.deepActivityScan, !item.target.sharedCacheChildren.contains(item.url.lastPathComponent),
                    now.timeIntervalSince(Self.latestModification(of: item.url)) >= minimumAge, !isCancelled() {
-                    deepResults.set(index, deepWalker(item.url, deepLimit, isCancelled))
+                    let deep = deepWalker(item.url, deepLimit, isCancelled)
+                    // 分不清「被取消」和「文件太多没查完」：取消时按没查完处理，调用方本来就会丢掉被取消的结果。
+                    deepResults.set(index, deep, cancelled: deep == nil && isCancelled())
                 }
             } else if sizeNotices, item.target.measuresSize {
                 sizes.set(index, sizer(item.url, isCancelled))
@@ -132,6 +134,7 @@ struct DevCacheScanner: Sendable {
                     continue
                 }
                 var itemLabel = Self.itemLabel(target: target, url: item.url)
+                var deepUnchecked = false
                 var blocked = target.guardingApps(forItemNamed: item.url.lastPathComponent)
                     .first { input.runningBundleIDs.contains($0) }
                 if blocked == nil, target.layout == .playwrightBrowsers {
@@ -172,11 +175,12 @@ struct DevCacheScanner: Sendable {
                    Self.isAnyExecutableInside(item.url, paths: runningProcessPaths()) {
                     blocked = DevTarget.processRunningBlock
                 }
-                // 规则 14：深处最近有改动，或者文件太多没查完：当作还在用。
+                // 规则 14：深处最近有改动：当作还在用；文件太多没查完：可以手动选，但不预勾、写明没查完。
                 if let deep = deepResults.get(index) {
                     switch deep {
                     case let .latest(date): modified = max(modified, date)
-                    case .incomplete: if blocked == nil { blocked = DevTarget.recentActivityBlock }
+                    case .unchecked: deepUnchecked = true
+                    case .cancelled: if blocked == nil { blocked = DevTarget.recentActivityBlock }
                     }
                 }
                 // 规则 12：工具自己的使用记录也算活动；写了记录文件却一个都找不到，就看不出来，不算建议项。
@@ -203,11 +207,13 @@ struct DevCacheScanner: Sendable {
                     size: size,
                     modifiedAt: modified,
                     blockedBy: blocked,
-                    isPreselected: (preselect || isOrphan) && blocked == nil && oldEnough && !keptForModel && !isSharedCache,
+                    isPreselected: (preselect || isOrphan) && blocked == nil && oldEnough && !keptForModel && !isSharedCache
+                        && !deepUnchecked,
                     label: itemLabel,
                     isOrphan: isOrphan,
                     trashOnly: target.trashOnly,
-                    isSharedCache: isSharedCache
+                    isSharedCache: isSharedCache,
+                    deepCheckIncomplete: deepUnchecked
                 ))
             case .advisory:
                 notices.append(DevNotice(targetID: target.id, homeRelativePath: item.relative, owner: target.owner,
@@ -492,6 +498,186 @@ struct DevCacheScanner: Sendable {
             let path = URL(fileURLWithPath: raw).standardizedFileURL.path
             return prefixes.contains { prefix in path == prefix || path.hasPrefix(prefix + "/") }
         }
+    }
+
+    // MARK: 进程用到的路径（.venv、node_modules 的在用判断）
+
+    /// 一个正在运行的进程用到的路径：可执行文件、命令行参数里的路径、工作目录。
+    ///
+    /// 光看可执行文件路径不够：`.venv/bin/python` 默认是指向外面解释器的符号链接，`node` 也在 node_modules 外面，
+    /// 所以「这个虚拟环境／依赖文件夹正在被用」只能靠参数和工作目录看出来。
+    struct ProcessUsage: Sendable, Equatable {
+        let executable: String
+        let argumentPaths: [String]
+        let workingDirectory: String?
+
+        var executableName: String { (executable as NSString).lastPathComponent }
+    }
+
+    /// `KERN_PROCARGS2` 缓冲区里读出来的可执行文件路径和参数。
+    struct ProcessArguments: Sendable, Equatable {
+        let executable: String
+        let arguments: [String]
+    }
+
+    /// 解析 `KERN_PROCARGS2` 的缓冲区：先是 `Int32` 的 argc，然后是可执行文件路径，再正好是 argc 个参数；
+    /// 参数后面是环境变量。这里只读到最后一个参数为止，环境变量绝不读取、保存或打印。
+    /// 缓冲区截断、argc 不合理（≤ 0 或比缓冲区还大）时返回 nil。
+    static func parseArguments(_ buffer: [UInt8]) -> ProcessArguments? {
+        guard buffer.count > MemoryLayout<Int32>.size else { return nil }
+        let argc = buffer.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 0, as: Int32.self) }
+        guard argc > 0, Int(argc) <= buffer.count else { return nil }
+        var index = MemoryLayout<Int32>.size
+        // 可执行文件路径：前面可能有空字节。
+        while index < buffer.count, buffer[index] == 0 { index += 1 }
+        guard index < buffer.count, let execEnd = buffer[index...].firstIndex(of: 0) else { return nil }
+        let executable = String(decoding: buffer[index..<execEnd], as: UTF8.self)
+        guard !executable.isEmpty else { return nil }
+        index = execEnd
+        var arguments: [String] = []
+        arguments.reserveCapacity(Int(argc))
+        for _ in 0..<Int(argc) {
+            // 路径和第一个参数之间、参数之间可能有多个空字节。
+            while index < buffer.count, buffer[index] == 0 { index += 1 }
+            guard index < buffer.count, let end = buffer[index...].firstIndex(of: 0) else { return nil }
+            arguments.append(String(decoding: buffer[index..<end], as: UTF8.self))
+            index = end
+        }
+        return ProcessArguments(executable: executable, arguments: arguments)
+    }
+
+    /// 参数里像是路径的那些：`--flag=/path` 取等号后面；以 `/` 开头的原样；
+    /// 带 `/` 的相对路径用进程的工作目录补全。其余（子命令、开关、不含 `/` 的名字）不算路径。
+    static func argumentPaths(_ arguments: [String], workingDirectory: String?) -> [String] {
+        var paths: [String] = []
+        for argument in arguments {
+            var value = argument
+            if value.hasPrefix("-"), let equals = value.firstIndex(of: "=") {
+                value = String(value[value.index(after: equals)...])
+            }
+            guard !value.isEmpty, !value.hasPrefix("-") else { continue }
+            if value.hasPrefix("/") {
+                paths.append(URL(fileURLWithPath: value).standardizedFileURL.path)
+            } else if value.contains("/"), let workingDirectory, workingDirectory.hasPrefix("/") {
+                let base = URL(fileURLWithPath: workingDirectory, isDirectory: true)
+                paths.append(URL(fileURLWithPath: value, relativeTo: base).standardizedFileURL.path)
+            }
+        }
+        return paths
+    }
+
+    /// 读取当前用户所有进程用到的路径（`proc_pidpath` + `KERN_PROCARGS2` + `PROC_PIDVNODEPATHINFO`）。
+    /// 进程表读不出来、或某个进程的可执行文件路径不让看（如被沙盒拦截）时返回 nil（保守：当作在用）。
+    /// 单个进程的参数读不出来只当作「没有证据」，不影响其他进程。
+    static func runningProcessUsages() -> [ProcessUsage]? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL]
+        var size = 0
+        guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var capacity = size + size / 4 + MemoryLayout<kinfo_proc>.stride * 16
+        var buffer = [UInt8](repeating: 0, count: capacity)
+        guard sysctl(&mib, UInt32(mib.count), &buffer, &capacity, nil, 0) == 0 else { return nil }
+        let count = capacity / MemoryLayout<kinfo_proc>.stride
+        guard count > 0 else { return nil }
+        let myUID = getuid()
+        let myPID = getpid()
+        var sawSelf = false
+        var denied = false
+        var usages: [ProcessUsage] = []
+        buffer.withUnsafeBytes { raw in
+            for index in 0..<count {
+                let info = raw.loadUnaligned(fromByteOffset: index * MemoryLayout<kinfo_proc>.stride, as: kinfo_proc.self)
+                guard info.kp_eproc.e_ucred.cr_uid == myUID else { continue }
+                let pid = info.kp_proc.p_pid
+                if pid <= 0 { continue }
+                var pathBuffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+                errno = 0
+                let length = proc_pidpath(pid, &pathBuffer, UInt32(pathBuffer.count))
+                guard length > 0 else {
+                    if errno == EPERM || errno == EACCES { denied = true }
+                    continue
+                }
+                let executable = pathBuffer.withUnsafeBufferPointer { ptr in String(cString: ptr.baseAddress!) }
+                if pid == myPID { sawSelf = true }
+                let workingDirectory = processWorkingDirectory(pid: pid)
+                let arguments = processArguments(pid: pid)?.arguments ?? []
+                usages.append(ProcessUsage(
+                    executable: URL(fileURLWithPath: executable).standardizedFileURL.path,
+                    argumentPaths: argumentPaths(arguments, workingDirectory: workingDirectory),
+                    workingDirectory: workingDirectory
+                ))
+            }
+        }
+        // 有进程不让看：不知道它从哪里运行，不能说「没在用」。
+        guard sawSelf, !denied else { return nil }
+        return usages
+    }
+
+    /// 一个进程的参数（`KERN_PROCARGS2`）；读不出来返回 nil（只当作没有证据）。
+    private static func processArguments(pid: pid_t) -> ProcessArguments? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var buffer = [UInt8](repeating: 0, count: size)
+        var length = size
+        guard sysctl(&mib, UInt32(mib.count), &buffer, &length, nil, 0) == 0, length > 0 else { return nil }
+        return parseArguments(Array(buffer[0..<min(length, size)]))
+    }
+
+    /// 一个进程的工作目录（`PROC_PIDVNODEPATHINFO`）；读不出来返回 nil。
+    private static func processWorkingDirectory(pid: pid_t) -> String? {
+        var info = proc_vnodepathinfo()
+        let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
+        let path = withUnsafeBytes(of: &info.pvi_cdir.vip_path) { raw -> String in
+            guard let base = raw.bindMemory(to: CChar.self).baseAddress else { return "" }
+            return String(cString: base)
+        }
+        return path.isEmpty ? nil : path
+    }
+
+    /// `.venv`、`node_modules` 是否正在被某个进程用到：可执行文件、参数里的路径落在文件夹里，
+    /// 或者某个 python/node/bun/deno 进程的工作目录在项目里。`usages` 为 nil（进程表读不出来）时返回 nil（不能确认）。
+    static func isFolderInUse(_ folder: URL, project: URL?, usages: [ProcessUsage]?) -> Bool? {
+        guard let usages else { return nil }
+        let folderAliases = folderPathAliases(folder)
+        let projectAliases = project.map(folderPathAliases) ?? []
+        func inside(_ path: String, _ aliases: [String]) -> Bool {
+            aliases.contains { path == $0 || path.hasPrefix($0 + "/") }
+        }
+        for usage in usages {
+            if inside(URL(fileURLWithPath: usage.executable).standardizedFileURL.path, folderAliases) { return true }
+            if usage.argumentPaths.contains(where: { inside($0, folderAliases) }) { return true }
+            // 解释器本身在文件夹外（`.venv/bin/python` 是符号链接、node 在 node_modules 外）：
+            // 看它是不是从这个项目里启动的。
+            guard isInterpreterName(usage.executableName), let workingDirectory = usage.workingDirectory,
+                  !projectAliases.isEmpty else { continue }
+            if inside(URL(fileURLWithPath: workingDirectory).standardizedFileURL.path, projectAliases) { return true }
+        }
+        return false
+    }
+
+    /// python、python3.12、node、bun、deno（只认这些名字，`node-gyp` 之类不算）。
+    static func isInterpreterName(_ name: String) -> Bool {
+        for base in interpreterNames {
+            if name == base { return true }
+            guard name.hasPrefix(base) else { continue }
+            let rest = name.dropFirst(base.count)
+            if base == "python", !rest.isEmpty, rest.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }) { return true }
+        }
+        return false
+    }
+
+    // l10n:data
+    private static let interpreterNames = ["python", "node", "bun", "deno"]
+
+    /// 目录的别名：标准路径、解析符号链接后的路径，以及 `/private` 的写法（测试临时目录常见）。
+    /// 只解析文件夹本身，不解析里面的东西（`.venv/bin/python` 那个链接不能跟）。
+    private static func folderPathAliases(_ url: URL) -> [String] {
+        var aliases = pathAliases(for: url)
+        for alias in pathAliases(for: url.resolvingSymlinksInPath()) where !aliases.contains(alias) {
+            aliases.append(alias)
+        }
+        return aliases
     }
 
     /// 同时考虑 `/var` 与 `/private/var`（测试临时目录常见），不跟随 `directory` 本身的链接。
@@ -978,8 +1164,10 @@ private struct FileID: Hashable {
 /// 并行写入的深处活动时间表（规则 14）。
 private enum DeepActivity: Sendable {
     case latest(Date)
-    /// 看不完（超过上限）或被取消。
-    case incomplete
+    /// 文件太多，没查完：可以手动选，但不预勾，行里写明没查完。
+    case unchecked
+    /// 扫描被取消：当作还在用（被取消的扫描结果本来就会被丢掉）。
+    case cancelled
 }
 
 private final class DeepActivityBox: @unchecked Sendable {
@@ -988,8 +1176,8 @@ private final class DeepActivityBox: @unchecked Sendable {
 
     init(count: Int) { values = Array(repeating: nil, count: count) }
 
-    func set(_ index: Int, _ date: Date?) {
-        lock.withLock { values[index] = date.map(DeepActivity.latest) ?? .incomplete }
+    func set(_ index: Int, _ date: Date?, cancelled: Bool) {
+        lock.withLock { values[index] = date.map(DeepActivity.latest) ?? (cancelled ? .cancelled : .unchecked) }
     }
     func get(_ index: Int) -> DeepActivity? { lock.withLock { values[index] } }
 }

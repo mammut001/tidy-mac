@@ -20,15 +20,21 @@ struct DeveloperCleanupView: View {
     @State private var showingFullLog = false
     /// 从概览「去处理」过来的那一项：高亮、勾上（是你点的）。
     @State private var focusedID: String?
-    /// 点「去处理」时正在扫描：扫完勾上那一项（和原来一样，会替换掉之前的勾选）。
-    @State private var reapplyFocus: String?
+    /// 点「去处理」时这一页还没有结果：等第一次结果出来再勾一次；用户中途动过勾选就作废。
+    @State private var focusPending = CleanupFocusPending()
+    /// 确认时正在检查：什么都没动，要如实说出来。
+    @State private var busyNotice: String?
 
     private var report: DevCleanupReport { dev.report }
     private var selectable: Set<String> { Set(report.candidates.filter { $0.blockedBy == nil }.map(\.id)) }
     /// 默认零选中：规则只给建议，删什么由你勾。点「全选建议项」才按规则勾上。
     private var selection: Set<String> {
         get { (chosen ?? []).intersection(selectable) }
-        nonmutating set { chosen = newValue }
+        nonmutating set {
+            // 用户自己动了勾选：「去处理」还没兑现的补勾作废，绝不能把他取消的又勾回来。
+            focusPending.cancel()
+            chosen = newValue
+        }
     }
     private var selectedSize: Int64 { report.totalSize(of: selection) }
     private var selectionHasTrashOnly: Bool {
@@ -67,11 +73,11 @@ struct DeveloperCleanupView: View {
         }
         .task { if dev.report.scannedAt == .distantPast { await dev.scan() } }
         .onChange(of: report.scannedAt) { _, _ in
-            // 重查不清空勾选：已经不在列表里的会被 selectable 过滤掉，用户刚勾的不白勾，
-            // 确认框里的数量和大小也不会在眼皮底下变。「去处理」那一项照旧勾上。
-            if let focus = reapplyFocus {
-                chosen = selectable.contains(focus) ? [focus] : nil
-                reapplyFocus = nil
+            // 重查不清空勾选：还在列表里、现在还能选的留着；已经不在列表里的由 selectable 过滤掉。
+            // 「去处理」带来的那一项如果还没勾上（进页面时列表还没有结果），等第一次结果出来再勾一次。
+            busyNotice = nil
+            if let id = focusPending.consume(selectable: selectable) {
+                chosen = [id]
             } else if let current = chosen {
                 chosen = RescanSelectionPolicy.selectionAfterRescan(current, selectable: selectable)
             }
@@ -107,18 +113,27 @@ struct DeveloperCleanupView: View {
             Button(String(localized: "移到废纸篓")) {
                 let ids = selection
                 focusedID = nil
-                Task { await dev.trash(ids: ids) }
+                Task { await runTrash(ids: ids) }
             }
             if !selectionHasTrashOnly {
                 Button(String(localized: "直接删除，马上腾出空间"), role: .destructive) {
                     let ids = selection
                     focusedID = nil
-                    Task { await dev.trash(ids: ids, permanently: true) }
+                    Task { await runTrash(ids: ids, permanently: true) }
                 }
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
             Text(confirmMessage)
+        }
+    }
+
+    /// 确认之后动手：正在检查时什么都不做，但要说出来（不能点了没反应），勾选保留。
+    private func runTrash(ids: Set<String>, permanently: Bool = false) async {
+        if await dev.trash(ids: ids, permanently: permanently) {
+            busyNotice = nil
+        } else if dev.isScanning || dev.isCleaning {
+            busyNotice = CleanupBusyNotice.text
         }
     }
 
@@ -167,7 +182,9 @@ struct DeveloperCleanupView: View {
         focusedID = id
         if selectable.contains(id) {
             chosen = [id]
-            if dev.isScanning || overview?.isChecking == true { reapplyFocus = id }
+        } else if report.scannedAt == .distantPast {
+            // 这一页还没有结果：等第一次结果出来再勾一次；用户中途动过勾选就作废。
+            focusPending.request(id)
         }
         scrollToCleanupFocus(id, with: proxy)
     }
@@ -228,6 +245,12 @@ struct DeveloperCleanupView: View {
             }
             if dev.logSaveFailed {
                 Label(String(localized: "无法保存清理记录。"), systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
+            }
+            if let busyNotice {
+                Label(busyNotice, systemImage: "clock")
                     .font(.callout)
                     .foregroundStyle(.orange)
                     .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
@@ -625,7 +648,10 @@ struct DeveloperCleanupView: View {
             return String(localized: "正在构建（有编译器或 xcodebuild 在运行）：构建结束后再清理")
         }
         if candidate.isRecentlyActive {
-            return String(localized: "里面最近有改动，或文件太多没查完，当作正在用：过几天再清理")
+            return String(localized: "里面最近有改动，当作正在用：过几天再清理")
+        }
+        if candidate.deepCheckIncomplete {
+            return String(localized: "文件太多，没能全部检查：确认最近不用再清理")
         }
         if candidate.isProcessRunning {
             return String(localized: "对应的程序可能正在运行（或无法检查运行状态）：退出后再清理")

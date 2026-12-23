@@ -189,6 +189,8 @@ struct TempScanner: Sendable {
     /// 构建工具的进程名（不含上面的编译器）。只给开发者空间的 DerivedData 用，不影响临时文件页的模块缓存规则：
     /// XCBBuildService 会在 Xcode 开着时一直在，放进编译器集合会让那一页永远选不了。
     static let buildToolProcessNames: Set<String> = ["xcodebuild", "XCBBuildService", "SWBBuildService"]
+    /// 真正在构建才会出现的构建工具（项目构建产物只看这些）：Xcode 一开着，XCBBuildService、SWBBuildService 就一直在。
+    static let projectBuildToolProcessNames: Set<String> = ["xcodebuild"]
     /// Claude Code 把每个会话的临时目录放在「claude-<uid>/s/<id>」。
     static let sessionsFolder = "s"
     /// 找 git 工作树时不往里钻的文件夹：依赖和构建输出，里面不会有工作树，却有成千上万个子文件夹。
@@ -248,6 +250,18 @@ struct TempScanner: Sendable {
     static func isBuildRunning(among names: [String]?) -> Bool {
         guard let names else { return true }
         return names.contains { isCompilerName($0) || buildToolProcessNames.contains($0) }
+    }
+
+    /// 项目构建产物用：只看真正的编译器和 xcodebuild、swift-build，不算常驻的 XCBBuildService、SWBBuildService。
+    /// Xcode 一开着这两个服务就一直在（见上面的说明），算进来会让旧项目的 .build 和构建数据永远清不掉。
+    /// 读不出进程表时照旧当作有。
+    static func isProjectBuildRunning() -> Bool {
+        isProjectBuildRunning(among: runningProcessNames())
+    }
+
+    static func isProjectBuildRunning(among names: [String]?) -> Bool {
+        guard let names else { return true }
+        return names.contains { isCompilerName($0) || projectBuildToolProcessNames.contains($0) }
     }
 
     /// 内核进程表里所有进程的名字；读不出来时返回 nil。

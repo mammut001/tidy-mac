@@ -11,9 +11,11 @@ struct CleanupWindow: View {
     @State private var chosen: Set<String>?
     /// 从概览「去处理」过来的那个文件：高亮、勾上（是你点的）。
     @State private var focusedID: String?
-    /// 点「去处理」时正在检查：检查完再勾一次（检查完会清空勾选）。
-    @State private var reapplyFocus: String?
+    /// 进页面时这一页还没有结果：等第一次结果出来再勾一次；用户中途动过勾选就作废。
+    @State private var focusPending = CleanupFocusPending()
     @State private var pendingCleanup: AppModel.CleanupConfirmation?
+    /// 上一次报告的候选（重新扫描后据此判断哪些项没被改过、勾选可以保留）。
+    @State private var previousCandidates: [CleanupCandidate] = []
 
     private var confirming: Binding<Bool> {
         Binding(get: { pendingCleanup != nil }, set: { if !$0 { pendingCleanup = nil } })
@@ -103,7 +105,11 @@ struct CleanupWindow: View {
     /// 默认零选中：规则只给建议，删什么由你勾。点「全选建议项」才按规则勾上。
     private var selection: Set<String> {
         get { chosen ?? [] }
-        nonmutating set { chosen = newValue }
+        nonmutating set {
+            // 用户自己动了勾选：「去处理」还没兑现的补勾作废，绝不能把他取消的又勾回来。
+            focusPending.cancel()
+            chosen = newValue
+        }
     }
     /// 下载目录清理页页头徽章：只统计建议项，与菜单栏面板共用 `CleanupReport.suggestedSummary`。
     static func headerBadge(for report: CleanupReport) -> String? {
@@ -275,7 +281,9 @@ struct CleanupWindow: View {
                 focusedID = id
                 if report.candidates.contains(where: { $0.id == id }) {
                     chosen = [id]
-                    if model.isScanningCleanup { reapplyFocus = id }
+                } else if report.scannedAt == .distantPast {
+                    // 这一页还没有结果：等第一次结果出来再勾一次；用户中途动过勾选就作废。
+                    focusPending.request(id)
                 }
                 scrollToCleanupFocus(id, with: proxy)
             }
@@ -283,10 +291,22 @@ struct CleanupWindow: View {
         }
     }
 
-    /// 检查完回到不勾；只有在检查时点了「去处理」的那一项再勾回去。
+    /// 检查完保留还能选的勾选（还在列表里、文件没被改过），和别的页一致：
+    /// 手动勾的、以及「去处理」带来的那一项都不白勾；已经不在列表里的由界面过滤掉。
     private func resetSelectionAfterScan() {
-        chosen = reapplyFocus.map { [$0] }
-        reapplyFocus = nil
+        defer { previousCandidates = report.candidates }
+        if let id = focusPending.consume(selectable: Set(report.candidates.map(\.id))) {
+            chosen = [id]
+            return
+        }
+        guard let current = chosen else { return }
+        guard !previousCandidates.isEmpty else {
+            // 这一页第一次出结果：没有上一次可比，只去掉已经不在列表里的。
+            chosen = RescanSelectionPolicy.selectionAfterRescan(current, selectable: Set(report.candidates.map(\.id)))
+            return
+        }
+        chosen = RescanSelectionPolicy.selectionAfterRescan(current, previous: previousCandidates, current: report.candidates,
+                                                           id: \.id, version: \.version)
     }
 
     private func groupHeader(_ group: CleanupCandidate.Group, items: [CleanupCandidate]) -> some View {
@@ -422,8 +442,8 @@ struct CleanupWindow: View {
     private func rescan() async {
         notice = nil
         await model.scanForCleanup()
-        // 检查结果变了的话 onChange 已经处理过（可能刚把「去处理」那一项勾回去），不要再清掉。
-        if focusedID == nil { chosen = nil }
+        // 勾选由 onChange(of: report) 按「还在列表里、没被改过」保留；这里不能再清掉，
+        // 否则刚勾的（以及「去处理」带来的那一项）都会在扫描结束时消失。
     }
 
     /// 点「移到废纸篓…」：准备失败时说明原因，不能点了没反应。

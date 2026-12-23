@@ -7,7 +7,7 @@ private func quietScanner(cargoLocks: @escaping @Sendable (URL) -> CargoLockHold
     var scanner = ProjectArtifactScanner()
     scanner.cargoLocks = cargoLocks
     scanner.buildRunning = { false }
-    scanner.runningProcessPaths = { [] }
+    scanner.runningProcessUsage = { [] }
     return scanner
 }
 
@@ -1139,7 +1139,7 @@ struct ProjectArtifactsPriorityTests {
         // 1. 构建中：Xcode、Swift 跳过，原因明确。
         var buildingScanner = quietScanner()
         buildingScanner.buildRunning = { true }
-        buildingScanner.runningProcessPaths = { [] }
+        buildingScanner.runningProcessUsage = { [] }
         let items = buildingScanner.scan(home: home.root, now: now)
         let byKind = Dictionary(uniqueKeysWithValues: items.map { ($0.kind, $0) })
         let swiftItem = try #require(byKind[.swiftBuild])
@@ -1159,7 +1159,7 @@ struct ProjectArtifactsPriorityTests {
         // 2. 进程路径读不出（nil）：.venv、node_modules 不作为建议项，但不挡住手动删除。
         var unknownProcScanner = quietScanner()
         unknownProcScanner.buildRunning = { false }
-        unknownProcScanner.runningProcessPaths = { nil }
+        unknownProcScanner.runningProcessUsage = { nil }
         let unknownItems = unknownProcScanner.scan(home: home.root, now: now)
         let unknownVenv = try #require(unknownItems.first { $0.kind == .pythonVenv })
         let unknownNode = try #require(unknownItems.first { $0.kind == .nodeModules })
@@ -1169,7 +1169,9 @@ struct ProjectArtifactsPriorityTests {
         // 3. 有进程可执行文件在 .venv 内：跳过并给出说明；确认框始终提示停掉服务。
         var busyProcScanner = quietScanner()
         busyProcScanner.buildRunning = { false }
-        busyProcScanner.runningProcessPaths = { [py.path] }
+        busyProcScanner.runningProcessUsage = {
+            [DevCacheScanner.ProcessUsage(executable: py.path, argumentPaths: [], workingDirectory: nil)]
+        }
         let busyRemoved = busyProcScanner.remove([venvItem], home: home.root, now: now,
                                                  mutator: FakeTrashMutator(trash: trash.root))
         #expect(busyRemoved.removed.isEmpty)
@@ -1223,5 +1225,191 @@ struct ProjectArtifactsPriorityTests {
         #expect(model.lastResult?.incomplete == 1)
         let entry = try #require(model.log.first)
         #expect(entry.isComplete == false)
+    }
+
+    // MARK: 进程参数（.venv、node_modules 的在用判断）
+
+    /// 拼一个 `KERN_PROCARGS2` 缓冲区：argc、可执行文件路径、参数、然后是环境变量。
+    private func procargs(_ executable: String, _ arguments: [String], environment: [String] = ["HOME=/Users/me"]) -> [UInt8] {
+        var bytes = withUnsafeBytes(of: Int32(arguments.count)) { Array($0) }
+        bytes += Array(executable.utf8) + [0]
+        bytes += [0]   // 路径和参数之间可能有空字节
+        for argument in arguments { bytes += Array(argument.utf8) + [0] }
+        for entry in environment { bytes += Array(entry.utf8) + [0] }
+        return bytes
+    }
+
+    @Test("进程参数解析：正常、参数里有空格、--flag=路径、缓冲区截断、argc 异常；不读环境变量")
+    func parsesProcessArguments() throws {
+        let normal = procargs("/usr/bin/python3", ["app.py", "--port", "8080"])
+        let parsed = try #require(DevCacheScanner.parseArguments(normal))
+        #expect(parsed.executable == "/usr/bin/python3")
+        #expect(parsed.arguments == ["app.py", "--port", "8080"])
+
+        // 参数里有空格。
+        let spaced = procargs("/opt/homebrew/bin/node", ["server with space.js", "-c", "a b"])
+        #expect(DevCacheScanner.parseArguments(spaced)?.arguments == ["server with space.js", "-c", "a b"])
+
+        // --flag=路径：等号后面的才算路径。
+        let flagged = procargs("/usr/bin/python3", ["--config=/Users/me/proj/.venv/pyvenv.cfg", "run"])
+        #expect(DevCacheScanner.parseArguments(flagged)?.arguments.first == "--config=/Users/me/proj/.venv/pyvenv.cfg")
+
+        // 缓冲区截断（最后一个参数没写完）：返回 nil，不猜。
+        var truncated = procargs("/usr/bin/python3", ["app.py", "a-long-argument"], environment: [])
+        truncated.removeLast(6)
+        #expect(DevCacheScanner.parseArguments(truncated) == nil)
+
+        // argc 异常：0、负数、比缓冲区还大。
+        var zero = procargs("/usr/bin/python3", [], environment: [])
+        zero.replaceSubrange(0..<4, with: withUnsafeBytes(of: Int32(0)) { Array($0) })
+        #expect(DevCacheScanner.parseArguments(zero) == nil)
+        var negative = zero
+        negative.replaceSubrange(0..<4, with: withUnsafeBytes(of: Int32(-1)) { Array($0) })
+        #expect(DevCacheScanner.parseArguments(negative) == nil)
+        var tooLarge = procargs("/usr/bin/python3", ["a"], environment: [])
+        tooLarge.replaceSubrange(0..<4, with: withUnsafeBytes(of: Int32(9_999)) { Array($0) })
+        #expect(DevCacheScanner.parseArguments(tooLarge) == nil)
+
+        // 后面跟着环境变量：只取 argc 个参数，环境变量不进结果。
+        let withEnvironment = procargs("/usr/bin/python3", ["app.py"], environment: ["SECRET_TOKEN=abc", "PATH=/usr/bin"])
+        let limited = DevCacheScanner.parseArguments(withEnvironment)
+        #expect(limited?.arguments == ["app.py"])
+        #expect(limited?.arguments.contains { $0.contains("SECRET_TOKEN") } == false)
+
+        // 空缓冲区、只有 argc：nil。
+        #expect(DevCacheScanner.parseArguments([]) == nil)
+        #expect(DevCacheScanner.parseArguments([1, 0, 0, 0]) == nil)
+    }
+
+    @Test("参数里的路径：绝对路径原样，带斜杠的相对路径用工作目录补全，开关和名字不算")
+    func resolvesArgumentPaths() {
+        let paths = DevCacheScanner.argumentPaths(
+            ["scripts/serve.py", "--port", "8080", "--root=/Users/me/proj", "-m", "uvicorn", "/opt/data.json"],
+            workingDirectory: "/Users/me/proj"
+        )
+        #expect(paths == ["/Users/me/proj/scripts/serve.py", "/Users/me/proj", "/opt/data.json"])
+        // 不带斜杠的名字（子命令、脚本名）不算路径，工作目录读不出来时也不猜。
+        #expect(DevCacheScanner.argumentPaths(["app.py", "run"], workingDirectory: "/Users/me/proj").isEmpty)
+        #expect(DevCacheScanner.argumentPaths(["scripts/serve.py"], workingDirectory: nil).isEmpty)
+        #expect(DevCacheScanner.isInterpreterName("python3.12") && DevCacheScanner.isInterpreterName("node")
+                && DevCacheScanner.isInterpreterName("bun") && DevCacheScanner.isInterpreterName("deno"))
+        #expect(!DevCacheScanner.isInterpreterName("node-gyp") && !DevCacheScanner.isInterpreterName("python-config"))
+    }
+
+    @Test("在用的判断：解释器在 .venv 外，但参数或工作目录落在项目里；符号链接别名和 /private 写法都算")
+    func detectsVenvInUseThroughArguments() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = home.root.appendingPathComponent("Documents/GitHub/app", isDirectory: true)
+        let venv = repo.appendingPathComponent(".venv", isDirectory: true)
+        let nodeModules = repo.appendingPathComponent("node_modules", isDirectory: true)
+        for folder in [venv, nodeModules] {
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent("sub"), withIntermediateDirectories: true)
+            try Data(count: 64).write(to: folder.appendingPathComponent("sub/blob.bin"))
+        }
+        let realVenv = venv.resolvingSymlinksInPath()
+
+        // 解释器在 .venv 外（Homebrew），脚本路径在 .venv 里。
+        let byScript = DevCacheScanner.ProcessUsage(
+            executable: "/opt/homebrew/bin/python3.12",
+            argumentPaths: [venv.appendingPathComponent("bin/app.py").path],
+            workingDirectory: "/Users/me/elsewhere"
+        )
+        #expect(DevCacheScanner.isFolderInUse(venv, project: repo, usages: [byScript]) == true)
+
+        // 脚本用相对路径：靠工作目录补全成 .venv 里的路径。
+        let relative = DevCacheScanner.ProcessUsage(
+            executable: "/opt/homebrew/bin/python3.12",
+            argumentPaths: DevCacheScanner.argumentPaths(["bin/app.py"], workingDirectory: venv.path),
+            workingDirectory: venv.path
+        )
+        #expect(DevCacheScanner.isFolderInUse(venv, project: repo, usages: [relative]) == true)
+
+        // node 在 node_modules 外，但工作目录是项目根：算在用。
+        let nodeInProject = DevCacheScanner.ProcessUsage(
+            executable: "/opt/homebrew/bin/node", argumentPaths: [], workingDirectory: repo.path)
+        #expect(DevCacheScanner.isFolderInUse(nodeModules, project: repo, usages: [nodeInProject]) == true)
+        #expect(DevCacheScanner.isFolderInUse(venv, project: repo, usages: [nodeInProject]) == true)
+
+        // 别的项目里的 python 不算。
+        let otherProject = DevCacheScanner.ProcessUsage(
+            executable: "/opt/homebrew/bin/node", argumentPaths: [], workingDirectory: "/Users/me/Other")
+        #expect(DevCacheScanner.isFolderInUse(nodeModules, project: repo, usages: [otherProject]) == false)
+
+        // /private 写法与符号链接别名都算。
+        let privateStylePath = venv.path.hasPrefix("/private/")
+            ? String(venv.path.dropFirst("/private".count)) : "/private" + venv.path
+        let privateStyle = DevCacheScanner.ProcessUsage(
+            executable: "/opt/homebrew/bin/node",
+            argumentPaths: [privateStylePath + "/bin/app.py"],
+            workingDirectory: nil
+        )
+        #expect(DevCacheScanner.isFolderInUse(venv, project: repo, usages: [privateStyle]) == true)
+        let viaSymlink = DevCacheScanner.ProcessUsage(
+            executable: "/opt/homebrew/bin/node", argumentPaths: [realVenv.path + "/bin/app.js"], workingDirectory: nil)
+        #expect(DevCacheScanner.isFolderInUse(venv, project: repo, usages: [viaSymlink]) == true)
+
+        // 进程表读不出来：不能确认（nil），不是「没用」。
+        #expect(DevCacheScanner.isFolderInUse(venv, project: repo, usages: nil) == nil)
+    }
+
+    @Test("扫描和删除前复核都用进程参数：.venv 里有服务在跑时不建议、不删")
+    func venvInUseIsNotSuggestedAndNotRemoved() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let now = Date()
+        let old = now.addingTimeInterval(-30 * 86_400)
+        let repo = home.root.appendingPathComponent("Documents/GitHub/app", isDirectory: true)
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/worktrees"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/logs"), withIntermediateDirectories: true)
+        for file in [".git/index", ".git/HEAD", ".git/logs/HEAD", "requirements.txt"] {
+            let url = repo.appendingPathComponent(file)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+        }
+        let venv = repo.appendingPathComponent(".venv", isDirectory: true)
+        try FileManager.default.createDirectory(at: venv.appendingPathComponent("bin"), withIntermediateDirectories: true)
+        try Data("home = /usr/bin".utf8).write(to: venv.appendingPathComponent("pyvenv.cfg"))
+        try Data(count: 4_096).write(to: venv.appendingPathComponent("bin/app.py"))
+        for url in [venv.appendingPathComponent("bin/app.py"), venv.appendingPathComponent("bin"),
+                    venv.appendingPathComponent("pyvenv.cfg"), venv] {
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+        }
+
+        // 正在跑的 python 在 .venv 外，脚本路径在 .venv 里。
+        var busy = quietScanner()
+        busy.runningProcessUsage = {
+            [DevCacheScanner.ProcessUsage(executable: "/opt/homebrew/bin/python3.12",
+                                          argumentPaths: [venv.appendingPathComponent("bin/app.py").path],
+                                          workingDirectory: venv.path)]
+        }
+        let items = busy.scan(home: home.root, now: now)
+        let venvItem = try #require(items.first { $0.kind == .pythonVenv })
+        #expect(!venvItem.isPreselected && venvItem.isSelectable)
+        let blocked = busy.remove([venvItem], home: home.root, now: now, mutator: FakeTrashMutator(trash: trash.root))
+        #expect(blocked.removed.isEmpty)
+        #expect(blocked.skippedReasons[.processRunning] == 1)
+        #expect(FileManager.default.fileExists(atPath: venv.path))
+
+        // 没有进程在用它：照常建议、照常删。
+        var idle = quietScanner()
+        idle.runningProcessUsage = { [] }
+        let idleItems = idle.scan(home: home.root, now: now)
+        let idleVenv = try #require(idleItems.first { $0.kind == .pythonVenv })
+        #expect(idleVenv.isPreselected)
+        let removed = idle.remove([idleVenv], home: home.root, now: now, mutator: FakeTrashMutator(trash: trash.root))
+        #expect(removed.removed.count == 1)
+        #expect(!FileManager.default.fileExists(atPath: venv.path))
+    }
+
+    @Test("Xcode 只是开着（常驻的 XCBBuildService）：项目 .build 和构建数据照常清理；真的在编译或 xcodebuild 在跑时照旧挡住")
+    func xcodeResidentServicesDoNotBlockProjectArtifacts() throws {
+        #expect(!TempScanner.isProjectBuildRunning(among: ["Xcode", "XCBBuildService", "SWBBuildService"]))
+        #expect(TempScanner.isProjectBuildRunning(among: ["xcodebuild"]))
+        #expect(TempScanner.isProjectBuildRunning(among: ["swift-frontend"]))
+        #expect(TempScanner.isProjectBuildRunning(among: nil), "进程表读不出来：当作有")
+        // 开发者空间的判断不变：常驻的构建服务仍算在构建。
+        #expect(TempScanner.isBuildRunning(among: ["XCBBuildService"]))
+        #expect(TempScanner.isBuildRunning(among: ["SWBBuildService"]))
     }
 }

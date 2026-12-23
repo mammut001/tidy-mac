@@ -144,6 +144,55 @@ struct DevCleanupFlowTests {
         #expect(model.report.candidates.isEmpty, "清理后重新扫描，已经没有可清理的项")
     }
 
+    @Test("一次清理上百个孤儿日志文件夹：这一批的记录都写进去，更早的记录也没被挤掉")
+    func largeOrphanLogBatchKeepsEveryRecord() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let logURL = trash.root.appendingPathComponent("log.json")
+        let log = DevCleanupLog(url: logURL)
+        // 更早的一条记录：多 GB 的 DerivedData 还在废纸篓里。
+        let earlier = DevCleanupLogEntry(id: UUID(), at: Date(timeIntervalSince1970: 1),
+                                         homeRelativePath: "Library/Developer/Xcode/DerivedData/Huge-abc",
+                                         size: 6_000_000_000, trashPath: "/trash/Huge-abc")
+        #expect(log.append([earlier]))
+
+        // 620 个已删除模拟器的日志文件夹（每个是一个标准 UUID 子文件夹）：超过记录的上限 500。
+        let logs = home.root.appendingPathComponent("Library/Logs/CoreSimulator", isDirectory: true)
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let old = Date().addingTimeInterval(-30 * 86_400)
+        var expected: Set<String> = []
+        for index in 0..<620 {
+            let udid = String(format: "%08X-1111-2222-3333-%012X", index + 1, index + 1)
+            let folder = logs.appendingPathComponent(udid, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(count: 4_096).write(to: folder.appendingPathComponent("system.log"))
+            for item in [folder.appendingPathComponent("system.log"), folder] {
+                try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: item.path)
+            }
+            expected.insert("Library/Logs/CoreSimulator/" + udid)
+        }
+
+        let mutator = FakeTrashMutator(trash: trash.root)
+        let model = DevCleanupModel(
+            access: FakeDevRootAccess(home: home.root, granted: Set(DevRoot.allCases)),
+            mutator: mutator,
+            logStore: log,
+            runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false }
+        )
+        await model.scan()
+        let ids = Set(model.report.candidates.filter { $0.targetID == "simulator.orphanLogs" }.map(\.id))
+        #expect(ids == expected)
+        await model.trash(ids: ids)
+
+        #expect(model.lastResult?.moved == 620)
+        let saved = log.load()
+        #expect(Set(saved.map(\.id)).count == saved.count, "没有重复")
+        #expect(Set(saved.map(\.homeRelativePath)) == expected.union([earlier.homeRelativePath]),
+                "这一批 620 条和更早的那条都在")
+        // 概览按记录估计还在废纸篓里的空间：更早的那条不能掉。
+        #expect(saved.contains { $0.id == earlier.id && !$0.isPermanent })
+    }
+
     @Test("扫描后 Xcode 打开了：执行时它的缓存不动")
     func appStartedAfterScanIsRespected() async throws {
         let home = try TestDirectory(); defer { home.cleanup() }
@@ -293,8 +342,7 @@ struct DevCleanupFlowTests {
         #expect(corrupts.isEmpty)
     }
 
-    @Test("记录目录不可写或原路径不可读：append 返回 false，不覆盖原内容")
-    func logReportsFailureWhenUnwritableOrUnreadable() throws {
+    @Test("记录目录不可写或原路径不可读：append 返回 false，不覆盖原内容")    func logReportsFailureWhenUnwritableOrUnreadable() throws {
         let dir = try TestDirectory(); defer { dir.cleanup() }
         let url = dir.root.appendingPathComponent("log.json")
         let log = DevCleanupLog(url: url)
@@ -319,15 +367,66 @@ struct DevCleanupFlowTests {
         #expect((try? FileInspection.fileType(at: folderURL)) == .directory)
     }
 
-    @Test func logKeepsNewestFirstAndCaps() throws {
+    @Test("记录新的在前；移到废纸篓的记录不因为超过 500 条就被淘汰（可能还在废纸篓里）")
+    func logKeepsNewestFirstAndCaps() throws {
         let dir = try TestDirectory(); defer { dir.cleanup() }
         let log = DevCleanupLog(url: dir.root.appendingPathComponent("log.json"))
         let make = { (n: Int) in DevCleanupLogEntry(id: UUID(), at: Date(), homeRelativePath: "p\(n)", size: 1, trashPath: "/t") }
         log.append((0..<(DevCleanupLog.limit + 5)).map(make))
         log.append([make(999)])
         let entries = log.load()
-        #expect(entries.count == DevCleanupLog.limit)
+        // 以前这里按 500 条淘汰，会把还在废纸篓里的旧记录挤掉；现在只按硬上限淘汰。
+        #expect(entries.count == DevCleanupLog.limit + 6)
         #expect(entries.first?.homeRelativePath == "p999")
+        #expect(entries.last?.homeRelativePath == "p0", "旧的还在")
+    }
+
+    @Test("记录上限：一次批量清理写入 600 条时，旧记录和这 600 条都还在、不重复；直接删除的记录仍按 500 条上限淘汰")
+    func logKeepsBatchWithoutEvictingOlderTrashRecords() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let log = DevCleanupLog(url: dir.root.appendingPathComponent("log.json"))
+        // 先有 300 条旧记录，都是移到废纸篓的（可能还在废纸篓里）。
+        let old = (0..<300).map { index in
+            DevCleanupLogEntry(id: UUID(), at: Date(timeIntervalSince1970: Double(index)), homeRelativePath: "old-\(index)",
+                               size: 10, trashPath: "/trash/old-\(index)")
+        }
+        #expect(log.append(old) == true)
+        // 再写入 600 条（每项先写一次，批量结束只补写失败的那些）。
+        let batch = (0..<600).map { index in
+            DevCleanupLogEntry(id: UUID(), at: Date(timeIntervalSince1970: 1_000 + Double(index)),
+                               homeRelativePath: "batch-\(index)", size: 20, trashPath: "/trash/batch-\(index)")
+        }
+        for entry in batch { #expect(log.append([entry]) == true) }
+        let loaded = log.load()
+        #expect(loaded.count == 900)
+        #expect(Set(loaded.map(\.id)).count == 900, "没有重复")
+        #expect(Set(loaded.map(\.homeRelativePath)) == Set(old.map(\.homeRelativePath) + batch.map(\.homeRelativePath)),
+                "旧记录和这一批都还在")
+
+        // 直接删除的记录不可能还在废纸篓里：仍按 500 条上限淘汰最旧的。
+        let permanent = (0..<(DevCleanupLog.limit + 20)).map { index in
+            DevCleanupLogEntry(id: UUID(), at: Date(timeIntervalSince1970: 5_000 + Double(index)),
+                               homeRelativePath: "perm-\(index)", size: 1, trashPath: "")
+        }
+        for entry in permanent { #expect(log.append([entry]) == true) }
+        let after = log.load()
+        #expect(after.filter(\.isPermanent).count == DevCleanupLog.limit)
+        #expect(after.contains { $0.homeRelativePath == "perm-\(DevCleanupLog.limit + 19)" })
+        #expect(after.filter { !$0.isPermanent }.count == 900, "还在废纸篓里的记录没被直接删除的挤掉")
+        // 总数不超过硬上限。
+        #expect(after.count <= DevCleanupLog.hardLimit)
+    }
+
+    @Test("记录上限：硬上限按最旧的淘汰，文件不会无限变大")
+    func logRespectsHardLimit() {
+        let entries = (0..<(DevCleanupLog.hardLimit + 500)).map { index in
+            DevCleanupLogEntry(id: UUID(), at: Date(timeIntervalSince1970: Double(index)),
+                               homeRelativePath: "p-\(index)", size: 1, trashPath: "/trash/p-\(index)")
+        }
+        let kept = DevCleanupLog.trimmed(entries)
+        #expect(kept.count == DevCleanupLog.hardLimit)
+        #expect(kept.first?.homeRelativePath == "p-0", "新的在前")
+        #expect(kept.last?.homeRelativePath == "p-\(DevCleanupLog.hardLimit - 1)")
     }
 
     @Test("先列出可清理的项；只给建议、受保护的大目录随后补上大小")

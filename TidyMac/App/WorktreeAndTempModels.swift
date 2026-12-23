@@ -136,8 +136,11 @@ final class TempFilesModel {
         scannedAt = Date()
     }
 
-    func trash(ids: Set<String>, permanently: Bool = false) async {
-        guard !ids.isEmpty, !isCleaning, !isScanning else { return }
+    /// 把勾选的项移到废纸篓，或直接删除。
+    /// 返回是否真的处理了这一批：正在检查时什么都不做、返回 false（界面要说明，并保留勾选）。
+    @discardableResult
+    func trash(ids: Set<String>, permanently: Bool = false) async -> Bool {
+        guard !ids.isEmpty, !isCleaning, !isScanning else { return false }
         isCleaning = true
         let selected = items.filter { ids.contains($0.id) && $0.isSelectable }
         let session = beginAll()
@@ -147,24 +150,39 @@ final class TempFilesModel {
         // 直接删除是重 I/O，按 .utility 跑；移到废纸篓只是改名，保持 .userInitiated。
         let logStore = logStore
         let now = Date()
-        // 每项动过就写一次记录（中途退出或崩溃不丢）；批量结束后整批再写一次，同一个 id 不会重复。
+        // 每项动过就写一次记录（中途退出或崩溃不丢）。批量结束时只补写逐条写入失败的那些：
+        // 已经写过的（哪怕已经被上限淘汰）不能再写一遍，否则会把这一批后面的记录挤掉。
         let entry: @Sendable (TempRemoval) -> DevCleanupLogEntry = { removal in
             DevCleanupLogEntry(id: removal.id, at: now, homeRelativePath: removal.path,
                                size: removal.freed, trashPath: removal.trashPath,
                                isComplete: removal.isComplete ? nil : false)
         }
+        let unwritten = RemovalBox()
         let result = await runDetached(priority: DevCleanupModel.deletionPriority(permanently: permanently)) {
             scanner.trash(selected, roots: roots, now: Date(), mutator: mutator, permanently: permanently,
-                          onItem: { logStore.append([entry($0)]) })
+                          onItem: { removal in
+                              if !logStore.append([entry(removal)]) { unwritten.append(removal) }
+                          })
         }
         session.end()
-        if !result.moved.isEmpty {
-            logSaveFailed = !logStore.append(result.moved.map(entry))
+        let unwrittenRemovals = unwritten.all
+        if !unwrittenRemovals.isEmpty {
+            logSaveFailed = !logStore.append(unwrittenRemovals.map(entry))
         }
         log = logStore.load()
         lastResult = (result.moved.count, result.moved.reduce(0) { $0 + $1.freed }, result.skipped, permanently,
                       result.moved.filter { !$0.isComplete }.count)
         isCleaning = false
         await scan()
+        return true
     }
+}
+
+/// 清理过程中收集逐条写入失败的临时文件记录（后台线程写、界面线程读）。
+final class RemovalBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var removals: [TempRemoval] = []
+
+    func append(_ removal: TempRemoval) { lock.withLock { removals.append(removal) } }
+    var all: [TempRemoval] { lock.withLock { removals } }
 }

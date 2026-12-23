@@ -9,8 +9,10 @@ struct ProjectArtifactsView: View {
     @State private var confirming = false
     /// 从概览「去处理」过来的那一项：高亮并滚到它。
     @State private var focusedID: String?
-    /// 概览的检查还在跑时点了「去处理」：这一页扫完会清空勾选，扫完再勾回去。
-    @State private var reapplyFocus: String?
+    /// 点「去处理」时这一页还没有结果：等第一次结果出来再勾一次；用户中途动过勾选就作废。
+    @State private var focusPending = CleanupFocusPending()
+    /// 确认时正在检查：什么都没动，要如实说出来。
+    @State private var busyNotice: String?
     @State private var trimming: ProjectArtifact?
     @State private var showingFullLog = false
 
@@ -20,7 +22,11 @@ struct ProjectArtifactsView: View {
     /// 默认零选中：规则只给建议，删什么由你勾。点「全选建议项」才按规则勾上。
     private var selection: Set<String> {
         get { (chosen ?? []).intersection(selectable) }
-        nonmutating set { chosen = newValue }
+        nonmutating set {
+            // 用户自己动了勾选：「去处理」还没兑现的补勾作废，绝不能把他取消的又勾回来。
+            focusPending.cancel()
+            chosen = newValue
+        }
     }
     private var selectedItems: [ProjectArtifact] { items.filter { selection.contains($0.id) } }
     private var selectedSize: Int64 { selectedItems.reduce(0) { $0 + $1.size } }
@@ -54,6 +60,11 @@ struct ProjectArtifactsView: View {
                         }
                         if model?.logSaveFailed == true {
                             Label(String(localized: "无法保存清理记录。"), systemImage: "exclamationmark.triangle")
+                                .font(.callout)
+                                .foregroundStyle(.orange)
+                        }
+                        if let busyNotice {
+                            Label(busyNotice, systemImage: "clock")
                                 .font(.callout)
                                 .foregroundStyle(.orange)
                         }
@@ -91,8 +102,12 @@ struct ProjectArtifactsView: View {
                     .onCleanupFocus(.buildArtifacts) { id in
                         focusedID = id
                         // 能精简的 Rust target 不替你勾「整个删」：高亮出来，用那一行的「精简」。
-                        if let item = items.first(where: { $0.id == id }), item.isSelectable, !item.canTrim { selection = [id] }
-                        if overview.isChecking || (model?.isScanning ?? false) { reapplyFocus = id }
+                        if let item = items.first(where: { $0.id == id }), item.isSelectable, !item.canTrim {
+                            selection = [id]
+                        } else if items.isEmpty {
+                            // 这一页还没有结果：等第一次结果出来再勾一次；用户中途动过勾选就作废。
+                            focusPending.request(id)
+                        }
                         scrollToCleanupFocus(id, with: proxy)
                     }
                     }
@@ -123,13 +138,16 @@ struct ProjectArtifactsView: View {
             if overview.dev.hasHomeAccess, let model, model.scannedAt == .distantPast { await model.scan() }
         }
         .onChange(of: model?.scannedAt) { _, _ in
-            if let id = reapplyFocus, let item = items.first(where: { $0.id == id }) {
-                chosen = item.isSelectable && !item.canTrim ? [id] : nil
-            } else {
-                chosen = nil
-                focusedID = nil
+            // 重查后保留还能选的勾选（和开发者空间、临时文件页一致）；「去处理」带来的那一项如果还没勾上，
+            // 等第一次结果出来再勾一次（能精简的 Rust target 不勾「整个删」）。
+            busyNotice = nil
+            if let id = focusPending.consume(selectable: selectable) {
+                if let item = items.first(where: { $0.id == id }), !item.canTrim {
+                    chosen = [id]
+                }
+            } else if let current = chosen {
+                chosen = RescanSelectionPolicy.selectionAfterRescan(current, selectable: selectable)
             }
-            reapplyFocus = nil
         }
         .sheet(isPresented: $showingFullLog) {
             DevCleanupLogSheet(
@@ -142,11 +160,11 @@ struct ProjectArtifactsView: View {
                             isPresented: $confirming, titleVisibility: .visible) {
             Button(String(localized: "移到废纸篓")) {
                 let ids = selection
-                Task { await model?.remove(ids: ids) }
+                Task { await runRemove(ids: ids) }
             }
             Button(String(localized: "直接删除，马上腾出空间"), role: .destructive) {
                 let ids = selection
-                Task { await model?.remove(ids: ids, permanently: true) }
+                Task { await runRemove(ids: ids, permanently: true) }
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
@@ -157,11 +175,30 @@ struct ProjectArtifactsView: View {
                             titleVisibility: .visible, presenting: trimming) { item in
             Button(String(localized: "精简，直接删除约 \(FileInspection.formatBytes(item.trimmableSize))"), role: .destructive) {
                 let id = item.id
-                Task { await model?.trim(id: id) }
+                Task { await runTrim(id: id) }
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: { item in
             Text("只删三天里没有任何构建用到的编译中间文件，大约 \(FileInspection.formatBytes(item.trimmableSize))。三天里用过的构建，连同 cargo 记下的它依赖的每一个 crate，都保留，下次编译照常增量进行。三天没用过的构建配置（比如很久没跑的 cargo test、别的 feature 组合）会被删掉，下次用它时要重新编译；有些 crate 的增量缓存也会删掉，它们下次改动后编译慢一些。这些是编译器输出，几十万个文件移到废纸篓腾不出空间，所以直接删除，不能恢复。精简期间会占住 cargo 的锁，这时启动的 cargo 会等它做完。")
+        }
+    }
+
+    /// 确认之后动手：正在检查时什么都不做，但要说出来（不能点了没反应），勾选保留。
+    private func runRemove(ids: Set<String>, permanently: Bool = false) async {
+        guard let model else { return }
+        if await model.remove(ids: ids, permanently: permanently) {
+            busyNotice = nil
+        } else if model.isScanning || model.isCleaning {
+            busyNotice = CleanupBusyNotice.text
+        }
+    }
+
+    private func runTrim(id: String) async {
+        guard let model else { return }
+        if await model.trim(id: id) {
+            busyNotice = nil
+        } else if model.isScanning || model.isCleaning {
+            busyNotice = CleanupBusyNotice.text
         }
     }
 

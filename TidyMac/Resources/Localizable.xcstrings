@@ -29770,6 +29770,46 @@
         }
       }
     },
+    "文件太多，没能全部检查：确认最近不用再清理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many files to check them all: make sure it is not needed recently, then clean it up"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trop de fichiers pour tout vérifier : vérifiez qu'il n'est pas nécessaire récemment, puis nettoyez-le."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ाइलें बहुत ज़्यादा हैं, सबकी जाँच नहीं हो सकी: पक्का करें कि हाल में इसकी ज़रूरत नहीं है, फिर साफ़ करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルが多すぎて全体を確認できませんでした：最近使っていないことを確認してから削除してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일이 너무 많아 전부 확인하지 못했습니다: 최근에 쓰지 않는지 확인한 뒤 청소하세요"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件太多，没能全部检查：确认最近不用再清理"
+          }
+        }
+      }
+    },
     "文件夹": {
       "comment": "Category name: top-level folders filed by the user\nSkip reason: the item is a folder\nreview filter: top-level folders",
       "localizations": {
@@ -33963,46 +34003,6 @@
         }
       }
     },
-    "未能确认这个会话的文件夹是否包含 git 工作树，未包含在清理里。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not verify whether this session's folder contains a git worktree, so it is not included."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible de vérifier si le dossier de cette session contient un git worktree ; il n’est donc pas inclus."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "यह पुष्टि नहीं हो सकी कि इस सेशन के फ़ोल्डर में git worktree है या नहीं, इसलिए यह शामिल नहीं है।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このセッションのフォルダに git worktree が含まれるか確認できないため、対象外です。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 세션의 폴더에 git worktree가 포함되어 있는지 확인할 수 없어 청소 대상에서 제외되었습니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未能确认这个会话的文件夹是否包含 git 工作树，未包含在清理里。"
-          }
-        }
-      }
-    },
     "未计入下载目录（当前无法检查）": {
       "localizations": {
         "en": {
@@ -36603,6 +36603,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在检查目录"
+          }
+        }
+      }
+    },
+    "正在检查，这次没有动任何东西，请稍后再试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A check is running, so nothing was moved this time. Please try again shortly."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une vérification est en cours : rien n'a été déplacé cette fois. Réessayez dans un instant."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जाँच चल रही है, इसलिए इस बार कुछ भी नहीं हटाया गया। थोड़ी देर बाद फिर कोशिश करें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認中です。今回は何も移動していません。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "확인 중입니다. 이번에는 아무것도 옮기지 않았습니다. 잠시 후 다시 시도하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查，这次没有动任何东西，请稍后再试。"
           }
         }
       }
@@ -49026,6 +49066,46 @@
         }
       }
     },
+    "这些附件文件夹没能完整检查（太大，或没能确认里面有没有 git 工作树）：不会清理，会留在原处。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These attachment folders could not be fully checked (too large, or could not confirm whether they contain git worktrees): they will not be cleaned and will stay in place."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ces dossiers de pièces jointes n'ont pas pu être entièrement vérifiés (trop volumineux, ou impossible de confirmer s'ils contiennent des worktrees git) : ils ne seront pas nettoyés et resteront en place."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इन अटैचमेंट फ़ोल्डरों की पूरी जाँच नहीं हो सकी (बहुत बड़े हैं, या यह पक्का नहीं हुआ कि इनमें git worktree हैं): इन्हें साफ़ नहीं किया जाएगा और ये जहाँ हैं वहीं रहेंगे।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらの添付フォルダーは完全に確認できませんでした（大きすぎるか、git ワークツリーが含まれるか確認できません）：クリーンアップされず、そのまま残ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 첨부 폴더는 완전히 확인하지 못했습니다(너무 크거나, git 워크트리가 있는지 확인할 수 없음): 청소하지 않고 그대로 둡니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些附件文件夹没能完整检查（太大，或没能确认里面有没有 git 工作树）：不会清理，会留在原处。"
+          }
+        }
+      }
+    },
     "这份文件已经恢复过": {
       "localizations": {
         "en": {
@@ -51150,42 +51230,42 @@
         }
       }
     },
-    "里面最近有改动，或文件太多没查完，当作正在用：过几天再清理": {
+    "里面最近有改动，当作正在用：过几天再清理": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Changed recently inside, or too many files to check fully, so treated as in use: clean it up in a few days"
+            "value": "Changed recently inside, so it is treated as in use: try again in a few days"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modifié récemment à l'intérieur, ou trop de fichiers pour tout vérifier, donc considéré comme en cours d'utilisation : à nettoyer dans quelques jours"
+            "value": "Modifié récemment à l'intérieur : considéré comme en cours d'utilisation. Réessayez dans quelques jours."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "अंदर हाल ही में बदलाव हुआ है, या फ़ाइलें इतनी ज़्यादा हैं कि पूरी जाँच नहीं हो सकी, इसलिए इसे उपयोग में माना गया है: कुछ दिन बाद साफ़ करें"
+            "value": "अंदर हाल ही में बदलाव हुआ है, इसलिए इसे उपयोग में माना गया है: कुछ दिनों बाद फिर कोशिश करें"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "内部が最近変更された、またはファイルが多すぎて確認しきれないため、使用中として扱います：数日後にクリーンアップしてください"
+            "value": "中身が最近変更されています。使用中とみなします：数日後に再度お試しください"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "내부가 최근에 변경되었거나 파일이 너무 많아 다 확인하지 못해 사용 중으로 처리합니다: 며칠 뒤에 청소하세요"
+            "value": "내부가 최근에 바뀌었습니다. 사용 중으로 봅니다: 며칠 후에 다시 청소하세요"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "里面最近有改动，或文件太多没查完，当作正在用：过几天再清理"
+            "value": "里面最近有改动，当作正在用：过几天再清理"
           }
         }
       }
