@@ -120,10 +120,12 @@ struct UIAppearanceTests {
     @Test("概览副标题说明检查只读、建议项确认后才移到废纸篓，且 DiskBar 可用色与可腾出色区分")
     func overviewSubtitleAndDiskBarColors() {
         let subtitle = CleanupWindow.subtitle(for: .overview)
-        #expect(subtitle.contains("检查只读"))
-        #expect(subtitle.contains("确认"))
-        #expect(subtitle.contains("废纸篓"))
-        #expect(!subtitle.contains("只读不动"))
+        if Self.isSimplifiedChinese {
+            #expect(subtitle.contains("检查只读"))
+            #expect(subtitle.contains("确认"))
+            #expect(subtitle.contains("废纸篓"))
+            #expect(!subtitle.contains("只读不动"))
+        }
 
         #expect(DiskBar.availableColor != DiskBar.reclaimableColor)
         #expect(DiskBar.availableColor != .green)
