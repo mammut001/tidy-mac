@@ -42,6 +42,9 @@ final class AppModel {
     private(set) var records: [OperationRecord] = []
     private(set) var restoreCandidates: [RestoreCandidate] = []
     private(set) var hasRetiredGrants = false
+    /// 最近一次读取仓储时的所有授权行（含已移除的旧行），供同步的 `autoSortConsentSurvives`
+    /// 与 `authorize()` 共用同一个判断函数。
+    private var knownGrants: [DirectoryGrant] = []
     /// 别的授权目录下还有整理记录（当前目录没有）。
     ///
     /// 文件夹被改名、所在卷被改名之后重新授权，如果没认出「还是同一个文件夹」，
@@ -452,8 +455,12 @@ final class AppModel {
                 .max { ($0.lastVerifiedAt ?? $0.createdAt) < ($1.lastVerifiedAt ?? $1.createdAt) }
             let pathRows = known.grants.filter { $0.displayPath == fresh.displayPath }
             // 同一个路径上换成了另一个文件夹（删掉或改名后重建、换了另一块同名的盘）：
-            // 身份都已知却不同时不能沿用旧授权，否则旧目录的整理记录会出现在新文件夹下。
-            let pathHoldsAnotherFolder = pathRows.contains { Self.isDifferentFolder($0, from: fresh) }
+            // 只和同意对应的那一行比较，避免以前留作历史的旧行让每次重新授权都清掉同意。
+            let pathHoldsAnotherFolder = Self.pathHoldsDifferentFolder(
+                fresh: fresh,
+                currentGrant: grant,
+                knownGrants: known.grants
+            )
             // 路径相同时优先用身份对得上的那一行；都对不上（老授权没记身份）就用最近验证过的那行。
             let existingRow = identityMatch ?? pathRows
                 .filter { !Self.isDifferentFolder($0, from: fresh) }
@@ -542,15 +549,53 @@ final class AppModel {
     /// 两个授权是否指向同一个文件夹：卷 UUID 与根 inode 都相同。
     ///
     /// 不用路径：文件夹改名、所在卷改名之后路径就变了，但它还是同一个文件夹。
-    /// 卷 UUID 缺失时（老授权没存过、或卷本身没有 UUID）只能按 inode + 设备号认：
-    /// 不同卷上的 inode 可能相同，光看 inode 会把两块盘上的同名文件夹当成一个。
+    /// 卷 UUID 缺失时（老授权没存过、或卷本身没有 UUID），不同卷重新挂载后设备号可能被复用，
+    /// 而卷根的 inode 总是 2；因此还必须路径相同，或旧授权的非空书签能解析到新选的这个文件夹。
     static func sameFolder(_ grant: DirectoryGrant, as fresh: DirectoryGrant) -> Bool {
         guard let a = grant.rootIdentity, let b = fresh.rootIdentity, a.fileID == b.fileID else { return false }
         switch (grant.volumeUUID, fresh.volumeUUID) {
         case let (stored?, current?): return stored == current
-        // 老授权没存过卷 UUID：同一块盘重新挂载后设备号会变，但改名时设备号不变。
-        case (nil, _), (_, nil): return a.deviceID == b.deviceID
+        // 缺少卷 UUID：只靠 inode + 设备号会在另一块盘复用设备号时误认旧授权。
+        case (nil, _), (_, nil):
+            guard a.deviceID == b.deviceID else { return false }
+            if grant.displayPath == fresh.displayPath { return true }
+            return bookmarkPointsToPath(grant.bookmark, path: fresh.displayPath)
         }
+    }
+
+    /// 非空书签（用 `.withoutUI` 和 `.withoutMounting` 解析）是否指向指定路径。
+    /// 仅用于缺少卷 UUID 时的身份确认，不发起安全作用域访问、不挂载卷、不弹窗。
+    private static func bookmarkPointsToPath(_ bookmark: Data, path: String) -> Bool {
+        guard !bookmark.isEmpty else { return false }
+        var isStale = false
+        guard let resolved = try? URL(
+            resolvingBookmarkData: bookmark,
+            options: [.withSecurityScope, .withoutUI, .withoutMounting],
+            relativeTo: nil,
+            bookmarkDataIsStale: &isStale
+        ) else { return false }
+        let resolvedPath = resolved.standardizedFileURL.resolvingSymlinksInPath().path
+        let targetPath = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
+        return resolvedPath == targetPath
+    }
+
+    /// 同一路径上是否换成了另一个文件夹：只和同意对应的那一行比较。
+    /// 当前授权就在这个路径时比当前授权，否则比这个路径上最近验证过的那一行。
+    static func pathHoldsDifferentFolder(
+        fresh: DirectoryGrant,
+        currentGrant: DirectoryGrant?,
+        knownGrants: [DirectoryGrant]
+    ) -> Bool {
+        let reference: DirectoryGrant?
+        if let currentGrant, currentGrant.displayPath == fresh.displayPath {
+            reference = currentGrant
+        } else {
+            reference = knownGrants
+                .filter { $0.displayPath == fresh.displayPath }
+                .max { ($0.lastVerifiedAt ?? $0.createdAt) < ($1.lastVerifiedAt ?? $1.createdAt) }
+        }
+        guard let reference else { return false }
+        return isDifferentFolder(reference, from: fresh)
     }
 
     /// 同一个路径上已经是另一个文件夹（身份都已知且对不上）。
@@ -629,7 +674,14 @@ final class AppModel {
         isScanning = false
     }
 
-    func startScan() {
+    /// 界面上的「扫描／重新检查」按钮与 ⌘R 是否可用。
+    /// 只读模式下 `startScan()` 会直接返回，不能给用户一个点了没反应的按钮。
+    var canStartScan: Bool {
+        guard let grant, grant.status != .removed else { return false }
+        return storageIssue == nil && !isScanning && !isExecuting && !settings.isPaused
+    }
+
+    func startScan(userInitiated: Bool = false) {
         guard var grant, grant.status != .removed else {
             banner = Banner(level: .info, text: String(localized: "先选择一个下载目录。"))
             return
@@ -639,8 +691,14 @@ final class AppModel {
         // 启动、定时检查、目录事件、回到前台和开启前预览都从这里进来，一并挡住。
         guard storageIssue == nil else { return }
         // 卷身份没换成功：按旧设备号扫描会把每个文件当成「另一个文件」，忽略与恢复全部失效。
-        // 先不扫描，也不自动整理；提示已经在核对时给过。
-        guard !volumeIdentityMismatch else { return }
+        // 先记下扫描失败，界面才不会继续显示「没有需要处理的项目」。
+        // 自动触发时不重试也不重复弹提示；用户亲手点「重新检查」时允许再试一次换算。
+        if volumeIdentityMismatch {
+            lastScanIssue = .failed
+            guard userInitiated, !grantTransitionInProgress, !isUpdatingHistory,
+                  !isScanning, !isExecuting, !settings.isPaused else { return }
+            volumeIdentityMismatch = false
+        }
         guard !grantTransitionInProgress, !isUpdatingHistory, !isScanning, !isExecuting, !settings.isPaused else { return }
         // 访问曾经失败的目录：先试一次能否重新访问。以前失败一次就永久停用，
         // 而目录监视还在不停触发扫描、每次都失败。
@@ -699,6 +757,9 @@ final class AppModel {
                     } else {
                         self.lastScanIssue = .cancelled
                     }
+                } else if self.volumeIdentityMismatch {
+                    // 卷身份核对没存进去：这次没有检查目录，不能继续显示「没有需要处理的项目」。
+                    self.lastScanIssue = .failed
                 }
                 self.isScanning = false
                 await self.refreshFromRepository()
@@ -1043,6 +1104,7 @@ final class AppModel {
             }
         }
 
+        knownGrants = snapshot.grants
         hasRetiredGrants = snapshot.grants.contains { $0.status == .removed }
         // 只在有当前目录时才有意义：没有授权时界面说的是另一句提示。
         hasRecordsInOtherGrants = grant != nil && snapshot.records.contains { $0.grantID != grant?.id }
@@ -1927,18 +1989,18 @@ final class AppModel {
         let path = url.path
         guard settings.autoSortEnabled, settings.autoSortDecided,
               settings.autoSortConsentPath == path else { return false }
-        // 同一个路径上已经是另一个文件夹：授权时会清掉同意。
-        if let existing = grant, existing.displayPath == path,
-           existing.rootIdentity != nil,
-           let current = try? FileInspection.version(at: url).identity {
+        // 同一个路径上已经是另一个文件夹：授权时会清掉同意（与 authorize() 共用同一套判断）。
+        if let current = try? FileInspection.version(at: url).identity {
             let fresh = DirectoryGrant(
                 bookmark: Data(),
                 displayPath: path,
                 rootIdentity: current,
-                createdAt: existing.createdAt,
+                createdAt: grant?.createdAt ?? Date(),
                 volumeUUID: FileInspection.volumeUUID(at: url)
             )
-            if Self.isDifferentFolder(existing, from: fresh) { return false }
+            if Self.pathHoldsDifferentFolder(fresh: fresh, currentGrant: grant, knownGrants: knownGrants) {
+                return false
+            }
         }
         return true
     }

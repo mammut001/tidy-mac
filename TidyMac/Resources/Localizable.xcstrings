@@ -27113,46 +27113,6 @@
         }
       }
     },
-    "持续维护已暂停，所以还没有检查过这个目录。恢复后会重新扫描。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Background maintenance is paused, so this folder hasn't been checked yet. It will be scanned again after you resume."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La surveillance continue est en pause ; ce dossier n’a donc pas encore été vérifié. Il sera analysé de nouveau après la reprise."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "निरंतर रखरखाव रुका हुआ है, इसलिए यह फ़ोल्डर अभी जाँचा नहीं गया है। फिर शुरू करने पर इसे दोबारा स्कैन किया जाएगा।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "常時メンテナンスが一時停止中のため、このフォルダはまだ確認していません。再開すると再スキャンします。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "지속 관리가 일시 정지되어 있어 이 폴더를 아직 확인하지 않았습니다. 재개하면 다시 스캔합니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "持续维护已暂停，所以还没有检查过这个目录。恢复后会重新扫描。"
-          }
-        }
-      }
-    },
     "持续维护已暂停，现有文件仍可手动整理": {
       "localizations": {
         "en": {
@@ -27189,6 +27149,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "持续维护已暂停，现有文件仍可手动整理"
+          }
+        }
+      }
+    },
+    "持续维护已暂停，这次打开后还没有检查过这个目录。恢复后会重新扫描。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Background maintenance is paused, so this folder hasn't been checked since you opened the app. It will be scanned again after you resume."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La surveillance continue est en pause ; ce dossier n’a donc pas encore été vérifié depuis l’ouverture de l’application. Il sera analysé de nouveau après la reprise."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "निरंतर रखरखाव रुका हुआ है, इसलिए ऐप खोलने के बाद से यह फ़ोल्डर अभी जाँचा नहीं गया है। फिर शुरू करने पर इसे दोबारा स्कैन किया जाएगा।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常時メンテナンスが一時停止中のため、アプリを開いてからこのフォルダはまだ確認していません。再開すると再スキャンします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지속 관리가 일시 정지되어 있어 앱을 연 뒤 이 폴더를 아직 확인하지 않았습니다. 재개하면 다시 스캔합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "持续维护已暂停，这次打开后还没有检查过这个目录。恢复后会重新扫描。"
           }
         }
       }
@@ -45693,6 +45693,46 @@
         }
       }
     },
+    "自动检查已关闭；只有点「立即检查更新…」才会检查。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic checks are off. Updates are only checked when you click Check for updates now…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La recherche automatique est désactivée ; les mises à jour ne sont recherchées que si vous cliquez sur Rechercher les mises à jour…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्वचालित जाँच बंद है; केवल “अभी अपडेट जाँचें…” पर क्लिक करने पर ही जाँच होगी।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動確認はオフです。「今すぐアップデートを確認…」をクリックしたときだけ確認します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 확인이 꺼져 있습니다. ‘지금 업데이트 확인…’을 눌러야 확인합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动检查已关闭；只有点「立即检查更新…」才会检查。"
+          }
+        }
+      }
+    },
     "自动检查更新": {
       "localizations": {
         "en": {
@@ -48784,46 +48824,6 @@
         }
       }
     },
-    "这个目录还没有检查过。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This folder hasn't been checked yet."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ce dossier n’a pas encore été vérifié."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "यह फ़ोल्डर अभी जाँचा नहीं गया है।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このフォルダはまだ確認していません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 폴더는 아직 확인하지 않았습니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这个目录还没有检查过。"
-          }
-        }
-      }
-    },
     "这个磁盘不支持安全的移动方式": {
       "comment": "Operation issue: the volume does not support RENAME_EXCL, e.g. exFAT",
       "localizations": {
@@ -49502,6 +49502,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "这次保留，7 天内不再提示"
+          }
+        }
+      }
+    },
+    "这次打开后还没有检查过这个目录。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This folder hasn't been checked since you opened the app."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce dossier n’a pas encore été vérifié depuis l’ouverture de l’application."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ऐप खोलने के बाद से यह फ़ोल्डर अभी जाँचा नहीं गया है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリを開いてから、このフォルダはまだ確認していません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱을 연 뒤 이 폴더를 아직 확인하지 않았습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这次打开后还没有检查过这个目录。"
           }
         }
       }

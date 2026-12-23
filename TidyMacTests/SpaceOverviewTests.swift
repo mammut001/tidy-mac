@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import Testing
 @testable import TidyMac
 
@@ -789,5 +790,27 @@ struct MainWindowRouterTests {
         router.showCleanup(.overview)
         #expect(!router.takeReviewRequest())
         #expect(router.takeCleanupRequest() == .overview)
+    }
+
+    @Test("重新打开应用只发置前通知，不切走当前页面")
+    func reopenPostsReopenNotificationInsteadOfSwitchingToReview() {
+        let center = NotificationCenter.default
+        var reopenCount = 0
+        var openReviewCount = 0
+        let reopenToken = center.addObserver(forName: .tidymacReopenMainWindow, object: nil, queue: nil) { _ in
+            reopenCount += 1
+        }
+        let reviewToken = center.addObserver(forName: .tidymacOpenReviewWindow, object: nil, queue: nil) { _ in
+            openReviewCount += 1
+        }
+        defer {
+            center.removeObserver(reopenToken)
+            center.removeObserver(reviewToken)
+        }
+
+        let handled = AppDelegate().applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: true)
+        #expect(handled)
+        #expect(reopenCount == 1)
+        #expect(openReviewCount == 0)
     }
 }

@@ -552,9 +552,10 @@ private struct UpdateSettingsSection: View {
                 Toggle("自动检查更新", isOn: $updates.automaticallyChecksForUpdates)
                 Toggle("自动下载并安装更新", isOn: $updates.automaticallyDownloadsUpdates)
                     .disabled(!updates.automaticallyChecksForUpdates)
-                Text(updates.automaticallyDownloadsUpdates && updates.automaticallyChecksForUpdates
-                     ? String(localized: "每 6 小时检查一次。新版本在后台下载，等 Tidy Mac 空闲（没有在整理文件、没有打开的窗口）时安装并重新打开。")
-                     : String(localized: "每 6 小时检查一次。发现新版本时，菜单栏面板顶部会出现一行提示；只有你点「更新」才会安装。"))
+                Text(UpdateFormatting.autoCheckDescription(
+                    checksAutomatically: updates.automaticallyChecksForUpdates,
+                    downloadsAutomatically: updates.automaticallyDownloadsUpdates
+                ))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if let staged = updates.stagedUpdateVersion {
