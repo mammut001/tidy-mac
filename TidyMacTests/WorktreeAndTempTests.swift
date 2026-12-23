@@ -141,7 +141,7 @@ struct WorktreeTests {
     }
 
     @Test("勾选「已推送的也清理」后，工作树摘要与提示不再说没合并的会跳过")
-    func selectionSummaryAndHelpReflectIncludePushed() {
+    @MainActor func selectionSummaryAndHelpReflectIncludePushed() {
         let inside = Worktree(repository: "/r/app", path: "/r/wt-in", branch: "feat/pushed",
                               isLocked: false, isMissing: false, size: 2_048,
                               lastModified: Date().addingTimeInterval(-3 * 86_400))
@@ -1827,6 +1827,34 @@ struct WorktreeTests {
         model.clearResults()
         #expect(model.note == nil)
         #expect(!model.rescanState.isArmed)
+    }
+
+    @Test("工作树：第一次返回重查保留终端提示，第二次用完机会重查后收起；手动重置后重查也收起")
+    @MainActor
+    func terminalNoteClearsAfterRescanStateDisarms() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let model = WorktreesModel(access: FakeHomeAccess(home: home.root))
+        model.note = "已在终端运行"
+        model.rescanState.arm()
+
+        let first = model.rescanState.consume()
+        #expect(first)
+        #expect(model.rescanState.isArmed)
+        await model.scan(requireFresh: true)
+        #expect(model.note == "已在终端运行")
+
+        let second = model.rescanState.consume()
+        #expect(second)
+        #expect(!model.rescanState.isArmed)
+        await model.scan(requireFresh: true)
+        #expect(model.note == nil)
+
+        // 手动「重新检查」先重置状态再重扫，也应收起提示。
+        model.note = "已在终端运行"
+        model.rescanState.arm()
+        model.rescanState = RescanOnActivateState()
+        await model.scan(requireFresh: true)
+        #expect(model.note == nil)
     }
 }
 

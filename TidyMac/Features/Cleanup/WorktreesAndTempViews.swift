@@ -211,7 +211,10 @@ struct WorktreesView: View {
                 }
                 .buttonStyle(.borderless)
                 .help(Self.bulkSelectHelp(includePushed: includePushed))
-                Button(String(localized: "重新检查")) { Task { await model.scan() } }
+                Button(String(localized: "重新检查")) {
+                    model.rescanState = RescanOnActivateState()
+                    Task { await model.scan(requireFresh: true) }
+                }
                     .disabled(model.isScanning || !overview.dev.hasHomeAccess)
                 Button(String(localized: "在终端中清理…")) { confirming = true }
                     .buttonStyle(.borderedProminent)

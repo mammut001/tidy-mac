@@ -1072,7 +1072,7 @@ struct DevCacheScannerTests {
     }
 
     @Test("Go 构建缓存：无 fuzz 或空 fuzz 目录可清理；含非空 fuzz、符号链接、普通文件或不可读时改为只给建议，清理前也会再核对")
-    func goBuildCacheFuzzCorpusProtection() throws {
+    @MainActor func goBuildCacheFuzzCorpusProtection() throws {
         let goPath = "Library/Caches/go-build"
         let fm = FileManager.default
 
