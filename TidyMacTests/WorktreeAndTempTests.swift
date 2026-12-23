@@ -2533,4 +2533,33 @@ struct TempDeletionPriorityTests {
         #expect(!removal.isComplete)
         #expect(removal.freed >= 65_536 && removal.freed < 131_072, "\(removal.freed)")
     }
+
+    @Test("临时文件：记录写入先失败一次、再成功一次，失败提示消失")
+    func clearsLogSaveFailedAfterSubsequentSuccess() async throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try make(tmp.root, "old-a.abc")
+        try make(tmp.root, "old-b.abc")
+        let logDir = trash.root.appendingPathComponent("log-dir")
+        try Data("not a folder".utf8).write(to: logDir)
+        let model = TempFilesModel(
+            access: CleanupCancellationTests.FakeTempAccess(shared: tmp.root),
+            requestAccess: { _ in false },
+            mutator: FakeTrashMutator(trash: trash.root),
+            logStore: DevCleanupLog(url: logDir.appendingPathComponent("temp-log.json"))
+        )
+        await model.scan()
+        let ids = model.items.filter(\.isSelectable).map(\.id).sorted()
+        try #require(ids.count == 2)
+
+        await model.trash(ids: [ids[0]], permanently: false)
+        #expect(model.lastResult?.moved == 1)
+        #expect(model.logSaveFailed)
+
+        try FileManager.default.removeItem(at: logDir)
+        await model.trash(ids: [ids[1]], permanently: false)
+        #expect(model.lastResult?.moved == 1)
+        #expect(!model.logSaveFailed, "这一批全部写成功后失败提示必须消失")
+        #expect(model.log.count == 1)
+    }
 }

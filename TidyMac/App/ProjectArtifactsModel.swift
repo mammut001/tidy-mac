@@ -78,25 +78,24 @@ final class ProjectArtifactsModel {
         let logStore = logStore
         let homeURL = home.url
         let now = Date()
-        // 每项动过就写一次记录（中途退出或崩溃不丢）。批量结束时只补写逐条写入失败的那些：
-        // 已经写过的（哪怕已经被上限淘汰）不能再写一遍，否则会把这一批后面的记录挤掉。
+        // 移到废纸篓时按 50 条或 1 秒攒批写；直接删除时每项立刻落盘。
+        // 批量结束或中途退出时一定把剩下的写掉，写失败的条目在 finish() 里补写一次。
         let entry: @Sendable (ProjectArtifactRemoval) -> DevCleanupLogEntry = { removal in
             DevCleanupLogEntry(id: removal.id, at: now, homeRelativePath: Self.logPath(removal.item.path, home: homeURL),
                                size: removal.freed, trashPath: removal.trashPath,
                                isComplete: removal.isComplete ? nil : false)
         }
-        let unwritten = ArtifactRemovalBox()
+        let logBatcher = DevCleanupLogBatcher(logStore: logStore, immediate: permanently)
         // runDetached 而不是 `await Task.detached{}.value`：后者从主线程等会把 .utility 提级。
         let result = await runDetached(priority: .utility) {
-            scanner.remove(selected, home: homeURL, now: Date(), mutator: mutator, permanently: permanently,
-                           onItem: { removal in
-                               if !logStore.append([entry(removal)]) { unwritten.append(removal) }
-                           })
+            defer { logBatcher.flushPending() }
+            return scanner.remove(selected, home: homeURL, now: Date(), mutator: mutator, permanently: permanently,
+                                  onItem: { removal in logBatcher.append(entry(removal)) })
         }
         home.end()
-        let unwrittenRemovals = unwritten.all
-        if !unwrittenRemovals.isEmpty {
-            logSaveFailed = !logStore.append(unwrittenRemovals.map(entry))
+        let saved = logBatcher.finish()
+        if !result.removed.isEmpty {
+            logSaveFailed = !saved
         }
         log = logStore.load()
         lastResult = (result.removed.count, result.removed.reduce(0) { $0 + $1.freed }, result.skipped, permanently,
@@ -140,13 +139,4 @@ final class ProjectArtifactsModel {
         let prefix = home.path + "/"
         return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
     }
-}
-
-/// 清理过程中收集逐条写入失败的构建产物记录（后台线程写、界面线程读）。
-final class ArtifactRemovalBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var removals: [ProjectArtifactRemoval] = []
-
-    func append(_ removal: ProjectArtifactRemoval) { lock.withLock { removals.append(removal) } }
-    var all: [ProjectArtifactRemoval] { lock.withLock { removals } }
 }

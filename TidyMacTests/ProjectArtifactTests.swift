@@ -386,6 +386,34 @@ struct ProjectArtifactTests {
         #expect(model.log.isEmpty)
         #expect(model.logSaveFailed, "记录没写成必须提示")
     }
+
+    @MainActor
+    @Test("项目构建产物：记录写入先失败一次、再成功一次，失败提示消失")
+    func clearsLogSaveFailedAfterSubsequentSuccess() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        _ = try setup(home.root)
+        let logDir = trash.root.appendingPathComponent("log-dir")
+        try Data("not a folder".utf8).write(to: logDir)
+        let model = ProjectArtifactsModel(
+            access: FakeHomeAccess(home: home.root), scanner: quietScanner(),
+            mutator: FakeTrashMutator(trash: trash.root),
+            logStore: DevCleanupLog(url: logDir.appendingPathComponent("artifacts-log.json"))
+        )
+        await model.scan()
+        let ids = model.preselectedIDs.sorted()
+        try #require(ids.count == 2)
+
+        await model.remove(ids: [ids[0]], permanently: false)
+        #expect(model.lastResult?.removed == 1)
+        #expect(model.logSaveFailed)
+
+        try FileManager.default.removeItem(at: logDir)
+        await model.remove(ids: [ids[1]], permanently: false)
+        #expect(model.lastResult?.removed == 1)
+        #expect(!model.logSaveFailed, "这一批全部写成功后失败提示必须消失")
+        #expect(model.log.count == 1)
+    }
 }
 
 // MARK: - Rust target：编译锁、能不能选、精简
@@ -1281,6 +1309,30 @@ struct ProjectArtifactsPriorityTests {
         #expect(DevCacheScanner.parseArguments([1, 0, 0, 0]) == nil)
     }
 
+    @Test("进程参数解析：中间有空参数不读取环境变量；argv[0] 为空时也不出现环境变量")
+    func parsesEmptyArgumentsWithoutReadingEnvironment() throws {
+        let withEmptyMiddle = procargs("/usr/bin/node", ["node", "", "server.js"],
+                                       environment: ["SECRET=/x/.venv/bin"])
+        let parsed = try #require(DevCacheScanner.parseArguments(withEmptyMiddle))
+        #expect(parsed.arguments == ["node", "", "server.js"])
+        #expect(!parsed.arguments.contains { $0.contains("SECRET") })
+
+        let emptyArgv0 = procargs("/usr/bin/node", ["", "node", "server.js"],
+                                  environment: ["SECRET=/x/.venv/bin"])
+        let parsedEmpty0 = try #require(DevCacheScanner.parseArguments(emptyArgv0))
+        #expect(!parsedEmpty0.arguments.contains { $0.contains("SECRET") })
+
+        let doubleEmptyArgv0 = procargs("/usr/bin/node", ["", "", "server.js"],
+                                        environment: ["HOME=/Users/me", "SECRET=/x/.venv/bin"])
+        let parsedDoubleEmpty = try #require(DevCacheScanner.parseArguments(doubleEmptyArgv0))
+        #expect(!parsedDoubleEmpty.arguments.contains { $0.contains("HOME") || $0.contains("SECRET") })
+
+        let onlyEmptyArg = procargs("/usr/bin/node", [""],
+                                    environment: ["SECRET=/x/.venv/bin"])
+        let parsedOnlyEmpty = try #require(DevCacheScanner.parseArguments(onlyEmptyArg))
+        #expect(!parsedOnlyEmpty.arguments.contains { $0.contains("SECRET") })
+    }
+
     @Test("参数里的路径：绝对路径原样，带斜杠的相对路径用工作目录补全，开关和名字不算")
     func resolvesArgumentPaths() {
         let paths = DevCacheScanner.argumentPaths(
@@ -1400,6 +1452,82 @@ struct ProjectArtifactsPriorityTests {
         let removed = idle.remove([idleVenv], home: home.root, now: now, mutator: FakeTrashMutator(trash: trash.root))
         #expect(removed.removed.count == 1)
         #expect(!FileManager.default.fileExists(atPath: venv.path))
+    }
+
+    @Test("删除项目构建产物：逐项重读进程列表，第一项后启动的 .venv 服务必须跳过第二项")
+    func rechecksProcessUsageBeforeEachRemovedItem() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let now = Date()
+        let old = now.addingTimeInterval(-30 * 86_400)
+        func makeVenvRepo(_ name: String) throws -> URL {
+            let repo = home.root.appendingPathComponent("Documents/GitHub/\(name)", isDirectory: true)
+            for file in [".git/index", ".git/HEAD", ".git/logs/HEAD", "requirements.txt"] {
+                let url = repo.appendingPathComponent(file)
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data("x".utf8).write(to: url)
+                try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+            }
+            try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/worktrees"), withIntermediateDirectories: true)
+            let venv = repo.appendingPathComponent(".venv", isDirectory: true)
+            try FileManager.default.createDirectory(at: venv.appendingPathComponent("bin"), withIntermediateDirectories: true)
+            try Data("home = /usr/bin".utf8).write(to: venv.appendingPathComponent("pyvenv.cfg"))
+            try Data(count: 4_096).write(to: venv.appendingPathComponent("bin/app.py"))
+            for url in [venv.appendingPathComponent("bin/app.py"), venv.appendingPathComponent("bin"),
+                        venv.appendingPathComponent("pyvenv.cfg"), venv] {
+                try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+            }
+            return venv
+        }
+
+        let venvA = try makeVenvRepo("app-a")
+        let venvB = try makeVenvRepo("app-b")
+        let secondStarted = StopFlag()
+
+        final class FlippingMutator: FileSystemMutating, @unchecked Sendable {
+            let base: FakeTrashMutator
+            let flag: StopFlag
+            init(trash: URL, flag: StopFlag) {
+                self.base = FakeTrashMutator(trash: trash)
+                self.flag = flag
+            }
+            func moveWithoutOverwrite(from: URL, to: URL) throws { try base.moveWithoutOverwrite(from: from, to: to) }
+            func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+            func moveToTrash(_ url: URL) throws -> URL {
+                let moved = try base.moveToTrash(url)
+                flag.set()
+                return moved
+            }
+            func removePermanently(_ url: URL) throws {
+                try base.removePermanently(url)
+                flag.set()
+            }
+        }
+
+        var scanner = quietScanner()
+        scanner.runningProcessUsage = {
+            if secondStarted.isSet {
+                return [DevCacheScanner.ProcessUsage(
+                    executable: "/opt/homebrew/bin/python3.12",
+                    argumentPaths: [venvB.appendingPathComponent("bin/app.py").path],
+                    workingDirectory: venvB.path
+                )]
+            }
+            return []
+        }
+
+        let scanned = scanner.scan(home: home.root, now: now)
+        let first = try #require(scanned.first { $0.path == venvA.path })
+        let second = try #require(scanned.first { $0.path == venvB.path })
+
+        let mutator = FlippingMutator(trash: trash.root, flag: secondStarted)
+        let result = scanner.remove([first, second], home: home.root, now: now, mutator: mutator)
+        #expect(result.removed.count == 1)
+        #expect(result.removed.first?.item.path == venvA.path)
+        #expect(result.skipped == 1)
+        #expect(result.skippedReasons[.processRunning] == 1)
+        #expect(!FileManager.default.fileExists(atPath: venvA.path))
+        #expect(FileManager.default.fileExists(atPath: venvB.path))
     }
 
     @Test("Xcode 只是开着（常驻的 XCBBuildService）：项目 .build 和构建数据照常清理；真的在编译或 xcodebuild 在跑时照旧挡住")
