@@ -93,6 +93,38 @@ enum OperationIssue: String, Sendable, Codable, CaseIterable {
     case userStopped
     case unknown
 
+    /// 0.3.2 及更早的版本认识的值。更晚加的值写盘时降级成 `unknown`（精确原因另存），
+    /// 否则旧版本解码整份快照失败，会把授权、历史、恢复记录全丢掉、从空白开始。
+    static let legacyCases: Set<OperationIssue> = [
+        .sourceMissing, .sourceChanged, .identityUnavailable, .notRegularFile, .targetExists,
+        .targetDirectoryUnavailable, .pathEscapesGrant, .symbolicLinkChain, .grantUnavailable,
+        .permissionDenied, .userStopped, .unknown,
+    ]
+
+    /// 写进 `issue` 的值：旧版本不认识的一律写 `unknown`。
+    var persistedRawValue: String {
+        Self.legacyCases.contains(self) ? rawValue : OperationIssue.unknown.rawValue
+    }
+
+    /// 从 `issue`（可能来自更新的版本）和 `issueDetail` 还原：先看精确原因，不认识就退回 `issue`。
+    static func persisted(raw: String?, detail: String?) -> OperationIssue? {
+        if let detail, let issue = OperationIssue(rawValue: detail) { return issue }
+        guard let raw else { return nil }
+        return OperationIssue(rawValue: raw) ?? .unknown
+    }
+
+    /// 写盘用的一对：`issue` 只写旧版本认识的值，精确原因放 `issueDetail`（与 `issue` 相同时不重复写）。
+    /// 两个类型（`OperationItem`、`OperationRecord`）共用，保证行为一致。
+    struct Persisted {
+        let issue: String?
+        let issueDetail: String?
+
+        init(_ issue: OperationIssue?) {
+            self.issue = issue?.persistedRawValue
+            self.issueDetail = issue.flatMap { $0.persistedRawValue == $0.rawValue ? nil : $0.rawValue }
+        }
+    }
+
     var localizedDescription: String {
         switch self {
         case .sourceMissing: String(localized: "源文件已不在原位")
@@ -179,13 +211,40 @@ struct OperationItem: Identifiable, Hashable, Sendable, Codable {
         categoryID = try c.decodeIfPresent(String.self, forKey: .categoryID)
         expectedVersion = try c.decode(FileVersion.self, forKey: .expectedVersion)
         status = try c.decode(ItemStatus.self, forKey: .status)
-        issue = try c.decodeIfPresent(OperationIssue.self, forKey: .issue)
+        issue = OperationIssue.persisted(raw: try c.decodeIfPresent(String.self, forKey: .issue),
+                                         detail: try c.decodeIfPresent(String.self, forKey: .issueDetail))
         actualRelativePath = try c.decodeIfPresent(String.self, forKey: .actualRelativePath)
         actualTrashPath = try c.decodeIfPresent(String.self, forKey: .actualTrashPath)
         trashBookmark = try c.decodeIfPresent(Data.self, forKey: .trashBookmark)
         startedAt = try c.decodeIfPresent(Date.self, forKey: .startedAt)
         finishedAt = try c.decodeIfPresent(Date.self, forKey: .finishedAt)
         isDirectory = try c.decodeIfPresent(Bool.self, forKey: .isDirectory) ?? false
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, fileID, sourceRelativePath, targetRelativePath, categoryID, expectedVersion, status
+        case issue, issueDetail, actualRelativePath, actualTrashPath, trashBookmark, startedAt, finishedAt, isDirectory
+    }
+
+    /// 不用合成的编码：`issue` 只写旧版本认识的值，精确原因另存 `issueDetail`（见 `OperationIssue.legacyCases`）。
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(fileID, forKey: .fileID)
+        try c.encode(sourceRelativePath, forKey: .sourceRelativePath)
+        try c.encodeIfPresent(targetRelativePath, forKey: .targetRelativePath)
+        try c.encodeIfPresent(categoryID, forKey: .categoryID)
+        try c.encode(expectedVersion, forKey: .expectedVersion)
+        try c.encode(status, forKey: .status)
+        let persisted = OperationIssue.Persisted(issue)
+        try c.encodeIfPresent(persisted.issue, forKey: .issue)
+        try c.encodeIfPresent(persisted.issueDetail, forKey: .issueDetail)
+        try c.encodeIfPresent(actualRelativePath, forKey: .actualRelativePath)
+        try c.encodeIfPresent(actualTrashPath, forKey: .actualTrashPath)
+        try c.encodeIfPresent(trashBookmark, forKey: .trashBookmark)
+        try c.encodeIfPresent(startedAt, forKey: .startedAt)
+        try c.encodeIfPresent(finishedAt, forKey: .finishedAt)
+        try c.encode(isDirectory, forKey: .isDirectory)
     }
 
     var isResolved: Bool {
@@ -390,11 +449,45 @@ struct OperationRecord: Identifiable, Hashable, Sendable, Codable {
         versionAfter = try c.decodeIfPresent(FileVersion.self, forKey: .versionAfter)
         categoryID = try c.decodeIfPresent(String.self, forKey: .categoryID)
         status = try c.decode(ItemStatus.self, forKey: .status)
-        issue = try c.decodeIfPresent(OperationIssue.self, forKey: .issue)
+        issue = OperationIssue.persisted(raw: try c.decodeIfPresent(String.self, forKey: .issue),
+                                         detail: try c.decodeIfPresent(String.self, forKey: .issueDetail))
         recordedAt = try c.decode(Date.self, forKey: .recordedAt)
         restoresRecordID = try c.decodeIfPresent(UUID.self, forKey: .restoresRecordID)
         origin = try c.decodeIfPresent(PlanOrigin.self, forKey: .origin) ?? .manual
         isDirectory = try c.decodeIfPresent(Bool.self, forKey: .isDirectory) ?? false
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, planID, itemID, fileID, grantID, action, originalRelativePath, originalDisplayName
+        case resultingRelativePath, resultingTrashPath, trashBookmark, versionBefore, versionAfter
+        case categoryID, status, issue, issueDetail, recordedAt, restoresRecordID, origin, isDirectory
+    }
+
+    /// 不用合成的编码：`issue` 只写旧版本认识的值，精确原因另存 `issueDetail`（见 `OperationIssue.legacyCases`）。
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(planID, forKey: .planID)
+        try c.encode(itemID, forKey: .itemID)
+        try c.encode(fileID, forKey: .fileID)
+        try c.encode(grantID, forKey: .grantID)
+        try c.encode(action, forKey: .action)
+        try c.encode(originalRelativePath, forKey: .originalRelativePath)
+        try c.encode(originalDisplayName, forKey: .originalDisplayName)
+        try c.encodeIfPresent(resultingRelativePath, forKey: .resultingRelativePath)
+        try c.encodeIfPresent(resultingTrashPath, forKey: .resultingTrashPath)
+        try c.encodeIfPresent(trashBookmark, forKey: .trashBookmark)
+        try c.encode(versionBefore, forKey: .versionBefore)
+        try c.encodeIfPresent(versionAfter, forKey: .versionAfter)
+        try c.encodeIfPresent(categoryID, forKey: .categoryID)
+        try c.encode(status, forKey: .status)
+        let persisted = OperationIssue.Persisted(issue)
+        try c.encodeIfPresent(persisted.issue, forKey: .issue)
+        try c.encodeIfPresent(persisted.issueDetail, forKey: .issueDetail)
+        try c.encode(recordedAt, forKey: .recordedAt)
+        try c.encodeIfPresent(restoresRecordID, forKey: .restoresRecordID)
+        try c.encode(origin, forKey: .origin)
+        try c.encode(isDirectory, forKey: .isDirectory)
     }
 
     var isRestorable: Bool {

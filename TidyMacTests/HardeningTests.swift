@@ -593,6 +593,92 @@ struct PersistenceHardeningTests {
         #expect(legacy.collisionPolicy == .skip)
     }
 
+    @Test("新加的失败原因不能写进 issue：旧版本（0.3.2）不认识就会整份快照解码失败、从空白开始")
+    func newIssueValuesStayOutOfPersistedIssue() throws {
+        let v = version(seed: 1)
+        // 0.3.2 认识的值。
+        let legacy: Set<String> = ["sourceMissing", "sourceChanged", "identityUnavailable", "notRegularFile", "targetExists",
+                                   "targetDirectoryUnavailable", "pathEscapesGrant", "symbolicLinkChain", "grantUnavailable",
+                                   "permissionDenied", "userStopped", "unknown"]
+        #expect(Set(OperationIssue.legacyCases.map(\.rawValue)) == legacy)
+
+        let newValues: [OperationIssue] = [.fileLocked, .volumeUnsupported]
+        for issue in newValues {
+            let item = OperationItem(fileID: UUID(), sourceRelativePath: "a.pdf", targetRelativePath: nil,
+                                     expectedVersion: v, status: .failed, issue: issue)
+            let plan = OperationPlan(grantID: UUID(), action: .trash, targetCategoryID: nil, items: [item],
+                                     status: .completedWithIssues, createdAt: Date())
+            let object = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(plan)) as? [String: Any])
+            let rawItem = try #require((object["items"] as? [[String: Any]])?.first)
+            let persistedIssue = try #require(rawItem["issue"] as? String)
+            #expect(legacy.contains(persistedIssue), "\(issue.rawValue) 写成了 \(persistedIssue)")
+            #expect(rawItem["issueDetail"] as? String == issue.rawValue, "精确原因另存")
+            // 旧版本能解码整份计划（只认识 issue 里的值）。
+            var legacyView = object
+            var legacyItems = try #require(legacyView["items"] as? [[String: Any]])
+            legacyItems[0].removeValue(forKey: "issueDetail")
+            legacyView["items"] = legacyItems
+            let decodedLegacy = try JSONDecoder().decode(OperationPlan.self, from: JSONSerialization.data(withJSONObject: legacyView))
+            #expect(decodedLegacy.items.first?.issue == .unknown)
+
+            // 本版本读回来：精确原因还在。
+            let decoded = try JSONDecoder().decode(OperationPlan.self, from: JSONSerialization.data(withJSONObject: object))
+            #expect(decoded.items.first?.issue == issue)
+        }
+
+        // 旧版本认识的值照原样写进 issue，不需要 issueDetail 也能读。
+        let locked = OperationItem(fileID: UUID(), sourceRelativePath: "a.pdf", targetRelativePath: nil,
+                                   expectedVersion: v, status: .failed, issue: .permissionDenied)
+        let object = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(locked)) as? [String: Any])
+        #expect(object["issue"] as? String == "permissionDenied")
+        let decoded = try JSONDecoder().decode(OperationItem.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(decoded.issue == .permissionDenied)
+    }
+
+    @Test("操作记录也一样：新的失败原因只写 unknown 到 issue，精确原因在 issueDetail，读回来还原")
+    func recordEncodesNewIssueSafely() throws {
+        let v = version(seed: 2)
+        let record = OperationRecord(
+            planID: UUID(), itemID: UUID(), fileID: UUID(), grantID: UUID(), action: .trash,
+            originalRelativePath: "a.pdf", originalDisplayName: "a.pdf",
+            resultingRelativePath: nil, resultingTrashPath: nil,
+            versionBefore: v, versionAfter: nil, categoryID: nil,
+            status: .failed, issue: .volumeUnsupported, recordedAt: Date()
+        )
+        let object = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(record)) as? [String: Any])
+        #expect(object["issue"] as? String == "unknown")
+        #expect(object["issueDetail"] as? String == "volumeUnsupported")
+
+        // 旧版本读到它（没有 issueDetail）也不失败，只是原因显示成未知错误。
+        var legacyView = object
+        legacyView.removeValue(forKey: "issueDetail")
+        let legacy = try JSONDecoder().decode(OperationRecord.self, from: JSONSerialization.data(withJSONObject: legacyView))
+        #expect(legacy.issue == .unknown)
+
+        // 本版本：精确原因还原。
+        let decoded = try JSONDecoder().decode(OperationRecord.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(decoded.issue == .volumeUnsupported)
+
+        // 更晚的版本写了本版本不认识的 issue：整份快照照样能读，只把这一项当成未知错误。
+        var future = object
+        future["issue"] = "someFutureIssue"
+        future.removeValue(forKey: "issueDetail")
+        let fromFuture = try JSONDecoder().decode(OperationRecord.self, from: JSONSerialization.data(withJSONObject: future))
+        #expect(fromFuture.issue == .unknown)
+
+        // 没有失败原因时两个键都不写。
+        let ok = OperationRecord(
+            planID: UUID(), itemID: UUID(), fileID: UUID(), grantID: UUID(), action: .trash,
+            originalRelativePath: "b.pdf", originalDisplayName: "b.pdf",
+            resultingRelativePath: nil, resultingTrashPath: nil,
+            versionBefore: v, versionAfter: nil, categoryID: nil,
+            status: .succeeded, issue: nil, recordedAt: Date()
+        )
+        let okObject = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(ok)) as? [String: Any])
+        #expect(okObject["issue"] == nil)
+        #expect(okObject["issueDetail"] == nil)
+    }
+
     @Test("版本比较：1 毫秒内的时间差算同一版本，其余字段仍须一致")
     func versionMatchesTolerance() {
         let a = version(seed: 1)

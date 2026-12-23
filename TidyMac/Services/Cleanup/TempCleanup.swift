@@ -26,6 +26,9 @@ import Foundation
 //    下的一层哈希文件夹（命令行 clang / swiftc 的模块缓存，下次编译会自动重建），每个哈希文件夹一行；
 //    其余一律不列。整个文件夹里最新的改动要超过三天才能选、超过 14 天才算建议项；
 //    正在运行编译器（或查不出来）时，这些行全部不能选。
+// 9. 有程序正从这个文件夹里运行（可执行文件、命令行参数里的路径、工作目录落在里面）时不动：
+//    跑了一周没写文件的开发服务器、数据库、脚本，删掉就是它正在用的程序和目录。
+//    进程表读不出来（有进程不让看）时不整批挡住，只挡确认在用的（同项目构建产物那一页）。
 
 enum TempRoot: String, CaseIterable, Codable, Sendable, Identifiable {
     /// /private/tmp
@@ -152,6 +155,8 @@ struct TempScanner: Sendable {
     var compilerRunning: @Sendable () -> Bool = { TempScanner.isCompilerRunning() }
     /// 可选的列举替代函数（测试里用来确认每个根只列一次，或模拟列表变化）。
     var entriesProvider: (@Sendable (URL, TempRoot?) -> [String])? = nil
+    /// 正在运行进程用到的路径（可执行文件、参数里的路径、工作目录）；读不出来时返回 nil。测试里可以换掉。
+    var runningProcessUsage: @Sendable () -> [DevCacheScanner.ProcessUsage]? = { DevCacheScanner.runningProcessUsages() }
 
     /// 找 git 工作树的结果。
     enum WorktreeSearch: Sendable, Equatable {
@@ -362,6 +367,10 @@ struct TempScanner: Sendable {
     /// 到了 `depth` 层还有未打开的非跳过子文件夹时返回 `.deeper`（里面可能有普通仓库，按 `.repository` 限制权限）。
     /// 不跟随符号链接，不进依赖和构建输出；最多看 `budget` 个文件夹，超过就是 `.unknown`。
     /// 取消时同样是 `.unknown`（保守：没找完就当作可能有；被取消的扫描结果本来就会被丢掉）。
+    ///
+    /// `.git` 文件指向的东西已经跟着这个文件夹一起没了（源仓库被删），或者本来就在这个文件夹里
+    /// （脚本在一个临时文件夹里同时建了仓库和工作树）时，按普通仓库对待（`.repository`：不算建议项、只能移到废纸篓）：
+    /// 「Git 工作树」页只找个人文件夹里的仓库，那种条目在那里永远清不掉。
     static func searchGitWorktree(_ url: URL, depth: Int = worktreeSearchDepth,
                                   budget: Int = worktreeSearchBudget,
                                   isCancelled: @Sendable () -> Bool = { false }) -> WorktreeSearch {
@@ -382,7 +391,10 @@ struct TempScanner: Sendable {
                 for name in names {
                     let child = directory.appendingPathComponent(name)
                     let type = try? FileInspection.fileType(at: child)
-                    if name == ".git", type == .regular { return .found }
+                    // 死链接或自己在这个文件夹里的工作树：继续找，同一个文件夹里可能还有指向外面的活仓库。
+                    if name == ".git", type == .regular {
+                        if isDeadOrSelfContainedGitdir(child, searchRoot: url) { sawRepository = true } else { return .found }
+                    }
                     if name == ".git", type == .directory { sawRepository = true }
                     // 裸 git 仓库（git init --bare）没有 .git，而是直接放 HEAD 文件和 objects、refs 文件夹。
                     if name == "HEAD", type == .regular { hasHeadFile = true }
@@ -403,6 +415,89 @@ struct TempScanner: Sendable {
         }
         if sawRepository { return .repository }
         return sawDeeper ? .deeper : .none
+    }
+
+    /// `.git` 文件里的 `gitdir:` 指向的东西已经跟着这个临时项一起没了：目标就在这个项里面
+    /// （脚本在一个临时文件夹里同时建了仓库和工作树），或者 `lstat` 明确说它不存在（源仓库被删了）。
+    ///
+    /// 其余情况一律 false（当作还连着活仓库）：读不懂、被沙箱拒绝（EPERM／EACCES）、其他错误、
+    /// 外接磁盘没连接。沙盒里的应用可能只是看不见授权范围外面的仓库，不确定就不动。
+    static func isDeadOrSelfContainedGitdir(_ file: URL, searchRoot: URL) -> Bool {
+        guard let target = gitdirTarget(of: file) else { return false }
+        let targetPaths = pathVariants(target)
+        // (a) 目标就在这个项里面：整项扔掉不会牵连别处，按普通仓库处理即可。
+        for root in pathVariants(searchRoot.standardizedFileURL.path) {
+            if targetPaths.contains(where: { $0 == root || $0.hasPrefix(root + "/") }) { return true }
+        }
+        // (b) 只认 ENOENT／ENOTDIR：源仓库被删了，git 自己也认不出这个工作树。
+        guard let error = lstatError(target), error == ENOENT || error == ENOTDIR else { return false }
+        // 外接磁盘没连接时同样是 ENOENT：那边的工作树可能还活着，不能算死。
+        return !isOnUnmountedVolume(target)
+    }
+
+    /// `.git` 文件里 `gitdir:` 后面的绝对路径（相对路径按文件所在文件夹解析）；读不懂返回 nil。
+    private static func gitdirTarget(of file: URL) -> String? {
+        guard let data = try? Data(contentsOf: file), data.count <= 4_096,
+              let text = String(data: data, encoding: .utf8),
+              let line = text.split(separator: "\n", omittingEmptySubsequences: true).first
+        else { return nil }
+        let prefix = "gitdir:"
+        guard line.hasPrefix(prefix) else { return nil }
+        let raw = line.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
+        guard !raw.isEmpty, !raw.contains("\0") else { return nil }
+        let base = file.deletingLastPathComponent()
+        let url = raw.hasPrefix("/") ? URL(fileURLWithPath: raw) : URL(fileURLWithPath: raw, relativeTo: base)
+        return url.standardizedFileURL.path
+    }
+
+    /// 路径在 `/Volumes/<磁盘名>` 上，而那块磁盘现在没连接。
+    private static func isOnUnmountedVolume(_ path: String) -> Bool {
+        guard path.hasPrefix("/Volumes/") else { return false }
+        guard let name = path.dropFirst("/Volumes/".count).split(separator: "/").first else { return true }
+        return lstatError("/Volumes/\(name)") != nil
+    }
+
+    /// `lstat` 失败时的 errno；成功返回 nil。
+    private static func lstatError(_ path: String) -> Int32? {
+        var info = stat()
+        let result = path.withCString { lstat($0, &info) }
+        return result == 0 ? nil : errno
+    }
+
+    /// 同一个路径的两种写法：`/tmp` 与 `/private/tmp`、`/var` 与 `/private/var`。
+    private static func pathVariants(_ path: String) -> [String] {
+        if path.hasPrefix("/private/") { return [path, String(path.dropFirst("/private".count))] }
+        if path.hasPrefix("/tmp/") || path.hasPrefix("/var/") { return [path, "/private" + path] }
+        return [path]
+    }
+
+    /// 有没有正在运行的进程从 `folder` 里运行、或者在用它：可执行文件、命令行参数里的路径、
+    /// 或者工作目录落在文件夹里（这里每个进程都看工作目录，不只解释器——临时文件夹里的程序
+    /// 可能是个 `./server` 或别的自定义二进制）。`usages` 为 nil（进程表读不出来）时返回 nil（不能确认）。
+    static func isFolderInUse(_ folder: URL, usages: [DevCacheScanner.ProcessUsage]?) -> Bool? {
+        guard let usages else { return nil }
+        let aliases = folderAliases(folder)
+        func inside(_ path: String) -> Bool {
+            let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+            let variants = pathVariants(standardized)
+            return aliases.contains { alias in variants.contains { $0 == alias || $0.hasPrefix(alias + "/") } }
+        }
+        for usage in usages {
+            if inside(usage.executable) { return true }
+            if usage.argumentPaths.contains(where: inside) { return true }
+            if let workingDirectory = usage.workingDirectory, inside(workingDirectory) { return true }
+        }
+        return false
+    }
+
+    /// 文件夹本身的几种写法：标准路径、`/private` 的写法，以及解析符号链接之后的（测试临时目录常见）。
+    /// 只解析文件夹本身，不解析里面的东西。
+    private static func folderAliases(_ url: URL) -> [String] {
+        var aliases = pathVariants(url.standardizedFileURL.path)
+        for alias in pathVariants(url.resolvingSymlinksInPath().path) where !aliases.contains(alias) {
+            aliases.append(alias)
+        }
+        return aliases
     }
 
     /// 最近修改时间：文件本身；文件夹看自身和往下两层里最新的（正在用的临时目录里总有新文件）。
@@ -511,10 +606,19 @@ struct TempScanner: Sendable {
             case .repository where !permanently, .deeper where !permanently: break
             default: skipped += 1; continue
             }
+            // 规则 9：有程序正从这个文件夹里运行（可执行文件、参数、工作目录落在里面）就不动：
+            // 删掉的是它正在用的程序和数据。进程表读不出来（nil）时不整批挡住，只挡确认在用的。
+            if item.root != .userCache, Self.isFolderInUse(url, usages: runningProcessUsage()) == true {
+                skipped += 1; continue
+            }
             if permanently {
                 // 失败时要按删除前刚量的大小算腾出多少，避免扫描后变大过导致部分删除算成 0。
                 let sizeBeforeDelete = sizer(url, isCancelled)
                 if item.root == .userCache && compilerRunning() { skipped += 1; continue }
+                // 量大小要时间，这期间可能刚从这个文件夹里启动了程序：删除前再查一次。
+                if item.root != .userCache, Self.isFolderInUse(url, usages: runningProcessUsage()) == true {
+                    skipped += 1; continue
+                }
                 do {
                     try mutator.removePermanently(url)
                     record(TempRemoval(item: item, path: url.path, trashPath: ""))

@@ -39,7 +39,7 @@ enum CleanupService {
         }
         let input = CleanupScanner.Input(
             root: root,
-            entries: CleanupScanner.listTopLevel(root: root),
+            entries: CleanupScanner.listTopLevel(root: root, isCloudPlaceholder: scanner.isCloudPlaceholder),
             now: now,
             protectedIdentities: protectedIdentities(decisions: snapshot.decisions, now: now),
             knownFileIDs: known,
@@ -58,7 +58,7 @@ enum CleanupService {
     ) -> (kept: [CleanupCandidate], dropped: [CleanupCandidate]) {
         var kept: [CleanupCandidate] = []
         var dropped: [CleanupCandidate] = []
-        let folders = Set(CleanupScanner.listTopLevel(root: root).filter(\.isDirectory).map(\.name))
+        let folders = Set(CleanupScanner.listTopLevel(root: root, isCloudPlaceholder: scanner.isCloudPlaceholder).filter(\.isDirectory).map(\.name))
         // 副本和它「保留的那份」同时在这一批里：只动原件，副本留下，不能一个都不剩。
         let pairedCopies = CleanupCandidate.copiesWithKeeperAlsoIn(candidates)
         // 只在本次 verify 调用内缓存哈希（绝不使用跨扫描缓存，确保删除前重新读盘核对）。
@@ -76,7 +76,9 @@ enum CleanupService {
                 continue
             }
             let url = root.appendingPathComponent(candidate.relativePath)
-            guard (try? FileInspection.fileType(at: url)) == .regular,
+            // iCloud 没下载的占位项：删掉腾不出空间，读内容还会让 macOS 下载，所以不动。
+            guard !scanner.isCloudPlaceholder(url),
+                  (try? FileInspection.fileType(at: url)) == .regular,
                   let current = try? FileInspection.version(at: url),
                   current.identity == candidate.version.identity,
                   current.size == candidate.version.size,
@@ -88,7 +90,9 @@ enum CleanupService {
             switch candidate.reason {
             case .duplicate(let keeper):
                 let keeperURL = root.appendingPathComponent(keeper)
-                guard (try? FileInspection.fileType(at: keeperURL)) == .regular,
+                // 「保留的那份」没下载到本地时不能拿来比对：读它会触发下载，而且它根本不在磁盘上。
+                guard !scanner.isCloudPlaceholder(keeperURL),
+                      (try? FileInspection.fileType(at: keeperURL)) == .regular,
                       let keeperVersion = try? FileInspection.version(at: keeperURL),
                       let a = freshHash(url, version: current),
                       let b = freshHash(keeperURL, version: keeperVersion),

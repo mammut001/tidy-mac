@@ -27,6 +27,23 @@ struct CleanupScannerTests {
         report.candidates.first { $0.relativePath == name }
     }
 
+    /// 扫描时把名字命中的文件当成 iCloud 还没下载的占位项（真实的占位项只在登录 iCloud 的机器上才有）。
+    private func scanCloud(
+        _ dir: TestDirectory,
+        options: CleanupScanner.Options = .init(),
+        placeholders: Set<String>,
+        hasher: (@Sendable (URL, @Sendable () -> Bool) -> String?)? = nil
+    ) -> CleanupReport {
+        var scanner = CleanupScanner(options: options)
+        scanner.isCloudPlaceholder = { placeholders.contains($0.lastPathComponent) }
+        if let hasher { scanner.hasher = hasher }
+        return scanner.scan(.init(
+            root: dir.root,
+            entries: CleanupScanner.listTopLevel(root: dir.root, isCloudPlaceholder: scanner.isCloudPlaceholder),
+            now: Date()
+        ))
+    }
+
     @discardableResult
     private func write(_ dir: TestDirectory, _ name: String, _ bytes: [UInt8], daysAgo: Double = 30) throws -> URL {
         let url = dir.root.appendingPathComponent(name)
@@ -244,6 +261,93 @@ struct CleanupScannerTests {
         #expect(candidate(report, "旧录像.mov")?.reason == .largeAndOld)
         #expect(candidate(report, "旧录像.mov")?.isPreselected == false)
         #expect(candidate(report, "新录像.mov") == nil)
+    }
+
+    // MARK: iCloud 没下载的占位项
+
+    @Test("iCloud 没下载的占位项不列出（大小是云端的，删了腾不出空间），旁边没下完的 .aria2 也不算残余")
+    func cloudPlaceholdersAreNeverListed() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        // 云端 5 GB 的老视频，本地其实没有数据。
+        try write(dir, "旧录像.mov", [UInt8](repeating: 7, count: 64), daysAgo: 200)
+        // 还没下完的电影：数据文件本身是占位项，旁边的 .aria2 不能当成「孤儿残余」。
+        try write(dir, "movie.mkv", [UInt8](repeating: 8, count: 64), daysAgo: 200)
+        try write(dir, "movie.mkv.aria2", "ctl", daysAgo: 200)
+        // 对照：同样大小的本地文件照旧列出。
+        try write(dir, "本地录像.mov", [UInt8](repeating: 9, count: 64), daysAgo: 200)
+
+        var options = CleanupScanner.Options()
+        options.largeFileBytes = 32
+        let report = scanCloud(dir, options: options, placeholders: ["旧录像.mov", "movie.mkv"])
+        #expect(candidate(report, "旧录像.mov") == nil, "云端的大小不是本地能腾出的空间")
+        #expect(candidate(report, "movie.mkv") == nil)
+        #expect(candidate(report, "movie.mkv.aria2") == nil, "数据文件还在（只是没下载），不是残余")
+        #expect(candidate(report, "本地录像.mov")?.reason == .largeAndOld)
+
+        // 对照：数据文件真的不在时，.aria2 才是残余（名字里带占位项的名字也不影响别的项）。
+        try write(dir, "gone.mkv.aria2", "ctl", daysAgo: 200)
+        let orphan = scanCloud(dir, options: options, placeholders: ["旧录像.mov", "movie.mkv"])
+        #expect(candidate(orphan, "gone.mkv.aria2")?.reason == .incompleteDownload)
+    }
+
+    @Test("iCloud 占位项不参与重复比对：不当副本，也不当「保留的那份」，更不读它的内容")
+    func cloudPlaceholdersAreExcludedFromDuplicates() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        try write(dir, "报告.pdf", "季度报告 v1")
+        try write(dir, "报告 (1).pdf", "季度报告 v1")
+        try write(dir, "云端 (1).pdf", "季度报告 v1")
+
+        // 对照：都是本地文件时，副本照常列出。
+        let local = scanCloud(dir, placeholders: [])
+        #expect(candidate(local, "报告 (1).pdf")?.reason == .duplicate(keeper: "报告.pdf"))
+
+        let reads = TestCounter()
+        let report = scanCloud(dir, placeholders: ["报告 (1).pdf", "云端 (1).pdf"]) { url, isCancelled in
+            if url.lastPathComponent.hasSuffix("(1).pdf") { reads.increment() }
+            return CleanupScanner.sha256(of: url, isCancelled: isCancelled)
+        }
+        #expect(candidate(report, "报告 (1).pdf") == nil, "占位项不能列成副本")
+        #expect(candidate(report, "云端 (1).pdf") == nil)
+        #expect(candidate(report, "报告.pdf") == nil, "它没被当成副本")
+        #expect(reads.value == 0, "占位项的内容一个字节都不该读（读会让 macOS 下载它）")
+    }
+
+    @Test("核对时：候选是占位项、或者副本的「保留的那份」是占位项，都不动，也不做哈希")
+    func verifyDropsCloudPlaceholders() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        try write(dir, "照片.jpg", "pixels")
+        try write(dir, "照片 (1).jpg", "pixels")
+        let report = scan(dir)
+        let copy = try #require(candidate(report, "照片 (1).jpg"))
+
+        let reads = TestCounter()
+        func scanner(_ placeholders: Set<String>) -> CleanupScanner {
+            var scanner = CleanupScanner()
+            scanner.isCloudPlaceholder = { placeholders.contains($0.lastPathComponent) }
+            scanner.hasher = { url, isCancelled in
+                reads.increment()
+                return CleanupScanner.sha256(of: url, isCancelled: isCancelled)
+            }
+            return scanner
+        }
+
+        // 对照：都不是占位项时通过（副本和原件各哈希一次）。
+        let plain = CleanupService.verify([copy], root: dir.root, scanner: scanner([]))
+        #expect(plain.kept.map(\.relativePath) == ["照片 (1).jpg"])
+        #expect(reads.value == 2)
+
+        // 候选自己是占位项：不移动。
+        let selfPlaceholder = CleanupService.verify([copy], root: dir.root, scanner: scanner(["照片 (1).jpg"]))
+        #expect(selfPlaceholder.kept.isEmpty)
+        #expect(selfPlaceholder.dropped.map(\.relativePath) == ["照片 (1).jpg"])
+        #expect(reads.value == 2, "占位项不该被读（只算前面那次对照的两个）")
+
+        // 「保留的那份」是占位项：没有可比对的本地内容，副本不动。
+        let keeperPlaceholder = CleanupService.verify([copy], root: dir.root, scanner: scanner(["照片.jpg"]))
+        #expect(keeperPlaceholder.kept.isEmpty)
+        #expect(keeperPlaceholder.dropped.map(\.relativePath) == ["照片 (1).jpg"])
+        #expect(reads.value == 2, "保留的那份是占位项时也不该读")
+        #expect(dir.exists("照片 (1).jpg") && dir.exists("照片.jpg"))
     }
 
     // MARK: 副本和它「保留的那份」不能一起被移走

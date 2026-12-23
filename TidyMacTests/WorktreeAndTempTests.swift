@@ -331,6 +331,41 @@ struct WorktreeTests {
         #expect(FileManager.default.fileExists(atPath: real("repo") + "/.env"))
     }
 
+    @Test("被忽略的 Playwright 输出（test-results、playwright-report）：随工作树一起删，不再挡住整棵工作树；没被忽略的照样算改动")
+    func ignoredPlaywrightOutputDoesNotBlockRemoval() throws {
+        // 项目自己 .gitignore 忽略了两个输出文件夹：跑过测试的工作树照常移除。
+        do {
+            let dir = try TestDirectory(); defer { dir.cleanup() }
+            let ignore = "printf 'test-results/\\nplaywright-report/\\nnode_modules/\\n' > .gitignore && mkdir -p web && echo w > web/w"
+            let (output, real) = try runPrepared(dir, base: ignore, [
+                ("pw", "mkdir -p web/test-results/a web/playwright-report/b && echo r > web/test-results/a/r.json && echo h > web/playwright-report/b/index.html"),
+            ])
+            #expect(output.contains("wt-pw: REMOVED"), "\(output)")
+            #expect(!FileManager.default.fileExists(atPath: real("wt-pw")), "被忽略的测试输出不该挡住整棵工作树")
+        }
+        // 同样叫 test-results，但项目没忽略它：是未跟踪的真改动，照旧跳过。
+        do {
+            let dir = try TestDirectory(); defer { dir.cleanup() }
+            let ignore = "printf 'playwright-report/\\nnode_modules/\\n' > .gitignore && mkdir -p web && echo w > web/w"
+            let (output, real) = try runPrepared(dir, base: ignore, [
+                ("untracked", "mkdir -p web/test-results && echo r > web/test-results/a.json"),
+            ])
+            #expect(output.contains("wt-untracked: DIRTY"), "\(output)")
+            #expect(FileManager.default.fileExists(atPath: real("wt-untracked") + "/web/test-results/a.json"))
+        }
+    }
+
+    @Test("被忽略的 test-results 里嵌着一个 git 仓库：仍然当作特殊内容保住（不随工作树删）")
+    func nestedRepoInsideIgnoredPlaywrightOutputIsKept() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let ignore = "printf 'test-results/\\nplaywright-report/\\n' > .gitignore && echo a > a.txt"
+        let (output, real) = try runPrepared(dir, base: ignore, [
+            ("nested", "mkdir -p test-results/r && cd test-results/r && git init -q && echo x > x && git add . && git commit -qm only-here"),
+        ])
+        #expect(output.contains("wt-nested: SPECIAL"), "\(output)")
+        #expect(FileManager.default.fileExists(atPath: real("wt-nested") + "/test-results/r/x"))
+    }
+
     @Test("git status 看不出来的东西也要保住：skip-worktree／assume-unchanged 的改动、子模块里的提交、嵌着的仓库、没做完的变基和合并、名字带换行的文件")
     func workHiddenFromGitStatusIsKept() throws {
         let dir = try TestDirectory(); defer { dir.cleanup() }
@@ -2200,6 +2235,130 @@ struct TempSessionAndWorktreeTests {
                                    mutator: FakeTrashMutator(trash: trash.root), permanently: true)
         #expect(result.moved.isEmpty)
         #expect(tmp.exists("grown/d0/x.bin"))
+    }
+
+    @Test("规则 5：.git 文件指向的仓库跟着临时项一起没了（或本来就在项里）时按普通仓库对待：不算建议项、只能移到废纸篓")
+    func deadGitdirIsTrashOnlyInsteadOfBlocked() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let outside = try TestDirectory(); defer { outside.cleanup() }
+        /// 在文件夹里放一个数据文件和一个 .git 文件。
+        func writeGitFile(_ folder: String, _ contents: String) throws {
+            try make(tmp.root, "\(folder)/src/main.rs", daysAgo: 20)
+            try Data(contents.utf8).write(to: tmp.url("\(folder)/.git"))
+            try age(tmp.root, "\(folder)/.git", daysAgo: 20)
+        }
+        // 源仓库被删：gitdir 指向一个不存在的位置。
+        try writeGitFile("orphan-wt", "gitdir: \(tmp.root.path)/nowhere/.git/worktrees/orphan-wt\n")
+        // 脚本在一个临时文件夹里同时建了仓库和工作树：gitdir 指回自己这个项（相对路径）。
+        try writeGitFile("self-wt", "gitdir: repo/.git/worktrees/self-wt\n")
+        try make(tmp.root, "self-wt/repo/data.bin", daysAgo: 20)
+        // 对照：活仓库在外面的工作树照样挡住。
+        try FileManager.default.createDirectory(at: outside.url("repo/.git/worktrees/live-wt"), withIntermediateDirectories: true)
+        try writeGitFile("live-wt", "gitdir: \(outside.root.path)/repo/.git/worktrees/live-wt\n")
+        // 同一个项里既有死链、又有指向外面活仓库的 .git：还要继续找，不能因为死链就放行。
+        try make(tmp.root, "mixed/sub/data.bin", daysAgo: 20)
+        try Data("gitdir: \(tmp.root.path)/gone/.git\n".utf8).write(to: tmp.url("mixed/.git"))
+        try Data("gitdir: \(outside.root.path)/repo/.git/worktrees/live-wt\n".utf8)
+            .write(to: tmp.url("mixed/sub/.git"))
+
+        #expect(TempScanner.searchGitWorktree(tmp.url("orphan-wt")) == .repository)
+        #expect(TempScanner.searchGitWorktree(tmp.url("self-wt")) == .repository)
+        #expect(TempScanner.searchGitWorktree(tmp.url("live-wt")) == .found)
+        #expect(TempScanner.searchGitWorktree(tmp.url("mixed")) == .found, "死链之后还要继续找")
+
+        let scanner = TempScanner()
+        let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
+        let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
+        for path in ["orphan-wt", "self-wt"] {
+            let item = try #require(byPath[path])
+            #expect(!item.isGitWorktree, "\(path)")
+            #expect(item.hasGitRepository, "\(path)")
+            #expect(item.isSelectable, "\(path)：不能再灰着永远清不掉")
+            #expect(!item.isPreselected, "\(path)：可能有只在本地的提交")
+        }
+        #expect(byPath["live-wt"]?.isGitWorktree == true)
+        #expect(byPath["live-wt"]?.isSelectable == false)
+        #expect(byPath["mixed"]?.isGitWorktree == true)
+
+        // 直接删除：不行（按普通仓库的规矩）。移到废纸篓：可以。
+        let orphan = try #require(byPath["orphan-wt"])
+        let denied = scanner.trash([orphan], roots: [.shared: tmp.root], now: Date(),
+                                   mutator: FakeTrashMutator(trash: trash.root), permanently: true)
+        #expect(denied.moved.isEmpty)
+        #expect(tmp.exists("orphan-wt/src/main.rs"))
+        let moved = scanner.trash([orphan], roots: [.shared: tmp.root], now: Date(),
+                                  mutator: FakeTrashMutator(trash: trash.root))
+        #expect(moved.moved.map(\.item.relativePath) == ["orphan-wt"])
+        #expect(!tmp.exists("orphan-wt"))
+    }
+
+    @Test("规则 5：读不懂的 .git、外接磁盘没连接的 .git 一律当作活工作树（不确定就不动）")
+    func unreadableGitdirStaysBlocked() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        // 读不懂的内容。
+        try make(tmp.root, "garbage/data.bin", daysAgo: 20)
+        try Data("not a gitdir line\n".utf8).write(to: tmp.url("garbage/.git"))
+        // 外接磁盘没连接：目标不存在，但在 /Volumes 上，那边的工作树可能还活着。
+        try make(tmp.root, "disk/data.bin", daysAgo: 20)
+        try Data("gitdir: /Volumes/TidyMacNoSuchDisk/wt/.git/worktrees/disk\n".utf8).write(to: tmp.url("disk/.git"))
+
+        #expect(TempScanner.searchGitWorktree(tmp.url("garbage")) == .found)
+        #expect(TempScanner.searchGitWorktree(tmp.url("disk")) == .found)
+    }
+
+    @Test("规则 9：有程序正从这个临时文件夹里运行（可执行文件、参数、工作目录）就不动；进程表读不出来时不整批挡住")
+    func runningProgramInTempFolderIsNeverTouched() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try make(tmp.root, "dev-server/data.bin", daysAgo: 30)
+        try make(tmp.root, "idle-job/data.bin", daysAgo: 30)
+        let folder = tmp.url("dev-server")
+        let real = folder.resolvingSymlinksInPath().path
+
+        let scanner = TempScanner()
+        let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
+        let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
+        let server = try #require(byPath["dev-server"])
+        let idle = try #require(byPath["idle-job"])
+        #expect(server.isPreselected && idle.isPreselected, "对照：没有进程时都是建议项")
+
+        // 工作目录在里面（自定义二进制，不是解释器）。
+        let cases: [(String, [DevCacheScanner.ProcessUsage])] = [
+            ("工作目录", [DevCacheScanner.ProcessUsage(executable: "/usr/bin/env", argumentPaths: [], workingDirectory: real)]),
+            ("可执行文件", [DevCacheScanner.ProcessUsage(executable: folder.appendingPathComponent("bin/server").path,
+                                                       argumentPaths: [], workingDirectory: "/")]),
+            ("参数", [DevCacheScanner.ProcessUsage(executable: "/usr/bin/env",
+                                                 argumentPaths: [folder.appendingPathComponent("data/db").path],
+                                                 workingDirectory: "/")]),
+        ]
+        for (label, usages) in cases {
+            var busy = scanner
+            busy.runningProcessUsage = { usages }
+            for permanently in [false, true] {
+                let result = busy.trash([server], roots: [.shared: tmp.root], now: Date(),
+                                        mutator: FakeTrashMutator(trash: trash.root), permanently: permanently)
+                #expect(result.moved.isEmpty, "\(label) permanently=\(permanently)")
+                #expect(result.skipped == 1, "\(label) permanently=\(permanently)")
+                #expect(tmp.exists("dev-server"), "\(label) permanently=\(permanently)")
+            }
+        }
+
+        // 进程表读不出来（nil）：不整批挡住，照常处理（同项目构建产物那一页）。
+        var unknown = scanner
+        unknown.runningProcessUsage = { nil }
+        let allowed = unknown.trash([server], roots: [.shared: tmp.root], now: Date(),
+                                    mutator: FakeTrashMutator(trash: trash.root), permanently: true)
+        #expect(allowed.moved.map(\.item.relativePath) == ["dev-server"])
+        #expect(!tmp.exists("dev-server"))
+
+        // 用别的文件夹的进程不挡。
+        var elsewhere = scanner
+        elsewhere.runningProcessUsage = { [DevCacheScanner.ProcessUsage(executable: "/usr/bin/env", argumentPaths: [],
+                                                                        workingDirectory: tmp.root.path)] }
+        let other = elsewhere.trash([idle], roots: [.shared: tmp.root], now: Date(),
+                                    mutator: FakeTrashMutator(trash: trash.root), permanently: true)
+        #expect(other.moved.map(\.item.relativePath) == ["idle-job"], "只按这个文件夹判断，不按根")
     }
 
     @Test("规则 7：系统临时文件夹是沙盒里的「…/T/<bundle ID>」时用上一级")

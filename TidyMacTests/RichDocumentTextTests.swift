@@ -125,6 +125,61 @@ struct RichDocumentTextTests {
         }
     }
 
+    // MARK: 损坏的 varint
+
+    /// 10 字节、最高位还带 1 的 varint：值是 2^64-1，装不进 `Int`。旧代码 `Int(UInt64)` 在这里直接崩溃。
+    private var oversizedVarint: [UInt8] { [UInt8](repeating: 0xFF, count: 9) + [0x01] }
+    /// 9 个 0x7F 加一个 0x00：正好是 `Int.max`。
+    private var intMaxVarint: [UInt8] { [UInt8](repeating: 0xFF, count: 9) + [0x00] }
+
+    @Test("长度字段装不进 Int（≥ 2^63）时当作损坏，不崩溃：对象长度、MessageInfo 长度、消息长度、正文长度、跳过的字段各试一次")
+    func oversizedVarintsAreCorrupt() throws {
+        let bad = oversizedVarint
+        func assertCorrupt(_ stream: [UInt8], _ label: String) {
+            #expect(throws: RichDocumentText.Failure.corrupt, "\(label)") {
+                _ = try IWorkArchive.storageTexts(in: stream)
+            }
+        }
+        // 1. 对象（ArchiveInfo）的长度。
+        assertCorrupt(bad, "对象长度")
+        // 2. MessageInfo 的长度（field 2, wire 2）。
+        let infoBadMessage = varint(1 << 3) + varint(1) + varint(2 << 3 | 2) + bad
+        assertCorrupt(varint(infoBadMessage.count) + infoBadMessage, "MessageInfo 长度")
+        // 3. MessageInfo 里的消息长度（field 3, wire 0）。
+        let messageInfoBadLength = field(1, varint: 2001) + varint(3 << 3) + bad
+        let archiveBadLength = field(1, varint: 1) + field(2, bytes: messageInfoBadLength)
+        assertCorrupt(varint(archiveBadLength.count) + archiveBadLength, "消息长度")
+        // 4. 正文存储里的字段长度（field 3, wire 2）。
+        let storageBad = varint(3 << 3 | 2) + bad
+        let messageInfoOk = field(1, varint: 2001) + field(3, varint: storageBad.count)
+        let archiveOk = field(1, varint: 1) + field(2, bytes: messageInfoOk)
+        assertCorrupt(varint(archiveOk.count) + archiveOk + storageBad, "正文长度")
+        // 5. 跳过别的字段（wire 2）时的长度。
+        let infoBadSkip = field(1, varint: 1) + varint(5 << 3 | 2) + bad
+        assertCorrupt(varint(infoBadSkip.count) + infoBadSkip, "跳过字段的长度")
+
+        // 对照：同样的结构，长度正常时照常取到文字。
+        let good = object(id: 1, type: 2001, payload: storage(["正常"]))
+        #expect(try IWorkArchive.storageTexts(in: good) == ["正常"])
+    }
+
+    @Test("Snappy：声明长度装不进 Int 时是损坏，第二块接近 Int.max 时是太大；都只报错，不崩溃")
+    func snappyOversizedLengthsAreRejected() throws {
+        // 直接给 Snappy 一个装不进 Int 的长度。
+        var out: [UInt8] = []
+        #expect(throws: RichDocumentText.Failure.corrupt) {
+            try Snappy.decompress(oversizedVarint[...], into: &out, maxBytes: 100)
+        }
+        // 第一块正常（3 字节），第二块声明 Int.max：`base + expected` 会溢出。
+        let first = iwa([0x61, 0x62, 0x63])
+        let second = [0] + [UInt8(intMaxVarint.count & 0xFF), UInt8((intMaxVarint.count >> 8) & 0xFF),
+                            UInt8(intMaxVarint.count >> 16)] + intMaxVarint
+        out = []
+        #expect(throws: RichDocumentText.Failure.tooLarge) {
+            try IWorkArchive.decompress(Data(first + second), maxBytes: 1 << 20)
+        }
+    }
+
     @Test("装了 Pages 时，用它自带的模板验证真实文件")
     func realPagesTemplatesIfInstalled() throws {
         let root = URL(fileURLWithPath: "/Applications/Pages.app/Contents/SharedSupport/Templates")
