@@ -1194,18 +1194,18 @@ struct DevCacheScanner: Sendable {
         return path
     }
 
-    /// 路径确实不存在：从根开始一层层 `lstat`，只有「第一个不存在的那一层之上都存在、并且它明确返回 ENOENT」才算。
-    /// 其他任何失败（EPERM／EACCES 等）都当作「不确定」，返回 false。
-    ///
-    /// 还要确认那个 ENOENT 可信：macOS 对没授权的「文稿」「桌面」这类 TCC 保护的文件夹，连里面**存在**的东西
-    /// 也会报 ENOENT（沙盒里实测），直接信它会把还在用的项目当成孤儿。所以放它的那个文件夹必须真的能列出来；
-    /// 列不出来时只有系统临时目录（沙盒允许在那里查元数据、只挡读取内容）才信——relay 的一次性工作目录正是那种地方。
     /// 供测试注入的 `lstat` 结果。
     enum PathStatResult: Equatable {
         case exists(mode_t)
         case failed(Int32)
     }
 
+    /// 路径确实不存在：从根开始一层层 `lstat`，只有「第一个不存在的那一层之上都存在、并且它明确返回 ENOENT」才算。
+    /// 其他任何失败（EPERM／EACCES 等）都当作「不确定」，返回 false。
+    ///
+    /// 还要确认那个 ENOENT 可信：macOS 对没授权的「文稿」「桌面」这类 TCC 保护的文件夹，连里面**存在**的东西
+    /// 也会报 ENOENT（沙盒里实测），直接信它会把还在用的项目当成孤儿。所以放它的那个文件夹必须真的能列出来；
+    /// 列不出来时只有系统临时目录（沙盒允许在那里查元数据、只挡读取内容）才信——relay 的一次性工作目录正是那种地方。
     static func workspaceIsMissing(
         _ path: String,
         lstatMode: (String) -> PathStatResult = Self.lstatMode,

@@ -1553,7 +1553,8 @@ struct ReviewWindow: View {
     ///
     /// `previewURL` 是异步刷新的状态；焦点换人的第一帧它可能还是上一个文件的地址，
     /// 这里先核对地址，对不上就按当前文件重新算，绝不拿 A 的预览配 B 的说明。
-    static func resolvedPreviewURL(for item: ReviewItem, root: URL?, cached: URL?) -> URL? {
+    /// 纯计算（只查一次磁盘），标成 `nonisolated` 让测试可以在非主线程调用。
+    nonisolated static func resolvedPreviewURL(for item: ReviewItem, root: URL?, cached: URL?) -> URL? {
         guard let root else { return nil }
         let expected = root.appendingPathComponent(item.file.relativePath)
         if let cached, cached.standardizedFileURL == expected.standardizedFileURL { return cached }
