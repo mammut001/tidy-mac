@@ -1251,6 +1251,78 @@ extension AgentSessionTests {
         #expect(movedAll.moved.map(\.sessionID) == [childID, middleID, baseID])
     }
 
+    @Test("批量清理 Codex 时缓存 history_base：同一文件只读一次，中途新出现的子会话仍挡住父会话")
+    func codexTrashCachesHistoryBasesAndCatchesMidBatchChild() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let trashRoot = trash.url(".Trash")
+        try FileManager.default.createDirectory(at: trashRoot, withIntermediateDirectories: true)
+
+        let firstUUID = "aaaa1111-1111-1111-1111-111111111111"
+        let parentUUID = "bbbb2222-2222-2222-2222-222222222222"
+        let otherUUID = "cccc3333-3333-3333-3333-333333333333"
+        let lateChildUUID = "dddd4444-4444-4444-4444-444444444444"
+
+        let firstID = "rollout-2026-09-01T00-00-00-\(firstUUID)"
+        let parentID = "rollout-2026-09-02T00-00-00-\(parentUUID)"
+        let otherID = "rollout-2026-09-03T00-00-00-\(otherUUID)"
+        let lateChildID = "rollout-2026-12-02T00-00-00-\(lateChildUUID)"
+
+        let firstPath = ".codex/sessions/2026/09/01/\(firstID).jsonl"
+        let parentPath = ".codex/sessions/2026/09/02/\(parentID).jsonl"
+        let otherPath = ".codex/sessions/2026/09/03/\(otherID).jsonl"
+        let lateChildPath = ".codex/sessions/2026/12/02/\(lateChildID).jsonl"
+
+        for path in [firstPath, parentPath, otherPath] {
+            try write(home.root, path, [
+                #"{"type":"session_meta","payload":{"cwd":"/Users/me/App","timestamp":"2026-09-01T00:00:00.000Z"}}"#,
+                #"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"闲置会话"}]}}"#,
+            ], daysAgo: 40)
+        }
+
+        let now = Date()
+        let report = AgentSessionScanner(agents: [.codex]).scan(home: home.root, now: now, running: [])
+        let byID = Dictionary(uniqueKeysWithValues: report.sessions.map { ($0.sessionID, $0) })
+        let first = try #require(byID[firstID])
+        let parent = try #require(byID[parentID])
+        let other = try #require(byID[otherID])
+
+        let lateChildURL = home.url(lateChildPath)
+        try FileManager.default.createDirectory(at: lateChildURL.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+
+        var readCounts: [String: Int] = [:]
+        let mutator = FakeTrashMutator(trash: trashRoot)
+        let result = AgentSessionCleanupService.trash(
+            [first, parent, other],
+            home: home.root,
+            running: { [] },
+            readCodexHistoryBase: { url in
+                readCounts[url.lastPathComponent, default: 0] += 1
+                return AgentSessionParser.codexHistoryBaseID(at: url)
+            },
+            mutator: mutator,
+            now: now,
+            onEntry: { entry in
+                guard entry.sessionID == firstID else { return }
+                let content = #"{"type":"session_meta","payload":{"cwd":"/Users/me/App","history_base":{"thread_id":"\#(parentUUID)"}}}"# + "\n"
+                try? Data(content.utf8).write(to: lateChildURL)
+            }
+        )
+
+        #expect(result.moved.map(\.sessionID) == [firstID, otherID])
+        #expect(result.skipped.map(\.session.sessionID) == [parentID])
+        #expect(result.skipped.map(\.reason) == [.hasDependent])
+        #expect(!home.exists(firstPath))
+        #expect(!home.exists(otherPath))
+        #expect(home.exists(parentPath))
+        #expect(home.exists(lateChildPath))
+        #expect(readCounts["\(firstID).jsonl"] == 1)
+        #expect(readCounts["\(parentID).jsonl"] == 1)
+        #expect(readCounts["\(otherID).jsonl"] == 1)
+        #expect(readCounts["\(lateChildID).jsonl"] == 1)
+    }
+
     @Test("用户提问提取：处理 user_query、system-reminder、AGENTS.md、Files 标题和后续文本块，保留普通 # 提问")
     func userPromptFilteringAndExtraction() throws {
         // 直接测试共享 helper 的各种规则。

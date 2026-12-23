@@ -560,7 +560,19 @@ struct AgentSessionScanner: Sendable {
     /// 返回 `相对路径 -> history_base.thread_id（小写）`。
     /// 只读第一行；不跟随符号链接；`.jsonl.zst` 读不了，不在此列。
     static func codexHistoryBases(home: URL) -> [String: String] {
+        var cache: [String: String] = [:]
+        return codexHistoryBases(home: home, cache: &cache)
+    }
+
+    /// 带一批内缓存的版本：按相对路径缓存已读过的结果（`""` 表示已读过且没有 `history_base`），
+    /// 每次调用只重新列文件名，新出现的才打开读，已经消失的从结果和缓存里去掉。
+    static func codexHistoryBases(
+        home: URL,
+        cache: inout [String: String],
+        readBaseID: (URL) -> String? = { AgentSessionParser.codexHistoryBaseID(at: $0) }
+    ) -> [String: String] {
         var result: [String: String] = [:]
+        var nextCache: [String: String] = [:]
         let root = home.standardizedFileURL.path + "/"
         for folder in [".codex/sessions", ".codex/archived_sessions"] {
             let base = home.appendingPathComponent(folder, isDirectory: true)
@@ -576,11 +588,20 @@ struct AgentSessionScanner: Sendable {
                 let path = url.standardizedFileURL.path
                 guard path.hasPrefix(root) else { continue }
                 let relative = String(path.dropFirst(root.count))
-                if let baseID = AgentSessionParser.codexHistoryBaseID(at: url) {
-                    result[relative] = baseID.lowercased()
+                let cached: String
+                if let existing = cache[relative] {
+                    cached = existing
+                } else {
+                    cached = readBaseID(url)?.lowercased() ?? ""
+                    cache[relative] = cached
+                }
+                nextCache[relative] = cached
+                if !cached.isEmpty {
+                    result[relative] = cached
                 }
             }
         }
+        cache = nextCache
         return result
     }
 
@@ -1258,9 +1279,14 @@ enum AgentSessionCleanupService {
         return ordered
     }
 
-    private static func hasRemainingCodexDependent(session: AgentSession, home: URL) -> Bool {
+    private static func hasRemainingCodexDependent(
+        session: AgentSession,
+        home: URL,
+        cache: inout [String: String],
+        readBaseID: (URL) -> String?
+    ) -> Bool {
         guard let uuid = AgentSessionScanner.codexRolloutUUID(from: session.sessionID)?.lowercased() else { return false }
-        let bases = AgentSessionScanner.codexHistoryBases(home: home)
+        let bases = AgentSessionScanner.codexHistoryBases(home: home, cache: &cache, readBaseID: readBaseID)
         return bases.contains { path, baseID in
             path != session.mainPath && baseID == uuid
         }
@@ -1274,11 +1300,21 @@ enum AgentSessionCleanupService {
     /// 批量清理要几分钟，中途退出或崩溃时，已经移走的东西也有「放回原处」的记录。
     static func trash(_ sessions: [AgentSession], home: URL, running: @Sendable () -> Set<String>?,
                       runningGrok: @Sendable (URL) -> Set<String>? = { AgentSessionScanner.runningGrokSessions(home: $0) },
+                      readCodexHistoryBase: (URL) -> String? = { AgentSessionParser.codexHistoryBaseID(at: $0) },
                       mutator: any FileSystemMutating,
                       now: Date = Date(), onEntry: (@Sendable (AgentSessionLogEntry) -> Void)? = nil) -> Result {
-        let orderedSessions = sessions.contains(where: { $0.agent == .codex })
-            ? orderCodexChildrenFirst(sessions, basesByPath: AgentSessionScanner.codexHistoryBases(home: home))
-            : sessions
+        // 一批内按相对路径缓存 Codex rollout 第一行的 history_base 结果（含「无引用」）：
+        // 每次移动前只重新列文件名，新出现的才打开读，已经消失的不算。
+        var codexHistoryBaseCache: [String: String] = [:]
+        let orderedSessions: [AgentSession]
+        if sessions.contains(where: { $0.agent == .codex }) {
+            let bases = AgentSessionScanner.codexHistoryBases(
+                home: home, cache: &codexHistoryBaseCache, readBaseID: readCodexHistoryBase
+            )
+            orderedSessions = orderCodexChildrenFirst(sessions, basesByPath: bases)
+        } else {
+            orderedSessions = sessions
+        }
         var result = Result()
         for session in orderedSessions {
             guard session.allPaths.allSatisfy({ isAllowedPath($0, for: session) }),
@@ -1291,9 +1327,12 @@ enum AgentSessionCleanupService {
             if isClaudeActive || isGrokActive || now.timeIntervalSince(session.lastActiveAt) < AgentSessionScanner.activeWindow {
                 result.skipped.append((session, .active)); continue
             }
-            // 移动 Codex 会话前重读剩下明文 rollout 的第一行：只要还有别的会话接着它继续，就不动。
+            // 移动 Codex 会话前重列剩下明文 rollout（只对新出现的读第一行）：只要还有别的会话接着它继续，就不动。
             // （.jsonl.zst 子会话读不了，保护范围只覆盖明文 .jsonl 子会话。）
-            if session.agent == .codex, hasRemainingCodexDependent(session: session, home: home) {
+            if session.agent == .codex,
+               hasRemainingCodexDependent(session: session, home: home,
+                                          cache: &codexHistoryBaseCache,
+                                          readBaseID: readCodexHistoryBase) {
                 result.skipped.append((session, .hasDependent)); continue
             }
 

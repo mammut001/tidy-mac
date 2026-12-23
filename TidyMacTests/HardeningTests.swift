@@ -361,6 +361,44 @@ struct SensitiveDetectorHardeningTests {
         }
     }
 
+    @Test("常见个人密码表会被识别进安全箱，普通含「密码」或 secrets 的文档仍不误判")
+    func commonPersonalPasswordTablesStayProtected() {
+        for name in [
+            "银行卡密码.xlsx",
+            "银行密码.txt",
+            "微信密码.txt",
+            "支付宝密码.xlsx",
+            "WiFi密码.txt",
+            "路由器密码.txt",
+            "公司常用网站账号密码.xlsx",
+            "家里手机电脑邮箱密码.numbers",
+            "各种网银所有密码.xls",
+            "home wifi password.txt",
+            "bank login passwords.xlsx",
+            "family icloud passwords.numbers",
+            "personal google github email password.txt",
+            "our saved important websites passwords.xls",
+            "work router password.txt",
+        ] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(detection.isHighConfidence, "\(name) 应当是高置信度敏感文件")
+            #expect(routed(name), "\(name) 应当进安全箱")
+        }
+        for name in [
+            "The Secrets of Success.txt",
+            "forgot_password_test_cases.xlsx",
+            "密码子表.xlsx",
+            "忘记密码功能需求.xlsx",
+            "公司密码管理规范.txt",
+            "银行密码安全指引.xlsx",
+        ] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(!detection.isSensitive, "\(name) 不该判定为敏感")
+            #expect(!detection.isHighConfidence, "\(name) 不该是高置信度敏感文件")
+            #expect(!routed(name), "\(name) 不该进安全箱")
+        }
+    }
+
     @Test("日语、韩语、中文的常见假朋友不会被误判成签证或证件，真证件与签证仍会命中")
     func otherLanguageIdentityAndVisaFalseFriends() {
         for name in [
