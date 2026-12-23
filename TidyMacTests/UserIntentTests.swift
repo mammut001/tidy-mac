@@ -2109,7 +2109,7 @@ struct HomeAccessOrganizeTests {
         #expect(model.grant?.status == .active)
     }
 
-    @Test("恢复进行到一半时移除授权：会等恢复结束后再移除，最终没有活动授权")
+    @Test("恢复进行到一半时移除授权：会等恢复结束后再移除，最终没有活动授权且监视器已停止")
     func removeGrantWaitsForInFlightRecovery() async throws {
         let (home, _) = try makeHomeTree()
         defer { home.cleanup() }
@@ -2117,12 +2117,13 @@ struct HomeAccessOrganizeTests {
         let homeAccess = CountingHomeAccess(home: home.root, hasAccess: true)
         let baseRepo = InMemoryRepository()
         let gatedRepo = GatedGrantRepository(base: baseRepo)
+        let watcher = ManualDirectoryWatcher()
         let model = AppModel(
             repository: gatedRepo,
             access: TemporaryDirectoryAccess(),
             homeAccess: homeAccess,
             settingsStore: InMemorySettingsStore(.default),
-            watcher: ManualDirectoryWatcher(),
+            watcher: watcher,
             loginItems: NoopLoginItems(),
             notifications: SilentNotifications(),
             automaticallyBootstrap: false
@@ -2146,6 +2147,115 @@ struct HomeAccessOrganizeTests {
         await removeTask.value
         #expect(recovered)
         #expect(model.grant == nil)
+        #expect(!watcher.isRunning)
+        let activeGrants = (await baseRepo.snapshot().grants).filter { $0.status == .active }
+        #expect(activeGrants.isEmpty)
+    }
+
+    @Test("通过 retryAccessIfNeeded 恢复进行中移除授权：结束后目录监视器保持停止")
+    func removeGrantDuringRetryAccessKeepsWatcherStopped() async throws {
+        let (home, _) = try makeHomeTree()
+        defer { home.cleanup() }
+        let downloads = home.url("Downloads").resolvingSymlinksInPath()
+        let homeAccess = CountingHomeAccess(home: home.root, hasAccess: true)
+        let baseRepo = InMemoryRepository()
+        let gatedRepo = GatedGrantRepository(base: baseRepo)
+        let watcher = ManualDirectoryWatcher()
+        let access = OneShotScanFailThenRecoverAccess()
+        let model = AppModel(
+            repository: gatedRepo,
+            access: access,
+            homeAccess: homeAccess,
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: watcher,
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+        await model.authorizeInsideHome(url: downloads)
+        await model.bootstrap()
+        await model.waitUntilIdle()
+
+        var stale = try #require(model.grant)
+        stale.status = .stale
+        try await baseRepo.upsertGrant(stale)
+        await model.refreshFromRepository()
+        watcher.stop()
+        #expect(!watcher.isRunning)
+
+        // 让 reactivateGrantIfAccessible 失败，走 performRecoverGrantFromHome。
+        access.failNextScan = true
+        gatedRepo.pauseNextUpsert = true
+        let retryTask = Task { await model.retryAccessIfNeeded() }
+        try await awaitCondition("等待恢复进入 upsertGrant") { gatedRepo.upsertEntered }
+
+        let removeTask = Task { await model.removeGrant() }
+        await Task.yield()
+        // 放行恢复的 upsertGrant，并拦住 removeGrant 的 upsertGrant，确保
+        // retryAccessIfNeeded 在 removeGrant 停掉监视器之后、置空 grant 之前恢复执行。
+        gatedRepo.releaseUpsert()
+        gatedRepo.pauseNextUpsert = true
+        try await awaitCondition("等待 removeGrant 进入 upsertGrant") { gatedRepo.upsertEntered }
+
+        await retryTask.value
+        gatedRepo.releaseUpsert()
+        await removeTask.value
+
+        #expect(model.grant == nil)
+        #expect(!watcher.isRunning)
+        let activeGrants = (await baseRepo.snapshot().grants).filter { $0.status == .active }
+        #expect(activeGrants.isEmpty)
+    }
+
+    @Test("扫描失败触发恢复期间移除授权：结束后目录监视器保持停止")
+    func removeGrantDuringScanRecoveryKeepsWatcherStopped() async throws {
+        let (home, _) = try makeHomeTree()
+        defer { home.cleanup() }
+        let downloads = home.url("Downloads").resolvingSymlinksInPath()
+        let clock = MutableDateProvider(Date(timeIntervalSince1970: 1_800_000_000))
+        let homeAccess = CountingHomeAccess(home: home.root, hasAccess: true)
+        let baseRepo = InMemoryRepository()
+        let gatedRepo = GatedGrantRepository(base: baseRepo)
+        let watcher = ManualDirectoryWatcher()
+        let access = OneShotRecoveryAccess()
+        let model = AppModel(
+            repository: gatedRepo,
+            access: access,
+            homeAccess: homeAccess,
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: watcher,
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            clock: clock,
+            automaticallyBootstrap: false
+        )
+        await model.authorizeInsideHome(url: downloads)
+        await model.bootstrap()
+        await model.waitUntilIdle()
+        watcher.stop()
+        #expect(!watcher.isRunning)
+
+        let completedBefore = model.scansCompleted
+        clock.advance(by: 60)
+        // 用 recoveryDate 区分旧授权和恢复构造的新授权，避免 reconcileVolumeIdentityIfNeeded 提前消耗失败次数。
+        access.recoveryDate = clock.now
+        access.failScan = true
+        gatedRepo.pauseNextUpsert = true
+        model.startScan()
+        try await awaitCondition("等待扫描恢复进入 upsertGrant") { gatedRepo.upsertEntered }
+
+        let removeTask = Task { await model.removeGrant() }
+        await Task.yield()
+        gatedRepo.releaseUpsert()
+        gatedRepo.pauseNextUpsert = true
+        try await awaitCondition("等待 removeGrant 进入 upsertGrant") { gatedRepo.upsertEntered }
+
+        try await awaitCondition("等待扫描恢复任务结束") { await model.scansCompleted > completedBefore }
+        gatedRepo.releaseUpsert()
+        await removeTask.value
+
+        #expect(model.grant == nil)
+        #expect(!watcher.isRunning)
         let activeGrants = (await baseRepo.snapshot().grants).filter { $0.status == .active }
         #expect(activeGrants.isEmpty)
     }

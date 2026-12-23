@@ -226,7 +226,7 @@ struct SettingsWindow: View {
                     Button("移除个人文件夹授权…", role: .destructive) {
                         showingRevokeHomeConfirmation = true
                     }
-                    .disabled(devCleanup.isCleaning || CleanupActivity.isBusy)
+                    .disabled(devCleanup.isCleaning)
                 } else {
                     LabeledContent("个人文件夹") {
                         Button("授权个人文件夹…") {

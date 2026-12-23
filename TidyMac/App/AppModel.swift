@@ -493,6 +493,7 @@ final class AppModel {
 
     private func performAuthorize(
         url: URL,
+        startsMaintenance: Bool = true,
         onOwnScanAbort: ((_ beforeAbort: Int, _ afterAbort: Int) -> Void)? = nil
     ) async -> Bool {
         let previousGrantID = grant?.id
@@ -609,7 +610,9 @@ final class AppModel {
             // 而「始终忽略」是用户的意图，清掉它会让自动整理去搬用户明确保护的文件。
             await refreshFromRepository()
             // 新目录：重新建立监视与到期上下文。
-            await startMaintenance()
+            if startsMaintenance {
+                await startMaintenance()
+            }
             return true
         } catch {
             banner = Banner(level: .error, text: String(localized: "无法保存对该目录的访问权限，请重新选择。"))
@@ -720,6 +723,8 @@ final class AppModel {
             try? await repository.upsertGrant(retired)
         }
         self.grant = nil
+        // 兜底：避免恢复路径或其他异步入口在置空前重新启动目录监视。
+        watcher.stop()
         hasRetiredGrants = true
         lastScanFinishedAt = nil
         lastCompletedScanGrantID = nil
@@ -885,7 +890,6 @@ final class AppModel {
                     }
                     if recovered {
                         guard self.grant?.status == .active, !self.settings.isPaused, !self.isScanning else { return }
-                        await self.startMaintenance()
                         self.startScan(userInitiated: userInitiated, allowHomeRecovery: false)
                         return
                     }
@@ -1187,10 +1191,17 @@ final class AppModel {
             if didRemapDeviceID {
                 await refreshFromRepository()
             }
+            if isBootstrapped {
+                await startMaintenance()
+            }
             return true
         }
 
-        let succeeded = await performAuthorize(url: matchedURL, onOwnScanAbort: onOwnScanAbort)
+        let succeeded = await performAuthorize(
+            url: matchedURL,
+            startsMaintenance: isBootstrapped,
+            onOwnScanAbort: onOwnScanAbort
+        )
         if succeeded {
             banner = Banner(
                 level: .info,
@@ -1202,7 +1213,7 @@ final class AppModel {
 
     /// 启动、唤醒与定时检查时调用：访问恢复了就重新开始监视与整理。
     func retryAccessIfNeeded() async {
-        guard let grant, grant.status == .stale || grant.status == .denied else { return }
+        guard !grantTransitionInProgress, let grant, grant.status == .stale || grant.status == .denied else { return }
         let reactivated = reactivateGrantIfAccessible()
         let recovered: Bool
         if reactivated {
@@ -1213,9 +1224,14 @@ final class AppModel {
         guard recovered, let updated = self.grant else { return }
         if reactivated {
             try? await repository.upsertGrant(updated)
+            guard !grantTransitionInProgress, self.grant?.id == updated.id, self.grant?.status == .active else { return }
         }
         if isBootstrapped {
-            await startMaintenance()
+            // recoverGrantFromHome 已在持有切换锁时启动监视，这里只为重新激活路径补启。
+            if reactivated {
+                await startMaintenance()
+            }
+            guard !grantTransitionInProgress, self.grant?.status == .active else { return }
             startScan(allowHomeRecovery: false)
         }
     }

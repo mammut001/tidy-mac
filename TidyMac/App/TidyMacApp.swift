@@ -528,7 +528,6 @@ enum DirectoryPicker {
         guard !model.isExecuting, !model.isScanning else { return }
         Task { @MainActor in
             if await model.recoverGrantFromHome() {
-                await model.startMaintenance()
                 model.startScan(userInitiated: true, allowHomeRecovery: false)
             } else {
                 present(for: model)
