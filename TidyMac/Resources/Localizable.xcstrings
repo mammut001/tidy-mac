@@ -36751,6 +36751,88 @@
         }
       }
     },
+    "有 %lld 项没有动：虚拟环境里有 git 仓库，只能移到废纸篓，不能直接删除。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item was left untouched: the virtual environment contains git clones, so it can only be moved to the Trash and cannot be deleted directly."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld items were left untouched: the virtual environments contain git clones, so they can only be moved to the Trash and cannot be deleted directly."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément n’a pas été touché : l’environnement virtuel contient des dépôts git, il ne peut donc être déplacé que vers la Corbeille et pas supprimé directement."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments n’ont pas été touchés : les environnements virtuels contiennent des dépôts git, ils ne peuvent donc être déplacés que vers la Corbeille et pas supprimés directement."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम को नहीं छुआ गया: वर्चुअल एनवायरनमेंट में git क्लोन हैं, इसलिए इसे केवल ट्रैश में ले जाया जा सकता है, सीधे नहीं हटाया जा सकता।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम को नहीं छुआ गया: वर्चुअल एनवायरनमेंट में git क्लोन हैं, इसलिए इन्हें केवल ट्रैश में ले जाया जा सकता है, सीधे नहीं हटाया जा सकता।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 項目はそのままにしました。仮想環境に git リポジトリが含まれているため、ゴミ箱への移動のみ可能で、直接削除はできません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 항목은 그대로 두었습니다. 가상 환경에 git 저장소가 들어 있어 휴지통으로만 이동할 수 있으며 직접 삭제할 수 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "有 %lld 项没有动：虚拟环境里有 git 仓库，只能移到废纸篓，不能直接删除。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "有文件夹没能读取": {
       "localizations": {
         "en": {
@@ -54256,6 +54338,46 @@
         }
       }
     },
+    "选中的 Python 虚拟环境里含有 git 仓库，可能有没推送的改动，只能移到废纸篓，不会直接删除。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some selected Python virtual environments contain git clones with possibly unpushed changes. They can only be moved to the Trash and will not be deleted directly."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certains environnements virtuels Python sélectionnés contiennent des dépôts git avec des modifications peut-être non envoyées. Ils peuvent uniquement être déplacés vers la Corbeille et ne seront pas supprimés définitivement."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "चुने गए कुछ Python वर्चुअल एनवायरनमेंट में git क्लोन हैं जिनमें शायद अनपुश किए गए बदलाव हों। इन्हें केवल ट्रैश में ले जाया जा सकता है, सीधे नहीं हटाया जाएगा।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した Python 仮想環境の一部には git リポジトリが含まれており、未プッシュの変更がある可能性があります。ゴミ箱への移動のみ可能で、直接削除は行われません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 Python 가상 환경 중 일부에 git 저장소가 들어 있어 푸시되지 않은 변경 사항이 있을 수 있습니다. 휴지통으로만 이동할 수 있으며 직접 삭제되지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选中的 Python 虚拟环境里含有 git 仓库，可能有没推送的改动，只能移到废纸篓，不会直接删除。"
+          }
+        }
+      }
+    },
     "选中的 Rust target 整个删掉后，下次 cargo build 要全量重编，磁盘读写很重，别和别的编译同时进行；想保留当前构建，用那一行的「精简」。": {
       "localizations": {
         "en": {
@@ -55654,6 +55776,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "里面最近有改动，当作正在用：过几天再清理"
+          }
+        }
+      }
+    },
+    "里面有 git 仓库，可能有没推送的改动，只能移到废纸篓。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contains git clones with possibly unpushed changes; can only be moved to the Trash."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contient des dépôts git avec des modifications peut-être non envoyées ; ne peut être déplacé que vers la Corbeille."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इसमें git क्लोन हैं जिनमें शायद अनपुश किए गए बदलाव हों; इसे केवल ट्रैश में ले जाया जा सकता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git リポジトリが含まれており、未プッシュの変更がある可能性があります。ゴミ箱への移動のみ可能です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git 저장소가 들어 있어 푸시되지 않은 변경 사항이 있을 수 있으므로 휴지통으로만 이동할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "里面有 git 仓库，可能有没推送的改动，只能移到废纸篓。"
           }
         }
       }

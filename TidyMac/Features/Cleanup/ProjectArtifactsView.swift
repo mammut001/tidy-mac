@@ -257,7 +257,7 @@ struct ProjectArtifactsView: View {
                 Text(Self.detail(item))
                     .font(.caption)
                     .foregroundStyle(Self.isWarning(item) ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                    .lineLimit(2)
+                    .lineLimit(item.containsGitClone ? 3 : 2)
                     .truncationMode(.middle)
                     .fixedSize(horizontal: false, vertical: true)
                 if item.kind == .rustTarget, item.trimmableSize > 0 {
@@ -301,7 +301,7 @@ struct ProjectArtifactsView: View {
     /// 橙色：不能选的，以及两周内构建过、整个删掉要全量重编的 Rust target。
     static func isWarning(_ item: ProjectArtifact) -> Bool {
         !item.isSelectable || (item.kind == .rustTarget && !item.isPreselected)
-            || item.isProjectActive || item.lacksDependencyManifest
+            || item.isProjectActive || item.lacksDependencyManifest || item.containsGitClone
     }
 
     static func detail(_ item: ProjectArtifact) -> String {
@@ -309,17 +309,22 @@ struct ProjectArtifactsView: View {
         if item.isBuilding { return String(localized: "\(kind) · 正在编译，编完才能删或精简") }
         if !item.isSelectable { return String(localized: "\(kind) · 三天内构建过，可能正在用") }
         let when = item.lastBuilt.formatted(.relative(presentation: .named))
+        let base: String
         if item.isProjectActive, item.lacksDependencyManifest {
-            return String(localized: "\(kind) · 上次构建 \(when) · 这个项目三天内有改动，可能正在用；旁边也没有依赖清单，删掉可能装不回来")
+            base = String(localized: "\(kind) · 上次构建 \(when) · 这个项目三天内有改动，可能正在用；旁边也没有依赖清单，删掉可能装不回来")
+        } else if item.isProjectActive {
+            base = String(localized: "\(kind) · 上次构建 \(when) · 这个项目三天内有改动，可能正在用")
+        } else if item.lacksDependencyManifest {
+            base = String(localized: "\(kind) · 上次构建 \(when) · 旁边没有 requirements.txt、pyproject.toml 或锁文件，删掉可能装不回来")
+        } else if item.kind == .rustTarget, !item.isPreselected {
+            base = String(localized: "\(kind) · 上次构建 \(when) · 整个删掉下次要全量重编，磁盘读写很重，别和别的编译同时进行")
+        } else {
+            base = String(localized: "\(kind) · 上次构建 \(when) · \(ProjectArtifact.tildePath(item.project))")
         }
-        if item.isProjectActive { return String(localized: "\(kind) · 上次构建 \(when) · 这个项目三天内有改动，可能正在用") }
-        if item.lacksDependencyManifest {
-            return String(localized: "\(kind) · 上次构建 \(when) · 旁边没有 requirements.txt、pyproject.toml 或锁文件，删掉可能装不回来")
+        if item.containsGitClone {
+            return "\(base) · \(String(localized: "里面有 git 仓库，可能有没推送的改动，只能移到废纸篓。"))"
         }
-        if item.kind == .rustTarget, !item.isPreselected {
-            return String(localized: "\(kind) · 上次构建 \(when) · 整个删掉下次要全量重编，磁盘读写很重，别和别的编译同时进行")
-        }
-        return String(localized: "\(kind) · 上次构建 \(when) · \(ProjectArtifact.tildePath(item.project))")
+        return base
     }
 
     static func resultText(
@@ -339,12 +344,16 @@ struct ProjectArtifactsView: View {
         if result.skipped > 0 {
             let buildSkipped = skipReasons[.buildRunning] ?? 0
             let processSkipped = skipReasons[.processRunning] ?? 0
-            let otherSkipped = max(0, result.skipped - buildSkipped - processSkipped)
+            let cloneSkipped = skipReasons[.containsGitClone] ?? 0
+            let otherSkipped = max(0, result.skipped - buildSkipped - processSkipped - cloneSkipped)
             if buildSkipped > 0 {
                 sentences.append(String(localized: "有 \(buildSkipped) 项没有动：有编译器或构建工具正在运行。"))
             }
             if processSkipped > 0 {
                 sentences.append(String(localized: "有 \(processSkipped) 项没有动：有正在运行的程序在用这个文件夹或它所在的项目。"))
+            }
+            if cloneSkipped > 0 {
+                sentences.append(String(localized: "有 \(cloneSkipped) 项没有动：虚拟环境里有 git 仓库，只能移到废纸篓，不能直接删除。"))
             }
             if otherSkipped > 0 {
                 sentences.append(String(localized: "有 \(otherSkipped) 项没有动：在确认后发生了变化、还在使用，或没能移动／删除。"))
@@ -392,6 +401,9 @@ struct ProjectArtifactsView: View {
         }
         if selected.contains(where: \.lacksDependencyManifest) {
             parts.append(String(localized: "选中的 Python 虚拟环境旁边没有 requirements.txt、pyproject.toml 或锁文件，删掉后可能装不回原来的包。"))
+        }
+        if selected.contains(where: \.containsGitClone) {
+            parts.append(String(localized: "选中的 Python 虚拟环境里含有 git 仓库，可能有没推送的改动，只能移到废纸篓，不会直接删除。"))
         }
         if selected.contains(where: { $0.kind == .xcodeDerivedData }) {
             parts.append(String(localized: "Xcode 构建数据里编好的 App 也会一起删，下次 xcodebuild 会重新编。"))

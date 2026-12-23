@@ -394,6 +394,26 @@ struct WorktreeTests {
         #expect(FileManager.default.fileExists(atPath: real("wt-nested") + "/test-results/r/x"))
     }
 
+    @Test("Python 虚拟环境的 src 里嵌着 git 仓库：被忽略的 .venv 和未跟踪的 venv 都跳过保住，普通 .venv 照常移除")
+    func nestedRepoInsideVenvSrcIsKept() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let ignore = "printf '.venv/\\n' > .gitignore && echo a > a.txt"
+        let (output, real) = try runPrepared(dir, base: ignore, [
+            ("ignoredvenv", "mkdir -p .venv/src/lib && cd .venv/src/lib && git init -q && echo x > x && git add . && git commit -qm only-here"),
+            ("untrackedvenv", "mkdir -p venv/src/lib && cd venv/src/lib && git init -q && echo x > x && git add . && git commit -qm only-here"),
+            ("gitfilevenv", "mkdir -p .venv/src/lib && echo x > .venv/src/lib/x && echo 'gitdir: /nowhere' > .venv/src/lib/.git"),
+            ("plainvenv", "mkdir -p .venv/src/pkg && echo x > .venv/src/pkg/mod.py"),
+        ])
+        for name in ["ignoredvenv", "untrackedvenv", "gitfilevenv"] {
+            #expect(output.contains("wt-\(name): SPECIAL"), "\(name)\n\(output)")
+        }
+        #expect(FileManager.default.fileExists(atPath: real("wt-ignoredvenv") + "/.venv/src/lib/x"))
+        #expect(FileManager.default.fileExists(atPath: real("wt-untrackedvenv") + "/venv/src/lib/x"))
+        #expect(FileManager.default.fileExists(atPath: real("wt-gitfilevenv") + "/.venv/src/lib/x"))
+        #expect(output.contains("wt-plainvenv: REMOVED"), "\(output)")
+        #expect(!FileManager.default.fileExists(atPath: real("wt-plainvenv")))
+    }
+
     @Test("git status 看不出来的东西也要保住：skip-worktree／assume-unchanged 的改动、子模块里的提交、嵌着的仓库、没做完的变基和合并、名字带换行的文件")
     func workHiddenFromGitStatusIsKept() throws {
         let dir = try TestDirectory(); defer { dir.cleanup() }
