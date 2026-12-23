@@ -1740,21 +1740,25 @@ final class AppModel {
             }
         }
 
-        if loggingFailed {
+        if moved > 0 {
+            lastAutoSortSummary = AutoSortSummary(
+                movedCount: moved,
+                skippedCount: decisions.filter { !$0.shouldMove }.count,
+                at: Date(),
+                byKind: byKind
+            )
+        }
+
+        // 只要这一轮真的执行过计划（哪怕全部失败或跳过），收尾就刷新一次记录列表，
+        // 避免失败或跳过记录要等到下一次扫描才可见。
+        if !finishedPlans.isEmpty || loggingFailed {
             await refreshFromRepository()
+        }
+        if loggingFailed {
             showOperationLoggingFailure()
         }
 
         guard moved > 0 else { return }
-
-        lastAutoSortSummary = AutoSortSummary(
-            movedCount: moved,
-            skippedCount: decisions.filter { !$0.shouldMove }.count,
-            at: Date(),
-            byKind: byKind
-        )
-
-        await refreshFromRepository()
         publishMoves(plans: finishedPlans, origin: .autoSort)
     }
 
@@ -1926,8 +1930,12 @@ final class AppModel {
             if autoSortStop.isSet { break }
         }
 
-        guard moved > 0 else { return }
+        // 只要这一轮真的执行过计划（哪怕全部失败或跳过），收尾就刷新一次记录列表，
+        // 避免纠正失败的记录要等到下一次扫描才可见。
+        guard !finishedPlans.isEmpty else { return }
         await refreshFromRepository()
+
+        guard moved > 0 else { return }
         // 纠正也是搬动文件：不提示的话，用户会发现文件从刚选好的文件夹里不见了。
         publishMoves(plans: finishedPlans, origin: .autoSort)
     }

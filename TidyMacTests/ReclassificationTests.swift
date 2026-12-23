@@ -145,7 +145,8 @@ struct ReclassificationIntegrationTests {
     private func makeModel(
         in directory: TestDirectory,
         settings: AppSettings,
-        clock: any DateProviding = SystemDateProvider()
+        clock: any DateProviding = SystemDateProvider(),
+        mutator: any FileSystemMutating = POSIXFileSystemMutator()
     ) -> AppModel {
         AppModel(
             repository: InMemoryRepository(),
@@ -157,7 +158,8 @@ struct ReclassificationIntegrationTests {
             watcher: ManualDirectoryWatcher(),
             loginItems: FakeLoginItemManager(),
             notifications: FakeNotificationDeliverer(),
-            clock: clock
+            clock: clock,
+            mutator: mutator
         )
     }
 
@@ -210,6 +212,50 @@ struct ReclassificationIntegrationTests {
         #expect(!directory.exists("文档/firefox-passwords-temporary.csv"))
         #expect(model.executionProgress.done == 1)
         #expect(model.executionProgress.total == 1)
+    }
+
+    @Test("纠正失败后，记录里立刻能看到失败，且「刚刚搬去了哪」没有变化")
+    func failedReclassificationRefreshesRecordsWithoutPublishingMoves() async throws {
+        let directory = try TestDirectory(name: "reclassfail-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+
+        try FileManager.default.createDirectory(
+            at: directory.url("文档"),
+            withIntermediateDirectories: true
+        )
+        let passwordFile = directory.url("文档/firefox-passwords-temporary.csv")
+        try "\"url\",\"username\",\"password\"\n\"https://a\",\"me\",\"pw\""
+            .data(using: .utf8)?
+            .write(to: passwordFile)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-30 * 86_400)],
+            ofItemAtPath: passwordFile.path
+        )
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+
+        let mutator = FlakyMutator()
+        mutator.failAtCall = 1
+        let model = makeModel(in: directory, settings: settings, mutator: mutator)
+        var moveCallbacks = 0
+        model.onMovesCompleted = { _ in moveCallbacks += 1 }
+        await model.waitUntilIdle()
+        await model.authorize(url: directory.root)
+        let previousBatch = model.lastMoveBatch
+        model.startScan()
+        await model.waitUntilIdle()
+
+        #expect(mutator.moveCount == 1)
+        #expect(directory.exists("文档/firefox-passwords-temporary.csv"))
+        #expect(!directory.exists("安全箱/firefox-passwords-temporary.csv"))
+        #expect(model.records.contains {
+            $0.originalRelativePath == "文档/firefox-passwords-temporary.csv" && $0.status == .failed
+        })
+        #expect(model.lastMoveBatch == previousBatch)
+        #expect(moveCallbacks == 0)
     }
 
     @Test("已在正确目录的文件不会被反复搬动")
