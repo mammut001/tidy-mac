@@ -689,27 +689,37 @@ struct DevCacheScannerTests {
         #expect(scan(plain).candidates.map(\.homeRelativePath) == ["\(app)/Cache"])
     }
 
-    @Test("pnpm 缓存：只列 v<数字> 版本目录，dlx 下载的安装和 lockfile 记录不碰")
+    @Test("pnpm 缓存：列 v<数字> 和旧版 metadata-*-v* 目录，dlx 下载的安装和 lockfile 记录不碰")
     func pnpmCacheOnlyVersionFolders() throws {
         let home = try FakeHome(); defer { home.dir.cleanup() }
         try home.folder("Library/Caches/pnpm/v11", daysAgo: 2, bytes: 4_096)
         try home.folder("Library/Caches/pnpm/v12", daysAgo: 2, bytes: 2_048)
+        // pnpm 10 及更早版本的元数据缓存目录。
+        try home.folder("Library/Caches/pnpm/metadata-v1.3", daysAgo: 2, bytes: 1_024)
+        try home.folder("Library/Caches/pnpm/metadata-full-v1.3", daysAgo: 2, bytes: 1_024)
+        try home.folder("Library/Caches/pnpm/metadata-ff-v1.3", daysAgo: 2, bytes: 1_024)
         // `pnpm dlx` 下载的安装：MCP 服务器可能正从里面运行，复用时不改动文件，看不出在用。
         try home.folder("Library/Caches/pnpm/dlx/1bfa21f3edfd75976880f3f3c789eadb", daysAgo: 2, bytes: 1_024)
         try home.marker("Library/Caches/pnpm/lockfile-verified.jsonl", daysAgo: 2)
+        let expected = [
+            "Library/Caches/pnpm/metadata-ff-v1.3",
+            "Library/Caches/pnpm/metadata-full-v1.3",
+            "Library/Caches/pnpm/metadata-v1.3",
+            "Library/Caches/pnpm/v11",
+            "Library/Caches/pnpm/v12",
+        ]
         let report = scan(home)
         let pnpm = report.candidates.filter { $0.targetID == "pnpm.cache" }.map(\.homeRelativePath).sorted()
-        #expect(pnpm == ["Library/Caches/pnpm/v11", "Library/Caches/pnpm/v12"], "\(pnpm)")
+        #expect(pnpm == expected, "\(pnpm)")
         #expect(report.candidates.filter { $0.targetID == "pnpm.cache" }.allSatisfy { $0.isPreselected })
         #expect(!report.candidates.contains { $0.homeRelativePath.contains("dlx") })
         #expect(!report.candidates.contains { $0.homeRelativePath.hasSuffix("lockfile-verified.jsonl") })
 
-        // 清理前核对也只认版本目录：dlx 里的东西再旧也不会被这一项带走。
+        // 清理前核对也只认版本和元数据缓存目录：dlx 里的东西再旧也不会被这一项带走。
         let target = try #require(DevTargetCatalog.all.first { $0.id == "pnpm.cache" })
         let root = try #require(home.roots()[.library])
         let locations = Set(DevCacheScanner().locations(of: target, root: root).map { $0.standardizedFileURL.path })
-        #expect(locations == [home.url.appendingPathComponent("Library/Caches/pnpm/v11").standardizedFileURL.path,
-                              home.url.appendingPathComponent("Library/Caches/pnpm/v12").standardizedFileURL.path])
+        #expect(locations == Set(expected.map { home.url.appendingPathComponent($0).standardizedFileURL.path }))
         #expect(FileManager.default.fileExists(atPath: home.url.appendingPathComponent("Library/Caches/pnpm/dlx").path))
     }
 

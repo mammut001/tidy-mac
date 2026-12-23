@@ -63,6 +63,7 @@ struct SensitiveDetectorHardeningTests {
         "Driver's License.pdf", "drivers_license.jpg", "Drivers License Scan.png",
         "driving-license.pdf", "Driver Licence.pdf", "drivers licence.jpg",
         "alice_accessKeys.csv", "bob-accesskeys.csv",
+        "rootkey.csv", "rootkey (1).csv",
     ])
     func commonDriversLicenseAndAccessKeyNamesAreCaught(_ name: String) {
         // 设置里承诺「疑似证件、私钥的文件进安全箱」，这些是系统与云控制台给出的默认文件名。
@@ -71,10 +72,66 @@ struct SensitiveDetectorHardeningTests {
 
     @Test("驾照与访问密钥的参考资料、笔记不算", arguments: [
         "Driver's License Guide.pdf", "drivers license template.pdf",
-        "accessKeys.md",
+        "accessKeys.md", "rootkey.pdf",
     ])
     func driversLicenseAndAccessKeyReferencesStayOut(_ name: String) {
         #expect(!routed(name), "\(name) 不该进安全箱")
+    }
+
+    @Test("多语言密码导出文件会被识别，密码学和加密货币不会误伤")
+    func localizedPasswordExportsAndFalseFriends() {
+        for name in [
+            "Chrome パスワード.csv",
+            "Mots de passe Chrome.csv",
+            "mon mot de passe.txt",
+            "비밀번호.csv",
+            "암호 내보내기.csv",
+            "密碼.csv",
+            "पासवर्ड.csv",
+            "試験 パスワード.csv",
+        ] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(detection.signals.contains(.passwordExport), "\(name) 应当识别为密码导出")
+        }
+        for name in [
+            "密碼學筆記.xlsx",
+            "암호화폐 거래내역.csv",
+        ] {
+            #expect(!routed(name), "\(name) 不该进安全箱")
+        }
+    }
+
+    @Test("繁体「身份證」和多语言签证词会被识别，常见假朋友不会误伤")
+    func traditionalIDAndLocalizedVisaDetection() {
+        for name in [
+            "身份證正反面.pdf",
+            "身份證.jpg",
+            "簽證.pdf",
+            "ビザ.pdf",
+            "비자.pdf",
+            "財務簽證與美國簽證.pdf",
+        ] {
+            #expect(routed(name), "\(name) 应当进安全箱")
+        }
+        for name in [
+            "소비자 보호법.pdf",
+            "ビザンツ帝国.pdf",
+            "財務簽證報告.pdf",
+        ] {
+            #expect(!routed(name), "\(name) 不该进安全箱")
+        }
+    }
+
+    @Test("驾照备考题集和交规资料不会误进安全箱，证件扫描件仍然进")
+    func licenceStudyMaterialsStayOut() {
+        for name in [
+            "運転免許 学科試験 問題集.pdf",
+            "운전면허 필기시험 문제집.pdf",
+            "Code de la route - permis de conduire.pdf",
+        ] {
+            #expect(!routed(name), "\(name) 不该进安全箱")
+        }
+        #expect(routed("運転免許.jpg"), "证件扫描件仍应进安全箱")
     }
 
     @Test("法语、日语、韩语、印地语、繁体中文的证件名也会被识别", arguments: [

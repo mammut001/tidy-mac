@@ -653,6 +653,20 @@ struct OverviewHonestyTests {
         #expect(CleanupOverviewView.unreadableFoldersNote(["Library/Containers", ".Trash"]) == nil)
     }
 
+    @Test("Library 下的子文件夹不放进「文件与文件夹」提示里，避免让用户去无法修复的设置页")
+    func librarySubfoldersAreExcludedFromUnreadableNote() throws {
+        #expect(SpaceBreakdown.isProtectedLocation("Library/Mail"))
+        #expect(SpaceBreakdown.isProtectedLocation("Library/Caches/com.apple.Safari"))
+        #expect(CleanupOverviewView.unreadableFoldersNote(["Library/Mail", "Library/Caches/com.apple.Safari"]) == nil)
+
+        let note = try #require(
+            CleanupOverviewView.unreadableFoldersNote(["Library/Mail", "Library/Caches/com.apple.Safari", "Documents"])
+        )
+        #expect(note.contains("文稿"))
+        #expect(!note.contains("邮件") && !note.contains("Mail"))
+        #expect(!note.contains("Safari"))
+    }
+
     @Test("规则 7：后台优先级量空间分布最多用 2 个名额，留一个给用户发起的扫描")
     @MainActor
     func backgroundBreakdownLeavesOnePermit() async throws {
