@@ -629,7 +629,7 @@ struct TempFilesView: View {
             .accessibilityLabel(String(localized: "选择 \(item.name)"))
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: item.name).lineLimit(1).truncationMode(.middle)
-                Text(Self.detail(item))
+                Text(Self.detail(item, hasHomeAccess: model.hasHomeAccess))
                     .font(.caption)
                     .foregroundStyle(item.isSelectable ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
                     .lineLimit(1)
@@ -645,7 +645,7 @@ struct TempFilesView: View {
             .fill(focusedID == item.id ? TidyPalette.accent.opacity(0.12) : Color.clear))
     }
 
-    static func detail(_ item: TempItem) -> String {
+    static func detail(_ item: TempItem, hasHomeAccess: Bool = false) -> String {
         let kind: String = switch item.kind {
         case .claudeScratch: item.isClaudeSession
             ? String(localized: "Claude Code 会话临时目录")
@@ -654,6 +654,11 @@ struct TempFilesView: View {
         case .buildCache: String(localized: "构建缓存")
         case .compilerModuleCache: String(localized: "编译器模块缓存（clang／swiftc）")
         case .other: item.root.displayPath
+        }
+        // 没授权个人文件夹时，判断不出 `.git` 指向的源仓库还在不在（沙盒里列不出来）：
+        // 这时不能说「去 Git 工作树里清理」，那一页只列个人文件夹里的仓库，清不掉这一项。
+        if item.isGitWorktree, !hasHomeAccess {
+            return String(localized: "\(kind) · 是 git 工作树；没能确认源仓库是否还在，不能选。授权个人文件夹后才能清理")
         }
         if item.isGitWorktree { return String(localized: "\(kind) · 是 git 工作树，请在「Git 工作树」里清理") }
         if item.isTooLargeToCheck { return String(localized: "\(kind) · 东西太多，查不完是否还在用、有没有 git 工作树，不能选") }

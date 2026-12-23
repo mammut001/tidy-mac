@@ -2431,8 +2431,64 @@ struct TempSessionAndWorktreeTests {
         #expect(other.moved.map(\.item.relativePath) == ["idle-job"], "只按这个文件夹判断，不按根")
     }
 
-    @Test("规则 7：系统临时文件夹是沙盒里的「…/T/<bundle ID>」时用上一级")
-    func userTempFolderDropsBundleID() {
+    @Test("规则 5：扫描和清理期间要持有个人文件夹会话，才能判断源仓库还在不在（否则死工作树永远清不掉）")
+    @MainActor
+    func tempModelHoldsHomeSessionWhileCheckingWorktrees() async throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        // 一个工作树：.git 指向个人文件夹里已经不存在的仓库（仓库被删，登记也被清掉）。
+        try make(tmp.root, "orphan-wt/src/main.rs", daysAgo: 20)
+        try Data("gitdir: \(home.root.path)/code/proj/.git/worktrees/orphan-wt\n".utf8)
+            .write(to: tmp.url("orphan-wt/.git"))
+        try age(tmp.root, "orphan-wt/.git", daysAgo: 20)
+
+        let session = CountingHomeSession(home: home.root)
+        let scanProbe = HomeSessionProbe()
+        let trashProbe = HomeSessionProbe()
+        var scanner = TempScanner()
+        // 量大小发生在扫描的工作线程里：那一刻个人文件夹会话必须是开着的。
+        scanner.sizer = { url, isCancelled in
+            scanProbe.note(isOpen: session.isOpen)
+            return DevCacheScanner.allocatedSize(url, isCancelled: isCancelled)
+        }
+        let model = TempFilesModel(
+            access: CleanupCancellationTests.FakeTempAccess(shared: tmp.root),
+            homeAccess: session,
+            requestAccess: { _ in false },
+            mutator: SessionRecordingMutator(base: FakeTrashMutator(trash: trash.root),
+                                             probe: trashProbe, session: session),
+            scanner: scanner,
+            logStore: DevCleanupLog(url: trash.url("log.json"))
+        )
+        await model.scan()
+        #expect(scanProbe.sawOpen, "扫描期间要开着个人文件夹会话，才能列出 ~ 里的源仓库")
+        #expect(session.beginCount > 0)
+        #expect(session.beginCount == session.endCount, "扫描结束后会话要关掉")
+        #expect(!session.isOpen)
+        #expect(model.hasHomeAccess)
+
+        let orphan = try #require(model.items.first { $0.relativePath == "orphan-wt" })
+        #expect(orphan.isSelectable, "源仓库确实没了：按普通仓库对待，可以移到废纸篓")
+
+        await model.trash(ids: [orphan.id])
+        #expect(trashProbe.sawOpen, "清理前会再查一遍工作树，那一刻会话也要开着")
+        #expect(session.beginCount == session.endCount, "清理结束后会话也要关掉")
+        #expect(!session.isOpen)
+        #expect(!tmp.exists("orphan-wt"))
+    }
+
+    @Test("规则 5：没授权个人文件夹时，工作树那一行不说「去 Git 工作树里清理」（那里清不掉）")
+    func worktreeRowTextWithoutHomeAccess() {
+        let item = TempItem(root: .shared, relativePath: "foo-wt", kind: .other, size: 10,
+                            lastModified: Date(), isRecent: false, isPreselected: false, isGitWorktree: true)
+        #expect(TempFilesView.detail(item, hasHomeAccess: true).contains("「Git 工作树」里清理"))
+        let without = TempFilesView.detail(item, hasHomeAccess: false)
+        #expect(!without.contains("请在「Git 工作树」里清理"), "\(without)")
+        #expect(without.contains("授权个人文件夹"), "\(without)")
+    }
+
+    @Test("规则 7：系统临时文件夹是沙盒里的「…/T/<bundle ID>」时用上一级")    func userTempFolderDropsBundleID() {
         let base = "/var/folders/hv/abc123/T"
         #expect(TempRoot.userTempPath(base + "/com.mammut.TidyMac/", bundleID: "com.mammut.TidyMac") == base)
         #expect(TempRoot.userTempPath(base + "/", bundleID: "com.mammut.TidyMac") == base)
@@ -2480,6 +2536,56 @@ private struct TempPartialMutator: FileSystemMutating {
             try FileManager.default.removeItem(at: url.appendingPathComponent(deleteChild))
         }
         throw FileSystemMutationError.operationRejected(EACCES)
+    }
+}
+
+/// 计数的假个人文件夹授权：记下会话开了几次、关了几次、现在开着没有。
+private final class CountingHomeSession: DevRootAccessing, @unchecked Sendable {
+    private let lock = NSLock()
+    let home: URL
+    private var open = 0
+    private var begins = 0
+    private var ends = 0
+
+    init(home: URL) { self.home = home }
+
+    var hasHomeAccess: Bool { true }
+    var isOpen: Bool { lock.withLock { open > 0 } }
+    var beginCount: Int { lock.withLock { begins } }
+    var endCount: Int { lock.withLock { ends } }
+
+    func grantedRoots() -> Set<DevRoot> { Set(DevRoot.allCases) }
+    func begin(_ root: DevRoot) -> (url: URL, end: @Sendable () -> Void)? { nil }
+
+    func beginHome() -> (url: URL, end: @Sendable () -> Void)? {
+        lock.withLock { open += 1; begins += 1 }
+        return (home, { [weak self] in
+            self?.lock.withLock { self?.open -= 1; self?.ends += 1 }
+        })
+    }
+}
+
+/// 记下某个动作发生时个人文件夹会话开着没有。
+private final class HomeSessionProbe: @unchecked Sendable {
+    private let lock = NSLock()
+    private var opened = false
+
+    func note(isOpen: Bool) { if isOpen { lock.withLock { opened = true } } }
+    var sawOpen: Bool { lock.withLock { opened } }
+}
+
+/// 在移到废纸篓的那一刻记下个人文件夹会话开着没有。
+private struct SessionRecordingMutator: FileSystemMutating {
+    let base: FakeTrashMutator
+    let probe: HomeSessionProbe
+    let session: CountingHomeSession
+
+    func moveWithoutOverwrite(from: URL, to: URL) throws { try base.moveWithoutOverwrite(from: from, to: to) }
+    func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+    func removePermanently(_ url: URL) throws { try base.removePermanently(url) }
+    func moveToTrash(_ url: URL) throws -> URL {
+        probe.note(isOpen: session.isOpen)
+        return try base.moveToTrash(url)
     }
 }
 

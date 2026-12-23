@@ -99,6 +99,62 @@ struct CleanupFlowTests {
         #expect(model.records.filter { $0.action == .trash && $0.status == .succeeded }.count == 2)
     }
 
+    @Test("换目录、移除授权之后，「已移到废纸篓、还没清空」仍然算上旧目录移走的文件")
+    func pendingTrashKeepsRecordsFromPreviousGrants() async throws {
+        let first = try TestDirectory(); defer { first.cleanup() }
+        let second = try TestDirectory(); defer { second.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try write(first, "报告.pdf", "same bytes")
+        try write(first, "报告 (1).pdf", "same bytes")
+
+        let (model, _) = await makeModel(first, trash: trash)
+        await model.scanForCleanup()
+        let confirmation = try model.prepareCleanup(ids: ["报告 (1).pdf"])
+        let (plan, _) = try await model.makeCleanupPlan(confirmation)
+        _ = await model.execute(plan)
+        await model.waitUntilIdle()
+        let trashed = try #require(model.records.first { $0.action == .trash })
+        let size = trashed.versionBefore.size
+        #expect(size > 0)
+
+        // 概览按清理记录里废纸篓的绝对位置估算：换成假废纸篓目录，核对那个位置还在。
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let dev = DevCleanupModel(
+            access: FakeHomeAccess(home: home.root),
+            mutator: FakeTrashMutator(trash: trash.root),
+            logStore: DevCleanupLog(url: trash.url("dev.json")),
+            runningApps: { [] }, buildRunning: { false },
+            requestAccess: { _ in false }, requestHome: { false }
+        )
+        let overview = CleanupOverviewModel(
+            dev: dev,
+            scanDownloads: { _ in },
+            downloadRecords: { model.trashEstimateRecords },
+            homeTrash: trash.root,
+            store: SpaceBreakdownStore(url: trash.url("space.json")),
+            defaults: UserDefaults(suiteName: "TidyMacTests.pending-grants.\(UUID().uuidString)")!,
+            readCapacity: { nil },
+            isSystemBusy: { false }
+        )
+
+        overview.refreshPendingTrash()
+        #expect(overview.pendingTrash == TrashEstimate(size: size, count: 1, isEstimate: false))
+
+        // 换成另一个目录：历史里不再显示旧目录的记录，但废纸篓里的文件还在占空间。
+        await model.authorize(url: second.root)
+        #expect(model.records.isEmpty, "历史只看当前目录")
+        overview.refreshPendingTrash()
+        #expect(overview.pendingTrash == TrashEstimate(size: size, count: 1, isEstimate: false),
+                "换目录后不能把旧目录移进废纸篓的文件从估算里丢掉")
+
+        // 移除授权：记录仍然算数。
+        await model.removeGrant()
+        #expect(model.grant == nil)
+        overview.refreshPendingTrash()
+        #expect(overview.pendingTrash == TrashEstimate(size: size, count: 1, isEstimate: false),
+                "移除授权后文件还在废纸篓里，数字不能消失")
+    }
+
     @Test("副本和原件同时选中：确认框的数量、大小只算会移动的原件，并带出留下的副本数")
     func confirmationCountsOnlyWhatWillMove() async throws {
         let dir = try TestDirectory(); defer { dir.cleanup() }
@@ -509,18 +565,18 @@ struct CleanupFlowTests {
                                         expectedVersion: version, status: .skipped)
         let plan = OperationPlan(grantID: UUID(), action: .trash, targetCategoryID: nil,
                                  items: [okItem, skippedItem], createdAt: now)
-        let outcome = ExecutionOutcome(plan: plan, records: [], abortedByLoggingFailure: false)
+        let outcome = ExecutionOutcome(plan: plan, abortedByLoggingFailure: false, stoppedByUser: false)
         let text = CleanupWindow.trashResultText(for: outcome)
         #expect(text?.contains(FileInspection.formatBytes(2_048)) == true)
         #expect(text?.contains("清空废纸篓后腾出空间") == true)
         #expect(text?.contains("1 项被跳过或失败") == true)
 
-        let aborted = ExecutionOutcome(plan: plan, records: [], abortedByLoggingFailure: true)
+        let aborted = ExecutionOutcome(plan: plan, abortedByLoggingFailure: true, stoppedByUser: false)
         #expect(CleanupWindow.trashResultText(for: aborted) == nil)
 
         let archivePlan = OperationPlan(grantID: UUID(), action: .archive, targetCategoryID: nil,
                                         items: [okItem], createdAt: now)
-        #expect(CleanupWindow.trashResultText(for: ExecutionOutcome(plan: archivePlan, records: [], abortedByLoggingFailure: false)) == nil)
+        #expect(CleanupWindow.trashResultText(for: ExecutionOutcome(plan: archivePlan, abortedByLoggingFailure: false, stoppedByUser: false)) == nil)
     }
 
     @Test("下载目录清理底部栏：无授权禁用重新检查，核对或移动中禁用全部按钮")

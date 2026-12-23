@@ -1066,6 +1066,46 @@
         }
       }
     },
+    "%@ · 是 git 工作树；没能确认源仓库是否还在，不能选。授权个人文件夹后才能清理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · a git worktree; can't confirm the source repository still exists, so it can't be selected. Authorize your home folder to clean it up"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · worktree git ; impossible de confirmer que le dépôt source existe encore, il ne peut pas être sélectionné. Autorisez votre dossier personnel pour le nettoyer"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · यह git वर्कट्री है; स्रोत रिपॉज़िटरी अभी मौजूद है या नहीं, इसकी पुष्टि नहीं हो सकी, इसलिए इसे चुना नहीं जा सकता। होम फ़ोल्डर की अनुमति देने के बाद इसे साफ़ किया जा सकता है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · git ワークツリーです。ソースリポジトリが残っているか確認できないため選択できません。個人用フォルダーを許可するとクリーンアップできます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · git 워크트리입니다. 원본 저장소가 남아 있는지 확인할 수 없어 선택할 수 없습니다. 홈 폴더를 허용하면 청소할 수 있습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 是 git 工作树；没能确认源仓库是否还在，不能选。授权个人文件夹后才能清理"
+          }
+        }
+      }
+    },
     "%@ · 最后使用 %@": {
       "localizations": {
         "en": {

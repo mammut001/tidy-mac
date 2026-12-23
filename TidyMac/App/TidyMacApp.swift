@@ -273,7 +273,7 @@ struct TidyMacApp: App {
         }
         let sessions = AgentSessionsModel(access: dev.rootAccess)
         let worktrees = WorktreesModel(access: dev.rootAccess)
-        let tempFiles = TempFilesModel()
+        let tempFiles = TempFilesModel(homeAccess: dev.rootAccess)
         let overview = CleanupOverviewModel(
             dev: dev,
             sessions: sessions,
@@ -282,7 +282,9 @@ struct TidyMacApp: App {
             simulators: SimulatorsModel(access: dev.rootAccess),
             artifacts: ProjectArtifactsModel(access: dev.rootAccess),
             scanDownloads: { [weak model] priority in await model?.scanForCleanup(priority: priority) },
-            downloadRecords: { [weak model] in model?.records ?? [] },
+            // 概览的「已移到废纸篓、还没清空」要算所有目录的记录：换过目录、移除授权后，
+            // 旧目录移进废纸篓的文件还在那里占着空间。历史与恢复仍只看当前目录（AppModel.records）。
+            downloadRecords: { [weak model] in model?.trashEstimateRecords ?? [] },
             isPaused: { [weak model] in model?.settings.isPaused ?? false }
         )
         return (dev, overview, sessions, worktrees, tempFiles)
@@ -346,8 +348,8 @@ enum InitialWindowPolicy {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
-    static var launchedAsLoginItem = false
-    static var launchedAfterAutoUpdate = false
+    @MainActor static var launchedAsLoginItem = false
+    @MainActor static var launchedAfterAutoUpdate = false
 
     static var isProbe: Bool {
         #if DEV_TOOLS

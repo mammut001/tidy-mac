@@ -122,6 +122,28 @@ struct SensitiveDetectorHardeningTests {
         }
     }
 
+    @Test("韩语「비자」只在词首或明确的复合词里算签证，준비자료、정비자료、설비자재不算")
+    func koreanVisaIsNotASubstring() {
+        // 普通文档名里的「준비+자료」「정비+자료」「설비+자재」「장비+자산」：跨词边界出现「비자」，不是签证。
+        for name in [
+            "면접준비자료.pdf",
+            "회의준비자료.docx",
+            "정비자료.pdf",
+            "설비자재목록.pdf",
+            "장비자산.pdf",
+        ] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(!detection.signals.contains(.visaOrImmigration), "\(name) 不该识别为签证")
+            #expect(!routed(name), "\(name) 不该进安全箱")
+        }
+        // 词首的「비자」和明确的复合词仍然是签证。
+        for name in ["비자.pdf", "미국 비자.pdf", "학생비자.pdf"] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(detection.signals.contains(.visaOrImmigration), "\(name) 应当识别为签证")
+            #expect(routed(name), "\(name) 应当进安全箱")
+        }
+    }
+
     @Test("驾照备考题集和交规资料不会误进安全箱，证件扫描件仍然进")
     func licenceStudyMaterialsStayOut() {
         for name in [
