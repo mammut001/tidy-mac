@@ -276,17 +276,6 @@ struct TidyMacApp: App {
         let tempFiles = TempFilesModel(homeAccess: dev.rootAccess)
         let simulators = SimulatorsModel(access: dev.rootAccess)
         let artifacts = ProjectArtifactsModel(access: dev.rootAccess)
-        // 移除个人文件夹授权后：立刻清空依赖它的各页旧结果，并重新扫描开发者空间。
-        dev.onHomeRevoked = { [weak dev, weak sessions, weak worktrees, weak simulators, weak artifacts] in
-            sessions?.clearResults()
-            worktrees?.clearResults()
-            simulators?.clearResults()
-            artifacts?.clearResults()
-            guard let dev else { return }
-            Task { @MainActor in
-                await dev.scan(requireFresh: true)
-            }
-        }
         let overview = CleanupOverviewModel(
             dev: dev,
             sessions: sessions,
@@ -300,6 +289,18 @@ struct TidyMacApp: App {
             downloadRecords: { [weak model] in model?.trashEstimateRecords ?? [] },
             isPaused: { [weak model] in model?.settings.isPaused ?? false }
         )
+        // 移除个人文件夹授权后：立刻清空依赖它的各页旧结果，让概览的旧检查失效，并重新扫描开发者空间。
+        dev.onHomeRevoked = { [weak dev, weak sessions, weak worktrees, weak simulators, weak artifacts, weak overview] in
+            sessions?.clearResults()
+            worktrees?.clearResults()
+            simulators?.clearResults()
+            artifacts?.clearResults()
+            overview?.homeAccessRevoked()
+            guard let dev else { return }
+            Task { @MainActor in
+                await dev.scan(requireFresh: true)
+            }
+        }
         // 暂停时停掉概览里已经跑起来的定时检查：菜单栏、面板、设置三处都走 setPaused，挂在这里都覆盖到。
         model.onPaused = { [weak overview] in overview?.cancelScheduledCheck() }
         return (dev, overview, sessions, worktrees, tempFiles)

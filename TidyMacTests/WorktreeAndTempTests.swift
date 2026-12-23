@@ -1476,6 +1476,27 @@ struct WorktreeTests {
         #expect(worktrees.worktrees.count == 1)
         #expect(artifacts.items.count == 1)
     }
+
+    @Test("工作树：终端提示和自动重查机会保存在模型里，清空结果时一并清掉")
+    @MainActor
+    func terminalNoteAndRescanStatePersistAndClear() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let model = WorktreesModel(access: FakeHomeAccess(home: home.root))
+        model.note = "已在终端运行"
+        model.rescanState.arm()
+        #expect(model.rescanState.isArmed)
+        let first = model.rescanState.consume()
+        let second = model.rescanState.consume()
+        let third = model.rescanState.consume()
+        #expect(first)
+        #expect(second)
+        #expect(!third)
+
+        model.rescanState.arm()
+        model.clearResults()
+        #expect(model.note == nil)
+        #expect(!model.rescanState.isArmed)
+    }
 }
 
 @Suite("临时文件：查找与清理")

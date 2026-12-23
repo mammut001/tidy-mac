@@ -1408,6 +1408,101 @@ struct CleanupCancellationTests {
         #expect(!dev.isMeasuringNotices)
         #expect(noticeCalls.count == 0, "定时检查被暂停取消后，不应再启动大目录补算")
     }
+
+    @Test("开发者空间：暂停停掉定时补算后，打开页面调用 measureMissingNotices 会补齐大小且不重扫")
+    func measureMissingNoticesResumesAfterPauseWithoutRescan() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        try makeDirs(home.root, [".cache/huggingface", "Library/Developer/Xcode/DerivedData/Old-abc"])
+
+        let noticeSpin = SpinningSizer()
+        noticeSpin.armed.set()
+        let candidateCalls = SizerCallCounter()
+        var scanner = DevCacheScanner()
+        scanner.sizer = { url, isCancelled in
+            if url.lastPathComponent == "Old-abc" {
+                candidateCalls.bump()
+                return 11
+            }
+            if url.lastPathComponent == "huggingface" {
+                return noticeSpin.spinIfArmed(isCancelled) ? 999 : 7
+            }
+            return 7
+        }
+        let dev = DevCleanupModel(
+            access: FakeDevRootAccess(home: home.root, granted: Set(DevRoot.allCases)),
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("dev-log.json")),
+            runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false },
+            scanner: scanner
+        )
+        let paused = BusyFlag()
+        let name = "TidyMacTests.measuremissing.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let past = Date(timeIntervalSince1970: 1_000_000)
+        defaults.set(past, forKey: CleanupOverviewModel.lastCheckKey)
+        let overview = CleanupOverviewModel(
+            dev: dev, scanDownloads: { _ in },
+            store: SpaceBreakdownStore(url: store.url("space.json")),
+            defaults: defaults, now: { past.addingTimeInterval(2 * 86_400) },
+            readCapacity: { nil }, isSystemBusy: { false }, isPaused: { paused.value }
+        )
+
+        let scheduled = Task { await overview.runScheduledCheckIfDue() }
+        try await noticeSpin.waitUntilEntered()
+        paused.value = true
+        overview.cancelScheduledCheck()
+        await scheduled.value
+        await dev.waitForNoticeSizes()
+        await overview.waitForBreakdown()
+
+        #expect(!dev.isMeasuringNotices)
+        #expect(dev.report.notices.first { $0.targetID == "huggingface.models" }?.size == nil)
+        let scansBeforeResume = candidateCalls.count
+
+        // 打开开发者空间页时补算缺少大小的大目录：补齐大小且不重扫候选。
+        dev.measureMissingNotices()
+        #expect(dev.isMeasuringNotices)
+        await dev.waitForNoticeSizes()
+        #expect(!dev.isMeasuringNotices)
+        #expect(dev.report.notices.first { $0.targetID == "huggingface.models" }?.size == 7)
+        #expect(candidateCalls.count == scansBeforeResume, "补算大目录不应重新扫描候选")
+
+        // 都算完了再调用一次：直接返回，不再启动补算。
+        dev.measureMissingNotices()
+        #expect(!dev.isMeasuringNotices)
+    }
+
+    @Test("开发者空间：终端提示和自动重查机会保存在模型里，移除个人文件夹授权时清空")
+    func devTerminalNoteAndRescanStateClearedOnRevoke() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let access = RevocableHomeAccess(home: home.root)
+        let dev = DevCleanupModel(
+            access: access,
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("dev-log.json")),
+            runningApps: { [] }, buildRunning: { false },
+            requestAccess: { _ in false }, requestHome: { false },
+            revokeHome: { access.revoke() }
+        )
+
+        dev.terminalNote = "已在终端运行"
+        dev.rescanState.arm()
+        #expect(dev.rescanState.isArmed)
+        let first = dev.rescanState.consume()
+        let second = dev.rescanState.consume()
+        let third = dev.rescanState.consume()
+        #expect(first)
+        #expect(second)
+        #expect(!third)
+
+        dev.rescanState.arm()
+        #expect(dev.revokeHome())
+        #expect(dev.terminalNote == nil)
+        #expect(!dev.rescanState.isArmed)
+    }
 }
 
 final class PriorityLog: @unchecked Sendable {

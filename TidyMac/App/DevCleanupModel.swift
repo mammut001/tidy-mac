@@ -18,6 +18,10 @@ final class DevCleanupModel {
     private(set) var lastResult: (moved: Int, freed: Int64, skipped: Int, permanently: Bool, incomplete: Int)?
     /// 上一次写清理记录失败了：提示用户。
     private(set) var logSaveFailed = false
+    /// 在终端里运行过命令后的提示：放在模型里，切走再切回页面也还在。
+    var terminalNote: String?
+    /// 在终端里运行过命令：回到 Tidy Mac 时重新检查（保留两次机会，放在模型里免得切走页面就丢）。
+    @ObservationIgnored var rescanState = RescanOnActivateState()
 
     @ObservationIgnored private let access: any DevRootAccessing
     @ObservationIgnored private let mutator: any FileSystemMutating
@@ -85,6 +89,8 @@ final class DevCleanupModel {
     func revokeHome() -> Bool {
         guard !isCleaning, !CleanupActivity.isBusy else { return false }
         revokeHomeAction()
+        terminalNote = nil
+        rescanState = RescanOnActivateState()
         refreshGrants()
         onHomeRevoked?()
         return true
@@ -197,6 +203,12 @@ final class DevCleanupModel {
             self.isMeasuringNotices = false
             self.measureStartedByScheduledRun = false
         }
+    }
+
+    /// 补算还没测出大小的大目录（例如定时检查的补算被暂停停掉后，用户重新打开开发者空间页）。
+    func measureMissingNotices() {
+        guard !isScanning, !isCleaning, !isMeasuringNotices else { return }
+        measureNotices(generation: generation, priority: .utility, scheduled: false)
     }
 
     /// 暂停时停掉定时检查发起的补算大小（用户发起的补算不受影响）。

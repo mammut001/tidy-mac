@@ -23,6 +23,10 @@ final class SimulatorsModel {
     private(set) var log: [DevCleanupLogEntry] = []
     /// 上一次写清理记录失败了：界面上要提示，不能让直接删除悄悄没记下来。
     private(set) var logSaveFailed = false
+    /// 在终端里运行过命令后的提示：放在模型里，切走再切回页面也还在。
+    var note: String?
+    /// 在终端里运行过命令：回到 Tidy Mac 时重新检查（放在模型里免得切走页面就丢）。
+    @ObservationIgnored var rescanState = RescanOnActivateState()
 
     @ObservationIgnored private let access: any DevRootAccessing
     @ObservationIgnored private let scanner: SimulatorScanner
@@ -84,6 +88,8 @@ final class SimulatorsModel {
     func clearResults() {
         devices = []
         testClones = .empty
+        note = nil
+        rescanState = RescanOnActivateState()
         scannedAt = .distantPast
     }
 

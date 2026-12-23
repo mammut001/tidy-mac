@@ -246,6 +246,7 @@ struct CleanupOverviewModelTests {
         init(home: URL) { self.home = home }
 
         func grantHome() { lock.withLock { homeGranted = true } }
+        func revokeHome() { lock.withLock { homeGranted = false } }
 
         var hasHomeAccess: Bool { lock.withLock { homeGranted } }
         func grantedRoots() -> Set<DevRoot> {
@@ -387,6 +388,153 @@ struct CleanupOverviewModelTests {
         #expect(dev.hasHomeAccess)
         #expect(overview.lastCheckHadHomeAccess)
         #expect(downloads.count == 2, "授权后只应跑一次完整检查，而不是两次")
+    }
+
+    @Test("概览：移除并重新授权个人文件夹后，十分钟内回到概览会重新检查其他页")
+    func revokeAndRegrantHomeRefreshesOtherPagesWithinFreshness() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        try FileManager.default.createDirectory(at: home.url("Documents/GitHub/app/.git"),
+                                                withIntermediateDirectories: true)
+        try "{}".write(to: home.url("Documents/GitHub/app/package.json"), atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(at: home.url("Documents/GitHub/app/node_modules"),
+                                                withIntermediateDirectories: true)
+        try Data(count: 100).write(to: home.url("Documents/GitHub/app/node_modules/a.bin"))
+        let defaults = freshDefaults()
+        let now = Date(timeIntervalSince1970: 3_200_000)
+        let downloads = CallCounter()
+        let access = LateHomeAccess(home: home.root)
+        access.grantHome()
+        let dev = DevCleanupModel(
+            access: access,
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.root.appendingPathComponent("log.json")),
+            runningApps: { [] }, buildRunning: { false },
+            requestAccess: { _ in false },
+            requestHome: { access.grantHome(); return true },
+            revokeHome: { access.revokeHome() }
+        )
+        let worktrees = WorktreesModel(access: access)
+        let artifacts = ProjectArtifactsModel(access: access, mutator: FakeTrashMutator(trash: store.root),
+                                              logStore: DevCleanupLog(url: store.root.appendingPathComponent("art.json")))
+        let overview = CleanupOverviewModel(
+            dev: dev,
+            worktrees: worktrees,
+            artifacts: artifacts,
+            scanDownloads: { _ in downloads.count += 1 },
+            store: SpaceBreakdownStore(url: store.root.appendingPathComponent("space.json")),
+            defaults: defaults,
+            now: { now },
+            readCapacity: { nil },
+            isSystemBusy: { false }
+        )
+        dev.onHomeRevoked = { [weak worktrees, weak artifacts, weak overview] in
+            worktrees?.clearResults()
+            artifacts?.clearResults()
+            overview?.homeAccessRevoked()
+        }
+
+        // 先做一次带授权的完整检查。
+        await overview.refreshIfStale()
+        await overview.waitForBreakdown()
+        #expect(overview.lastCheckHadHomeAccess)
+        #expect(overview.lastCheckedAt == now)
+        #expect(artifacts.scannedAt != .distantPast)
+        #expect(!artifacts.items.isEmpty)
+        #expect(worktrees.scannedAt != .distantPast)
+        #expect(downloads.count == 1)
+
+        // 移除授权：清空其他页结果，概览不再算带授权检查，但不改 lastCheckedAt。
+        #expect(dev.revokeHome())
+        #expect(!overview.lastCheckHadHomeAccess)
+        #expect(overview.lastCheckedAt == now)
+        #expect(artifacts.scannedAt == .distantPast)
+        #expect(worktrees.scannedAt == .distantPast)
+
+        // 没授权、还在十分钟内：不重复检查。
+        await overview.refreshIfStale()
+        #expect(downloads.count == 1)
+
+        // 从设置／开发者页重新授权（只重扫开发者空间），十分钟内回到概览必须重新检查其他页。
+        #expect(await dev.grantHome())
+        #expect(artifacts.scannedAt == .distantPast)
+        await overview.refreshIfStale()
+        await overview.waitForBreakdown()
+        #expect(overview.lastCheckHadHomeAccess)
+        #expect(artifacts.scannedAt != .distantPast)
+        #expect(!artifacts.items.isEmpty)
+        #expect(worktrees.scannedAt != .distantPast)
+        #expect(downloads.count == 2)
+    }
+
+    @Test("概览：检查进行中移除个人文件夹授权，该次检查完成后不算带授权")
+    func revokeDuringCheckInvalidatesAuthorizedFlag() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        try FileManager.default.createDirectory(at: home.url("Documents/GitHub/app/.git"),
+                                                withIntermediateDirectories: true)
+        try "{}".write(to: home.url("Documents/GitHub/app/package.json"), atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(at: home.url("Documents/GitHub/app/node_modules"),
+                                                withIntermediateDirectories: true)
+        try Data(count: 100).write(to: home.url("Documents/GitHub/app/node_modules/a.bin"))
+        let defaults = freshDefaults()
+        let now = Date(timeIntervalSince1970: 3_300_000)
+        let downloads = CallCounter()
+        let access = LateHomeAccess(home: home.root)
+        access.grantHome()
+        let dev = DevCleanupModel(
+            access: access,
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.root.appendingPathComponent("log.json")),
+            runningApps: { [] }, buildRunning: { false },
+            requestAccess: { _ in false },
+            requestHome: { access.grantHome(); return true },
+            revokeHome: { access.revokeHome() }
+        )
+        let artifacts = ProjectArtifactsModel(access: access, mutator: FakeTrashMutator(trash: store.root),
+                                              logStore: DevCleanupLog(url: store.root.appendingPathComponent("art.json")))
+        var enteredDownloads: CheckedContinuation<Void, Never>?
+        var resumeDownloads: CheckedContinuation<Void, Never>?
+        var pausedOnce = false
+        let overview = CleanupOverviewModel(
+            dev: dev,
+            artifacts: artifacts,
+            scanDownloads: { _ in
+                downloads.count += 1
+                if !pausedOnce {
+                    pausedOnce = true
+                    enteredDownloads?.resume()
+                    enteredDownloads = nil
+                    await withCheckedContinuation { resumeDownloads = $0 }
+                }
+            },
+            store: SpaceBreakdownStore(url: store.root.appendingPathComponent("space.json")),
+            defaults: defaults,
+            now: { now },
+            readCapacity: { nil },
+            isSystemBusy: { false }
+        )
+        dev.onHomeRevoked = { [weak artifacts, weak overview] in
+            artifacts?.clearResults()
+            overview?.homeAccessRevoked()
+        }
+
+        let checkTask = Task { await overview.check() }
+        if !pausedOnce {
+            await withCheckedContinuation { enteredDownloads = $0 }
+        }
+        #expect(dev.revokeHome())
+        resumeDownloads?.resume()
+        await checkTask.value
+        await overview.waitForBreakdown()
+        #expect(!overview.lastCheckHadHomeAccess, "跨过移除授权的那次检查不能算带授权")
+
+        #expect(await dev.grantHome())
+        await overview.refreshIfStale()
+        await overview.waitForBreakdown()
+        #expect(overview.lastCheckHadHomeAccess)
+        #expect(!artifacts.items.isEmpty)
+        #expect(downloads.count == 2)
     }
 
     @Test("定时检查：到点才检查；关掉后不检查；没授权不检查")

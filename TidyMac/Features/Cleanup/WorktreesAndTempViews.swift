@@ -98,8 +98,6 @@ struct WorktreesView: View {
     @Environment(CleanupOverviewModel.self) private var overview
     @State private var selection: Set<String> = []
     @State private var confirming = false
-    @State private var note: String?
-    @State private var rescanState = RescanOnActivateState()
     /// 没进主分支、但已推送到远程的也清理。默认关。
     @State private var includePushed = false
     /// 从概览「去处理」过来的那一个：高亮、勾上（是你点的）。
@@ -134,7 +132,7 @@ struct WorktreesView: View {
                     Label(unreadable, systemImage: "lock.fill")
                         .font(.callout)
                         .foregroundStyle(.orange)
-                    if let note {
+                    if let note = model.note {
                         Label(note, systemImage: "terminal")
                             .font(.callout)
                             .foregroundStyle(.tint)
@@ -144,9 +142,9 @@ struct WorktreesView: View {
                 .scrollContentBackground(.hidden)
             } else if model.worktrees.isEmpty {
                 let visibility = CleanupListVisibility.resolve(
-                    itemsEmpty: true, isScanning: false, hasResult: note != nil, hasLog: false
+                    itemsEmpty: true, isScanning: false, hasResult: model.note != nil, hasLog: false
                 )
-                if visibility.showResult, let note {
+                if visibility.showResult, let note = model.note {
                     List {
                         Label(note, systemImage: "terminal")
                             .font(.callout)
@@ -173,7 +171,7 @@ struct WorktreesView: View {
                             .foregroundStyle(.orange)
                             .listRowSeparator(.hidden)
                     }
-                    if let note {
+                    if let note = model.note {
                         Label(note, systemImage: "terminal").font(.callout).foregroundStyle(.tint)
                     }
                     Section {
@@ -223,10 +221,17 @@ struct WorktreesView: View {
             .padding(.vertical, 12)
             .background(.bar)
         }
-        .task(id: overview.dev.hasHomeAccess) { if overview.dev.hasHomeAccess, model.scannedAt == .distantPast { await model.scan() } }
+        .task(id: overview.dev.hasHomeAccess) {
+            guard overview.dev.hasHomeAccess else { return }
+            if model.scannedAt == .distantPast {
+                await model.scan()
+            } else if model.rescanState.consume() {
+                await model.scan(requireFresh: true)
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             // 确认框开着时重查会让里面的数量和大小在眼皮底下变：等关掉再说（这一次机会留着）。
-            guard !confirming, rescanState.consume() else { return }
+            guard !confirming, model.rescanState.consume() else { return }
             // 不清勾选：扫完以后已经不在列表里的 id 会被 selectable 过滤掉，用户在这期间勾的不白勾。
             // 终端里的删除是在刚才那次扫描之后发生的：必须扫一次之后才开始的结果，不能接上旧的那次。
             Task { await model.scan(requireFresh: true) }
@@ -353,13 +358,13 @@ struct WorktreesView: View {
         switch TerminalLauncher.runWorktreeCleanup(effective, includePushed: includePushed,
                                                     staging: model.terminalStaging) {
         case .ranInTerminal:
-            note = String(localized: "已在「终端」中运行。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。")
-            rescanState.arm()
+            model.note = String(localized: "已在「终端」中运行。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。")
+            model.rescanState.arm()
         case .copiedAndOpenedTerminal:
-            note = String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。")
-            rescanState.arm()
+            model.note = String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。")
+            model.rescanState.arm()
         case .refused:
-            note = nil
+            model.note = nil
         }
     }
 }

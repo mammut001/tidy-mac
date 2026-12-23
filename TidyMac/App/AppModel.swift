@@ -156,6 +156,19 @@ final class AppModel {
     private let ownArchiveRefreshDelay: Duration
     /// 可选的合并等待回调（测试用闸门确定性地控制窗口何时结束）。
     private let ownArchiveRefreshWait: (@Sendable (Duration) async throws -> Void)?
+    /// 顶层事件触发扫描的合并：有没有一轮补扫在等。
+    private var isWatchScanScheduled = false
+    @ObservationIgnored private var watchScanTask: Task<Void, Never>?
+    /// 上一次由目录事件触发的扫描开始时间（单调时钟）。
+    private var lastWatchScanStartedAt: ContinuousClock.Instant?
+    /// `rescanRequested` 是否由目录事件置位（兑现时也更新事件冷却时间）。
+    private var watchRescanPending = false
+    /// 顶层事件触发两次扫描的最小间隔（默认 10 秒，测试可缩短）。
+    private let watchScanMinInterval: Duration
+    /// 可选的事件扫描等待回调（测试用闸门确定性地控制冷却窗口何时结束）。
+    private let watchScanWait: (@Sendable (Duration) async throws -> Void)?
+    /// 自动整理预览的代次：换目录、移除授权或有更新的刷新开始时加一，丢弃过期结果。
+    private var autoSortPreviewGeneration = 0
 
     struct Banner: Identifiable, Equatable {
         enum Level { case info, warning, error }
@@ -357,7 +370,9 @@ final class AppModel {
         cancelFallbackWait: (@Sendable (Duration) async throws -> Void)? = nil,
         scanWait: (@Sendable (Duration) -> Void)? = nil,
         ownArchiveRefreshDelay: Duration = .seconds(2),
-        ownArchiveRefreshWait: (@Sendable (Duration) async throws -> Void)? = nil
+        ownArchiveRefreshWait: (@Sendable (Duration) async throws -> Void)? = nil,
+        watchScanMinInterval: Duration = .seconds(10),
+        watchScanWait: (@Sendable (Duration) async throws -> Void)? = nil
     ) {
         // archiveReader 只给测试注入（确认归档目录的读取不在主线程、没变化时不重复做）。
         self.archiveReader = archiveReader ?? .live()
@@ -367,6 +382,8 @@ final class AppModel {
         self.scanWait = scanWait
         self.ownArchiveRefreshDelay = ownArchiveRefreshDelay
         self.ownArchiveRefreshWait = ownArchiveRefreshWait
+        self.watchScanMinInterval = watchScanMinInterval
+        self.watchScanWait = watchScanWait
         self.storageIssue = storageIssue
         self.startupNotice = startupNotice
         self.bootstrapsAutomatically = automaticallyBootstrap
@@ -543,6 +560,7 @@ final class AppModel {
             abortScan()
             onOwnScanAbort?(generationBeforeAbort, scanGeneration)
             rescanRequested = false
+            cancelPendingWatchScan()
             // 旧目录上可能还有整理在跑：先让整条自动整理链路或当前批次停下，再换授权。
             requestAutoSortStop()
             batchRestoreStop.set()
@@ -630,12 +648,14 @@ final class AppModel {
             volumeIdentityMismatchBannerID = nil
             unavailableGrantBannerID = nil
             lastCompletedScanGrantID = nil
+            autoSortPreviewGeneration += 1
             autoSortPreview = .empty
             topLevelFolders = []
             // 换了目录：上一批「刚刚搬去了哪」和「上次整理了几个」都是旧目录的事，
             // 留着会让「文件去哪了」把旧目录的相对路径拼到新目录上，报一堆假的「文件已不在」。
             // 同一个文件夹重新授权则保留：那还是同一批文件。
             if previousGrantID != newGrant.id {
+                cancelPendingWatchScan(resetCooldown: true)
                 lastMoveBatch = nil
                 lastMoveBatchPlanIDs.removeAll()
                 if settings.lastMoveBatch != nil {
@@ -743,6 +763,7 @@ final class AppModel {
         guard !isUpdatingHistory, grant != nil else { return }
         abortScan()
         rescanRequested = false
+        cancelPendingWatchScan(resetCooldown: true)
         invalidateAnalysis()
         watcher.stop()
         ownArchiveRefreshTask?.cancel()
@@ -783,6 +804,7 @@ final class AppModel {
         hasRetiredGrants = true
         lastScanFinishedAt = nil
         lastCompletedScanGrantID = nil
+        autoSortPreviewGeneration += 1
         autoSortPreview = .empty
         topLevelFolders = []
         reviewItems = []
@@ -859,6 +881,7 @@ final class AppModel {
         }
         // 这次扫描会看到最新状态，之前积压的「请补扫」请求就算兑现了。
         rescanRequested = false
+        watchRescanPending = false
 
         // 新扫描作废所有在途分析结果。
         invalidateAnalysis()
@@ -2608,7 +2631,8 @@ final class AppModel {
     /// 这要遍历所有分类目录，只有开启前的预览需要。
     func computeAutoSortPreview(
         includeMediaStems: Bool = true,
-        includeReclassification: Bool = false
+        includeReclassification: Bool = false,
+        priority: TaskPriority = .utility
     ) async -> AutoSortPreview {
         guard let grant else { return .empty }
         let snapshot = await repository.snapshot()
@@ -2616,27 +2640,37 @@ final class AppModel {
             $0.grantID == grant.id && $0.isPresentAtSource && !$0.isArchived
         }
         let mediaStems = includeMediaStems ? await archivedMediaStems(for: grant) : []
-        let decisions = autoSorter.evaluate(
-            files: files,
-            decisions: snapshot.decisions,
-            preferenceRules: snapshot.preferenceRules,
-            autoSortEnabled: true,
-            delayMinutes: settings.autoSortDelayMinutes,
-            backlogCutoff: backlogCutoff(for: grant),
-            sortedMediaStems: mediaStems,
-            topLevelFolders: topLevelFolderNames,
-            // 锁定的文件不会移动：预览里也要如实说明，不能说「马上会移入」。
-            lockedIdentities: await lockedIdentities(of: files, root: accessibleRootURL),
-            // 刚才失败过的文件同样不会重试：预览也要如实。
-            retryHoldIdentities: retryHoldIdentities(for: files, ignoreDelay: false),
-            // 已知这个卷不支持安全移动：预览也不能说「马上会移入」。
-            volumeUnsupported: unsupportedVolumeGrantID == grant.id
-        )
-
-        var preview = AutoSortPreview(decisions: decisions)
+        // 锁定的文件不会移动：预览里也要如实说明，不能说「马上会移入」。
+        let locked = await lockedIdentities(of: files, root: accessibleRootURL)
+        // 刚才失败过的文件同样不会重试：预览也要如实。
+        let retryHolds = retryHoldIdentities(for: files, ignoreDelay: false)
+        // 已知这个卷不支持安全移动：预览也不能说「马上会移入」。
+        let volumeUnsupported = unsupportedVolumeGrantID == grant.id
+        let sorter = autoSorter
+        let decisions = snapshot.decisions
+        let preferenceRules = snapshot.preferenceRules
+        let delayMinutes = settings.autoSortDelayMinutes
+        let cutoff = backlogCutoff(for: grant)
+        let folders = topLevelFolderNames
+        var preview = await runDetached(priority: priority) {
+            let evaluated = sorter.evaluate(
+                files: files,
+                decisions: decisions,
+                preferenceRules: preferenceRules,
+                autoSortEnabled: true,
+                delayMinutes: delayMinutes,
+                backlogCutoff: cutoff,
+                sortedMediaStems: mediaStems,
+                topLevelFolders: folders,
+                lockedIdentities: locked,
+                retryHoldIdentities: retryHolds,
+                volumeUnsupported: volumeUnsupported
+            )
+            return AutoSortPreview(decisions: evaluated)
+        }
         // 开启自动整理时还会立刻纠正分类目录里放错的敏感文件：预览必须把这一部分也算进去，
         // 否则对话框会说「不会立刻移动任何东西」，点下去却有文件被搬走。
-        if includeReclassification {
+        if includeReclassification, self.grant?.id == grant.id {
             preview.reclassifiedCount = await reclassificationCandidates(for: grant).count
         }
         return preview
@@ -2676,12 +2710,19 @@ final class AppModel {
 
     /// - Parameter forEnableDecision: 为「开启前的预览」刷新。自动整理没开时，例行刷新跳过列「音视频」目录。
     func refreshAutoSortPreview(forEnableDecision: Bool = false) async {
+        autoSortPreviewGeneration += 1
+        let generation = autoSortPreviewGeneration
+        let grantID = grant?.id
         let includeMediaStems = forEnableDecision || isAutoSortActive
-        autoSortPreview = await computeAutoSortPreview(
+        let preview = await computeAutoSortPreview(
             includeMediaStems: includeMediaStems,
             // 例行刷新不算「开启后会被纠正几个文件」：那要遍历所有分类目录，只有开启前的预览需要。
-            includeReclassification: forEnableDecision
+            includeReclassification: forEnableDecision,
+            priority: forEnableDecision ? .userInitiated : .utility
         )
+        // 计算期间目录已换、授权已移除，或者有更新的一次刷新开始了：丢弃旧结果。
+        guard autoSortPreviewGeneration == generation, grant?.id == grantID else { return }
+        autoSortPreview = preview
     }
 
     /// 「音视频」目录里已有媒体的主干名，在后台线程读取。
@@ -2773,7 +2814,12 @@ final class AppModel {
     /// 之前因为正在扫描／执行而积压的补扫请求，在空闲时兑现。
     private func runPendingRescanIfNeeded() {
         guard !grantTransitionInProgress, !isUpdatingHistory, rescanRequested, !isScanning, !isExecuting else { return }
+        let fromWatch = watchRescanPending
+        let startedBefore = scansStarted
         startScan()
+        if fromWatch, scansStarted > startedBefore {
+            lastWatchScanStartedAt = .now
+        }
     }
 
     /// 定时检查（每分钟一次，由菜单栏常驻视图的定时器调用）。
@@ -3073,19 +3119,88 @@ final class AppModel {
             if FileKindClassifier.allDirectoryNames.contains(name) { return false }
             if name == FolderArchive.directoryName { return false }
             if recentlyMovedSources[name] != nil { return false }
+            // 浏览器和 yt-dlp 下载过程中的临时文件（.download/.crdownload/.part/.part-FragN/.ytdl）
+            // 扫描器本来就会跳过它们；最终改名时会再报一次最终文件名。
+            // 不跳过 .aria2：aria2 写的是最终文件名，控制文件消失时要靠这个事件触发扫描。
+            if FileInspection.inProgressDownloadSuffixes.contains(where: { $0 != ".aria2" && name.hasSuffix($0) }) { return false }
+            if name.contains(".part-Frag") || name.hasSuffix(".ytdl") { return false }
             return true
         }
         guard affectsTopLevel || event.requiresFullRescan else { return }
 
-        // 正在扫描或整理：不丢事件，记下来，结束后补扫一次。
+        // 正在扫描或整理：不丢事件。离上次事件触发的扫描还不到间隔时间时，合并成窗口末尾的一次补扫；
+        // 否则照旧记下来，结束后立刻补扫。
+        let remaining = remainingWatchScanCooldown()
         guard !isScanning, !isExecuting, !isUpdatingHistory else {
-            rescanRequested = true
+            if remaining > .zero {
+                scheduleWatchScan(after: remaining)
+            } else {
+                rescanRequested = true
+                watchRescanPending = true
+            }
+            return
+        }
+
+        if remaining > .zero {
+            scheduleWatchScan(after: remaining)
             return
         }
 
         // 有变化就重新核对索引。requiresFullRescan 时同样走这一步，
         // 因为完整扫描本来就是幂等的。
+        let startedBefore = scansStarted
         startScan()
+        if scansStarted > startedBefore {
+            lastWatchScanStartedAt = .now
+        }
+    }
+
+    private func remainingWatchScanCooldown() -> Duration {
+        guard let lastWatchScanStartedAt else { return .zero }
+        let elapsed = lastWatchScanStartedAt.duration(to: .now)
+        return elapsed < watchScanMinInterval ? watchScanMinInterval - elapsed : .zero
+    }
+
+    /// 顶层事件触发的扫描按最小间隔合并：窗口内只排一次补扫，不每次事件重新计时。
+    private func scheduleWatchScan(after delay: Duration) {
+        guard !isWatchScanScheduled else { return }
+        isWatchScanScheduled = true
+        let wait = watchScanWait
+        watchScanTask = Task { [weak self] in
+            do {
+                if let wait {
+                    try await wait(delay)
+                } else {
+                    try await Task.sleep(for: delay)
+                }
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.watchScanTask = nil
+            self.isWatchScanScheduled = false
+            guard !self.settings.isPaused, self.grant?.status == .active else { return }
+            guard !self.isScanning, !self.isExecuting, !self.isUpdatingHistory else {
+                self.rescanRequested = true
+                self.watchRescanPending = true
+                return
+            }
+            let startedBefore = self.scansStarted
+            self.startScan()
+            if self.scansStarted > startedBefore {
+                self.lastWatchScanStartedAt = .now
+            }
+        }
+    }
+
+    private func cancelPendingWatchScan(resetCooldown: Bool = false) {
+        watchScanTask?.cancel()
+        watchScanTask = nil
+        isWatchScanScheduled = false
+        watchRescanPending = false
+        if resetCooldown {
+            lastWatchScanStartedAt = nil
+        }
     }
 
     /// 归档目录里的变化合并成一次刷新。
@@ -3216,6 +3331,7 @@ final class AppModel {
             ownArchiveRefreshTask?.cancel()
             ownArchiveRefreshTask = nil
             isOwnArchiveRefreshScheduled = false
+            cancelPendingWatchScan()
             dueItems = []
             // 清理概览的定时检查可能正走到一半：暂停就是不要再动磁盘。
             onPaused?()
@@ -3264,6 +3380,7 @@ final class AppModel {
         ownArchiveRefreshTask?.cancel()
         ownArchiveRefreshTask = nil
         isOwnArchiveRefreshScheduled = false
+        cancelPendingWatchScan()
     }
 
     // MARK: 恢复
