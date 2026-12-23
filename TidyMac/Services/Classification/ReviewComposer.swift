@@ -12,6 +12,8 @@ struct ReviewItem: Identifiable, Hashable, Sendable {
     var suppression: DecisionKind?
     /// 是否被标记为"不自动整理"（恢复过或从分类目录拿回，不影响手动归档）。
     var isNoAutoSort: Bool = false
+    /// 当前版本是否有已到期的「这次保留」或「稍后提醒」（自动整理会继续等用户决定）。
+    var hasExpiredKeepOrSnooze: Bool = false
 
     var id: UUID { file.id }
 
@@ -133,6 +135,14 @@ struct ReviewComposer: Sendable {
                     $0.fileVersion.matches(file.version)
                 }) else { return nil }
 
+                let fileDecisions = decisionsByFile[file.id] ?? []
+                let now = clock.now
+                let hasExpired = fileDecisions.contains { decision in
+                    guard decision.kind == .keep || decision.kind == .snooze else { return false }
+                    guard decision.fileVersion.matches(file.version) else { return false }
+                    return !decision.isActive(at: now)
+                }
+
                 return ReviewItem(
                     file: file,
                     suggestion: suggestion,
@@ -140,10 +150,11 @@ struct ReviewComposer: Sendable {
                     overriddenCategoryID: nil,
                     suppression: suppression(
                         for: file,
-                        fileDecisions: decisionsByFile[file.id] ?? [],
+                        fileDecisions: fileDecisions,
                         ignoredIdentities: ignored
                     ),
-                    isNoAutoSort: noAutoSort.contains(file.version.identity)
+                    isNoAutoSort: noAutoSort.contains(file.version.identity),
+                    hasExpiredKeepOrSnooze: hasExpired
                 )
             }
             .sorted { lhs, rhs in

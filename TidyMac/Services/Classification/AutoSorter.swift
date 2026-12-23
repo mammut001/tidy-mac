@@ -128,6 +128,19 @@ struct AutoSorter: Sendable {
                 )
             }
 
+            // 「这次保留」「稍后提醒」承诺到期后回来由用户再次决定，而不是被自动整理悄悄搬走。
+            // 「立即整理」（ignoreDelay）同样必须尊重这个保护。
+            if hasExpiredKeepOrSnooze(for: file, decisions: decisionsByFile[file.id] ?? []) {
+                return AutoSortDecision(
+                    fileID: file.id,
+                    relativePath: file.relativePath,
+                    displayName: displayName,
+                    kind: kind,
+                    shouldMove: false,
+                    reason: String(localized: "提醒或保留期已到期，等你决定")
+                )
+            }
+
             guard kind.isAutoMovable else {
                 return AutoSortDecision(
                     fileID: file.id,
@@ -438,6 +451,17 @@ struct AutoSorter: Sendable {
             }
         }
         return nil
+    }
+
+    /// 同一文件版本上是否有已到期的「这次保留」或「稍后提醒」。
+    /// `decisions` 应已按文件筛好。
+    private func hasExpiredKeepOrSnooze(for file: FileRecord, decisions: [UserDecision]) -> Bool {
+        let now = clock.now
+        return decisions.contains { decision in
+            guard decision.kind == .keep || decision.kind == .snooze else { return false }
+            guard decision.fileVersion.matches(file.version) else { return false }
+            return !decision.isActive(at: now)
+        }
     }
 
     /// 文件最早可以被整理的时刻。

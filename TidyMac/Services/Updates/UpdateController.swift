@@ -196,6 +196,7 @@ final class UpdateController: NSObject, ObservableObject {
         immediateInstall = nil
         stagedUpdateVersion = nil
         userRequestedInstall = false
+        _ = InitialWindowPolicy.consumePostAutoUpdateLaunch()
     }
 
     /// 测试和代理共用：记录一次更新周期结束，真实失败时清掉暂存状态。
@@ -234,7 +235,8 @@ final class UpdateController: NSObject, ObservableObject {
     private func tryInstallNow() -> Bool {
         guard let install = immediateInstall else { return true }
         let hasVisibleWindow = NSApp.windows.contains { $0.isVisible && $0.canBecomeMain }
-        let canInstall = userRequestedInstall
+        let isUserInitiated = userRequestedInstall
+        let canInstall = isUserInitiated
             ? !Self.isAppBusy()
             : UpdateInstallPolicy.canInstallNow(
                 isBusy: Self.isAppBusy(),
@@ -245,6 +247,10 @@ final class UpdateController: NSObject, ObservableObject {
         // 若退出被取消（例如刚确认了清理，或确认框挡住了退出），immediateInstall 必须保留：
         // 只在 clearStagedUpdate() 里清掉。同时清掉 userRequestedInstall，避免定时重试在窗口开着时反复要求退出。
         userRequestedInstall = false
+        if !isUserInitiated {
+            // 自动更新重启后留在菜单栏，不主动弹出主窗口抢焦点。
+            InitialWindowPolicy.markAutoUpdateInstallStarting()
+        }
         install()   // Sparkle 退出本应用、替换、再重新打开
         // 若退出被取消、闭包仍在，继续保留 60 秒定时器，等空闲且无可见窗口时再自动试。
         return immediateInstall == nil

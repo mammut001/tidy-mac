@@ -114,9 +114,20 @@ struct TidyMacApp: App {
                 .accessibilityLabel(iconState.accessibilityLabel)
                 .onAppear {
                     guard !didPresentInitialWindow,
-                          !AppDelegate.isProbe else { return }
+                          !AppDelegate.isProbe,
+                          !RuntimeEnvironment.isIsolated else { return }
                     didPresentInitialWindow = true
-                    openWindowFromNotification()
+                    Task {
+                        await model.waitUntilBootstrapped()
+                        guard InitialWindowPolicy.shouldOpenMainWindow(
+                            launchedAsLoginItem: AppDelegate.launchedAsLoginItem,
+                            launchedAfterAutoUpdate: AppDelegate.launchedAfterAutoUpdate,
+                            hasGrant: model.grant != nil,
+                            grantIsActive: model.grant?.status == .active,
+                            hasUrgentIssue: model.hasUrgentStartupIssue
+                        ) else { return }
+                        openWindowFromNotification()
+                    }
                 }
                 // 菜单栏标签始终存在；MenuBarExtra 的内容视图是懒加载的，
                 // 因此把跨场景的窗口打开请求挂在这里。
@@ -147,7 +158,7 @@ struct TidyMacApp: App {
                         // 到点重检：文件的「等待时间」到了就重新扫描并整理，不必等下一个文件事件。
                         model.runScheduledScanIfNeeded()
                         // 定时检查能腾出多少空间（只读；设置在清理窗口的概览里）。
-                        if !RuntimeEnvironment.isIsolated, !AppDelegate.isProbe {
+                        if !RuntimeEnvironment.isIsolated, !AppDelegate.isProbe, !model.settings.isPaused {
                             await overview.runScheduledCheckIfDue()
                         }
                     }
@@ -269,7 +280,8 @@ struct TidyMacApp: App {
             tempFiles: tempFiles,
             simulators: SimulatorsModel(access: dev.rootAccess),
             artifacts: ProjectArtifactsModel(access: dev.rootAccess),
-            scanDownloads: { [weak model] priority in await model?.scanForCleanup(priority: priority) }
+            scanDownloads: { [weak model] priority in await model?.scanForCleanup(priority: priority) },
+            isPaused: { [weak model] in model?.settings.isPaused ?? false }
         )
         return (dev, overview, sessions, worktrees, tempFiles)
     }
@@ -293,7 +305,48 @@ extension Notification.Name {
     static let tidymacAppBecameActive = Notification.Name("TidyMac.appBecameActive")
 }
 
+/// 启动后是否自动打开主窗口（纯逻辑，方便单测）。
+enum InitialWindowPolicy {
+    static let postAutoUpdateLaunchKey = "TidyMac.PostAutoUpdateLaunch.v1"
+
+    /// 只有「登录时启动」或「自动更新后重启」才默认留在菜单栏不弹窗；
+    /// 但还没选过整理目录、授权失效或有必须马上处理的问题时，仍然打开窗口。
+    static func shouldOpenMainWindow(
+        launchedAsLoginItem: Bool,
+        launchedAfterAutoUpdate: Bool,
+        hasGrant: Bool,
+        grantIsActive: Bool,
+        hasUrgentIssue: Bool
+    ) -> Bool {
+        if !hasGrant || !grantIsActive || hasUrgentIssue {
+            return true
+        }
+        return !launchedAsLoginItem && !launchedAfterAutoUpdate
+    }
+
+    /// 检查启动 Apple Event 是否来自登录项启动。
+    static func isLoginItemLaunchEvent(_ event: NSAppleEventDescriptor?) -> Bool {
+        guard let event, event.eventID == AEEventID(kAEOpenApplication) else { return false }
+        return event.paramDescriptor(forKeyword: AEKeyword(keyAELaunchedAsLogInItem))?.booleanValue == true
+    }
+
+    /// 自动更新（非用户手动点击）开始安装时写一次性标记。
+    static func markAutoUpdateInstallStarting(defaults: UserDefaults = .standard) {
+        defaults.set(true, forKey: postAutoUpdateLaunchKey)
+    }
+
+    /// 启动时读取并立即清除「自动更新后重启」的一次性标记。
+    static func consumePostAutoUpdateLaunch(defaults: UserDefaults = .standard) -> Bool {
+        guard defaults.bool(forKey: postAutoUpdateLaunchKey) else { return false }
+        defaults.removeObject(forKey: postAutoUpdateLaunchKey)
+        return true
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    static var launchedAsLoginItem = false
+    static var launchedAfterAutoUpdate = false
+
     static var isProbe: Bool {
         #if DEV_TOOLS
         CommandLine.arguments.contains { argument in
@@ -305,6 +358,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         #endif
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 判断本次启动是否为登录项启动或自动更新后重启（一次性标记立刻清掉）。
+        if !RuntimeEnvironment.isIsolated, !Self.isProbe {
+            Self.launchedAsLoginItem = InitialWindowPolicy.isLoginItemLaunchEvent(
+                NSAppleEventManager.shared().currentAppleEvent
+            )
+            Self.launchedAfterAutoUpdate = InitialWindowPolicy.consumePostAutoUpdateLaunch()
+        }
         // 摘要通知点击要切回「整理建议」页；隔离测试宿主和探针不碰系统通知中心。
         // 必须在 applicationDidFinishLaunching 返回前设置，点击通知冷启动应用时才能收到回调。
         if !RuntimeEnvironment.isIsolated, !Self.isProbe {
@@ -379,6 +439,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidBecomeActive(_ notification: Notification) {
         // 补做到期检查：应用可能在后台错过了提醒时间点。
         NotificationCenter.default.post(name: .tidymacAppBecameActive, object: nil)
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler(Self.presentationOptions(for: notification.request.identifier))
+    }
+
+    nonisolated static func presentationOptions(for identifier: String) -> UNNotificationPresentationOptions {
+        identifier.hasPrefix("tidymac.digest.") ? [.banner, .list] : []
     }
 
     nonisolated func userNotificationCenter(
@@ -727,7 +799,7 @@ enum AutoSortConsent {
         let delay = AppSettings.delayText(minutes: model.settings.autoSortDelayMinutes)
 
         var lines: [String] = [
-            String(localized: "开启后，下载的文件在最后修改、且进入目录都超过 \(delay)后，会按类型移入「文档」「软件」「图片」「音视频」「压缩包」。疑似私钥、证件、密码导出的移入「安全箱」（只是单独的文件夹，没有加密）。认不出类型的留在原地。", comment: "%@ is a wait duration such as 1 hour"),
+            String(localized: "开启后，下载的文件在最后修改、且进入目录都超过 \(delay)后，会按类型移入「文档」「软件」「图片」「音视频」「压缩包」。疑似私钥、密码导出、证件、签证和出入境材料（含行程单、录取通知、在职证明）、银行与税务记录、医疗记录移入「安全箱」（只是单独的文件夹，没有加密）。认不出类型的留在原地。", comment: "%@ is a wait duration such as 1 hour"),
             String(localized: "只移动、不删除；重名时在文件名后加「 (2)」，不会覆盖。通常可以在「整理记录」里移回原位置；文件被移走或废纸篓清空后不能。"),
         ]
         if preview.movableNowCount > 0 {
@@ -773,7 +845,7 @@ struct GettingStartedView: View {
                 section("3. 确定去向与偏好", "在右侧预览或底部「归档类别」选择去向，再点「归档所选」；对有扩展名的文件也可一键「记住：总是归入某类」（同条件规则会更新而不会重复）。归档分类与自动整理共用「文档／软件／图片／音视频／压缩包／安全箱」（或手动旧分类），不释放磁盘空间，重名不覆盖；文件夹可手动移入「文件夹/」或移到废纸篓。")
                 section("4. 菜单栏、查找与恢复", "菜单栏图标和头部徽标会提示当前状态（未选目录／需重新授权／待核对／已暂停／整理中／自动中／仅手动）。点击「最近整理」中的任意一行可在 Finder 中直接显示；不想等时可点「立即整理」。按 ⌘2 打开整理记录，支持按自动整理／手动／废纸篓／可恢复筛选，也可「显示」定位或尝试「恢复」。")
                 section("本地 AI", "在设置的数据与隐私中开启。系统模型未就绪时继续使用规则和手动分类；应用不会自动切换云端。可以稍后重新检查。")
-                section("自动整理", "默认关闭，授权目录后会问你一次（这个选择只对当前目录有效，换目录会再问）；开启前会先预览「现在会移动什么」。开启后，文件在最后修改、且进入目录都超过设定的等待时间（默认 1 小时，可在设置里选 10 分钟／30 分钟／1 小时／6 小时／24 小时）后，按类型移入「文档」「软件」「图片」「音视频」「压缩包」（涵盖 .aar/.xip/.cpgz 等）；疑似私钥、证件、签证、密码导出的移入「安全箱」——它只是单独的文件夹，没有加密。认不出的留在原地，重名时加「 (2)」，只移动不删除。你把某个文件从分类文件夹拿回来，或在记录里恢复它，之后就不会再自动整理它（标记为「不自动整理」，不挡手动归档，也可随时点「允许自动整理」恢复）。")
+                section("自动整理", "默认关闭，授权目录后会问你一次（这个选择只对当前目录有效，换目录会再问）；开启前会先预览「现在会移动什么」。开启后，文件在最后修改、且进入目录都超过设定的等待时间（默认 1 小时，可在设置里选 10 分钟／30 分钟／1 小时／6 小时／24 小时）后，按类型移入「文档」「软件」「图片」「音视频」「压缩包」（涵盖 .aar/.xip/.cpgz 等）；疑似私钥、密码导出、证件、签证和出入境材料（含行程单、录取通知、在职证明）、银行与税务记录、医疗记录移入「安全箱」——它只是单独的文件夹，没有加密。认不出的留在原地，重名时加「 (2)」，只移动不删除。你把某个文件从分类文件夹拿回来，或在记录里恢复它，之后就不会再自动整理它（标记为「不自动整理」，不挡手动归档，也可随时点「允许自动整理」恢复）。")
                 section("什么时候会整理", "应用在菜单栏运行、Mac 没有睡眠时，每分钟检查一次有没有文件「到点」，到点就整理；Mac 睡眠或应用没在运行时无法整理，醒来或启动后会马上补上。想让它整夜工作，需要保持 Mac 唤醒，并开启「登录时启动」。")
                 section("持续维护", "应用运行并获得目录授权后会在后台检查新文件。用 ⌘⇧P 暂停或恢复；关闭窗口后仍在菜单栏运行，可在菜单栏底部点「退出」或按 ⌘Q 退出。通知和登录时启动默认关闭。")
                 section("清理", "整理只移动文件；删除只发生在「清理」窗口。可通过菜单栏面板「清理…」、菜单「整理 › 清理…」（⌘4）或主窗口侧栏打开。打开页面不会默认勾选任何项，删什么都由你决定；移到废纸篓不会立即释放磁盘空间，清空废纸篓后才会腾出空间。各页面分别处理：概览（只读，显示磁盘占用、可腾出空间和最大的几项）；下载目录（重复副本、安装包、压缩包等，移到废纸篓）；开发者空间（目录表里写明的缓存和更新包，移到废纸篓或直接删除）；模拟器（缓存和日志直接删除，抹掉内容或删除设备在终端运行确认后的脚本）；项目构建产物（依赖和编译输出，移到废纸篓或直接删除，Rust target 也可精简）；AI 会话（本机对话记录，移到废纸篓）；Git 工作树（已合并且无改动的工作树，在终端运行确认后的脚本）；临时文件（/tmp 和系统临时文件夹里的陈旧文件，移到废纸篓或直接删除）。涉及终端的操作都会先请你确认，且无法撤销。")

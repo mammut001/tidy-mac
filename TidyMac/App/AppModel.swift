@@ -56,6 +56,21 @@ final class AppModel {
     private(set) var preferenceRules: [PreferenceRule] = []
     /// 生产仓储初始化失败时只允许查看，不以临时内存记录执行文件操作。
     let storageIssue: String?
+    /// 等待启动完成（bootstrap 结束后立即返回）。
+    private var bootstrapWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func waitUntilBootstrapped() async {
+        guard !isBootstrapped else { return }
+        await withCheckedContinuation { continuation in
+            bootstrapWaiters.append(continuation)
+        }
+    }
+
+    /// 启动后需要用户马上处理的问题（只读状态、待核对操作、状态文件异常等）。
+    var hasUrgentStartupIssue: Bool {
+        storageIssue != nil || pendingReconciliationCount > 0 || banner?.level == .error || banner?.level == .warning
+    }
+
     private(set) var isBootstrapped = false
 
     /// 最近一次整理扫描没有正常完成的原因。有值时，现有的建议列表不一定是最新的，
@@ -463,6 +478,9 @@ final class AppModel {
             )
         }
         isBootstrapped = true
+        let waiters = bootstrapWaiters
+        bootstrapWaiters.removeAll()
+        for waiter in waiters { waiter.resume() }
         // 启动依赖完成后再恢复监视，避免 delegate 通知早于订阅或授权加载。
         await refreshClassifierAvailability()
         await startMaintenance()
@@ -1586,17 +1604,40 @@ final class AppModel {
     /// 用户明确点过「允许自动整理」的文件身份。清除历史记录时不再按旧恢复记录重新拦住它们。
     private var allowedAutoSortIdentities: Set<FileIdentity> = []
 
-    /// 允许自动整理之前恢复过或拿回过的文件。
+    /// 允许自动整理之前恢复过、拿回过，或提醒／保留期已到期的文件。
+    /// 对「不自动整理」只移除 `.noAutoSort`；对已到期的保留／稍后只移除匹配当前版本的过期 `.keep`／`.snooze`，不会顺手删掉 `.noAutoSort`。
     func allowAutoSort(for item: ReviewItem) async {
-        let identity = item.file.version.identity
-        allowedAutoSortIdentities.insert(identity)
+        if item.isNoAutoSort || item.suppression == .noAutoSort {
+            let identity = item.file.version.identity
+            allowedAutoSortIdentities.insert(identity)
+            do {
+                try await repository.removeDecisions(
+                    kind: .noAutoSort,
+                    fileID: item.file.id,
+                    identity: identity
+                )
+                await refreshFromRepository()
+                await runAutoSortIfNeeded()
+                await refreshAutoSortPreview()
+            } catch {
+                banner = Banner(level: .error, text: String(localized: "没能更新这个文件的自动整理设置。"))
+            }
+            return
+        }
+        guard item.hasExpiredKeepOrSnooze else { return }
+        let now = clock.now
         do {
-            try await repository.removeDecisions(
-                kind: .noAutoSort,
-                fileID: item.file.id,
-                identity: identity
-            )
+            let expired = await repository.snapshot().decisions.filter { decision in
+                decision.fileID == item.file.id
+                    && (decision.kind == .keep || decision.kind == .snooze)
+                    && decision.fileVersion.matches(item.file.version)
+                    && !decision.isActive(at: now)
+            }
+            for decision in expired {
+                try await repository.removeDecision(id: decision.id)
+            }
             await refreshFromRepository()
+            await refreshDueItems()
             await runAutoSortIfNeeded()
             await refreshAutoSortPreview()
         } catch {
@@ -1835,8 +1876,10 @@ final class AppModel {
     }
 
     /// Tidy Mac 放进各个文件夹、还没被放回原位的文件（当前目录）。
+    /// `restoreCandidates` 还在刷新或为空时不过滤，避免界面闪空。
     var destinationFolders: [DestinationFolder] {
-        Whereabouts.destinations(from: records, grantID: grant?.id)
+        let missingIDs = Set(restoreCandidates.lazy.filter(\.isSourceMissing).map(\.record.id))
+        return Whereabouts.destinations(from: records, grantID: grant?.id, missingRecordIDs: missingIDs)
     }
 
     private func publishMoves(plans: [OperationPlan], origin: PlanOrigin) {
@@ -3004,24 +3047,45 @@ final class AppModel {
 
     /// 可能发送摘要提醒。
     ///
-    /// 只有：用户开启通知、未暂停、确实有可操作项、且出现新项时才发送。
+    /// 只有：用户开启通知、未暂停、确实有需要你决定的可操作项（不含即将自动整理的文件）、且出现新项时才发送。
     private func maybeSendDigest() async {
         guard settings.notificationsEnabled, !settings.isPaused else { return }
 
-        let actionable = reviewItems.filter { $0.suppression == nil }
-        let ids = Set(actionable.map(\.id))
+        func currentActionable() -> [ReviewItem] {
+            let upcomingIDs: Set<UUID> = isAutoSortActive
+                ? Set(autoSortPreview.upcoming.map(\.id))
+                : []
+            return reviewItems.filter { $0.suppression == nil && !upcomingIDs.contains($0.id) }
+        }
+
+        var actionable = currentActionable()
+        var ids = Set(actionable.map(\.id))
         guard !ids.isEmpty else { return }
 
-        let shouldNotify = digestThrottle.shouldNotify(
+        guard digestThrottle.shouldNotify(
             lastSentAt: settings.lastDigestAt,
             actionableFileIDs: ids,
             notifiedFileIDs: settings.notifiedFileIDs
-        )
-        guard shouldNotify else { return }
+        ) else { return }
 
-        await notifications.deliverDigest(count: actionable.count)
+        // 预览刷新晚于列表更新，定时器可能恰好夹在两者之间；
+        // 节流已通过后再刷新一次预览并重算，避免把即将自动整理的文件计入摘要。
+        if isAutoSortActive {
+            await refreshAutoSortPreview()
+            guard settings.notificationsEnabled, !settings.isPaused else { return }
+            actionable = currentActionable()
+            ids = Set(actionable.map(\.id))
+            guard !ids.isEmpty else { return }
+            guard digestThrottle.shouldNotify(
+                lastSentAt: settings.lastDigestAt,
+                actionableFileIDs: ids,
+                notifiedFileIDs: settings.notifiedFileIDs
+            ) else { return }
+        }
+
+        guard await notifications.deliverDigest(count: actionable.count) else { return }
         updateSettings { settings in
-            settings.lastDigestAt = Date()
+            settings.lastDigestAt = clock.now
             settings.notifiedFileIDs = ids
         }
     }
@@ -3165,10 +3229,14 @@ final class AppModel {
             await regenerateRulesOnly(supersedeExistingRules: true)
             await refreshAutoSortPreview()
             startContentAnalysisIfNeeded()
-            banner = Banner(
-                level: .info,
-                text: String(localized: "已记住偏好：\(condition.localizedDescription) → 「\(ArchiveCategories.displayName(for: categoryID))」")
-            )
+            let categoryName = ArchiveCategories.displayName(for: categoryID)
+            let bannerText: String
+            if let kind = FileKind.from(categoryID: categoryID), kind.isAutoMovable, kind != .safeBox {
+                bannerText = String(localized: "已记住偏好：\(condition.localizedDescription) → 「\(categoryName)」。偏好优先于「安全箱」判断：符合偏好的文件即使看起来像证件、私钥或密码导出，也会放到你指定的类别，不再进入「安全箱」。")
+            } else {
+                bannerText = String(localized: "已记住偏好：\(condition.localizedDescription) → 「\(categoryName)」")
+            }
+            banner = Banner(level: .info, text: bannerText)
         } catch {
             banner = Banner(level: .error, text: String(localized: "没能保存偏好规则。"))
         }

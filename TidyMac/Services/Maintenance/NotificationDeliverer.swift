@@ -8,8 +8,8 @@ import UserNotifications
 protocol NotificationDelivering: Sendable {
     /// 请求授权。返回 nil 表示成功。
     func requestAuthorization() async -> String?
-    /// 发送摘要。
-    func deliverDigest(count: Int) async
+    /// 发送摘要。返回是否成功交给系统通知中心（失败时不消耗本周额度）。
+    func deliverDigest(count: Int) async -> Bool
 }
 
 struct SystemNotificationDeliverer: NotificationDelivering {
@@ -23,7 +23,7 @@ struct SystemNotificationDeliverer: NotificationDelivering {
         }
     }
 
-    func deliverDigest(count: Int) async {
+    func deliverDigest(count: Int) async -> Bool {
         let content = UNMutableNotificationContent()
         content.title = "Tidy Mac" // l10n:data — app name
         content.body = String(localized: "有 \(count) 个下载项可以检查。", comment: "Digest notification body")
@@ -34,14 +34,19 @@ struct SystemNotificationDeliverer: NotificationDelivering {
             content: content,
             trigger: nil
         )
-        try? await UNUserNotificationCenter.current().add(request)
+        do {
+            try await UNUserNotificationCenter.current().add(request)
+            return true
+        } catch {
+            return false
+        }
     }
 }
 
 /// 隔离环境与演示用：不请求权限、不发通知。
 struct SilentNotifications: NotificationDelivering {
     func requestAuthorization() async -> String? { "流程验证不请求通知权限" } // l10n:data — probe/isolated-run only
-    func deliverDigest(count: Int) async {}
+    func deliverDigest(count: Int) async -> Bool { false }
 }
 
 /// 测试用。
@@ -49,13 +54,18 @@ final class FakeNotificationDeliverer: NotificationDelivering, @unchecked Sendab
     private let lock = NSLock()
     private(set) var deliveredCounts: [Int] = []
     var authorizationFailure: String?
+    var shouldFailDelivery = false
 
     func requestAuthorization() async -> String? {
         authorizationFailure
     }
 
-    func deliverDigest(count: Int) async {
-        lock.withLock { deliveredCounts.append(count) }
+    func deliverDigest(count: Int) async -> Bool {
+        lock.withLock {
+            guard !shouldFailDelivery else { return false }
+            deliveredCounts.append(count)
+            return true
+        }
     }
 
     var deliveries: [Int] {

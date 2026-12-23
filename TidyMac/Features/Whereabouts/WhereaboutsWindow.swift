@@ -328,6 +328,7 @@ struct WhereaboutsWindow: View {
             missingNotice = String(localized: "文件已经不在 Tidy Mac 放的位置了，可能被你移走、改名或删除了。已打开\(model.rootDisplayName)。")
             NSWorkspace.shared.activateFileViewerSelecting([rootURL])
         } else {
+            missingNotice = nil
             NSWorkspace.shared.activateFileViewerSelecting(urls)
         }
     }

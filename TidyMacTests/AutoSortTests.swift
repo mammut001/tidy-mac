@@ -301,6 +301,59 @@ struct AutoSorterTests {
         #expect(results[0].reason.contains("保留"))
     }
 
+    @Test("过期的保留与稍后提醒仍拦住自动整理（含立即整理），文件版本变化后才放行")
+    func expiredKeepAndSnoozeHoldAutoSort() {
+        let clock = MutableDateProvider(start)
+        let sorter = AutoSorter(clock: clock)
+        let grantID = UUID()
+        let kept = makeFile(name: "kept.pdf", grantID: grantID, firstSeenAt: start.addingTimeInterval(-10 * 86_400))
+        let snoozed = makeFile(name: "snoozed.pdf", grantID: grantID, firstSeenAt: start.addingTimeInterval(-10 * 86_400))
+        var changed = makeFile(name: "changed.pdf", grantID: grantID, firstSeenAt: start.addingTimeInterval(-10 * 86_400))
+        let oldVersion = changed.version
+        changed.version.size += 10
+        changed.version.modifiedAt = start.addingTimeInterval(-2 * 3_600)
+
+        let decisions = [
+            UserDecision(
+                fileID: kept.id,
+                fileVersion: kept.version,
+                kind: .keep,
+                expiresAt: start.addingTimeInterval(-60),
+                createdAt: start.addingTimeInterval(-8 * 86_400)
+            ),
+            UserDecision(
+                fileID: snoozed.id,
+                fileVersion: snoozed.version,
+                kind: .snooze,
+                expiresAt: start.addingTimeInterval(-60),
+                createdAt: start.addingTimeInterval(-2 * 86_400)
+            ),
+            UserDecision(
+                fileID: changed.id,
+                fileVersion: oldVersion,
+                kind: .keep,
+                expiresAt: start.addingTimeInterval(-60),
+                createdAt: start.addingTimeInterval(-8 * 86_400)
+            ),
+        ]
+
+        for ignoreDelay in [false, true] {
+            let results = sorter.evaluate(
+                files: [kept, snoozed, changed],
+                decisions: decisions,
+                preferenceRules: [],
+                autoSortEnabled: true,
+                ignoreDelay: ignoreDelay
+            )
+            let byName = Dictionary(uniqueKeysWithValues: results.map { ($0.displayName, $0) })
+            #expect(byName["kept.pdf"]?.shouldMove == false)
+            #expect(byName["kept.pdf"]?.reason == "提醒或保留期已到期，等你决定")
+            #expect(byName["snoozed.pdf"]?.shouldMove == false)
+            #expect(byName["snoozed.pdf"]?.reason == "提醒或保留期已到期，等你决定")
+            #expect(byName["changed.pdf"]?.shouldMove == true)
+        }
+    }
+
     @Test("忽略过的文件不会被自动移动")
     func ignoredFileStaysPut() {
         let clock = MutableDateProvider(start)
@@ -1262,5 +1315,102 @@ struct AutoSortIntegrationTests {
         } else {
             Issue.record("卷不支持时预览仍说会移动")
         }
+    }
+
+    @Test("保留期到期后点允许自动整理：只移除过期的保留／稍后，不删掉 noAutoSort 标记")
+    func allowAutoSortReleasesExpiredKeepWithoutRemovingNoAutoSort() async throws {
+        let directory = try TestDirectory(name: "expired-allow-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("contract.pdf", contents: "contract", daysAgo: 30)
+        try directory.writeFile("restored.pdf", contents: "restored", daysAgo: 30)
+
+        let clock = MutableDateProvider(Date())
+        let repository = InMemoryRepository()
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+        let model = AppModel(
+            repository: repository,
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            clock: clock,
+            automaticallyBootstrap: false
+        )
+
+        await model.authorize(url: directory.root)
+        // 先关着自动整理扫描，拿到两个文件条目再加决策。
+        await model.setAutoSortEnabled(false)
+        model.startScan()
+        try await waitForScan(model)
+
+        let contract = try #require(model.reviewItems.first { $0.file.displayName == "contract.pdf" })
+        let restored = try #require(model.reviewItems.first { $0.file.displayName == "restored.pdf" })
+        await model.applyDecision(.keep, to: contract)
+        await model.applyDecision(.noAutoSort, to: restored)
+        await model.applyDecision(.keep, to: restored)
+
+        // 快进过 7 天保留期再开启自动整理：两个文件都必须留在原地。
+        clock.advance(by: 8 * 86_400)
+        await model.setAutoSortEnabled(true)
+        await model.refreshFromRepository()
+        await model.sortNowSkippingDelay()
+        try await waitForScan(model)
+        #expect(directory.exists("contract.pdf"))
+        #expect(directory.exists("restored.pdf"))
+
+        // contract.pdf 只有过期保留：点允许自动整理后移除过期保留并立即自动归入文档。
+        let expiredContract = try #require(model.reviewItems.first { $0.file.displayName == "contract.pdf" })
+        #expect(expiredContract.suppression == nil)
+        #expect(expiredContract.hasExpiredKeepOrSnooze)
+        #expect(!expiredContract.isNoAutoSort)
+        await model.allowAutoSort(for: expiredContract)
+        try await waitForScan(model)
+        #expect(!directory.exists("contract.pdf"))
+        #expect(directory.exists("文档/contract.pdf"))
+
+        // restored.pdf 同时有 noAutoSort 和过期保留：调用一次 allowAutoSort（仅带过期标志）也不能删掉 noAutoSort。
+        var onlyExpiredView = try #require(model.reviewItems.first { $0.file.displayName == "restored.pdf" })
+        #expect(onlyExpiredView.isNoAutoSort)
+        #expect(onlyExpiredView.hasExpiredKeepOrSnooze)
+        onlyExpiredView.isNoAutoSort = false
+        await model.allowAutoSort(for: onlyExpiredView)
+        let restoredDecisions = await repository.snapshot().decisions.filter { $0.fileID == restored.file.id }
+        #expect(restoredDecisions.contains { $0.kind == .noAutoSort })
+        #expect(!restoredDecisions.contains { $0.kind == .keep })
+        #expect(directory.exists("restored.pdf"))
+    }
+
+    @Test("添加指向自动整理分类（非安全箱）的偏好规则时，提示偏好优先于安全箱判断")
+    func preferenceBannerDisclosesSafeBoxOverride() async throws {
+        let directory = try TestDirectory(name: "pref-safebox-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        let model = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+
+        await model.addPreferenceRule(condition: .fileExtension("pdf"), categoryID: FileKind.documents.categoryID)
+        #expect(model.banner?.text.contains("偏好优先于「安全箱」判断") == true)
+
+        await model.addPreferenceRule(condition: .fileExtension("pem"), categoryID: FileKind.safeBox.categoryID)
+        #expect(model.banner?.text.contains("偏好优先于「安全箱」判断") == false)
+
+        await model.addPreferenceRule(condition: .fileExtension("xyz"), categoryID: ArchiveCategories.work.id)
+        #expect(model.banner?.text.contains("偏好优先于「安全箱」判断") == false)
     }
 }

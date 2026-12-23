@@ -733,7 +733,7 @@ struct ReviewWindow: View {
 
                         categoryPicker(for: item)
 
-                        if item.suppression != nil || item.isNoAutoSort {
+                        if item.suppression != nil || item.isNoAutoSort || item.hasExpiredKeepOrSnooze {
                             suppressionNotice(for: item)
                         }
 
@@ -827,12 +827,8 @@ struct ReviewWindow: View {
             detailRow(String(localized: "大小", comment: "detail label: file size"), FileInspection.formatBytes(item.file.byteCount))
             detailRow(String(localized: "类型", comment: "detail label: file type"), FileTypeDisplay.description(for: item.file))
             // 开着自动整理时，直接说清楚这个文件什么时候会被整理、或为什么不会。
-            // 旧的「缓冲期」是 7 天的概念，与现在设置里的等待时间（默认 1 小时）互相矛盾，
-            // 看到只会更困惑，所以只在没开自动整理时才显示。
             if let line = autoSortStatusLine(for: item) {
                 detailRow(String(localized: "自动整理", comment: "detail label: auto-sort status"), line)
-            } else if !model.isBeyondBuffer(item) {
-                detailRow(String(localized: "状态", comment: "detail label: status"), String(localized: "刚发现，仍在缓冲期内"))
             }
         }
     }
@@ -934,7 +930,7 @@ struct ReviewWindow: View {
                 }
                 .buttonStyle(.borderless)
                 .font(.caption)
-                .help("保存为偏好规则，之后相同扩展名也会按此分类")
+                .help("保存为偏好规则，之后相同扩展名也会按此分类。偏好优先于「安全箱」判断：符合偏好的文件即使看起来像证件、私钥或密码导出，也会放到你指定的类别，不再进入「安全箱」。")
             }
         }
     }
@@ -960,6 +956,8 @@ struct ReviewWindow: View {
             case .none:
                 if item.isNoAutoSort {
                     Text("不自动整理（你恢复过或拿回过它）")
+                } else if item.hasExpiredKeepOrSnooze {
+                    Text("提醒或保留期已到期，等你决定")
                 }
             }
             Spacer(minLength: 8)
@@ -970,7 +968,7 @@ struct ReviewWindow: View {
                 }
                 .buttonStyle(.borderless)
                 .help("撤销后这个文件重新出现在建议里；开着自动整理时会按规则处理它。")
-            } else if item.isNoAutoSort || item.suppression == .noAutoSort {
+            } else if item.isNoAutoSort || item.suppression == .noAutoSort || item.hasExpiredKeepOrSnooze {
                 Button("允许自动整理") {
                     Task { await model.allowAutoSort(for: item) }
                 }
@@ -1632,7 +1630,7 @@ private struct ReviewRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
 
-                if item.suppression != nil || item.isNoAutoSort {
+                if item.suppression != nil || item.isNoAutoSort || item.hasExpiredKeepOrSnooze {
                     Text(suppressionText)
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
@@ -1697,7 +1695,14 @@ private struct ReviewRow: View {
         case .snooze: String(localized: "稍后提醒", comment: "suppression state")
         case .ignore: String(localized: "已忽略", comment: "suppression state")
         case .noAutoSort: String(localized: "不自动整理（你恢复过或拿回过它）")
-        case .none: item.isNoAutoSort ? String(localized: "不自动整理（你恢复过或拿回过它）") : ""
+        case .none:
+            if item.isNoAutoSort {
+                String(localized: "不自动整理（你恢复过或拿回过它）")
+            } else if item.hasExpiredKeepOrSnooze {
+                String(localized: "提醒或保留期已到期，等你决定")
+            } else {
+                ""
+            }
         }
     }
 }

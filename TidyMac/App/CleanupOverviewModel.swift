@@ -47,6 +47,7 @@ final class CleanupOverviewModel {
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let readCapacity: @Sendable () -> DiskCapacity?
     @ObservationIgnored private let isSystemBusy: @Sendable () -> Bool
+    @ObservationIgnored private let isPaused: @MainActor () -> Bool
     @ObservationIgnored private let probeTrash: @Sendable (String) -> Bool?
     @ObservationIgnored private var measureTask: Task<Void, Never>?
     @ObservationIgnored private let checkGate = ScanGate()
@@ -70,6 +71,7 @@ final class CleanupOverviewModel {
         now: @escaping @Sendable () -> Date = { Date() },
         readCapacity: @escaping @Sendable () -> DiskCapacity? = { DiskCapacity.current() },
         isSystemBusy: @escaping @Sendable () -> Bool = { SystemLoad.isBusyNow() },
+        isPaused: @escaping @MainActor () -> Bool = { false },
         probeTrash: @escaping @Sendable (String) -> Bool? = { TrashEstimate.probeTrashPath($0) }
     ) {
         self.dev = dev
@@ -85,6 +87,7 @@ final class CleanupOverviewModel {
         self.now = now
         self.readCapacity = readCapacity
         self.isSystemBusy = isSystemBusy
+        self.isPaused = isPaused
         self.probeTrash = probeTrash
         breakdown = store.load() ?? .empty
         lastCheckedAt = defaults.object(forKey: Self.lastCheckKey) as? Date ?? .distantPast
@@ -108,9 +111,10 @@ final class CleanupOverviewModel {
         }
     }
 
-    /// 定时检查（每分钟调用一次，到点才真的检查）。没授权就不检查。
+    /// 定时检查（每分钟调用一次，到点才真的检查）。暂停或没授权就不检查。
     /// 电脑正忙（负载高）时不检查，下一分钟再看（规则 7）；真检查时在 .background 优先级跑。
     func runScheduledCheckIfDue() async {
+        guard !isPaused() else { return }
         guard dev.hasHomeAccess || !dev.grantedRoots.isEmpty,
               schedule.isDue(last: lastCheckedAt, now: now()) else { return }
         guard !isSystemBusy() else {

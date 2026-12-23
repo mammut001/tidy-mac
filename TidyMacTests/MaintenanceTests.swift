@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UserNotifications
 @testable import TidyMac
 
 @Suite("M5 持续维护")
@@ -506,6 +507,85 @@ struct MaintenanceRoutingTests {
         await model.checkDuePrompts()
         #expect(notifications.deliveries.isEmpty)
         #expect(!model.settings.notificationsEnabled)
+    }
+
+    @Test("前台收到摘要通知时仍以横幅和列表展示，其他通知不展示")
+    func digestNotificationPresentsInForeground() {
+        #expect(AppDelegate.presentationOptions(for: "tidymac.digest.123") == [.banner, .list])
+        #expect(AppDelegate.presentationOptions(for: "other.notification") == [])
+    }
+
+    @Test("摘要通知投递失败时不消耗本周额度，恢复后可立即补发")
+    func failedDigestDeliveryDoesNotConsumeWeek() async throws {
+        let directory = try TestDirectory(name: "digest-fail-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("note.xyz123", contents: "unknown", daysAgo: 20)
+
+        let notifications = FakeNotificationDeliverer()
+        notifications.shouldFailDelivery = true
+        let model = makeModel(notifications: notifications)
+
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await model.waitUntilIdle(timeout: 8)
+
+        await model.setNotificationsEnabled(true)
+        #expect(notifications.deliveries.isEmpty)
+        #expect(model.settings.lastDigestAt == nil)
+        #expect(model.settings.notifiedFileIDs.isEmpty)
+
+        notifications.shouldFailDelivery = false
+        await model.checkDuePrompts()
+        #expect(notifications.deliveries == [1])
+        #expect(model.settings.lastDigestAt != nil)
+        #expect(model.settings.notifiedFileIDs.count == 1)
+    }
+
+    @Test("开启自动整理时，摘要不计入即将被自动整理的文件")
+    func digestExcludesUpcomingAutoSortFiles() async throws {
+        let directory = try TestDirectory(name: "digest-autosort-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("soon.pdf", contents: "pdf", daysAgo: 0)
+
+        let notifications = FakeNotificationDeliverer()
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+        let model = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: notifications,
+            automaticallyBootstrap: false
+        )
+
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await model.waitUntilIdle(timeout: 8)
+        #expect(model.isAutoSortActive)
+        #expect(model.autoSortPreview.upcoming.contains { $0.displayName == "soon.pdf" })
+
+        // 只有等时间到了会被自动整理走的 PDF：不发摘要，也不占本周额度。
+        await model.setNotificationsEnabled(true)
+        #expect(notifications.deliveries.isEmpty)
+        #expect(model.settings.lastDigestAt == nil)
+
+        // 再出现一个认不出类型、确实需要用户判断的文件：摘要只报这 1 项，且不包含 PDF 的 ID。
+        try directory.writeFile("mystery.xyz123", contents: "?", daysAgo: 0)
+        model.startScan()
+        await model.waitUntilIdle(timeout: 8)
+        await model.checkDuePrompts()
+        let mystery = try #require(model.reviewItems.first { $0.file.displayName == "mystery.xyz123" })
+        let pdf = try #require(model.reviewItems.first { $0.file.displayName == "soon.pdf" })
+        #expect(notifications.deliveries == [1])
+        #expect(model.settings.notifiedFileIDs.contains(mystery.id))
+        #expect(!model.settings.notifiedFileIDs.contains(pdf.id))
     }
 
     // MARK: 到期条与列表一致
