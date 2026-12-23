@@ -519,6 +519,8 @@ struct DeveloperCleanupView: View {
 
     static func terminalExplanation(_ notice: DevNotice) -> String {
         switch notice.targetID {
+        case "go.buildCache":
+            String(localized: "这个目录里有非空的 fuzz 语料库，或无法确认里面的 fuzz 目录，不会整项清理以免丢掉不会重新生成的测试输入。请在终端运行 go clean -cache，它只清构建缓存、保留 fuzz 语料库。")
         case "simulator.devices":
             String(localized: "将运行 xcrun simctl delete unavailable：只删除对应系统版本已经卸载、无法再使用的模拟器设备，能用的设备不受影响。删除后不能从废纸篓恢复。")
         case "simulator.testDevices":
@@ -559,12 +561,13 @@ struct DeveloperCleanupView: View {
 
     // MARK: 文案
 
-    /// 删掉后不会自己回来的项：下载好的更新包、旧版本、日志、要重新下载的浏览器和镜像。
+    /// 删掉后不会自己回来的项：下载好的更新包、旧版本、日志、要重新下载的浏览器和镜像、旧的设备支持文件（要重新连上运行该系统版本的设备才会再复制）。
     /// 确认框不能把它们说成「工具会自己重建的缓存」。
     static let notRebuiltTargetIDs: Set<String> = [
         "updates.bundleMigration", "updates.electron", "updates.shipit", "updates.googleUpdater", "updates.traeCN",
         "lark.update", "simulator.orphanLogs", "cursor.agentVersions", "claude.code", "claude.codeVM",
         "gradle.daemonLogs", "codex.logs", "playwright.browsers", "claude.coworkVM",
+        "xcode.deviceSupport.iOS", "xcode.deviceSupport.watchOS", "xcode.deviceSupport.tvOS", "xcode.deviceSupport.visionOS",
     ]
 
     static func title(for group: DevCandidate.Group) -> String {
@@ -629,8 +632,6 @@ struct DeveloperCleanupView: View {
             String(localized: "Chrome 缓存：\(candidate.profileAndName)")
         case "androidStudio.index":
             String(localized: "Android Studio 索引：\(candidate.parentDirectoryName)")
-        case "androidStudio.caches":
-            String(localized: "Android Studio 缓存：\(candidate.parentDirectoryName)")
         case "firefox.cache": String(localized: "Firefox 缓存：\(candidate.profileAndName)")
         case "swiftpm.cache": String(localized: "Swift 包缓存")
         case "simulator.orphanLogs": String(localized: "已删除模拟器的日志：\(String(candidate.name.prefix(8)))")
@@ -693,7 +694,7 @@ struct DeveloperCleanupView: View {
         if candidate.targetID == "updates.googleUpdater" {
             return String(localized: "~/\(candidate.homeRelativePath) · Google 更新包缓存，移到废纸篓可以放回；直接删除不能恢复，下次更新会重新下载")
         }
-        if candidate.targetID == "androidStudio.index" || candidate.targetID == "androidStudio.caches" {
+        if candidate.targetID == "androidStudio.index" {
             return String(localized: "~/\(candidate.homeRelativePath) · 下次打开 Android Studio 时会重新建立索引。")
         }
         if candidate.isSharedCache {
@@ -726,7 +727,10 @@ struct DeveloperCleanupView: View {
             return String(localized: "~/\(candidate.homeRelativePath) · 源项目已经不存在，这份构建缓存不会再被用到。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西")
         }
         // 规则 9：这台设备最新的设备支持文件不算建议项；修改时间是复制符号的时间，不代表最近有没有用。
-        if candidate.targetID.hasPrefix("xcode.deviceSupport"), !candidate.isPreselected {
+        if candidate.targetID.hasPrefix("xcode.deviceSupport") {
+            if candidate.isPreselected {
+                return String(localized: "~/\(candidate.homeRelativePath) · 这个型号已有更新的版本。删掉后，只有再连上运行这个系统版本的设备才会重新复制；还要分析该版本的崩溃日志就保留")
+            }
             return String(localized: "这台设备最新的版本：删了下次连上调试时 Xcode 会重新复制几 GB")
         }
         let modified = candidate.modifiedAt.formatted(date: .abbreviated, time: .omitted)
@@ -787,8 +791,11 @@ struct DeveloperCleanupView: View {
 
     static func noticeTitle(_ notice: DevNotice) -> String {
         switch notice.targetID {
+        case "go.buildCache": String(localized: "Go 构建缓存（可能含 fuzz 语料）")
         case "android.avd": String(localized: "Android 模拟器：\(notice.name.replacingOccurrences(of: ".avd", with: ""))")
         case "pnpm.store": String(localized: "pnpm 全局存储：\(notice.name)")
+        case "go.buildCache":
+            String(localized: "这个目录里有非空的 fuzz 语料库，或无法确认里面的 fuzz 目录，不会整项清理以免丢掉不会重新生成的测试输入。请在终端运行 go clean -cache，它只清构建缓存、保留 fuzz 语料库。")
         case "simulator.devices": String(localized: "模拟器设备")
         case "simulator.testDevices": String(localized: "测试用的设备副本")
         case "codex.sessions": String(localized: "Codex 会话记录")
@@ -805,6 +812,8 @@ struct DeveloperCleanupView: View {
 
     static func noticeExplanation(_ targetID: String) -> String {
         switch targetID {
+        case "go.buildCache":
+            String(localized: "这个目录里有非空的 fuzz 语料库，或无法确认里面的 fuzz 目录，不会整项清理以免丢掉不会重新生成的测试输入。请在终端运行 go clean -cache，它只清构建缓存、保留 fuzz 语料库。")
         case "simulator.devices":
             String(localized: "每台模拟器占多少、多久没用，请到「模拟器」页查看和删除。下面的命令只删除系统版本已经卸载、无法再用的设备，通常腾不出多少空间。")
         case "android.avd":

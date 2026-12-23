@@ -4615,46 +4615,6 @@
         }
       }
     },
-    "Android Studio 缓存：%@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Android Studio cache: %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cache Android Studio : %@"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Android Studio कैश: %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Android Studio キャッシュ：%@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Android Studio 캐시: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Android Studio 缓存：%@"
-          }
-        }
-      }
-    },
     "Android 模拟器快照：%@": {
       "localizations": {
         "en": {
@@ -5851,6 +5811,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Git 工作树（不含已列在「项目构建产物」里的部分，git 核对后才清理）"
+          }
+        }
+      }
+    },
+    "Go 构建缓存（可能含 fuzz 语料）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go build cache (may contain fuzz corpus)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache de compilation Go (peut contenir un corpus de fuzzing)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go बिल्ड कैश (इसमें fuzz कॉर्पस हो सकता है)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go ビルドキャッシュ（fuzz コーパスを含む可能性あり）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go 빌드 캐시(fuzz 코퍼스가 포함될 수 있음)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go 构建缓存（可能含 fuzz 语料）"
           }
         }
       }
@@ -8813,6 +8813,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "~/%@ · 编译后的模型缓存，下次使用时会自动重新生成。移到废纸篓可以放回；直接删除不能恢复，但不会丢东西"
+          }
+        }
+      }
+    },
+    "~/%@ · 这个型号已有更新的版本。删掉后，只有再连上运行这个系统版本的设备才会重新复制；还要分析该版本的崩溃日志就保留": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · A newer version already exists for this model. If deleted, Xcode copies it again only when you connect a device running this OS version. Keep it if you still need to symbolicate crash logs from this version."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · Une version plus récente existe déjà pour ce modèle. Une fois supprimée, Xcode ne la recopiera que si vous reconnectez un appareil exécutant cette version du système. Conservez-la si vous devez encore analyser les journaux de plantage de cette version."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · इस मॉडल के लिए एक नया वर्शन पहले से मौजूद है। हटाने के बाद, यह तभी दोबारा कॉपी होगा जब आप इस OS वर्शन पर चलने वाला डिवाइस फिर से जोड़ेंगे। अगर आपको इस वर्शन के क्रैश लॉग का विश्लेषण अभी भी करना है, तो इसे रखें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · このモデルにはより新しいバージョンがあります。削除すると、この OS バージョンを実行しているデバイスを再び接続したときにのみ再コピーされます。このバージョンのクラッシュログをまだ解析する必要がある場合は残してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 이 모델에는 더 최신 버전이 있습니다. 삭제하면 이 OS 버전을 실행하는 기기를 다시 연결할 때만 Xcode가 다시 복사합니다. 이 버전의 충돌 로그를 계속 분석해야 한다면 남겨 두세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/%@ · 这个型号已有更新的版本。删掉后，只有再连上运行这个系统版本的设备才会重新复制；还要分析该版本的崩溃日志就保留"
           }
         }
       }
@@ -52566,6 +52606,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "这个目录还没有完成一次扫描，暂时无法预览会移动什么。请稍后再试。"
+          }
+        }
+      }
+    },
+    "这个目录里有非空的 fuzz 语料库，或无法确认里面的 fuzz 目录，不会整项清理以免丢掉不会重新生成的测试输入。请在终端运行 go clean -cache，它只清构建缓存、保留 fuzz 语料库。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This folder contains a non-empty fuzz corpus, or its fuzz folder cannot be verified. It won’t be cleaned up as a whole so test inputs that aren’t regenerated aren’t lost. Run go clean -cache in Terminal to clear only the build cache and keep the fuzz corpus."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce dossier contient un corpus de fuzzing non vide, ou son dossier fuzz ne peut pas être vérifié. Il ne sera pas nettoyé en entier afin de ne pas perdre des entrées de test qui ne sont pas régénérées. Exécutez go clean -cache dans Terminal pour effacer uniquement le cache de compilation et conserver le corpus de fuzzing."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस फ़ोल्डर में एक खाली न होने वाला fuzz कॉर्पस है, या इसके fuzz फ़ोल्डर की पुष्टि नहीं हो सकी। दोबारा न बनने वाले टेस्ट इनपुट न खोएँ, इसलिए इसे पूरा साफ़ नहीं किया जाएगा। Terminal में go clean -cache चलाएँ—यह केवल बिल्ड कैश हटाएगा और fuzz कॉर्पस को सुरक्षित रखेगा।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダには空ではない fuzz コーパスがあるか、fuzz フォルダを確認できません。再生成されないテスト入力を失わないよう、フォルダ全体は削除しません。ターミナルで go clean -cache を実行すると、ビルドキャッシュだけを削除して fuzz コーパスを残せます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 폴더에는 비어 있지 않은 fuzz 코퍼스가 있거나 fuzz 폴더를 확인할 수 없습니다. 다시 생성되지 않는 테스트 입력을 잃지 않도록 폴더 전체를 지우지 않습니다. 터미널에서 go clean -cache를 실행하면 빌드 캐시만 지우고 fuzz 코퍼스는 남깁니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个目录里有非空的 fuzz 语料库，或无法确认里面的 fuzz 目录，不会整项清理以免丢掉不会重新生成的测试输入。请在终端运行 go clean -cache，它只清构建缓存、保留 fuzz 语料库。"
           }
         }
       }

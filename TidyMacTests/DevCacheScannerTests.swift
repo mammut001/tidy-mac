@@ -1042,12 +1042,13 @@ struct DevCacheScannerTests {
         #expect(scan(linked).candidates.isEmpty)
     }
 
-    @Test("Android Studio：只匹配 index 和 caches，不碰 plugins、gmaven.index 或 Chrome；运行时阻止")
+    @Test("Android Studio：只匹配 index，绝不列 caches、LocalHistory、plugins、gmaven.index 或 Chrome；运行时阻止")
     func androidStudioIdeCaches() throws {
         let home = try FakeHome(); defer { home.dir.cleanup() }
         let base = "Library/Caches/Google/AndroidStudio2026.1.2"
         try home.folder("\(base)/index", daysAgo: 3, bytes: 4_096)
         try home.folder("\(base)/caches", daysAgo: 3, bytes: 4_096)
+        try home.folder("\(base)/LocalHistory", daysAgo: 3, bytes: 4_096)
         try home.folder("\(base)/plugins", daysAgo: 3, bytes: 4_096)
         try home.folder("\(base)/gmaven.index", daysAgo: 3, bytes: 4_096)
         // Chrome 的同名子目录不能被 Android Studio 规则误匹配。
@@ -1061,11 +1062,117 @@ struct DevCacheScannerTests {
         )
 
         let report = scan(home)
-        #expect(Set(report.candidates.map(\.homeRelativePath)) == ["\(base)/index", "\(base)/caches"])
+        #expect(report.candidates.map(\.homeRelativePath) == ["\(base)/index"])
+        #expect(!report.candidates.contains { $0.homeRelativePath.hasSuffix("/caches") || $0.homeRelativePath.hasSuffix("/LocalHistory") })
+        #expect(!report.notices.contains { $0.homeRelativePath.hasSuffix("/caches") || $0.homeRelativePath.hasSuffix("/LocalHistory") })
         #expect(report.candidates.allSatisfy { $0.isPreselected && $0.owner == .androidStudio })
 
         let running = scan(home, running: [DevTargetCatalog.androidStudioBundleID])
         #expect(running.candidates.allSatisfy { $0.blockedBy == DevTargetCatalog.androidStudioBundleID && !$0.isPreselected })
+    }
+
+    @Test("Go 构建缓存：无 fuzz 或空 fuzz 目录可清理；含非空 fuzz、符号链接、普通文件或不可读时改为只给建议，清理前也会再核对")
+    func goBuildCacheFuzzCorpusProtection() throws {
+        let goPath = "Library/Caches/go-build"
+        let fm = FileManager.default
+
+        // 没有 fuzz 目录：照常建议清理。
+        let cleanHome = try FakeHome(); defer { cleanHome.dir.cleanup() }
+        try cleanHome.folder("\(goPath)/aa", daysAgo: 3, bytes: 4_096)
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-3 * 86_400)],
+                             ofItemAtPath: cleanHome.url.appendingPathComponent(goPath).path)
+        let cleanReport = scan(cleanHome)
+        let cleanCandidate = try #require(candidate(cleanReport, goPath))
+        #expect(cleanCandidate.isPreselected && cleanCandidate.owner == .go)
+        #expect(cleanReport.notices.filter { $0.targetID == "go.buildCache" }.isEmpty)
+
+        // 空的真实 fuzz 目录：不挡清理。
+        let emptyFuzzHome = try FakeHome(); defer { emptyFuzzHome.dir.cleanup() }
+        try emptyFuzzHome.folder("\(goPath)/aa", daysAgo: 3, bytes: 4_096)
+        let emptyFuzz = emptyFuzzHome.url.appendingPathComponent("\(goPath)/fuzz", isDirectory: true)
+        try fm.createDirectory(at: emptyFuzz, withIntermediateDirectories: true)
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-3 * 86_400)],
+                             ofItemAtPath: emptyFuzzHome.url.appendingPathComponent(goPath).path)
+        let emptyReport = scan(emptyFuzzHome)
+        #expect(candidate(emptyReport, goPath)?.isPreselected == true)
+        #expect(emptyReport.notices.filter { $0.targetID == "go.buildCache" }.isEmpty)
+
+        // 非空真实 fuzz 目录：不列为可清理，改为只给建议并附 go clean -cache。
+        let fuzzHome = try FakeHome(); defer { fuzzHome.dir.cleanup() }
+        try fuzzHome.folder("\(goPath)/aa", daysAgo: 3, bytes: 4_096)
+        try fuzzHome.folder("\(goPath)/fuzz/example.com/FuzzParse", daysAgo: 3, bytes: 256)
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-3 * 86_400)],
+                             ofItemAtPath: fuzzHome.url.appendingPathComponent(goPath).path)
+        let fuzzReport = scan(fuzzHome)
+        #expect(fuzzReport.candidates.isEmpty)
+        let fuzzNotice = try #require(fuzzReport.notices.first { $0.targetID == "go.buildCache" })
+        #expect(fuzzNotice.homeRelativePath == goPath)
+        #expect(!fuzzNotice.isProtected)
+        #expect(fuzzNotice.command == "go clean -cache")
+        #expect(fuzzNotice.owner == .go)
+        #expect((fuzzNotice.size ?? 0) > 0)
+        #expect(fuzzNotice.measuresSize)
+        #expect(DeveloperCleanupView.noticeTitle(fuzzNotice).contains("fuzz"))
+        #expect(DeveloperCleanupView.noticeExplanation("go.buildCache").contains("go clean -cache"))
+
+        // fuzz 是符号链接：保守改为只给建议，不列为可清理。
+        let linkHome = try FakeHome(); defer { linkHome.dir.cleanup() }
+        try linkHome.folder("\(goPath)/aa", daysAgo: 3, bytes: 4_096)
+        let elsewhere = try linkHome.folder("elsewhere/fuzz-corpus", daysAgo: 3, bytes: 256)
+        try fm.createSymbolicLink(at: linkHome.url.appendingPathComponent("\(goPath)/fuzz"), withDestinationURL: elsewhere)
+        let linkReport = scan(linkHome)
+        #expect(linkReport.candidates.isEmpty)
+        #expect(linkReport.notices.first { $0.targetID == "go.buildCache" }?.command == "go clean -cache")
+
+        // fuzz 是普通文件：保守改为只给建议，不列为可清理。
+        let fileHome = try FakeHome(); defer { fileHome.dir.cleanup() }
+        try fileHome.folder("\(goPath)/aa", daysAgo: 3, bytes: 4_096)
+        try fileHome.marker("\(goPath)/fuzz", daysAgo: 3)
+        let fileReport = scan(fileHome)
+        #expect(fileReport.candidates.isEmpty)
+        #expect(fileReport.notices.first { $0.targetID == "go.buildCache" }?.command == "go clean -cache")
+
+        // fuzz 目录不可读（非 root 下）：保守改为只给建议，不列为可清理。
+        if getuid() != 0 {
+            let lockedHome = try FakeHome(); defer { lockedHome.dir.cleanup() }
+            try lockedHome.folder("\(goPath)/aa", daysAgo: 3, bytes: 4_096)
+            let lockedFuzz = lockedHome.url.appendingPathComponent("\(goPath)/fuzz", isDirectory: true)
+            try fm.createDirectory(at: lockedFuzz, withIntermediateDirectories: true)
+            try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: lockedFuzz.path)
+            defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: lockedFuzz.path) }
+            let lockedReport = scan(lockedHome)
+            #expect(lockedReport.candidates.isEmpty)
+            #expect(lockedReport.notices.first { $0.targetID == "go.buildCache" }?.command == "go clean -cache")
+        }
+
+        // 清理前再核对：扫描时没有 fuzz，动手前突然出现非空 fuzz -> 必须跳过（废纸篓与直接删除都跳过）。
+        let trashDir = try TestDirectory(); defer { trashDir.cleanup() }
+        let mutator = FakeTrashMutator(trash: trashDir.root)
+        try cleanHome.folder("\(goPath)/fuzz/example.com/FuzzLate", daysAgo: 0, bytes: 128)
+        let trashResult = DevCleanupService.trash(
+            [cleanCandidate],
+            roots: cleanHome.roots(),
+            runningBundleIDs: [],
+            mutator: mutator,
+            buildRunning: { false },
+            runningProcesses: { [] }
+        )
+        #expect(trashResult.moved.isEmpty)
+        #expect(trashResult.skipped.map(\.reason) == [.noLongerEligible])
+        #expect(cleanHome.dir.exists("\(goPath)/fuzz/example.com/FuzzLate"))
+
+        let permResult = DevCleanupService.trash(
+            [cleanCandidate],
+            permanently: true,
+            roots: cleanHome.roots(),
+            runningBundleIDs: [],
+            mutator: mutator,
+            buildRunning: { false },
+            runningProcesses: { [] }
+        )
+        #expect(permResult.moved.isEmpty)
+        #expect(permResult.skipped.map(\.reason) == [.noLongerEligible])
+        #expect(cleanHome.dir.exists("\(goPath)/fuzz/example.com/FuzzLate"))
     }
 
     // MARK: 模拟器孤儿日志（Logs/CoreSimulator）

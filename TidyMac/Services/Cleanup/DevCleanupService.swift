@@ -775,6 +775,10 @@ enum DevCleanupService {
             if target.guardsParentProcessName, latestRunning.contains(url.deletingLastPathComponent().lastPathComponent) {
                 result.skipped.append((candidate, .processRunning)); continue
             }
+            // Go 构建缓存：移动或删除前再核对一次是否出现了非空 fuzz 目录或变得无法读取。
+            if target.id == "go.buildCache", DevCacheScanner.hasGoFuzzCorpus(at: url) {
+                result.skipped.append((candidate, .noLongerEligible)); continue
+            }
             do {
                 // 直接删除时不留废纸篓位置（记录里为空）。
                 let trashPath: String
