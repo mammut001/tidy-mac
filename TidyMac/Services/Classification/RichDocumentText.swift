@@ -32,6 +32,9 @@ enum RichDocumentText {
 
     // MARK: Word / RTF / ODT
 
+    /// 这些扩展名的文件其实是 zip 包：正文解析前要先看包里的解压后大小。
+    static let zipBackedExtensions: Set<String> = ["docx", "odt"]
+
     static func attributedText(url: URL, type: NSAttributedString.DocumentType) throws -> String {
         do {
             let string = try NSAttributedString(
@@ -42,6 +45,37 @@ enum RichDocumentText {
             return string.string
         } catch {
             throw Failure.unreadable
+        }
+    }
+
+    /// 检查 Word（.docx）与 OpenDocument（.odt）压缩包里声明的解压后总大小。
+    ///
+    /// 系统文档读取器会在应用内解压并解析整个包，一个几百 KB 的文件就能把内存吃光；
+    /// 提取在同步调用里完成，20 秒的分析时限拦不住它。所以解析前先看中央目录里各条目
+    /// 声明的解压后大小（不只看 `.xml`：正文部件的名字来自关系文件，可以是任意扩展名）。
+    ///
+    /// 声明的数值可以伪造，这一层挡住的是普通压缩炸弹，不是所有精心构造的文件。
+    static func checkDeclaredExpansion(url: URL, maxUncompressedBytes: Int) throws {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url, options: .mappedIfSafe)
+        } catch {
+            throw Failure.unreadable
+        }
+        let zip: ZipArchive
+        do {
+            zip = try ZipArchive(data: data)
+        } catch Failure.tooLarge {
+            throw Failure.tooLarge
+        } catch {
+            // 目录读不出来（不是 zip、中央目录损坏）：交给上层当作读不了。
+            throw Failure.unreadable
+        }
+        var total = 0
+        for entry in zip.entries {
+            let (sum, overflow) = total.addingReportingOverflow(entry.uncompressedSize)
+            guard !overflow, sum <= maxUncompressedBytes else { throw Failure.tooLarge }
+            total = sum
         }
     }
 

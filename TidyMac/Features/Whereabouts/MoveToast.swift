@@ -9,6 +9,9 @@ import UniformTypeIdentifiers
 /// 下面列出每个文件的完整去处，点一下就在 Finder 里选中它。
 ///
 /// 不抢焦点（non-activating panel），九秒后自动收起。
+///
+/// 自动整理把敏感文件送进安全箱时，卡片只写「敏感文件」、不写文件名：
+/// 它会盖在全屏演示或投屏的画面上，把文件名和去处暴露给旁边的人。
 /// 去向提示停留时长（纯逻辑，方便测试）。
 enum MoveToastTiming {
     static let defaultVisibleSeconds: TimeInterval = 9
@@ -17,6 +20,19 @@ enum MoveToastTiming {
     static func visibleSeconds(voiceOver: Bool) -> TimeInterval {
         voiceOver ? voiceOverVisibleSeconds : defaultVisibleSeconds
     }
+}
+
+/// 去向提示里哪些文件名要隐去（纯逻辑，方便测试）。
+enum MoveToastPrivacy {
+    /// 自动整理把文件送进安全箱时，卡片会在别的应用上面自动弹出（可能正在投屏或全屏演示）：
+    /// 这时不显示文件名，只说「敏感文件」。手动确认的批次不动——用户刚亲手选了这些文件。
+    /// 文件图标、去处和「点一下在 Finder 中显示」都保留。
+    static func hidesFileName(origin: PlanOrigin, kind: FileKind?) -> Bool {
+        origin == .autoSort && kind == .safeBox
+    }
+
+    /// 隐去文件名时显示的占位文字。
+    static var hiddenFileNameLabel: String { String(localized: "敏感文件", comment: "move toast: placeholder instead of a Safe Box file's name") }
 }
 
 /// 飞行动画是否直接以结束状态呈现（纯逻辑，方便测试）。
@@ -191,7 +207,7 @@ struct MoveToastView: View {
 
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(batch.moves.prefix(Self.listLimit)) { move in
-                    MoveRow(move: move, rootName: batch.rootName) { reveal([move]) }
+                    MoveRow(move: move, origin: batch.origin, rootName: batch.rootName) { reveal([move]) }
                 }
                 if batch.moves.count > Self.listLimit {
                     Text("还有 \(batch.moves.count - Self.listLimit) 个…")
@@ -244,8 +260,14 @@ struct MoveToastView: View {
 /// 一行：文件图标 + 名字，下一行是完整去处「下载 › 文档 › 名字」。
 private struct MoveRow: View {
     let move: MoveEvent
+    let origin: PlanOrigin
     let rootName: String
     let onReveal: () -> Void
+
+    /// 自动整理把敏感文件送进安全箱时，不显示文件名。
+    private var hidesFileName: Bool {
+        MoveToastPrivacy.hidesFileName(origin: origin, kind: move.kind)
+    }
 
     var body: some View {
         Button(action: onReveal) {
@@ -254,7 +276,7 @@ private struct MoveRow: View {
                     .resizable()
                     .frame(width: 22, height: 22)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(move.displayName)
+                    Text(hidesFileName ? MoveToastPrivacy.hiddenFileNameLabel : move.displayName)
                         .font(.caption)
                         .lineLimit(1)
                         .truncationMode(.middle)

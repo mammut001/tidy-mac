@@ -212,6 +212,10 @@ struct DocumentTextExtractor: ContentExtracting {
                 // 解压后的数据量也设上限：压缩包可能「小文件、大内容」。
                 text = try RichDocumentText.pagesText(data: data, maxOutputBytes: limits.maxPDFBytes * 4)
             } else if let type = RichDocumentText.attributedStringTypes[ext] {
+                // .docx／.odt 也是 zip：系统读取器会整包解压解析，先按声明的解压后大小拦一道。
+                if RichDocumentText.zipBackedExtensions.contains(ext) {
+                    try RichDocumentText.checkDeclaredExpansion(url: url, maxUncompressedBytes: limits.maxPDFBytes * 4)
+                }
                 text = try RichDocumentText.attributedText(url: url, type: type)
             } else {
                 throw ClassificationFailure.extractionFailed(.unsupportedType)

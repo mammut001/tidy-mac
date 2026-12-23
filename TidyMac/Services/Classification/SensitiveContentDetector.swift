@@ -95,7 +95,13 @@ enum SensitiveContentDetector {
     private static let referenceTokens: Set<String> = [
         "guide", "template", "sample", "example", "tutorial", "demo", "howto",
     ]
-    private static let referenceSubstrings: [String] = ["攻略", "指南", "模板", "示例", "教程", "说明书"] // l10n:data
+    // l10n:data-begin
+    private static let referenceSubstrings: [String] = [
+        "攻略", "指南", "模板", "示例", "教程", "说明书",
+        // 其他语言里表示「指南／模板」的词：不认这些词，外语的证件教程也会被搬进安全箱。
+        "ガイド", "テンプレート", "見本", "가이드", "양식", "modèle", "modele", "範本", "गाइड",
+    ]
+    // l10n:data-end
 
     // 以下关键词都以小写、已分词的形式给出。
 
@@ -131,14 +137,32 @@ enum SensitiveContentDetector {
     private static let passwordSubstrings: [String] = ["密码"] // l10n:data
     private static let passwordFalseFriends: [String] = ["密码学"] // l10n:data
 
-    private static let credentialTokens: Set<String> = ["credentials", "credential", "accesskey", "secrets"]
+    // `accesskeys` 是 AWS 控制台导出的访问密钥文件名的默认写法（`alice_accessKeys.csv`）。
+    private static let credentialTokens: Set<String> = ["credentials", "credential", "accesskey", "accesskeys", "secrets"]
 
     private static let identityTokens: Set<String> = ["passport", "idcard"]
+    // `driver's license` 分词后是 [driver, s, license]，`drivers_license` 是 [drivers, license]：
+    // 只写 [driver, license] 两种常见写法都认不出来。
     private static let identityPhrases: [[String]] = [
         ["id", "card"], ["driver", "license"], ["driving", "licence"],
+        ["driver", "s", "license"], ["drivers", "license"],
+        ["driver", "licence"], ["driver", "s", "licence"], ["drivers", "licence"],
+        ["driving", "license"],
         ["birth", "certificate"], ["marriage", "certificate"],
     ]
-    private static let identitySubstrings: [String] = ["护照", "身份证", "驾照", "出生证明", "结婚证"] // l10n:data
+    // l10n:data-begin
+    private static let identitySubstrings: [String] = [
+        "护照", "身份证", "驾照", "出生证明", "结婚证",
+        // 界面在法语、日语、韩语、印地语里都承诺「像证件的文件进安全箱」，
+        // 这些语言的文件名不认，承诺就是空的。只收不会歧义的写法。
+        "護照", "身分證", "駕照",                    // 繁体中文
+        "パスポート", "運転免許", "マイナンバーカード", "在留カード", // 日语
+        "주민등록증", "운전면허", "여권사본", "여권 사본", "여권스캔", // 韩语（不收单独的「여권」：也指女权、执政党）
+        "passeport", "carte d'identité", "carte d’identité", "carte d'identite", "carte d’identite",
+        "permis de conduire",                       // 法语
+        "पासपोर्ट",                                  // 印地语
+    ]
+    // l10n:data-end
 
     private static let immigrationTokens: Set<String> = ["visa", "ds160", "sevis"]
     private static let immigrationPhrases: [[String]] = [
@@ -211,7 +235,9 @@ enum SensitiveContentDetector {
             score += points
         }
 
-        let lowerName = fileName.lowercased()
+        // macOS 上的文件名可能是分解形式（NFD，例如「é」= e + 组合重音符），
+        // 而法语、日语的关键词按组合形式（NFC）写：比较前先统一规范化。
+        let lowerName = Self.normalizedName(fileName)
         let ext = (fileName as NSString).pathExtension.lowercased()
         let words = tokens(of: lowerName)
         let isReference = !referenceTokens.isDisjoint(with: words)
@@ -310,7 +336,7 @@ enum SensitiveContentDetector {
     /// 即使扩展名未满足直接归入「安全箱」的严格条件（例如 `my_private_key.txt`、`private_key.json`），
     /// 也不能把这类文件按扩展名当成普通文档移动，也不应读取正文送给本地模型。
     static func hasPrivateKeyName(_ fileName: String) -> Bool {
-        let lowerName = fileName.lowercased()
+        let lowerName = Self.normalizedName(fileName)
         let ext = (fileName as NSString).pathExtension.lowercased()
         guard ext != "pub" else { return false }
         let words = tokens(of: lowerName)
@@ -332,6 +358,14 @@ enum SensitiveContentDetector {
     }
 
     // MARK: 分词
+
+    /// 文件名统一成小写、组合形式（NFC），供子串与分词匹配。
+    ///
+    /// macOS 的 HFS+／APFS 文件名可能是分解形式（NFD）：`carte d'identité.pdf` 里的「é」
+    /// 可能是 e + U+0301，和表里的「é」不是同一串码位。不规范化就会漏判。
+    static func normalizedName(_ fileName: String) -> String {
+        fileName.precomposedStringWithCanonicalMapping.lowercased()
+    }
 
     /// 按非字母数字切词（只认 ASCII 字母数字；中文关键词另用子串匹配，天然没有词边界问题）。
     /// `Report4.pdf` → ["report4", "pdf"]，`id_rsa` → ["id", "rsa"]。
