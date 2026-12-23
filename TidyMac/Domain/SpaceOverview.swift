@@ -199,7 +199,9 @@ struct TrashEstimate: Sendable, Equatable {
     static func make(items: [TrashEstimateItem], now: Date, probe: (String) -> Bool?) -> TrashEstimate {
         var result = TrashEstimate()
         var seen: Set<String> = []
-        for item in items where !item.trashPath.isEmpty && seen.insert(item.trashPath).inserted {
+        // 同一废纸篓路径可能在不同时间被复用（旧文件已被清空）：先按时间从新到旧排序再按路径去重，
+        // 确保最新记录参与统计与 30 天核对窗口判断。
+        for item in items.sorted(by: { $0.at > $1.at }) where !item.trashPath.isEmpty && seen.insert(item.trashPath).inserted {
             switch probe(item.trashPath) {
             case true?:
                 result.size += item.size

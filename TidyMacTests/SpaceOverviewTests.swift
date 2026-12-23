@@ -658,6 +658,20 @@ struct OverviewHonestyTests {
         #expect(TrashEstimate.make(entries: [], now: now, probe: probe) == .empty)
     }
 
+    @Test("废纸篓同一路径重复记录时，按最新记录计算大小与 30 天窗口")
+    func trashEstimateUsesNewestRecordForSharedPath() {
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let sharedPath = "/Users/demo/.Trash/report.pdf"
+        let items = [
+            TrashEstimateItem(at: now.addingTimeInterval(-40 * 86_400), size: 2_000_000, trashPath: sharedPath),
+            TrashEstimateItem(at: now.addingTimeInterval(-1 * 86_400), size: 3_000_000_000, trashPath: sharedPath),
+        ]
+        #expect(TrashEstimate.make(items: items, now: now, probe: { _ in true })
+                == TrashEstimate(size: 3_000_000_000, count: 1, isEstimate: false))
+        #expect(TrashEstimate.make(items: items, now: now, probe: { _ in nil })
+                == TrashEstimate(size: 3_000_000_000, count: 1, isEstimate: true))
+    }
+
     @Test("废纸篓位置真的看一眼：在 → 在，不在 → 不在")
     func probeTrashPath() throws {
         let dir = try TestDirectory(); defer { dir.cleanup() }
