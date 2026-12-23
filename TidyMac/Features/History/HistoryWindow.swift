@@ -183,7 +183,11 @@ struct HistoryWindow: View {
                     Button("清除操作记录…", role: .destructive) {
                         showingClearConfirmation = true
                     }
-                    .disabled(model.isReconcilingHistory || model.isExecuting)
+                    .disabled(!Self.canClearHistory(
+                        hasAnyOperationHistory: model.hasAnyOperationHistory,
+                        isReconcilingHistory: model.isReconcilingHistory,
+                        isExecuting: model.isExecuting
+                    ))
                 } label: {
                     Label("更多", systemImage: "ellipsis.circle")
                         .foregroundStyle(TidyPalette.accent)
@@ -201,7 +205,11 @@ struct HistoryWindow: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("这会同时移除找回入口。你的文件不会被删除。")
+            Text(Self.clearHistoryMessage(
+                includesHiddenGrants: model.hasRetiredGrants
+                    || model.hasRecordsInOtherGrants
+                    || model.hasRecordsOutsideCurrentGrant
+            ))
         }
         .confirmationDialog(
             "恢复这一批文件？",
@@ -223,6 +231,21 @@ struct HistoryWindow: View {
             Text(batchConfirmationMessage(batch))
         }
         .frame(minWidth: 720, minHeight: 480)
+    }
+
+    static func canClearHistory(
+        hasAnyOperationHistory: Bool,
+        isReconcilingHistory: Bool,
+        isExecuting: Bool
+    ) -> Bool {
+        hasAnyOperationHistory && !isReconcilingHistory && !isExecuting
+    }
+
+    static func clearHistoryMessage(includesHiddenGrants: Bool) -> String {
+        if includesHiddenGrants {
+            return String(localized: "这会同时移除找回入口，并且会永久删除其他文件夹以及已移除授权文件夹的整理记录和恢复入口，重新选择这些文件夹后也不会再出现。你的文件不会被删除。")
+        }
+        return String(localized: "这会同时移除找回入口。你的文件不会被删除。")
     }
 
     private func latestBatchBar(_ batch: AppModel.RestoreBatchSummary) -> some View {

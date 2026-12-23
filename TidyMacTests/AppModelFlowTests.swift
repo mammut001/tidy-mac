@@ -1064,6 +1064,92 @@ struct AppModelFlowTests {
         #expect(protected.count == 5)
     }
 
+    @Test("清除操作记录会连同其他或已移除授权目录一起删除，对话框与按钮可用状态要如实反映")
+    func clearHistoryStateAndWarningCoverHiddenAndNoGrantCases() async throws {
+        let dirA = try TestDirectory(name: "clear-hidden-a-\(UUID().uuidString)")
+        let dirB = try TestDirectory(name: "clear-hidden-b-\(UUID().uuidString)")
+        defer {
+            dirA.cleanup()
+            dirB.cleanup()
+        }
+        try dirA.writeFile("a.pdf", contents: "alpha", daysAgo: 30)
+
+        let repository = InMemoryRepository()
+        let model = AppModel(
+            repository: repository, access: TemporaryDirectoryAccess(),
+            thresholds: .default, classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(Self.autoSortOff()), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await model.refreshFromRepository()
+        #expect(!model.hasAnyOperationHistory)
+        #expect(!model.hasRecordsOutsideCurrentGrant)
+        #expect(!HistoryWindow.canClearHistory(
+            hasAnyOperationHistory: model.hasAnyOperationHistory,
+            isReconcilingHistory: model.isReconcilingHistory,
+            isExecuting: model.isExecuting
+        ))
+
+        await model.authorize(url: dirA.root)
+        model.startScan()
+        try await waitForScan(model)
+        let selected = Set(model.reviewItems.map(\.id))
+        let plan = try model.makePlan(action: .archive, selectedIDs: selected, categoryOverrides: [:])
+        _ = await model.execute(plan)
+        await model.waitUntilIdle()
+
+        #expect(model.hasAnyOperationHistory)
+        #expect(!model.hasRecordsOutsideCurrentGrant)
+        #expect(!HistoryWindow.clearHistoryMessage(includesHiddenGrants: false).contains("其他文件夹"))
+        #expect(HistoryWindow.canClearHistory(
+            hasAnyOperationHistory: model.hasAnyOperationHistory,
+            isReconcilingHistory: model.isReconcilingHistory,
+            isExecuting: model.isExecuting
+        ))
+
+        // 移除授权后没有当前目录：hasRecordsInOtherGrants 为 false，但仍必须提示会永久删除隐藏记录且菜单可用。
+        await model.removeGrant()
+        #expect(model.grant == nil)
+        #expect(model.hasRetiredGrants)
+        #expect(!model.hasRecordsInOtherGrants)
+        #expect(model.hasRecordsOutsideCurrentGrant)
+        #expect(model.hasAnyOperationHistory)
+        let warning = HistoryWindow.clearHistoryMessage(
+            includesHiddenGrants: model.hasRetiredGrants
+                || model.hasRecordsInOtherGrants
+                || model.hasRecordsOutsideCurrentGrant
+        )
+        #expect(warning.contains("永久删除"))
+        #expect(warning.contains("其他文件夹"))
+        #expect(warning.contains("已移除授权文件夹"))
+        #expect(HistoryWindow.canClearHistory(
+            hasAnyOperationHistory: model.hasAnyOperationHistory,
+            isReconcilingHistory: model.isReconcilingHistory,
+            isExecuting: model.isExecuting
+        ))
+
+        // 切到目录 B 后：当前目录为空，但 A 的记录仍在。
+        await model.authorize(url: dirB.root)
+        model.startScan()
+        try await waitForScan(model)
+        #expect(model.records.isEmpty)
+        #expect(model.hasRecordsInOtherGrants)
+        #expect(model.hasRecordsOutsideCurrentGrant)
+        #expect(model.hasAnyOperationHistory)
+
+        // 清除后全部清空，菜单禁用。
+        await model.clearOperationHistory()
+        #expect(!model.hasAnyOperationHistory)
+        #expect(!model.hasRecordsOutsideCurrentGrant)
+        #expect(!model.hasRecordsInOtherGrants)
+        #expect(!HistoryWindow.canClearHistory(
+            hasAnyOperationHistory: model.hasAnyOperationHistory,
+            isReconcilingHistory: model.isReconcilingHistory,
+            isExecuting: model.isExecuting
+        ))
+    }
+
     @Test("批量恢复最近一批：全部放回只重扫一次、只弹一条提示，且不会再被自动整理")
     func restoreBatchRestoresAllWithSingleScanAndSingleBanner() async throws {
         let directory = try TestDirectory(name: "batch-restore-all-\(UUID().uuidString)")

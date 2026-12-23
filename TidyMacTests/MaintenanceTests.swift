@@ -523,6 +523,48 @@ struct MaintenanceRoutingTests {
         #expect(notifications.deliveries.isEmpty)
     }
 
+    @Test("系统关闭通知权限时保留开关并标记已被系统关闭，恢复权限后自动清除")
+    func systemDeniedNotificationsFlagRefreshesWithoutFlippingSetting() async {
+        let notifications = FakeNotificationDeliverer()
+        let model = makeModel(notifications: notifications)
+        await model.bootstrap()
+
+        // 开关关闭时不查询系统权限，也不弹授权框。
+        await model.refreshNotificationPermission()
+        #expect(!model.notificationsDeniedBySystem)
+        #expect(notifications.isDeniedCallCount == 0)
+        #expect(notifications.requestAuthorizationCallCount == 0)
+
+        await model.setNotificationsEnabled(true)
+        #expect(model.settings.notificationsEnabled)
+        #expect(!model.notificationsDeniedBySystem)
+        #expect(notifications.requestAuthorizationCallCount == 1)
+
+        // 用户后来在系统设置中关掉通知：回来前台只读查询，标记为被拒但保留开关状态，不再请求授权。
+        notifications.denied = true
+        await model.resumeAfterActivation()
+        #expect(model.settings.notificationsEnabled)
+        #expect(model.notificationsDeniedBySystem)
+        #expect(notifications.isDeniedCallCount == 1)
+        #expect(notifications.requestAuthorizationCallCount == 1)
+
+        // 系统重新允许后，激活刷新自动清除提示。
+        notifications.denied = false
+        await model.resumeAfterActivation()
+        #expect(model.settings.notificationsEnabled)
+        #expect(!model.notificationsDeniedBySystem)
+        #expect(notifications.isDeniedCallCount == 2)
+        #expect(notifications.requestAuthorizationCallCount == 1)
+
+        // 开关关闭时同时清除标记。
+        notifications.denied = true
+        await model.refreshNotificationPermission()
+        #expect(model.notificationsDeniedBySystem)
+        await model.setNotificationsEnabled(false)
+        #expect(!model.settings.notificationsEnabled)
+        #expect(!model.notificationsDeniedBySystem)
+    }
+
     @Test("通知默认关闭，不会自发发送")
     func notificationsAreOffByDefault() async throws {
         let directory = try TestDirectory(name: "notif-\(UUID().uuidString)")

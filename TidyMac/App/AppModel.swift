@@ -58,6 +58,12 @@ final class AppModel {
     /// 文件夹被改名、所在卷被改名之后重新授权，如果没认出「还是同一个文件夹」，
     /// 历史会看起来是空的；界面据此告诉用户记录还在，而不是说「还没有整理记录」。
     private(set) var hasRecordsInOtherGrants = false
+    /// 除当前授权目录外还有操作记录（没有当前授权目录时，只要有任意记录就为 true）。
+    private(set) var hasRecordsOutsideCurrentGrant = false
+    /// 任意授权目录下存在操作记录或计划，用于判断「清除操作记录…」是否可用。
+    private(set) var hasAnyOperationHistory = false
+    /// 每周摘要开关开着时，系统通知权限是否已被关闭（只读查询，不改动已保存的开关）。
+    private(set) var notificationsDeniedBySystem = false
     private(set) var preferenceRules: [PreferenceRule] = []
     /// 生产仓储初始化失败时只允许查看，不以临时内存记录执行文件操作。
     let storageIssue: String?
@@ -169,6 +175,8 @@ final class AppModel {
     private let watchScanWait: (@Sendable (Duration) async throws -> Void)?
     /// 自动整理预览的代次：换目录、移除授权或有更新的刷新开始时加一，丢弃过期结果。
     private var autoSortPreviewGeneration = 0
+    /// 正在计算的「开启前预览」对应的代次与目录：期间的例行刷新直接跳过，避免顶掉它。
+    private var activeEnablePreview: (generation: Int, grantID: UUID?)?
 
     struct Banner: Identifiable, Equatable {
         enum Level { case info, warning, error }
@@ -649,6 +657,7 @@ final class AppModel {
             unavailableGrantBannerID = nil
             lastCompletedScanGrantID = nil
             autoSortPreviewGeneration += 1
+            activeEnablePreview = nil
             autoSortPreview = .empty
             topLevelFolders = []
             // 换了目录：上一批「刚刚搬去了哪」和「上次整理了几个」都是旧目录的事，
@@ -788,7 +797,8 @@ final class AppModel {
         // 作废而不是删除：保留路径与 ID（清掉书签，之后无法再访问），同一目录再次添加时沿用原 ID，
         // 用户的「始终忽略」和整理记录才接得上。以前直接删除，重新添加后这些全部失效。
         var saveFailed = false
-        for known in await repository.snapshot().grants where known.status != .removed {
+        let beforeSnapshot = await repository.snapshot()
+        for known in beforeSnapshot.grants where known.status != .removed {
             var retired = known
             retired.status = .removed
             retired.bookmark = Data()
@@ -802,9 +812,13 @@ final class AppModel {
         // 兜底：避免恢复路径或其他异步入口在置空前重新启动目录监视。
         watcher.stop()
         hasRetiredGrants = true
+        hasRecordsInOtherGrants = false
+        hasRecordsOutsideCurrentGrant = !beforeSnapshot.records.isEmpty
+        hasAnyOperationHistory = !beforeSnapshot.records.isEmpty || !beforeSnapshot.plans.isEmpty
         lastScanFinishedAt = nil
         lastCompletedScanGrantID = nil
         autoSortPreviewGeneration += 1
+        activeEnablePreview = nil
         autoSortPreview = .empty
         topLevelFolders = []
         reviewItems = []
@@ -1491,6 +1505,8 @@ final class AppModel {
         hasRetiredGrants = snapshot.grants.contains { $0.status == .removed }
         // 只在有当前目录时才有意义：没有授权时界面说的是另一句提示。
         hasRecordsInOtherGrants = grant != nil && snapshot.records.contains { $0.grantID != grant?.id }
+        hasRecordsOutsideCurrentGrant = snapshot.records.contains { $0.grantID != grant?.id }
+        hasAnyOperationHistory = !snapshot.records.isEmpty || !snapshot.plans.isEmpty
         preferenceRules = snapshot.preferenceRules
 
         let files = snapshot.files
@@ -2710,9 +2726,27 @@ final class AppModel {
 
     /// - Parameter forEnableDecision: 为「开启前的预览」刷新。自动整理没开时，例行刷新跳过列「音视频」目录。
     func refreshAutoSortPreview(forEnableDecision: Bool = false) async {
+        // 开启前的预览（含 reclassifiedCount）正在计算时，例行刷新直接跳过，
+        // 避免新代次把它顶掉，导致确认对话框少报分类文件夹里的待纠正文件。
+        if !forEnableDecision,
+           let active = activeEnablePreview,
+           active.generation == autoSortPreviewGeneration,
+           active.grantID == grant?.id {
+            return
+        }
         autoSortPreviewGeneration += 1
         let generation = autoSortPreviewGeneration
         let grantID = grant?.id
+        if forEnableDecision {
+            activeEnablePreview = (generation, grantID)
+        } else {
+            activeEnablePreview = nil
+        }
+        defer {
+            if activeEnablePreview?.generation == generation {
+                activeEnablePreview = nil
+            }
+        }
         let includeMediaStems = forEnableDecision || isAutoSortActive
         let preview = await computeAutoSortPreview(
             includeMediaStems: includeMediaStems,
@@ -3265,10 +3299,21 @@ final class AppModel {
     func resumeAfterActivation() async {
         guard isBootstrapped else { return }
         await refreshClassifierAvailability()
+        await refreshNotificationPermission()
         await startMaintenance()
         guard grant?.status == .active, !settings.isPaused else { return }
         startScan()
         await checkDuePrompts()
+    }
+
+    /// 刷新系统通知权限状态（仅在开关开着时只读查询，不弹授权框、不改动开关）。
+    func refreshNotificationPermission() async {
+        guard settings.notificationsEnabled else {
+            notificationsDeniedBySystem = false
+            return
+        }
+        let denied = await notifications.isDenied()
+        notificationsDeniedBySystem = settings.notificationsEnabled && denied
     }
 
     /// 可能发送摘要提醒。
@@ -3345,16 +3390,19 @@ final class AppModel {
     /// 用户开启通知时的完整流程：先请求系统授权，再记录意图。
     func setNotificationsEnabled(_ enabled: Bool) async {
         guard enabled else {
+            notificationsDeniedBySystem = false
             updateSettings { $0.notificationsEnabled = false }
             return
         }
 
         if let failure = await notifications.requestAuthorization() {
             // 授权失败：不把开关拨成"已开启"。
+            notificationsDeniedBySystem = false
             updateSettings { $0.notificationsEnabled = false }
             banner = Banner(level: .warning, text: failure)
             return
         }
+        notificationsDeniedBySystem = false
         updateSettings { settings in
             settings.notificationsEnabled = true
             // 开启时重置节流，让第一条摘要可以尽快发出。

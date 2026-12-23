@@ -15746,42 +15746,42 @@
         }
       }
     },
-    "删除时在「终端」里由 git 逐个核对：没有未提交的改动、已经进了主分支（包括 squash 合并），才会移除工作树并删除分支；不满足的会跳过并说明原因。": {
+    "删除时在「终端」里由 git 逐个核对：没有未提交的改动、已经进了主分支（包括 squash 合并），才会移除工作树并删除分支；除非勾选下面的选项，否则没合并的会跳过并说明原因。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When cleaning, git checks each one in Terminal: only worktrees with no uncommitted changes that are already in the main branch (squash merges included) are removed, along with their branches. Others are skipped with the reason shown."
+            "value": "When cleaning, git checks each one in Terminal: only worktrees with no uncommitted changes that are already in the main branch (squash merges included) are removed, along with their branches. Unmerged ones are skipped with the reason shown unless you tick the option below."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Au nettoyage, git vérifie chacun dans Terminal : seuls les worktrees sans modification non validée et déjà dans la branche principale (fusions squash comprises) sont supprimés, avec leur branche. Les autres sont ignorés, avec la raison affichée."
+            "value": "Au nettoyage, git vérifie chacun dans Terminal : seuls les worktrees sans modification non validée et déjà dans la branche principale (fusions squash comprises) sont supprimés, avec leur branche. Les non fusionnés sont ignorés avec la raison affichée, sauf si vous cochez l’option ci-dessous."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "साफ़ करते समय टर्मिनल में git हर एक की जाँच करता है: सिर्फ़ वे वर्कट्री जिनमें बिना कमिट किए बदलाव नहीं हैं और जो मुख्य ब्रांच में आ चुके हैं (squash मर्ज समेत), अपनी ब्रांच के साथ हटते हैं। बाक़ी कारण बताकर छोड़ दिए जाते हैं।"
+            "value": "साफ़ करते समय टर्मिनल में git हर एक की जाँच करता है: सिर्फ़ वे वर्कट्री जिनमें बिना कमिट किए बदलाव नहीं हैं और जो मुख्य ब्रांच में आ चुके हैं (squash मर्ज समेत), अपनी ब्रांच के साथ हटते हैं। नीचे वाला विकल्प न चुनने पर बिना मर्ज वाले कारण बताकर छोड़ दिए जाते हैं।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "削除するときはターミナルで git が 1 つずつ確認します。コミットしていない変更がなく、すでにメインブランチに入っているもの（squash マージを含む）だけワークツリーとブランチを削除し、そうでないものは理由を表示してスキップします。"
+            "value": "削除するときはターミナルで git が 1 つずつ確認します。コミットしていない変更がなく、すでにメインブランチに入っているもの（squash マージを含む）だけワークツリーとブランチを削除します。下のオプションにチェックを入れない限り、未マージのものは理由を表示してスキップします。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리할 때 터미널에서 git이 하나씩 확인합니다. 커밋하지 않은 변경이 없고 이미 메인 브랜치에 들어간 것(squash 병합 포함)만 워크트리와 브랜치를 삭제하고, 나머지는 이유를 보여 주며 건너뜁니다."
+            "value": "삭제할 때 터미널에서 git이 하나씩 확인합니다. 커밋하지 않은 변경이 없고 이미 메인 브랜치에 들어간 것(squash 병합 포함)만 워크트리와 브랜치를 삭제합니다. 아래 옵션을 선택하지 않으면 병합되지 않은 항목은 이유를 보여 주며 건너뜁니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "删除时在「终端」里由 git 逐个核对：没有未提交的改动、已经进了主分支（包括 squash 合并），才会移除工作树并删除分支；不满足的会跳过并说明原因。"
+            "value": "删除时在「终端」里由 git 逐个核对：没有未提交的改动、已经进了主分支（包括 squash 合并），才会移除工作树并删除分支；除非勾选下面的选项，否则没合并的会跳过并说明原因。"
           }
         }
       }
@@ -18037,6 +18037,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "只手动整理"
+          }
+        }
+      }
+    },
+    "只是勾上一天内没改动过的（在个人文件夹外、读不到最近改动的不勾）；清理时 git 还会逐个核对，有改动或有没推送的提交的会跳过。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only ticks the ones untouched for a day (worktrees outside your home folder, whose last change can't be read, are not ticked). When cleaning, git still checks each one and skips worktrees that are changed or have unpushed commits."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coche seulement ceux inchangés depuis un jour (les worktrees hors de votre dossier personnel, dont la dernière modification ne peut être lue, ne sont pas cochés). Au nettoyage, git vérifie encore chacun et ignore ceux qui sont modifiés ou ont des commits non poussés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिर्फ़ उन वर्कट्री को चुनता है जो एक दिन से नहीं बदले हैं (होम फ़ोल्डर के बाहर वाले, जिनका आखिरी बदलाव पढ़ा नहीं जा सकता, नहीं चुने जाते)। सफ़ाई करते समय git फिर भी हर एक की जाँच करता है और बदलाव वाले या बिना पुश किए कमिट वाले छोड़ देता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 日以内に変更されていないものだけにチェックを入れます（ホームフォルダ外にあり最近の変更を読めないものは対象外）。クリーンアップ時は git が 1 つずつ確認し、変更ありや未プッシュのコミットがあるワークツリーはスキップされます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "하루 동안 변경되지 않은 항목만 선택합니다(홈 폴더 밖에 있어 마지막 변경을 읽을 수 없는 항목은 선택하지 않음). 청소할 때 git이 하나씩 확인하여 변경되었거나 푸시되지 않은 커밋이 있는 워크트리는 건너뜁니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只是勾上一天内没改动过的（在个人文件夹外、读不到最近改动的不勾）；清理时 git 还会逐个核对，有改动或有没推送的提交的会跳过。"
           }
         }
       }
@@ -25342,6 +25382,88 @@
         }
       }
     },
+    "已选择 %lld 个 · 最多 %@（git 核对后才清理，有改动或有没推送的提交的会跳过）": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld selected · up to %@ (removed only after git checks; changed ones or ones with unpushed commits are skipped)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld selected · up to %@ (removed only after git checks; changed ones or ones with unpushed commits are skipped)"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld sélectionné · jusqu’à %@ (supprimé après vérification par git ; les modifiés ou avec des commits non poussés sont ignorés)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld sélectionnés · jusqu’à %@ (supprimés après vérification par git ; les modifiés ou avec des commits non poussés sont ignorés)"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld चुना गया · अधिकतम %@ (git की जाँच के बाद ही साफ़; बदलाव वाले या बिना पुश किए कमिट वाले छोड़ दिए जाएँगे)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld चुने गए · अधिकतम %@ (git की जाँच के बाद ही साफ़; बदलाव वाले या बिना पुश किए कमिट वाले छोड़ दिए जाएँगे)"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件を選択 · 最大 %@（git の確認後にのみ削除。変更ありや未プッシュのコミットがあるものはスキップ）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 선택됨 · 최대 %@ (git 확인 후에만 청소, 변경되었거나 푸시되지 않은 커밋이 있는 항목은 건너뜀)"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已选择 %lld 个 · 最多 %@（git 核对后才清理，有改动或有没推送的提交的会跳过）"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "已选择 %lld 个 · 最多 %@（git 核对后才清理，没合并或有改动的会跳过）": {
       "localizations": {
         "en": {
@@ -28363,6 +28485,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开更新窗口，看更新内容后再决定是否安装"
+          }
+        }
+      }
+    },
+    "打开系统设置…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open System Settings…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir Réglages Système…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिस्टम सेटिंग्स खोलें…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システム設定を開く…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 설정 열기…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开系统设置…"
           }
         }
       }
@@ -52928,6 +53090,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "这会同时移除找回入口。你的文件不会被删除。"
+          }
+        }
+      }
+    },
+    "这会同时移除找回入口，并且会永久删除其他文件夹以及已移除授权文件夹的整理记录和恢复入口，重新选择这些文件夹后也不会再出现。你的文件不会被删除。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This also removes the recovery options and permanently deletes history and restore entries for other folders and folders whose access was removed. They won't come back when those folders are selected again. Your files won't be deleted."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les accès de récupération seront aussi supprimés, ainsi que l’historique et les entrées de restauration des autres dossiers et de ceux dont l’accès a été retiré, définitivement. Ils ne réapparaîtront pas si vous sélectionnez à nouveau ces dossiers. Vos fichiers ne seront pas supprimés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इससे फ़ाइलें वापस पाने के विकल्प भी हट जाएँगे, और अन्य फ़ोल्डरों तथा जिन फ़ोल्डरों की अनुमति हटा दी गई है, उनका इतिहास और रिकवरी विकल्प स्थायी रूप से डिलीट हो जाएँगे। उन्हें दोबारा चुनने पर भी ये वापस नहीं आएँगे। आपकी फ़ाइलें डिलीट नहीं होंगी।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "復元手段も同時に削除され、ほかのフォルダやアクセスを解除したフォルダの整理履歴と復元手段も完全に削除されます。それらのフォルダを選び直しても戻りません。ファイルは削除されません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "되찾기 기능도 함께 제거되며, 다른 폴더와 접근 권한을 제거한 폴더의 정리 기록과 복구 항목도 영구적으로 삭제됩니다. 해당 폴더를 다시 선택해도 돌아오지 않습니다. 파일은 삭제되지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这会同时移除找回入口，并且会永久删除其他文件夹以及已移除授权文件夹的整理记录和恢复入口，重新选择这些文件夹后也不会再出现。你的文件不会被删除。"
           }
         }
       }

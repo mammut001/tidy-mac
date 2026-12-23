@@ -131,13 +131,41 @@ struct WorktreeTests {
         #expect(detail.contains("在个人文件夹外"))
         #expect(!detail.contains("最后改动"))
 
-        let summary = WorktreesView.selectionSummary([wt])
+        let summary = WorktreesView.selectionSummary([wt], includePushed: false)
         #expect(summary.contains("大小未知"))
         let inside = Worktree(repository: "/r/app", path: "/r/wt-in", branch: "in",
                               isLocked: false, isMissing: false, size: 2_048,
                               lastModified: Date().addingTimeInterval(-3 * 86_400))
-        let mixed = WorktreesView.selectionSummary([inside, wt])
+        let mixed = WorktreesView.selectionSummary([inside, wt], includePushed: false)
         #expect(mixed.contains("另有 1 个大小未知"))
+    }
+
+    @Test("勾选「已推送的也清理」后，工作树摘要与提示不再说没合并的会跳过")
+    func selectionSummaryAndHelpReflectIncludePushed() {
+        let inside = Worktree(repository: "/r/app", path: "/r/wt-in", branch: "feat/pushed",
+                              isLocked: false, isMissing: false, size: 2_048,
+                              lastModified: Date().addingTimeInterval(-3 * 86_400))
+
+        let defaultSummary = WorktreesView.selectionSummary([inside], includePushed: false)
+        #expect(defaultSummary.contains("没合并或有改动的会跳过"))
+        let pushedSummary = WorktreesView.selectionSummary([inside], includePushed: true)
+        #expect(!pushedSummary.contains("没合并"))
+        #expect(pushedSummary.contains("有改动或有没推送的提交的会跳过"))
+
+        let defaultHelp = WorktreesView.bulkSelectHelp(includePushed: false)
+        #expect(defaultHelp.contains("没合并、有改动或没推送的会跳过"))
+        let pushedHelp = WorktreesView.bulkSelectHelp(includePushed: true)
+        #expect(!pushedHelp.contains("没合并"))
+        #expect(pushedHelp.contains("有改动或有没推送的提交的会跳过"))
+
+        // 大小未知的两种摘要本来没提「没合并」，保持原样。
+        let outside = Worktree(repository: "/r/app", path: "/outside/wt-out", branch: "feat/out",
+                               isLocked: false, isMissing: false, size: 0,
+                               lastModified: Date().addingTimeInterval(-3 * 86_400), isOutsideHome: true)
+        #expect(WorktreesView.selectionSummary([outside], includePushed: true)
+            == WorktreesView.selectionSummary([outside], includePushed: false))
+        #expect(WorktreesView.selectionSummary([inside, outside], includePushed: true)
+            == WorktreesView.selectionSummary([inside, outside], includePushed: false))
     }
 
     @Test("清理脚本：路径里的引号安全；锁定的不进脚本；不在了的只清自己那个登记")
