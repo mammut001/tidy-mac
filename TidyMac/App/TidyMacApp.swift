@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import Combine
+import UserNotifications
 
 @main
 struct TidyMacApp: App {
@@ -271,7 +272,7 @@ extension Notification.Name {
     static let tidymacAppBecameActive = Notification.Name("TidyMac.appBecameActive")
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     static var isProbe: Bool {
         #if DEV_TOOLS
         CommandLine.arguments.contains { argument in
@@ -283,6 +284,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 摘要通知点击要切回「整理建议」页；隔离测试宿主和探针不碰系统通知中心。
+        // 必须在 applicationDidFinishLaunching 返回前设置，点击通知冷启动应用时才能收到回调。
+        if !RuntimeEnvironment.isIsolated, !Self.isProbe {
+            UNUserNotificationCenter.current().delegate = self
+        }
         // 开发／验收探针只存在于定义了 DEV_TOOLS 的构建里（Debug）。
         // 用户用的试用包不含这些代码，也不认这些命令行开关。
         #if DEV_TOOLS
@@ -352,6 +358,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         // 补做到期检查：应用可能在后台错过了提醒时间点。
         NotificationCenter.default.post(name: .tidymacAppBecameActive, object: nil)
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping @Sendable () -> Void
+    ) {
+        let identifier = response.notification.request.identifier
+        let actionIdentifier = response.actionIdentifier
+        Task { @MainActor in
+            _ = Self.handleNotificationClick(identifier: identifier, actionIdentifier: actionIdentifier)
+            completionHandler()
+        }
+    }
+
+    /// 摘要通知点击：先把请求记进路由器（冷启动时菜单栏标签还没挂上也不会丢），再发通知打开主窗口。
+    @MainActor
+    @discardableResult
+    static func handleNotificationClick(
+        identifier: String,
+        actionIdentifier: String = UNNotificationDefaultActionIdentifier,
+        router: MainWindowRouter? = nil,
+        notificationCenter: NotificationCenter = .default
+    ) -> Bool {
+        guard actionIdentifier == UNNotificationDefaultActionIdentifier,
+              identifier.hasPrefix("tidymac.digest.") else { return false }
+        (router ?? .shared).showReview()
+        notificationCenter.post(name: .tidymacOpenReviewWindow, object: nil)
+        return true
     }
 }
 

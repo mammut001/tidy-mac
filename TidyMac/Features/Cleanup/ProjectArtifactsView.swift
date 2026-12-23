@@ -314,7 +314,7 @@ struct ProjectArtifactsView: View {
                 sentences.append(String(localized: "有 \(buildSkipped) 项没有动：有编译器或构建工具正在运行。"))
             }
             if processSkipped > 0 {
-                sentences.append(String(localized: "有 \(processSkipped) 项没有动：有正在运行的进程从这个文件夹启动。"))
+                sentences.append(String(localized: "有 \(processSkipped) 项没有动：有正在运行的程序在用这个文件夹或它所在的项目。"))
             }
             if otherSkipped > 0 {
                 sentences.append(String(localized: "有 \(otherSkipped) 项没有动：在确认后发生了变化、还在使用，或没能移动／删除。"))

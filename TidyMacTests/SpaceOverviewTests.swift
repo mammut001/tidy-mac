@@ -813,4 +813,38 @@ struct MainWindowRouterTests {
         #expect(reopenCount == 1)
         #expect(openReviewCount == 0)
     }
+
+    @Test("点击摘要通知会记下整理建议请求并通知打开主窗口；其他通知或划掉不触发")
+    @MainActor
+    func digestNotificationClickRoutesToReview() {
+        let router = MainWindowRouter()
+        let center = NotificationCenter()
+        var openReviewCount = 0
+        let token = center.addObserver(forName: .tidymacOpenReviewWindow, object: nil, queue: nil) { _ in
+            openReviewCount += 1
+        }
+        defer { center.removeObserver(token) }
+
+        #expect(!AppDelegate.handleNotificationClick(
+            identifier: "other.notification.1",
+            router: router,
+            notificationCenter: center
+        ))
+        #expect(!AppDelegate.handleNotificationClick(
+            identifier: "tidymac.digest.123",
+            actionIdentifier: "com.apple.UNNotificationDismissActionIdentifier",
+            router: router,
+            notificationCenter: center
+        ))
+        #expect(openReviewCount == 0)
+        #expect(!router.takeReviewRequest())
+
+        #expect(AppDelegate.handleNotificationClick(
+            identifier: "tidymac.digest.123",
+            router: router,
+            notificationCenter: center
+        ))
+        #expect(openReviewCount == 1)
+        #expect(router.takeReviewRequest())
+    }
 }

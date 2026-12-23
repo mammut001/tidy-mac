@@ -198,19 +198,35 @@ struct UIAppearanceTests {
         #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
     }
 
+    /// 界面语言是否为简体中文：`l10n-snapshots.sh` 会用 en/fr/ja/ko/hi 跑本套件，
+    /// 直接比较中文原文的断言只在简体中文下执行，避免误报淹没真正的布局问题。
+    private static var isSimplifiedChinese: Bool {
+        Bundle.main.preferredLocalizations.first?.hasPrefix("zh") ?? true
+    }
+
     @Test("概览、AI 会话和开发者空间的行内重复按钮无障碍标签带项目名或 App 名")
     func repeatedRowButtonsIncludeItemContext() {
         let inUseItem = LargestItem(scope: .developer, itemID: "a", name: "Xcode 缓存", path: "~/x", size: 100, status: .inUse)
         let actionItem = LargestItem(scope: .buildArtifacts, itemID: "b", name: "demo › target", path: "~/demo", size: 200, status: .suggested)
-        #expect(CleanupOverviewView.largestRowActionLabel(for: inUseItem) == "查看 Xcode 缓存")
-        #expect(CleanupOverviewView.largestRowActionLabel(for: actionItem) == "去处理 demo › target")
+        if Self.isSimplifiedChinese {
+            #expect(CleanupOverviewView.largestRowActionLabel(for: inUseItem) == "查看 Xcode 缓存")
+            #expect(CleanupOverviewView.largestRowActionLabel(for: actionItem) == "去处理 demo › target")
 
-        #expect(AgentSessionsView.summaryToggleLabel(title: "重构登录", isExpanded: false) == "展开 重构登录 的对话摘要")
-        #expect(AgentSessionsView.summaryToggleLabel(title: "重构登录", isExpanded: true) == "收起 重构登录 的对话摘要")
-        #expect(AgentSessionsView.summaryToggleValue(isExpanded: true) == "已展开")
-        #expect(AgentSessionsView.summaryToggleValue(isExpanded: false) == "已收起")
+            #expect(AgentSessionsView.summaryToggleLabel(title: "重构登录", isExpanded: false) == "展开 重构登录 的对话摘要")
+            #expect(AgentSessionsView.summaryToggleLabel(title: "重构登录", isExpanded: true) == "收起 重构登录 的对话摘要")
+            #expect(AgentSessionsView.summaryToggleValue(isExpanded: true) == "已展开")
+            #expect(AgentSessionsView.summaryToggleValue(isExpanded: false) == "已收起")
 
-        #expect(DeveloperCleanupView.blockedAppRecheckLabel(appName: "Chrome") == "退出 Chrome 后重新检查")
+            #expect(DeveloperCleanupView.blockedAppRecheckLabel(appName: "Chrome") == "退出 Chrome 后重新检查")
+        } else {
+            #expect(CleanupOverviewView.largestRowActionLabel(for: inUseItem).contains("Xcode 缓存"))
+            #expect(CleanupOverviewView.largestRowActionLabel(for: actionItem).contains("demo › target"))
+            #expect(AgentSessionsView.summaryToggleLabel(title: "重构登录", isExpanded: false).contains("重构登录"))
+            #expect(AgentSessionsView.summaryToggleLabel(title: "重构登录", isExpanded: true).contains("重构登录"))
+            #expect(!AgentSessionsView.summaryToggleValue(isExpanded: true).isEmpty)
+            #expect(!AgentSessionsView.summaryToggleValue(isExpanded: false).isEmpty)
+            #expect(DeveloperCleanupView.blockedAppRecheckLabel(appName: "Chrome").contains("Chrome"))
+        }
     }
 
     @Test("显式要求时导出隔离样本的界面预览")
@@ -294,35 +310,44 @@ struct UIAppearanceTests {
         }
 
         let zero = ReviewWindow.archiveConfirmationMessage(for: makePlan(count: 0))
-        #expect(zero.contains("共 0 项"))
-        #expect(!zero.contains("另有"))
-        #expect(zero.contains("整理记录"))
-        #expect(ReviewWindow.trashConfirmationTitle(for: makePlan(count: 0)) == "确认移到废纸篓？")
+        if Self.isSimplifiedChinese {
+            #expect(zero.contains("共 0 项"))
+            #expect(!zero.contains("另有"))
+            #expect(zero.contains("整理记录"))
+            #expect(ReviewWindow.trashConfirmationTitle(for: makePlan(count: 0)) == "确认移到废纸篓？")
+        }
 
         let one = ReviewWindow.archiveConfirmationMessage(for: makePlan(count: 1))
-        #expect(one.contains("共 1 项"))
         #expect(one.contains("文档/file-0.pdf"))
-        #expect(!one.contains("另有"))
-        #expect(ReviewWindow.trashConfirmationTitle(for: makePlan(count: 1)).contains("1 项"))
         #expect(ReviewWindow.trashConfirmationTitle(for: makePlan(count: 1)).contains(FileInspection.formatBytes(1_024)))
+        if Self.isSimplifiedChinese {
+            #expect(one.contains("共 1 项"))
+            #expect(!one.contains("另有"))
+            #expect(ReviewWindow.trashConfirmationTitle(for: makePlan(count: 1)).contains("1 项"))
+        }
 
         let five = ReviewWindow.archiveConfirmationMessage(for: makePlan(count: 5))
         #expect(five.contains("文档/file-4.pdf"))
-        #expect(!five.contains("另有"))
+        if Self.isSimplifiedChinese {
+            #expect(!five.contains("另有"))
+        }
 
         let many = ReviewWindow.archiveConfirmationMessage(for: makePlan(count: 500))
-        #expect(many.contains("共 500 项"))
         #expect(many.contains("文档/file-4.pdf"))
         #expect(!many.contains("文档/file-5.pdf"))
-        #expect(many.contains("…另有 495 项"))
-        #expect(many.contains("整理记录"))
+        if Self.isSimplifiedChinese {
+            #expect(many.contains("共 500 项"))
+            #expect(many.contains("…另有 495 项"))
+            #expect(many.contains("整理记录"))
+        }
 
         let folders = ReviewWindow.trashConfirmationTitle(for: makePlan(count: 3, isDirectory: true))
-        #expect(folders == "把 3 项移到废纸篓？")
-
         let trashMsg = ReviewWindow.trashConfirmationMessage(for: makePlan(count: 2))
-        #expect(trashMsg.contains("放回原处"))
-        #expect(trashMsg.contains("清空后无法找回"))
+        if Self.isSimplifiedChinese {
+            #expect(folders == "把 3 项移到废纸篓？")
+            #expect(trashMsg.contains("放回原处"))
+            #expect(trashMsg.contains("清空后无法找回"))
+        }
     }
 
     @Test("废纸篓确认框列出前 5 个文件名：数量对不上时用户也能看出要删的是什么")
@@ -348,16 +373,19 @@ struct UIAppearanceTests {
         let two = ReviewWindow.trashConfirmationMessage(for: plan(2))
         #expect(two.contains("旧文件-0.dmg"))
         #expect(two.contains("旧文件-1.dmg"))
-        #expect(!two.contains("另有"))
-        #expect(two.contains("放回原处"))
+        if Self.isSimplifiedChinese {
+            #expect(!two.contains("另有"))
+            #expect(two.contains("放回原处"))
+        }
 
         let many = ReviewWindow.trashConfirmationMessage(for: plan(9))
         #expect(many.contains("旧文件-4.dmg"))
         #expect(!many.contains("旧文件-5.dmg"))
-        #expect(many.contains("…另有 4 项"))
-
-        // 没有计划时只说结果，不列空名单。
-        #expect(!ReviewWindow.trashConfirmationMessage(for: nil).contains("另有"))
+        if Self.isSimplifiedChinese {
+            #expect(many.contains("…另有 4 项"))
+            // 没有计划时只说结果，不列空名单。
+            #expect(!ReviewWindow.trashConfirmationMessage(for: nil).contains("另有"))
+        }
     }
 
     @Test("详情标签与下次整理时间列：法语和印地语长文本可单行展开，不被 60/78 pt 截断")

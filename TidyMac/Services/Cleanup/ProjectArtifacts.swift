@@ -444,7 +444,7 @@ struct ProjectArtifactScanner: Sendable {
 enum ProjectArtifactSkipReason: Equatable, Sendable {
     /// 有编译器或构建工具（xcodebuild 等）正在运行。
     case buildRunning
-    /// 有正在运行的进程的可执行文件在这个文件夹里。
+    /// 有正在运行的程序在用这个文件夹或它所在的项目（可执行文件／参数在文件夹内，或解释器的工作目录在项目里）。
     case processRunning
 }
 

@@ -1205,7 +1205,7 @@ struct ProjectArtifactsPriorityTests {
         #expect(busyRemoved.removed.isEmpty)
         #expect(busyRemoved.skippedReasons[.processRunning] == 1)
         let procText = ProjectArtifactsView.resultText((0, 0, 1, false, 0), skipReasons: busyRemoved.skippedReasons)
-        #expect(procText.contains("正在运行的进程"), "\(procText)")
+        #expect(procText.contains("正在运行的程序在用这个文件夹或它所在的项目"), "\(procText)")
         #expect(ProjectArtifactsView.removeMessage([venvItem]).contains("停掉"))
         #expect(ProjectArtifactsView.removeMessage([nodeItem]).contains("停掉"))
 
@@ -1345,7 +1345,10 @@ struct ProjectArtifactsPriorityTests {
         #expect(DevCacheScanner.argumentPaths(["scripts/serve.py"], workingDirectory: nil).isEmpty)
         #expect(DevCacheScanner.isInterpreterName("python3.12") && DevCacheScanner.isInterpreterName("node")
                 && DevCacheScanner.isInterpreterName("bun") && DevCacheScanner.isInterpreterName("deno"))
-        #expect(!DevCacheScanner.isInterpreterName("node-gyp") && !DevCacheScanner.isInterpreterName("python-config"))
+        #expect(DevCacheScanner.isInterpreterName("Python") && DevCacheScanner.isInterpreterName("Python3.12")
+                && DevCacheScanner.isInterpreterName("PYTHON"))
+        #expect(!DevCacheScanner.isInterpreterName("node-gyp") && !DevCacheScanner.isInterpreterName("python-config")
+                && !DevCacheScanner.isInterpreterName("Python3.12-config"))
     }
 
     @Test("在用的判断：解释器在 .venv 外，但参数或工作目录落在项目里；符号链接别名和 /private 写法都算")
@@ -1402,6 +1405,25 @@ struct ProjectArtifactsPriorityTests {
 
         // 进程表读不出来：不能确认（nil），不是「没用」。
         #expect(DevCacheScanner.isFolderInUse(venv, project: repo, usages: nil) == nil)
+    }
+
+    @Test("Homebrew 框架版 Python.app（首字母大写 Python）：参数无路径、工作目录在项目里也算 .venv 在用")
+    func detectsFrameworkPythonAppInUse() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = home.root.appendingPathComponent("Documents/GitHub/app", isDirectory: true)
+        let venv = repo.appendingPathComponent(".venv", isDirectory: true)
+        try FileManager.default.createDirectory(at: venv, withIntermediateDirectories: true)
+
+        let frameworkPython = DevCacheScanner.ProcessUsage(
+            executable: "/opt/homebrew/Cellar/python@3.12/3.12.7/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python",
+            argumentPaths: [],
+            workingDirectory: repo.path
+        )
+        #expect(DevCacheScanner.isFolderInUse(venv, project: repo, usages: [frameworkPython]) == true)
+
+        let otherRepo = home.root.appendingPathComponent("Documents/GitHub/other", isDirectory: true)
+        try FileManager.default.createDirectory(at: otherRepo, withIntermediateDirectories: true)
+        #expect(DevCacheScanner.isFolderInUse(venv, project: otherRepo, usages: [frameworkPython]) == false)
     }
 
     @Test("扫描和删除前复核都用进程参数：.venv 里有服务在跑时不建议、不删")
