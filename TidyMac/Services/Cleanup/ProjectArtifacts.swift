@@ -52,10 +52,13 @@ struct ProjectArtifact: Identifiable, Sendable, Equatable {
     let isProjectActive: Bool
     /// Python 虚拟环境：旁边没有依赖清单，删掉可能装不回来，所以不算建议项。别的种类总是 false。
     let lacksDependencyManifest: Bool
+    /// Python 虚拟环境：`src/` 里有 git 仓库（或 `src` 存在但列不出来），可能藏着没推送的改动，不算建议项，也不能直接删除。别的种类总是 false。
+    let containsGitClone: Bool
 
     init(project: String, path: String, kind: Kind, size: Int64, lastBuilt: Date, isRecent: Bool,
          isPreselected: Bool, isBuilding: Bool = false, trimmableSize: Int64 = 0,
-         projectActivity: Date = .distantPast, isProjectActive: Bool = false, lacksDependencyManifest: Bool = false) {
+         projectActivity: Date = .distantPast, isProjectActive: Bool = false, lacksDependencyManifest: Bool = false,
+         containsGitClone: Bool = false) {
         self.project = project
         self.path = path
         self.kind = kind
@@ -68,6 +71,7 @@ struct ProjectArtifact: Identifiable, Sendable, Equatable {
         self.projectActivity = projectActivity
         self.isProjectActive = isProjectActive
         self.lacksDependencyManifest = lacksDependencyManifest
+        self.containsGitClone = containsGitClone
     }
 
     /// 能不能勾选整个删掉：Rust 只要没在编译就能选（规则 6）；别的三天内构建过的不能选（规则 4）。
@@ -194,6 +198,46 @@ struct ProjectArtifactScanner: Sendable {
         return names.contains { name in
             pythonManifests.contains(name) || (name.hasPrefix("requirements") && name.hasSuffix(".txt"))
         }
+    }
+
+    /// Python 虚拟环境的 `src/` 里有没有 git 仓库（如 `pip install -e git+...` 的默认位置）：
+    /// `src` 是真的文件夹且任一直接子目录里有 `.git`（文件或文件夹，不跟随符号链接），
+    /// 或 `src` 存在但列不出来时返回 true。不扫描 site-packages。
+    static func containsGitClone(inVenv venv: URL) -> Bool {
+        let src = venv.appendingPathComponent("src", isDirectory: true)
+        let srcType: FileType
+        do {
+            srcType = try FileInspection.fileType(at: src)
+        } catch let error as POSIXError where error.code == .ENOENT {
+            return false
+        } catch {
+            return true
+        }
+        guard srcType == .directory else { return false }
+        guard let children = try? FileManager.default.contentsOfDirectory(atPath: src.path) else {
+            return true
+        }
+        for name in children {
+            let child = src.appendingPathComponent(name, isDirectory: true)
+            let childType: FileType
+            do {
+                childType = try FileInspection.fileType(at: child)
+            } catch let error as POSIXError where error.code == .ENOENT {
+                continue
+            } catch {
+                return true
+            }
+            guard childType == .directory else { continue }
+            do {
+                let dotGitType = try FileInspection.fileType(at: child.appendingPathComponent(".git"))
+                if dotGitType == .directory || dotGitType == .regular { return true }
+            } catch let error as POSIXError where error.code == .ENOENT {
+                continue
+            } catch {
+                return true
+            }
+        }
+        return false
     }
 
     /// 项目的 git 目录：仓库里是 .git 文件夹，工作树里是 .git 文件（「gitdir: 路径」，可以是相对路径）。
@@ -336,6 +380,7 @@ struct ProjectArtifactScanner: Sendable {
             let activity = activityByProject[item.project.path] ?? .distantPast
             let projectActive = item.kind != .rustTarget && now.timeIntervalSince(activity) < Self.recentWindow
             let unpinned = item.kind == .pythonVenv && !Self.hasDependencyManifest(besideVenv: item.url)
+            let hasGitClone = item.kind == .pythonVenv && Self.containsGitClone(inVenv: item.url)
             // 有程序在用这个文件夹：不建议，但可以手动选（规则 16）。
             // 进程用到的路径读不出来时不能当作建议项（但不整批挡住）。
             // 只有 .venv、node_modules、.next 才看「解释器的工作目录在项目里」：项目里随便一个 node 进程
@@ -347,10 +392,11 @@ struct ProjectArtifactScanner: Sendable {
             let processRunning = processInUse == true
             box.set(index, ProjectArtifact(project: item.project.path, path: item.url.path, kind: item.kind,
                                            size: measured.size, lastBuilt: built, isRecent: recent,
-                                           isPreselected: selectable && !projectActive && !unpinned && !processUnknown && !processRunning && age >= Self.preselectAge,
+                                           isPreselected: selectable && !projectActive && !unpinned && !hasGitClone && !processUnknown && !processRunning && age >= Self.preselectAge,
                                            isBuilding: building, trimmableSize: measured.trimmable,
                                            projectActivity: activity, isProjectActive: projectActive,
-                                           lacksDependencyManifest: unpinned))
+                                           lacksDependencyManifest: unpinned,
+                                           containsGitClone: hasGitClone))
         }
         return box.values.compactMap { $0 }.sorted { $0.size > $1.size }
     }
@@ -424,9 +470,11 @@ struct ProjectArtifactScanner: Sendable {
             }
             defer { hold?.release() }
             if permanently {
+                if item.kind == .pythonVenv, Self.containsGitClone(inVenv: url) { skip(.containsGitClone); continue }
                 // 失败时要按删除前刚量的大小算腾出多少，避免扫描后变大过导致部分删除算成 0。
                 let sizeBeforeDelete = measure(url, kind: item.kind, now: now).size
                 if let reason = checkInUse(item, url) { skip(reason); continue }
+                if item.kind == .pythonVenv, Self.containsGitClone(inVenv: url) { skip(.containsGitClone); continue }
                 do {
                     try mutator.removePermanently(url)
                     didRemove = true
@@ -463,12 +511,14 @@ struct ProjectArtifactScanner: Sendable {
     }
 }
 
-/// 删除项目构建产物时因「在用」跳过的具体原因。
+/// 删除项目构建产物时跳过的具体原因。
 enum ProjectArtifactSkipReason: Equatable, Sendable {
     /// 有编译器或构建工具（xcodebuild 等）正在运行。
     case buildRunning
     /// 有正在运行的程序在用这个文件夹或它所在的项目（可执行文件／参数在文件夹内，或解释器的工作目录在项目里）。
     case processRunning
+    /// Python 虚拟环境的 `src/` 里有 git 仓库（或 `src` 存在但列不出来），只能移到废纸篓，不能直接删除。
+    case containsGitClone
 }
 
 /// 一项被动过的构建产物：去了哪里（直接删除时没有废纸篓位置）、腾出了多少。

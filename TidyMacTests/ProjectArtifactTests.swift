@@ -265,6 +265,153 @@ struct ProjectArtifactTests {
         #expect(fakes.lacksDependencyManifest)
     }
 
+    @MainActor
+    @Test("Python 虚拟环境：src 里有 git 仓库时不建议、不能直接删除（删前及量大小后复核），但可移到废纸篓；普通虚拟环境不受影响")
+    func venvWithGitCloneCannotBeDeletedPermanently() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let fm = FileManager.default
+        let scanner = quietScanner()
+
+        func makeVenvRepo(_ name: String) throws -> (repo: URL, venv: URL) {
+            let repo = try makeProject(home.root, name)
+            try make(repo, ".venv", daysAgo: 30)
+            try touch(repo, ".venv/pyvenv.cfg")
+            RustFixture.setTimes(repo.appendingPathComponent(".venv/pyvenv.cfg"), modified: 30)
+            RustFixture.setTimes(repo.appendingPathComponent(".venv"), modified: 30)
+            calm(repo)
+            return (repo, repo.appendingPathComponent(".venv", isDirectory: true))
+        }
+
+        // 1. src/lib/.git 是目录：不建议，可手动选，文案提示只能移到废纸篓。
+        let (cloneRepo, cloneVenv) = try makeVenvRepo("with-dir-git")
+        try fm.createDirectory(at: cloneVenv.appendingPathComponent("src/lib/.git", isDirectory: true), withIntermediateDirectories: true)
+        try touch(cloneVenv, "src/lib/edit.py")
+        RustFixture.setTimes(cloneVenv.appendingPathComponent("src/lib"), modified: 30)
+        RustFixture.setTimes(cloneVenv.appendingPathComponent("src"), modified: 30)
+        RustFixture.setTimes(cloneVenv, modified: 30)
+        calm(cloneRepo)
+
+        // 2. src/lib/.git 是普通文件（gitdir 指针）：同样识别。
+        let (fileGitRepo, fileGitVenv) = try makeVenvRepo("with-file-git")
+        try fm.createDirectory(at: fileGitVenv.appendingPathComponent("src/lib", isDirectory: true), withIntermediateDirectories: true)
+        try touch(fileGitVenv, "src/lib/.git")
+        RustFixture.setTimes(fileGitVenv.appendingPathComponent("src/lib"), modified: 30)
+        RustFixture.setTimes(fileGitVenv.appendingPathComponent("src"), modified: 30)
+        RustFixture.setTimes(fileGitVenv, modified: 30)
+        calm(fileGitRepo)
+
+        // 3. 普通虚拟环境：src 里没有 .git，不受影响。
+        let (normalRepo, normalVenv) = try makeVenvRepo("normal")
+        try fm.createDirectory(at: normalVenv.appendingPathComponent("src/plain", isDirectory: true), withIntermediateDirectories: true)
+        try touch(normalVenv, "src/plain/mod.py")
+        RustFixture.setTimes(normalVenv.appendingPathComponent("src/plain"), modified: 30)
+        RustFixture.setTimes(normalVenv.appendingPathComponent("src"), modified: 30)
+        RustFixture.setTimes(normalVenv, modified: 30)
+        calm(normalRepo)
+
+        // 4. src 是指向外部含 .git 目录的符号链接：不跟随符号链接，不受影响。
+        let external = try TestDirectory(); defer { external.cleanup() }
+        try fm.createDirectory(at: external.root.appendingPathComponent("ext/.git", isDirectory: true), withIntermediateDirectories: true)
+        let (symlinkRepo, symlinkVenv) = try makeVenvRepo("symlink-src")
+        try fm.createSymbolicLink(at: symlinkVenv.appendingPathComponent("src"), withDestinationURL: external.root)
+        RustFixture.setTimes(symlinkVenv, modified: 30)
+        calm(symlinkRepo)
+
+        // 5. src 存在但列不出来：按含有 git 仓库保守处理。
+        let (unreadableRepo, unreadableVenv) = try makeVenvRepo("unreadable-src")
+        let unreadableSrc = unreadableVenv.appendingPathComponent("src", isDirectory: true)
+        try fm.createDirectory(at: unreadableSrc, withIntermediateDirectories: true)
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: unreadableSrc.path) }
+        RustFixture.setTimes(unreadableSrc, modified: 30)
+        RustFixture.setTimes(unreadableVenv, modified: 30)
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadableSrc.path)
+        let srcReallyUnreadable = (try? fm.contentsOfDirectory(atPath: unreadableSrc.path)) == nil
+        calm(unreadableRepo)
+
+        let scanned = scanner.scan(home: home.root, now: Self.now)
+        let byProject = Dictionary(uniqueKeysWithValues: scanned.map { ($0.projectName, $0) })
+
+        let cloneItem = try #require(byProject["with-dir-git"])
+        #expect(cloneItem.containsGitClone)
+        #expect(!cloneItem.isPreselected)
+        #expect(cloneItem.isSelectable)
+        #expect(ProjectArtifactsView.isWarning(cloneItem))
+        #expect(ProjectArtifactsView.detail(cloneItem).contains("git"))
+        #expect(ProjectArtifactsView.detail(cloneItem).contains("废纸篓"))
+        #expect(ProjectArtifactsView.removeMessage([cloneItem]).contains("git"))
+        #expect(ProjectArtifactsView.removeMessage([cloneItem]).contains("废纸篓"))
+
+        let fileGitItem = try #require(byProject["with-file-git"])
+        #expect(fileGitItem.containsGitClone)
+        #expect(!fileGitItem.isPreselected)
+
+        let normalItem = try #require(byProject["normal"])
+        #expect(!normalItem.containsGitClone)
+        #expect(normalItem.isPreselected)
+        #expect(!ProjectArtifactsView.removeMessage([normalItem]).contains("git 仓库"))
+
+        let symlinkItem = try #require(byProject["symlink-src"])
+        #expect(!symlinkItem.containsGitClone)
+        #expect(symlinkItem.isPreselected)
+
+        if srcReallyUnreadable {
+            let unreadableItem = try #require(byProject["unreadable-src"])
+            #expect(unreadableItem.containsGitClone)
+            #expect(!unreadableItem.isPreselected)
+        }
+
+        // 即使传给 remove 的扫描结果里 containsGitClone 为 false，直接删除前也会重查磁盘并跳过。
+        let staleCloneItem = ProjectArtifact(
+            project: cloneItem.project, path: cloneItem.path, kind: cloneItem.kind,
+            size: cloneItem.size, lastBuilt: cloneItem.lastBuilt, isRecent: false,
+            isPreselected: true, projectActivity: cloneItem.projectActivity, containsGitClone: false
+        )
+        let blockedPerm = scanner.remove([staleCloneItem, fileGitItem], home: home.root, now: Self.now,
+                                         mutator: POSIXFileSystemMutator(), permanently: true)
+        #expect(blockedPerm.removed.isEmpty)
+        #expect(blockedPerm.skipped == 2)
+        #expect(blockedPerm.skippedReasons[.containsGitClone] == 2)
+        #expect(fm.fileExists(atPath: cloneVenv.path))
+        #expect(fm.fileExists(atPath: fileGitVenv.path))
+        let resultText = ProjectArtifactsView.resultText((0, 0, 2, true, 0), skipReasons: blockedPerm.skippedReasons)
+        #expect(resultText.contains("git 仓库") && resultText.contains("废纸篓"), "\(resultText)")
+
+        // 量大小之后、真正 removePermanently 之前才冒出 .git：同样必须跳过。
+        let (lateRepo, lateVenv) = try makeVenvRepo("late-clone")
+        var lateScanner = quietScanner()
+        lateScanner.sizer = { url, _ in
+            if url.standardizedFileURL.path == lateVenv.standardizedFileURL.path {
+                try? FileManager.default.createDirectory(at: lateVenv.appendingPathComponent("src/late/.git", isDirectory: true), withIntermediateDirectories: true)
+            }
+            return 4_096
+        }
+        let lateItem = ProjectArtifact(
+            project: lateRepo.path, path: lateVenv.path, kind: .pythonVenv,
+            size: 4_096, lastBuilt: Self.now.addingTimeInterval(-30 * 86_400), isRecent: false,
+            isPreselected: true, projectActivity: Self.now.addingTimeInterval(-40 * 86_400), containsGitClone: false
+        )
+        let blockedLate = lateScanner.remove([lateItem], home: home.root, now: Self.now,
+                                             mutator: POSIXFileSystemMutator(), permanently: true)
+        #expect(blockedLate.removed.isEmpty)
+        #expect(blockedLate.skippedReasons[.containsGitClone] == 1)
+        #expect(fm.fileExists(atPath: lateVenv.path))
+
+        // 移到废纸篓仍然允许（可恢复）。
+        let trashed = scanner.remove([cloneItem], home: home.root, now: Self.now,
+                                     mutator: FakeTrashMutator(trash: trash.root), permanently: false)
+        #expect(trashed.removed.count == 1)
+        #expect(trashed.skipped == 0)
+        #expect(!fm.fileExists(atPath: cloneVenv.path))
+
+        // 普通虚拟环境照常可直接删除。
+        let deletedNormal = scanner.remove([normalItem], home: home.root, now: Self.now,
+                                           mutator: POSIXFileSystemMutator(), permanently: true)
+        #expect(deletedNormal.removed.count == 1)
+        #expect(deletedNormal.skipped == 0)
+        #expect(!fm.fileExists(atPath: normalVenv.path))
+    }
+
     @Test("删之前再核对：扫描之后项目又有动静就跳过；没动静照删；自己删东西不算动静")
     func removeSkipsWhenProjectBecameActive() throws {
         let home = try TestDirectory(); defer { home.cleanup() }

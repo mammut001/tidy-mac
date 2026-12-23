@@ -574,9 +574,10 @@ enum WorktreeCleanupScript {
             #"}"#,
             // 文件夹在、里面有东西（读不了也算有）。
             #"tidy_filled() { [ -d "$1" ] || return 1; local n; n=$(ls -A "$1" 2>/dev/null) || return 0; [ -n "$n" ]; }"#,
-            // 名字像构建产物的文件夹里往下几层有没有别的 git 仓库。node_modules、.build 这类只由工具写的不查；CMake 的 _deps、Xcode 的 SourcePackages 是下载的。
+            // 名字像构建产物的文件夹里往下几层有没有别的 git 仓库；Python 虚拟环境只查 src/ 下面一层（pip 可编辑安装的位置）。node_modules、.build 这类只由工具写的不查；CMake 的 _deps、Xcode 的 SourcePackages 是下载的。
             #"tidy_nested_repo() {"#,
             #"  [ -L "$1" ] && return 1; [ -e "$1/.git" ] && return 0"#,
+            #"  case "${1##*/}" in .venv|venv) [ -d "$1/src" ] && [ ! -L "$1/src" ] || return 1; local s; s=$(find "$1/src" -maxdepth 2 -name .git -print 2>/dev/null) || return 0; [ -n "$s" ]; return;; esac"#,
             #"  case "${1##*/}" in build|dist|out|target|.cache|coverage|test-results|playwright-report) ;; *) return 1;; esac"#,
             #"  local n; n=$(find "$1" -maxdepth 4 -name _deps -prune -o -name SourcePackages -prune -o -name node_modules -prune -o -name .git -print 2>/dev/null) || return 0; [ -n "$n" ]"#,
             #"}"#,
