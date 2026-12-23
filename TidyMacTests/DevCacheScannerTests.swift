@@ -1091,7 +1091,10 @@ struct DevCacheScannerTests {
         try emptyFuzzHome.folder("\(goPath)/aa", daysAgo: 3, bytes: 4_096)
         let emptyFuzz = emptyFuzzHome.url.appendingPathComponent("\(goPath)/fuzz", isDirectory: true)
         try fm.createDirectory(at: emptyFuzz, withIntermediateDirectories: true)
-        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-3 * 86_400)],
+        // 把新建的空 fuzz 目录和上层 go-build 的修改时间都调回 3 天前，避免触发「一小时内用过不预选」。
+        let threeDaysAgo = Date().addingTimeInterval(-3 * 86_400)
+        try fm.setAttributes([.modificationDate: threeDaysAgo], ofItemAtPath: emptyFuzz.path)
+        try fm.setAttributes([.modificationDate: threeDaysAgo],
                              ofItemAtPath: emptyFuzzHome.url.appendingPathComponent(goPath).path)
         let emptyReport = scan(emptyFuzzHome)
         #expect(candidate(emptyReport, goPath)?.isPreselected == true)
@@ -1148,7 +1151,18 @@ struct DevCacheScannerTests {
         // 清理前再核对：扫描时没有 fuzz，动手前突然出现非空 fuzz -> 必须跳过（废纸篓与直接删除都跳过）。
         let trashDir = try TestDirectory(); defer { trashDir.cleanup() }
         let mutator = FakeTrashMutator(trash: trashDir.root)
-        try cleanHome.folder("\(goPath)/fuzz/example.com/FuzzLate", daysAgo: 0, bytes: 128)
+        try cleanHome.folder("\(goPath)/fuzz/example.com/FuzzLate", daysAgo: 3, bytes: 128)
+        // 建完 fuzz 后把 go-build、fuzz 及其下各级的修改时间都调到 3 天前，避免先被「最近用过」挡住，确保测到 .noLongerEligible。
+        for path in [
+            "\(goPath)/fuzz/example.com/FuzzLate/data.bin",
+            "\(goPath)/fuzz/example.com/FuzzLate",
+            "\(goPath)/fuzz/example.com",
+            "\(goPath)/fuzz",
+            goPath,
+        ] {
+            try fm.setAttributes([.modificationDate: threeDaysAgo],
+                                 ofItemAtPath: cleanHome.url.appendingPathComponent(path).path)
+        }
         let trashResult = DevCleanupService.trash(
             [cleanCandidate],
             roots: cleanHome.roots(),

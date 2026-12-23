@@ -2152,6 +2152,14 @@ struct MoreAgentsTests {
         try write(home.root, grok + "/summary.json",
                   #"{"generated_title":"Adversarial Verifier","num_chat_messages":64,"created_at":"2026-09-13T11:44:37.309415Z","info":{"cwd":"/Users/me/dogether"}}"#)
         try write(home.root, grok + "/usage.json", #"{"session":{"totalTokens":875341,"outputTokens":58179}}"#)
+        try write(home.root, grok + "/chat_history.jsonl", [
+            #"{"type":"user","synthetic_reason":"compact","content":"<user_query>合成消息</user_query>"}"#,
+            #"{"type":"user","content":"<user_query>第一个问题</user_query>"}"#,
+            #"{"type":"assistant","content":"第一条回复"}"#,
+            #"{"type":"user","content":"<user_query>第二个问题</user_query>"}"#,
+            #"{"type":"assistant","content":"第二条回复"}"#,
+            #"{"type":"assistant","content":[{"type":"text","text":"第三条回复"}]}"#,
+        ].joined(separator: "\n"))
         try write(home.root, grok + "/updates.jsonl", "{}")
         try write(home.root, ".gemini/antigravity/conversations/\(id).db", "sqlite")
         try write(home.root, ".gemini/antigravity/conversations/\(id).db-wal", "wal", daysAgo: 0)
@@ -2173,7 +2181,9 @@ struct MoreAgentsTests {
         let g = try #require(byAgent[.grok]?.first)
         #expect(g.displayTitle == "Adversarial Verifier")
         #expect(g.stats.tokens == 875_341)
-        #expect(g.stats.replies == 32)
+        #expect(g.stats.countsKnown)
+        #expect(g.stats.prompts == 2)
+        #expect(g.stats.replies == 3)
         #expect(g.mainPath == grok)
         #expect(AgentSessionCleanupService.isAllowedPath(grok, for: g))
 
