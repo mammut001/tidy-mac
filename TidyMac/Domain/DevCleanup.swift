@@ -626,13 +626,10 @@ enum DevTargetCatalog {
                   layout: .matchingChildren(prefixes: ["Default", "Profile "], subpath: "Code Cache"),
                   owner: .chrome, handling: .cleanable(preselect: true, minimumAge: 3_600),
                   runningAppBundleIDs: ["com.google.Chrome"]),
-        // Android Studio 的索引与缓存：只碰 index 和 caches，不碰 plugins、gmaven.index 或 Application Support 设置。
+        // Android Studio 的索引：只碰 index。caches 存着 VFS 内容存储，Local History 依赖它，删掉会丢掉未提交或已删除代码的历史记录，
+        // 所以排除；也不碰 LocalHistory、plugins、gmaven.index 或 Application Support 设置。
         DevTarget(id: "androidStudio.index", root: .library, path: "Caches/Google",
                   layout: .matchingChildren(prefixes: ["AndroidStudio"], subpath: "index"),
-                  owner: .androidStudio, handling: .cleanable(preselect: true, minimumAge: 3_600),
-                  runningAppBundleIDs: [androidStudioBundleID]),
-        DevTarget(id: "androidStudio.caches", root: .library, path: "Caches/Google",
-                  layout: .matchingChildren(prefixes: ["AndroidStudio"], subpath: "caches"),
                   owner: .androidStudio, handling: .cleanable(preselect: true, minimumAge: 3_600),
                   runningAppBundleIDs: [androidStudioBundleID]),
         DevTarget(id: "firefox.cache", root: .library, path: "Caches/Firefox/Profiles",

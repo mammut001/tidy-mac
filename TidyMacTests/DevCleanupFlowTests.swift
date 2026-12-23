@@ -674,6 +674,50 @@ struct DevConfirmMessageTests {
         #expect(text.contains("没有登记过的项目在用这个版本"), "\(text)")
         #expect(!text.contains("没有项目引用这个版本"), "\(text)")
     }
+
+    @Test("旧的设备支持文件：不说成会自己重建，行里说明只有再连上该版本设备才会重新复制且崩溃日志需要它")
+    func oldDeviceSupportIsNotClaimedRebuilt() {
+        let platforms: [(id: String, folder: String)] = [
+            ("xcode.deviceSupport.iOS", "iOS DeviceSupport"),
+            ("xcode.deviceSupport.watchOS", "watchOS DeviceSupport"),
+            ("xcode.deviceSupport.tvOS", "tvOS DeviceSupport"),
+            ("xcode.deviceSupport.visionOS", "visionOS DeviceSupport"),
+        ]
+        for platform in platforms {
+            #expect(DeveloperCleanupView.notRebuiltTargetIDs.contains(platform.id), "\(platform.id)")
+            let path = "Library/Developer/Xcode/\(platform.folder)/iPhone18,2 26.5 (23F77)"
+            let item = DevCandidate(
+                targetID: platform.id,
+                root: .library,
+                homeRelativePath: path,
+                owner: .xcode,
+                size: 1_024,
+                modifiedAt: Date(),
+                blockedBy: nil,
+                isPreselected: true
+            )
+            let message = DeveloperCleanupView.confirmMessage(selected: [item])
+            #expect(!message.contains("工具下次用到时会自己重建"), "\(platform.id): \(message)")
+            let detail = DeveloperCleanupView.detail(for: item)
+            #expect(detail.contains("~/\(path)"), "\(detail)")
+            #expect(detail.contains("更新的版本"), "\(detail)")
+            #expect(detail.contains("运行这个系统版本的设备"), "\(detail)")
+            #expect(detail.contains("崩溃日志"), "\(detail)")
+            #expect(!detail.contains("已经升级") && !detail.contains("已升级"), "\(detail)")
+        }
+
+        let latestForModel = DevCandidate(
+            targetID: "xcode.deviceSupport.iOS",
+            root: .library,
+            homeRelativePath: "Library/Developer/Xcode/iOS DeviceSupport/iPad8,1 26.5.2 (23F80)",
+            owner: .xcode,
+            size: 1_024,
+            modifiedAt: Date(),
+            blockedBy: nil,
+            isPreselected: false
+        )
+        #expect(DeveloperCleanupView.detail(for: latestForModel).contains("这台设备最新的版本"))
+    }
 }
 
 /// 从 UserDefaults 里读回上次的更新检查状态（重启后设置里不能回到「还没检查过」）。

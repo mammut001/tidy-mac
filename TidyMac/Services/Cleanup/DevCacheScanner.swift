@@ -145,6 +145,20 @@ struct DevCacheScanner: Sendable {
             let target = item.target
             switch target.handling {
             case let .cleanable(preselect, _):
+                // Go 构建缓存里有非空 fuzz 语料库（或无法确认 fuzz 目录）时不能整项清理：改为只给建议。
+                if target.id == "go.buildCache", Self.hasGoFuzzCorpus(at: item.url) {
+                    let size = sizes.get(index)
+                    notices.append(DevNotice(
+                        targetID: target.id,
+                        homeRelativePath: item.relative,
+                        owner: target.owner,
+                        size: size.flatMap { $0 > 0 ? $0 : nil },
+                        isProtected: false,
+                        command: Self.goBuildCacheAdvisoryCommand,
+                        measuresSize: (size ?? 0) > 0
+                    ))
+                    continue
+                }
                 let size = sizes.get(index) ?? 0
                 guard size > 0 else { continue }   // 没有可腾的空间就不列
                 // 规则 15：DerivedData 的源项目已经不存在时，最短闲置时间从 7 天降到 1 天。
@@ -406,6 +420,48 @@ struct DevCacheScanner: Sendable {
             }
         }
         return true
+    }
+
+    // l10n:data
+    static let goBuildCacheAdvisoryCommand = "go clean -cache"
+
+    /// Go 构建缓存（`Caches/go-build`）里是否存在非空的真实 `fuzz` 目录，或无法安全读取。
+    /// `go test -fuzz` 生成的语料库不会重新生成；读不出、`fuzz` 不是真目录（如符号链接）时保守返回 true。
+    static func hasGoFuzzCorpus(at url: URL) -> Bool {
+        let fuzzURL = url.appendingPathComponent("fuzz", isDirectory: false) // l10n:data
+        var info = stat()
+        errno = 0
+        let rc = fuzzURL.withUnsafeFileSystemRepresentation { path -> Int32 in
+            guard let path else { errno = EINVAL; return -1 }
+            return lstat(path, &info)
+        }
+        if rc != 0 {
+            return errno != ENOENT
+        }
+        guard (info.st_mode & S_IFMT) == S_IFDIR else { return true }
+        let fd = fuzzURL.withUnsafeFileSystemRepresentation { path -> Int32 in
+            guard let path else { return -1 }
+            return open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK)
+        }
+        guard fd >= 0 else { return true }
+        guard let dir = fdopendir(fd) else {
+            close(fd)
+            return true
+        }
+        defer { closedir(dir) }
+        while true {
+            errno = 0
+            guard let entry = readdir(dir) else {
+                // errno != 0 说明读取出错：保守当作有语料库。
+                return errno != 0
+            }
+            let name = withUnsafeBytes(of: entry.pointee.d_name) { raw in
+                String(cString: raw.baseAddress!.assumingMemoryBound(to: CChar.self))
+            }
+            if name != "." && name != ".." {
+                return true
+            }
+        }
     }
 
     // l10n:data-begin
