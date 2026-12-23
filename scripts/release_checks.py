@@ -20,6 +20,12 @@
       发布前核对 build/release 里只有目标 zip 和 appcast.xml（无 UNPUBLISHABLE、无旧版本 zip），
       且 appcast 字段与本地 zip、EdDSA 签名一致；传了 --expect-commit 时还要求 BUILD-SOURCE.json
       记录的提交等于它、zip 的 sha256 与记录一致（证明 zip 是由当前 HEAD 构建的）。
+  build-tree --expect-commit SHA
+      xcodebuild 成功之后立刻核对：HEAD 仍是构建开始时记下的 SHA，工作区仍然干净。构建期间别的
+      session 改了源码或切了分支时，编出来的 app 就不是这个提交，zip 不能当它发布。
+  published-release --json-file PATH --require-asset NAME [--require-asset NAME ...]
+      核对 `gh release view TAG --json isDraft,assets` 的输出：release 必须已经发布（不是草稿）
+      且带着指定的资产，才允许只重跑发布后的线上复核。
   appcast-info --appcast PATH [--print-field FIELD | --expect-version V --expect-build B --expect-url U --expect-length N --expect-signature S | --require-live-build-lt N]
       解析并核对线上或本地 appcast.xml 的最新条目。
   ci-run --json-file PATH [--workflow verify.yml]
@@ -321,6 +327,52 @@ def check_build_source(
     return errors
 
 
+def check_build_tree(head_commit: str, status_porcelain: str, *, expect_commit: str) -> list[str]:
+    """构建刚结束时核对源码树：HEAD 必须还是开始构建时的提交，工作区必须仍然干净。
+
+    构建期间别的 session 在这个 checkout 里改了源码（哪怕之后又改回去），xcodebuild 就可能编进
+    不属于 expect_commit 的代码；此时不能把 zip 记成这个提交。
+    """
+    errors: list[str] = []
+    if head_commit.strip() != expect_commit:
+        errors.append(
+            f"构建结束时 HEAD 是 {head_commit.strip()}，不是开始构建时的 {expect_commit}："
+            "构建期间切换了分支或提交，zip 与源码不一致，请重新运行 scripts/make-release.sh"
+        )
+    dirty = status_porcelain.strip()
+    if dirty:
+        errors.append(
+            "构建结束时工作区有未提交的改动，zip 可能编进了不属于该提交的代码，"
+            f"请重新运行 scripts/make-release.sh：\n{dirty}"
+        )
+    return errors
+
+
+def check_published_release(release_json_text: str, required_assets: list[str]) -> list[str]:
+    """核对 gh release view 的 JSON：release 已经发布（不是草稿）且带齐了资产。
+
+    只有这种状态才允许「只重跑线上复核」：release 已经在线上，重跑不能再建 tag 或上传。
+    """
+    try:
+        data = json.loads(release_json_text)
+    except json.JSONDecodeError as exc:
+        return [f"gh release view 的输出不是合法 JSON：{exc}"]
+    if not isinstance(data, dict):
+        return ["gh release view 的输出不是 JSON 对象"]
+    if data.get("isDraft") is not False:
+        return ["这个 release 还是草稿（isDraft 不是 false）：先 gh release edit 把它发布，或按上传中断处理"]
+    names = set()
+    assets = data.get("assets")
+    if isinstance(assets, list):
+        for asset in assets:
+            if isinstance(asset, dict) and asset.get("name"):
+                names.add(str(asset["name"]))
+    missing = [name for name in required_assets if name not in names]
+    if missing:
+        return [f"这个 release 缺少资产 {missing}：上传不完整，按 gh release delete 后重跑处理"]
+    return []
+
+
 def check_release_dir(
     release_dir: str,
     version: str,
@@ -528,6 +580,13 @@ def main(argv: list[str]) -> int:
     zm.add_argument("--remote", required=True)
     zm.add_argument("--expect-length", required=True, type=int)
 
+    bt = sub.add_parser("build-tree")
+    bt.add_argument("--expect-commit", required=True)
+
+    pr = sub.add_parser("published-release")
+    pr.add_argument("--json-file", required=True)
+    pr.add_argument("--require-asset", action="append", default=[])
+
     args = p.parse_args(argv)
     if args.cmd == "project":
         with open(args.file, encoding="utf-8") as fh:
@@ -596,6 +655,13 @@ def main(argv: list[str]) -> int:
             return report(check_ci_runs(fh.read(), args.workflow))
     if args.cmd == "zip-match":
         return report(check_zip_match(args.local, args.remote, args.expect_length))
+    if args.cmd == "build-tree":
+        head = git("rev-parse", "HEAD").strip()
+        status = git("status", "--porcelain")
+        return report(check_build_tree(head, status, expect_commit=args.expect_commit))
+    if args.cmd == "published-release":
+        with open(args.json_file, encoding="utf-8") as fh:
+            return report(check_published_release(fh.read(), args.require_asset))
     return 2
 
 

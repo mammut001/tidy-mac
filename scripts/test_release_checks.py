@@ -3,8 +3,10 @@
 import base64
 import json
 import os
+from pathlib import Path
 import plistlib
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -328,6 +330,120 @@ class PublishChecks(unittest.TestCase):
             self.assertEqual(rc.check_zip_match(a, b, 5), [])
             self.assertTrue(rc.check_zip_match(a, c, 5))
             self.assertTrue(rc.check_zip_match(a, b, 6))
+
+
+class BuildTreeChecks(unittest.TestCase):
+    """make-release.sh 在 xcodebuild 之后立刻核对源码树：构建期间改了源码就不能记成那个提交。"""
+
+    def test_unchanged_tree_passes(self):
+        head = "a" * 40
+        self.assertEqual(rc.check_build_tree(head, "", expect_commit=head), [])
+
+    def test_branch_switch_during_build_fails(self):
+        errs = rc.check_build_tree("b" * 40, "", expect_commit="a" * 40)
+        self.assertTrue(any("HEAD" in e and "a" * 40 in e for e in errs))
+
+    def test_dirty_tree_after_build_fails(self):
+        # 构建期间别的 session 改了源码、之后又改回去：HEAD 没变，但工作区不再是干净的
+        head = "a" * 40
+        errs = rc.check_build_tree(head, " M TidyMac/AppModel.swift\n", expect_commit=head)
+        self.assertTrue(any("工作区" in e and "AppModel.swift" in e for e in errs))
+
+    def test_cli_reads_real_git_tree(self):
+        # 在一个临时仓库里真跑一次 CLI：HEAD 与自己相等且树干净时通过，换成别的提交就失败
+        script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                              "scripts", "release_checks.py")
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-b", "main", d], check=True, capture_output=True)
+            subprocess.run(["git", "-C", d, "config", "user.name", "Test"], check=True)
+            subprocess.run(["git", "-C", d, "config", "user.email", "test@example.com"], check=True)
+            subprocess.run(["git", "-C", d, "commit", "--allow-empty", "-m", "init"], check=True, capture_output=True)
+            head = subprocess.check_output(["git", "-C", d, "rev-parse", "HEAD"], text=True).strip()
+            ok = subprocess.run([sys.executable, script, "build-tree", "--expect-commit", head], cwd=d,
+                                capture_output=True, text=True)
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            bad = subprocess.run([sys.executable, script, "build-tree", "--expect-commit", "0" * 40], cwd=d,
+                                 capture_output=True, text=True)
+            self.assertEqual(bad.returncode, 1)
+            # 构建期间改了源码（哪怕之后又改回去）也不能通过
+            (Path(d) / "AppModel.swift").write_text("// edit\n", encoding="utf-8")
+            dirty = subprocess.run([sys.executable, script, "build-tree", "--expect-commit", head], cwd=d,
+                                   capture_output=True, text=True)
+            self.assertEqual(dirty.returncode, 1)
+            self.assertIn("AppModel.swift", dirty.stderr)
+
+
+class PublishedReleaseChecks(unittest.TestCase):
+    """gh release view 的 JSON：只有非草稿且资产齐全的 release 才允许只重跑线上复核。"""
+
+    def test_complete_release_passes(self):
+        data = {"isDraft": False, "assets": [{"name": "TidyMac-0.3.3-macos.zip"}, {"name": "appcast.xml"}]}
+        self.assertEqual(
+            rc.check_published_release(json.dumps(data), ["TidyMac-0.3.3-macos.zip", "appcast.xml"]), []
+        )
+
+    def test_draft_release_fails(self):
+        data = {"isDraft": True, "assets": [{"name": "TidyMac-0.3.3-macos.zip"}, {"name": "appcast.xml"}]}
+        errs = rc.check_published_release(json.dumps(data), ["TidyMac-0.3.3-macos.zip", "appcast.xml"])
+        self.assertTrue(any("草稿" in e for e in errs))
+
+    def test_missing_asset_fails(self):
+        data = {"isDraft": False, "assets": [{"name": "TidyMac-0.3.3-macos.zip"}]}
+        errs = rc.check_published_release(json.dumps(data), ["TidyMac-0.3.3-macos.zip", "appcast.xml"])
+        self.assertTrue(any("appcast.xml" in e for e in errs))
+
+    def test_invalid_json_fails(self):
+        self.assertTrue(rc.check_published_release("not json", []))
+
+    def test_cli_reads_json_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "release.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"isDraft": False, "assets": [{"name": "appcast.xml"}]}, f)
+            self.assertEqual(
+                rc.main(["published-release", "--json-file", path, "--require-asset", "appcast.xml"]), 0
+            )
+            self.assertEqual(
+                rc.main(["published-release", "--json-file", path,
+                         "--require-asset", "TidyMac-0.3.3-macos.zip"]), 1
+            )
+
+
+class MakeReleaseScriptTests(unittest.TestCase):
+    """make-release.sh 必须在 xcodebuild 成功之后、写 BUILD-SOURCE.json 之前核对源码树，
+    并且只用构建开始时的发布说明拷贝生成 appcast。"""
+
+    SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                          "scripts", "make-release.sh")
+
+    def text(self) -> str:
+        with open(self.SCRIPT, encoding="utf-8") as f:
+            return f.read()
+
+    def test_build_tree_checked_right_after_xcodebuild(self):
+        text = self.text()
+        build_at = text.index("xcodebuild -project")
+        check_at = text.index("build-tree --expect-commit")
+        source_at = text.index("BUILD-SOURCE.json.tmp")
+        self.assertLess(build_at, check_at, "build-tree 必须在 xcodebuild 之后")
+        self.assertLess(check_at, source_at, "build-tree 必须在写 BUILD-SOURCE.json 之前")
+        # 只在构建后查一次：公证完再查会白扔产物，而且改源码已影响不到编好的 app
+        self.assertEqual(text.count("build-tree --expect-commit"), 1)
+
+    def test_build_tree_check_skipped_for_unpublishable_build(self):
+        # TIDYMAC_ALLOW_DIRTY=1 的试验产物本来就不能发布，不该因为工作区脏而中断
+        text = self.text()
+        start = text.index('if [[ "$UNPUBLISHABLE" != 1 ]]; then')
+        end = text.index("\nfi\n", start)
+        self.assertIn("build-tree --expect-commit", text[start:end])
+
+    def test_appcast_uses_notes_copy_taken_before_build(self):
+        text = self.text()
+        copy_at = text.index('cp "$NOTES_FILE" "$NOTES_COPY"')
+        build_at = text.index("xcodebuild -project")
+        self.assertLess(copy_at, build_at, "发布说明要在构建前拷到临时目录")
+        self.assertIn('--notes "$NOTES_COPY"', text)
+        self.assertNotIn('--notes "$NOTES_FILE"', text)
 
 
 class VerifyWorkflow(unittest.TestCase):

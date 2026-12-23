@@ -26,7 +26,8 @@
 #       自动改成只签名不公证，并在 build/release 里留下 UNPUBLISHABLE 标记，不能发布。
 #
 # 发布前核对：工作区干净、HEAD 在 origin/main 上、v<版本> 还没有 tag、project.yml 的版本与参数一致、
-# build 号严格大于已发布的最大 build 号；构建后核对 Info.plist 的版本/build/公钥/更新源；
+# build 号严格大于已发布的最大 build 号；xcodebuild 成功后立刻再核对 HEAD 与工作区（构建期间源码被改过就中止）；
+# 构建后核对 Info.plist 的版本/build/公钥/更新源；
 # 最终 zip 会解开重新验签、验公证（stapler / spctl）并用 sign_update --verify 校验写进 appcast 的签名。
 # 这些纯逻辑核对在 scripts/release_checks.py（单测 scripts/test_release_checks.py，verify.sh 会跑）。
 set -euo pipefail
@@ -53,6 +54,13 @@ if [[ ! -s "$NOTES_FILE" ]]; then
     echo "缺少发布说明文件或内容为空：${NOTES_FILE}（可用第三个参数或 TIDYMAC_NOTES_FILE 指定）" >&2
     exit 1
 fi
+
+# 发布说明是唯一一份到构建后期才读的源码文件：先拷一份到临时目录，之后只用这份拷贝生成 appcast，
+# 免得构建期间别的 session 改了这个文件，appcast 里的说明和构建时的那份对不上。
+NOTES_TMP="$(mktemp -d)"
+trap 'rm -rf "$NOTES_TMP"' EXIT
+NOTES_COPY="$NOTES_TMP/release-notes.md"
+cp "$NOTES_FILE" "$NOTES_COPY"
 
 PUBLIC_KEY="$(tr -d '[:space:]' < config/sparkle-public-ed-key.txt 2>/dev/null || true)"
 if [[ -z "$PUBLIC_KEY" || "$PUBLIC_KEY" == "$PLACEHOLDER" ]]; then
@@ -126,6 +134,14 @@ xcodebuild -project TidyMac.xcodeproj -scheme TidyMac -configuration Release \
     "MARKETING_VERSION=$VERSION" "CURRENT_PROJECT_VERSION=$BUILD_NUMBER" \
     "TIDYMAC_SPARKLE_PUBLIC_KEY=$PUBLIC_KEY" \
     "SWIFT_ACTIVE_COMPILATION_CONDITIONS=" build > "$OUT/build.log" 2>&1 || { tail -40 "$OUT/build.log"; exit 1; }
+
+# xcodebuild 一成功就核对源码树：构建期间别的 session 在这个 checkout 里改了源码或切了分支，
+# 编出来的 app 就不再是 SOURCE_COMMIT 那份（哪怕它之后又改回去、树又干净了）。
+# 只查这一次：之后改源码影响不到已经编好的 app，再查只会白扔一份已公证的产物。
+if [[ "$UNPUBLISHABLE" != 1 ]]; then
+    "${CHECKS[@]}" build-tree --expect-commit "$SOURCE_COMMIT" \
+        || { echo "构建期间的源码变动已使这份产物无法对应 ${SOURCE_COMMIT}，本次不写 BUILD-SOURCE.json。" >&2; exit 1; }
+fi
 
 # 构建完成后确保钥匙串私钥与随包公钥一致（防止首次构建前 DERIVED 不存在跳过预检）。
 [[ -x "$GENERATE_KEYS" ]] || { echo "generate_keys not found at $GENERATE_KEYS" >&2; exit 1; }
@@ -213,7 +229,7 @@ SIGNATURE="$("$SIGN_UPDATE" --account "$KEYCHAIN_ACCOUNT" -p "$ZIP" | tail -n 1 
 
 # 对最终 zip 做一次独立复核：解开后重新验签、验公证，校验 Info.plist、EdDSA（钥匙串 + 纯 Python 公钥）与 dSYM UUID。
 VERIFY_DIR="$(mktemp -d)"
-trap 'rm -rf "$VERIFY_DIR"' EXIT
+trap 'rm -rf "${VERIFY_DIR:-}" "$NOTES_TMP"' EXIT
 ditto -x -k "$ZIP" "$VERIFY_DIR"
 FINAL_APP="$VERIFY_DIR/Tidy Mac.app"
 [[ -d "$FINAL_APP" ]] || { echo "final zip does not contain 'Tidy Mac.app'" >&2; exit 1; }
@@ -244,7 +260,7 @@ python3 scripts/release_appcast.py \
     --plist "$FINAL_APP/Contents/Info.plist" \
     --zip "$ZIP" \
     --signature "$SIGNATURE" \
-    --notes "$NOTES_FILE" \
+    --notes "$NOTES_COPY" \
     --repo-slug "$REPO_SLUG" \
     --output "$OUT/appcast.xml"
 xmllint --noout "$OUT/appcast.xml"
@@ -266,7 +282,7 @@ with open(tmp, "w", encoding="utf-8") as f:
     f.write("\n")
 os.replace(tmp, os.path.join(out, "BUILD-SOURCE.json"))
 PY
-rm -rf "$VERIFY_DIR"; trap - EXIT
+rm -rf "$VERIFY_DIR" "$NOTES_TMP"; trap - EXIT
 
 echo
 echo "已归档符号文件（仅本机留存，不要上传到公开 release）：$DSYM_ZIP"
