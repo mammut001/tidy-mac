@@ -362,6 +362,38 @@ struct LocalizationHarnessTests {
         #expect(problems.isEmpty, "帮助里的菜单／页面名和界面对不上，共 \(problems.count) 处：\n\(problems.prefix(40).joined(separator: "\n"))")
     }
 
+    @Test("帮助「清理」一节里引用的按钮名和各语言的实际按钮译文一字不差")
+    func helpQuotesActualButtonTitles() throws {
+        let entries = try Self.loadCatalog().entries
+        let helpKey = "整理只移动文件；删除只发生在「清理」窗口。可通过菜单栏面板「清理…」、⌘4 或主窗口侧栏打开。"
+            + "打开页面不会默认勾选任何项，删什么都由你决定；移到废纸篓不会立即释放磁盘空间，清空废纸篓后才会腾出空间。"
+            + "各页面分别处理：概览（显示磁盘占用、可腾出空间和最大的几项；可以用「清理建议项…」把各页的建议项一次移到废纸篓，动手前先让你确认）；下载目录（重复副本、安装包、压缩包等，移到废纸篓）；"
+            + "开发者空间（目录表里写明的缓存和更新包，移到废纸篓或直接删除）；模拟器（缓存和日志直接删除，抹掉内容或删除设备在终端运行确认后的脚本）；"
+            + "项目构建产物（依赖和编译输出，移到废纸篓或直接删除，Rust target 也可精简）；AI 会话（本机对话记录，移到废纸篓）；"
+            + "Git 工作树（已合并且无改动的工作树，在终端运行确认后的脚本）；临时文件（/tmp 和系统临时文件夹里的陈旧文件，移到废纸篓或直接删除）。"
+            + "涉及终端的操作都会先请你确认，且无法撤销。"
+        let helpEntry = try #require(entries.first { $0.key == helpKey }, "帮助里的清理说明找不到")
+        let buttonKeys = ["清理…", "清理建议项…"]
+        var problems: [String] = []
+        for buttonKey in buttonKeys {
+            let buttonEntry = try #require(entries.first { $0.key == buttonKey }, "按钮条目「\(buttonKey)」找不到")
+            for language in ["zh-Hans"] + Self.targetLanguages {
+                let buttonTitles = Self.allValues(buttonEntry, language)
+                let helpTexts = Self.allValues(helpEntry, language)
+                guard !buttonTitles.isEmpty, !helpTexts.isEmpty else {
+                    problems.append("\(language) 缺少「\(buttonKey)」或帮助文案译文")
+                    continue
+                }
+                for buttonTitle in buttonTitles {
+                    for helpText in helpTexts where !helpText.contains(buttonTitle) {
+                        problems.append("\(language) 帮助里未包含按钮「\(buttonKey)」的译文「\(buttonTitle)」")
+                    }
+                }
+            }
+        }
+        #expect(problems.isEmpty, "帮助里引用的按钮名与实际按钮不一致，共 \(problems.count) 处：\n\(problems.joined(separator: "\n"))")
+    }
+
     @Test("永久删除按钮在英、法、印地语里写明是永久删除")
     func permanentDeleteButtonSaysPermanently() throws {
         let entries = try Self.loadCatalog().entries
