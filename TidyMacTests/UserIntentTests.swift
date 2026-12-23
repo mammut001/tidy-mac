@@ -1967,9 +1967,13 @@ struct HomeAccessOrganizeTests {
         watcher.stop()
         #expect(!watcher.isRunning)
         let startsBeforeScanRecovery = watcher.startCount
-        access.failNextScan = true
+        let homeBeginsBeforeScanRecovery = homeAccess.beginCount
+        let staleForScan = try #require(model.grant)
+        clock.advance(by: 60)
+        access.failGrant(staleForScan)
         model.startScan()
         await model.waitUntilIdle()
+        #expect(homeAccess.beginCount > homeBeginsBeforeScanRecovery)
         #expect(model.grant?.status == .active)
         #expect(watcher.isRunning)
         #expect(watcher.startCount > startsBeforeScanRecovery)
@@ -1991,8 +1995,12 @@ struct HomeAccessOrganizeTests {
         watcher.stop()
         #expect(!watcher.isRunning)
         let startsBeforeRetry = watcher.startCount
+        let homeBeginsBeforeRetry = homeAccess.beginCount
+        clock.advance(by: 60)
+        access.failGrant(stale)
         await model.retryAccessIfNeeded()
         await model.waitUntilIdle()
+        #expect(homeAccess.beginCount > homeBeginsBeforeRetry)
         #expect(model.grant?.status == .active)
         #expect(watcher.isRunning)
         #expect(watcher.startCount > startsBeforeRetry)
@@ -2157,6 +2165,7 @@ struct HomeAccessOrganizeTests {
         let (home, _) = try makeHomeTree()
         defer { home.cleanup() }
         let downloads = home.url("Downloads").resolvingSymlinksInPath()
+        let clock = MutableDateProvider(Date(timeIntervalSince1970: 1_800_000_000))
         let homeAccess = CountingHomeAccess(home: home.root, hasAccess: true)
         let baseRepo = InMemoryRepository()
         let gatedRepo = GatedGrantRepository(base: baseRepo)
@@ -2170,6 +2179,7 @@ struct HomeAccessOrganizeTests {
             watcher: watcher,
             loginItems: NoopLoginItems(),
             notifications: SilentNotifications(),
+            clock: clock,
             automaticallyBootstrap: false
         )
         await model.authorizeInsideHome(url: downloads)
@@ -2184,7 +2194,8 @@ struct HomeAccessOrganizeTests {
         #expect(!watcher.isRunning)
 
         // 让 reactivateGrantIfAccessible 失败，走 performRecoverGrantFromHome。
-        access.failNextScan = true
+        clock.advance(by: 60)
+        access.failGrant(stale)
         gatedRepo.pauseNextUpsert = true
         let retryTask = Task { await model.retryAccessIfNeeded() }
         try await awaitCondition("等待恢复进入 upsertGrant") { gatedRepo.upsertEntered }
@@ -2261,22 +2272,27 @@ struct HomeAccessOrganizeTests {
     }
 }
 
-/// 只让下一次扫描失败一次，随后的恢复试开和重试扫描都成功。
+/// 模拟过期书签：指定的旧授权（书签与 `lastVerifiedAt` 都相同）每次打开都失败，
+/// 只有恢复后新建的授权才能打开。这样 `reconcileVolumeIdentityIfNeeded` 的 `try?`
+/// 不会提前吃掉失败，随后的扫描一定失败并触发恢复。
 private final class OneShotScanFailThenRecoverAccess: DirectoryAccessing, @unchecked Sendable {
     private let lock = NSLock()
-    var failNextScan: Bool {
-        get { lock.withLock { _failNextScan } }
-        set { lock.withLock { _failNextScan = newValue } }
+    private var staleBookmark: Data?
+    private var staleVerifiedAt: Date?
+    private var hasStaleGrant = false
+
+    func failGrant(_ grant: DirectoryGrant) {
+        lock.withLock {
+            staleBookmark = grant.bookmark
+            staleVerifiedAt = grant.lastVerifiedAt
+            hasStaleGrant = true
+        }
     }
-    private var _failNextScan = false
 
     func beginAccess(grant: DirectoryGrant) throws -> GrantAccess {
         let shouldFail = lock.withLock { () -> Bool in
-            if _failNextScan {
-                _failNextScan = false
-                return true
-            }
-            return false
+            guard hasStaleGrant else { return false }
+            return grant.bookmark == staleBookmark && grant.lastVerifiedAt == staleVerifiedAt
         }
         if shouldFail { throw DirectoryAccessError.bookmarkStale }
         return try TemporaryDirectoryAccess().beginAccess(grant: grant)
