@@ -315,6 +315,8 @@ struct ProjectArtifactTests {
         try fm.createDirectory(at: external.root.appendingPathComponent("ext/.git", isDirectory: true), withIntermediateDirectories: true)
         let (symlinkRepo, symlinkVenv) = try makeVenvRepo("symlink-src")
         try fm.createSymbolicLink(at: symlinkVenv.appendingPathComponent("src"), withDestinationURL: external.root)
+        // 不跟随符号链接，只把链接本身的修改时间调回 30 天前，否则 lastBuilt 会把它当成刚构建过。
+        RustFixture.setTimes(symlinkVenv.appendingPathComponent("src"), modified: 30)
         RustFixture.setTimes(symlinkVenv, modified: 30)
         calm(symlinkRepo)
 
