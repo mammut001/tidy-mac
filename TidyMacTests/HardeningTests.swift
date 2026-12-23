@@ -2025,6 +2025,163 @@ struct AppModelHardeningTests {
         await requireIdle(modelForSwitch)
         #expect(modelForSwitch.scansStarted == beforeSwitch + 1)
     }
+
+    @Test("取消扫描后冷却期内，取消前已到点的文件不重启扫描，取消后才到点的文件会在定时检查和回到前台时补扫")
+    func cancelledScanStillSortsFilesDueAfterCancel() async throws {
+        final class ScanHoldFlag: @unchecked Sendable {
+            private let lock = NSLock()
+            private var hold = false
+            func arm() { lock.withLock { hold = true } }
+            func take() -> Bool { lock.withLock { let value = hold; hold = false; return value } }
+        }
+
+        for wakeTriggered in [false, true] {
+            let directory = try TestDirectory(name: "cancel-due-\(wakeTriggered)-\(UUID().uuidString)")
+            defer { directory.cleanup() }
+            let base = Date()
+            try directory.writeFile("early.pdf", daysAgo: 0)
+            try directory.writeFile("late.pdf", daysAgo: 0)
+            // 等待 10 分钟（600 秒）：early 在 base+100s 到点，late 在 base+300s 到点。
+            try FileManager.default.setAttributes(
+                [.modificationDate: base.addingTimeInterval(-500)],
+                ofItemAtPath: directory.url("early.pdf").path
+            )
+            try FileManager.default.setAttributes(
+                [.modificationDate: base.addingTimeInterval(-300)],
+                ofItemAtPath: directory.url("late.pdf").path
+            )
+
+            let holdNext = ScanHoldFlag()
+            let scanGate = CoalesceWindow()
+            let clock = MutableDateProvider(base)
+            let model = makeModel(
+                settings: settings(enabled: true, delay: 10, consentPath: directory.root.path),
+                clock: clock,
+                scanWait: { _ in
+                    if holdNext.take() {
+                        let semaphore = DispatchSemaphore(value: 0)
+                        Task {
+                            await scanGate.waitForRelease()
+                            semaphore.signal()
+                        }
+                        semaphore.wait()
+                    }
+                }
+            )
+
+            await model.authorize(url: directory.root)
+            await model.bootstrap()
+            await requireIdle(model)
+            #expect(model.autoSortPreview.waitingCount == 2)
+            #expect(directory.exists("early.pdf"))
+            #expect(directory.exists("late.pdf"))
+
+            // 推进到 early 到点之后、late 到点之前，再发起并取消一轮扫描。
+            // 此时 nextEligibleAt 落在取消前（early），late 的 eta 落在取消后。
+            clock.advance(by: 150)
+            holdNext.arm()
+            model.startScan(userInitiated: true)
+            try await awaitCondition("等待扫描进入稳定观察") { scanGate.waiterCount == 1 }
+            model.cancelScan()
+            scanGate.release()
+            await requireIdle(model)
+            #expect(model.lastScanIssue == .cancelled)
+
+            // 取消后立刻检查：early 的 eta 早于取消时刻，不应触发重扫；late 还没到点。
+            let afterCancel = model.scansStarted
+            if wakeTriggered {
+                await model.resumeAfterActivation()
+            } else {
+                model.runScheduledScanIfNeeded()
+            }
+            await requireIdle(model)
+            #expect(model.scansStarted == afterCancel)
+
+            // 推进到 late 的 eta 之后（仍在 30 分钟冷却期内）：只触发一次新扫描并整理到位。
+            clock.advance(by: 160)
+            if wakeTriggered {
+                await model.resumeAfterActivation()
+            } else {
+                model.runScheduledScanIfNeeded()
+            }
+            await requireIdle(model)
+            #expect(model.scansStarted == afterCancel + 1)
+            #expect(directory.exists("文档/late.pdf"))
+            #expect(directory.exists("文档/early.pdf"))
+        }
+    }
+
+    @Test("取消扫描时若期间收到顶层目录事件，不立即重扫而是延后几分钟补扫")
+    func cancelledScanDefersPendingWatchRescan() async throws {
+        let directory = try TestDirectory(name: "cancel-watch-defer-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf", daysAgo: 1)
+
+        final class ScanHoldFlag: @unchecked Sendable {
+            private let lock = NSLock()
+            private var hold = false
+            func arm() { lock.withLock { hold = true } }
+            func take() -> Bool { lock.withLock { let value = hold; hold = false; return value } }
+        }
+        final class RecordedDelays: @unchecked Sendable {
+            private let lock = NSLock()
+            private var values: [Duration] = []
+            func append(_ delay: Duration) { lock.withLock { values.append(delay) } }
+            var all: [Duration] { lock.withLock { values } }
+        }
+
+        let holdNext = ScanHoldFlag()
+        let scanGate = CoalesceWindow()
+        let watchWindow = CoalesceWindow()
+        let delays = RecordedDelays()
+        let model = makeModel(
+            settings: settings(enabled: false),
+            scanWait: { _ in
+                if holdNext.take() {
+                    let semaphore = DispatchSemaphore(value: 0)
+                    Task {
+                        await scanGate.waitForRelease()
+                        semaphore.signal()
+                    }
+                    semaphore.wait()
+                }
+            },
+            watchScanWait: { delay in
+                delays.append(delay)
+                await watchWindow.waitForRelease()
+            }
+        )
+
+        await model.bootstrap()
+        await model.authorize(url: directory.root)
+
+        // 用手动扫描开局（不占用事件冷却时间），确保扫描期间到来的顶层事件会置位 watchRescanPending。
+        holdNext.arm()
+        let beforeScan = model.scansStarted
+        model.startScan(userInitiated: true)
+        try await awaitCondition("等待扫描进入稳定观察") { scanGate.waiterCount == 1 }
+        #expect(model.scansStarted == beforeScan + 1)
+
+        try directory.writeFile("arrived.pdf", daysAgo: 1)
+        await model.handleWatchEvent(
+            WatchEvent(requiresFullRescan: false, isOwnArchiveChange: false, changedPaths: ["arrived.pdf"])
+        )
+
+        model.cancelScan()
+        scanGate.release()
+        await requireIdle(model)
+
+        // 取消后不应立刻兑现补扫，而是排到几分钟后。
+        #expect(model.scansStarted == beforeScan + 1)
+        try await awaitCondition("等待延后补扫排入调度") { watchWindow.waiterCount == 1 }
+        #expect(delays.all == [.seconds(180)])
+
+        watchWindow.release()
+        try await awaitCondition("等待延后补扫启动") { await model.scansStarted == beforeScan + 2 }
+        await requireIdle(model)
+        #expect(model.reviewItems.contains { $0.file.relativePath == "arrived.pdf" })
+        model.stopMaintenanceForProbe()
+    }
 }
 
 /// 归档目录事件的合并窗口：窗口内的连续事件只换来一次刷新。

@@ -218,9 +218,11 @@ final class AppModel {
     /// 最近一次完整（未取消、未出错）扫描所属的授权目录 ID。
     /// `lastScanFinishedAt` 是跨目录的会话状态；换目录后不能拿旧目录的扫描当作新目录已扫完。
     private(set) var lastCompletedScanGrantID: UUID?
-    /// 最近一次用户取消扫描的时间；30 分钟内定时检查和回到前台不再自己重扫。
+    /// 最近一次用户取消扫描的时间；30 分钟内定时检查和回到前台不再自己兜底重扫。
     private var scanCancelledAt: Date?
-    /// 用户刚取消过扫描（30 分钟内）：定时检查和回到前台先别自己重扫。
+    /// 用户取消扫描后，若扫描期间有待补扫的目录事件，延后几分钟再补扫，避免刚取消就立刻重扫。
+    private static let cancelledScanWatchRescanDelay: Duration = .seconds(180)
+    /// 用户刚取消过扫描（30 分钟内）：定时检查和回到前台先别自己兜底重扫。
     private var isScanCancellationActive: Bool {
         guard let scanCancelledAt else { return false }
         return clock.now.timeIntervalSince(scanCancelledAt) < 1_800
@@ -857,11 +859,17 @@ final class AppModel {
 
     /// 用户点「取消」：记下这次扫描没有完成，界面不能再把旧结果当成「已经检查过」。
     func cancelScan() {
+        let shouldDeferWatchRescan = isScanning && watchRescanPending
         if isScanning {
             lastScanIssue = .cancelled
             scanCancelledAt = clock.now
         }
         abortScan()
+        if shouldDeferWatchRescan {
+            rescanRequested = false
+            watchRescanPending = false
+            scheduleWatchScan(after: Self.cancelledScanWatchRescanDelay)
+        }
     }
 
     /// 内部使用（换授权、移除授权、暂停）：作废在途扫描，但不算「扫描被取消」。
@@ -2888,11 +2896,21 @@ final class AppModel {
             return
         }
         guard let grant, grant.status == .active else { return }
-        if isScanCancellationActive { return }
         let due = isAutoSortActive
             && (autoSortPreview.nextEligibleAt.map { $0 <= now } ?? false)
         let stale = lastCompletedScanGrantID != grant.id
             || (lastScanFinishedAt.map { now.timeIntervalSince($0) > 1_800 } ?? true)
+        if let scanCancelledAt, isScanCancellationActive {
+            // 冷却期内只放行取消之后才到点的等待文件：
+            // 既避免刚取消就把同一轮扫重启，也避免 nextEligibleAt 停在更早的文件上挡住后续到点文件。
+            let newlyDue = isAutoSortActive
+                && autoSortPreview.upcoming.contains { item in
+                    guard let eta = item.eta else { return false }
+                    return eta > scanCancelledAt && eta <= now
+                }
+            if newlyDue { startScan() }
+            return
+        }
         if due || stale { startScan() }
     }
 
@@ -3316,7 +3334,9 @@ final class AppModel {
         await refreshNotificationPermission()
         await startMaintenance()
         guard grant?.status == .active, !settings.isPaused else { return }
-        if !isScanCancellationActive {
+        if isScanCancellationActive {
+            runScheduledScanIfNeeded()
+        } else {
             startScan()
         }
         await checkDuePrompts()
