@@ -370,7 +370,7 @@ enum AgentSessionParser {
         guard (try? FileInspection.fileType(at: url)) == .regular else { return nil }
         var result: String?
         var seen = false
-        JSONLineReader.forEachLine(url, maxLineLength: 4 * 1024 * 1024, shouldStop: { seen }) { line in
+        JSONLineReader.forEachLine(url, maxLineLength: 4 * 1024 * 1024, chunkSize: 64 * 1024, shouldStop: { seen }) { line in
             seen = true
             guard let line,
                   let entry = object(line),
