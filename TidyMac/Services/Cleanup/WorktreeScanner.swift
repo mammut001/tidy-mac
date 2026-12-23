@@ -222,6 +222,32 @@ struct WorktreeScanner: Sendable {
         return resolve("refs/remotes/origin/" + branch, gitDir: gitDir) == local
     }
 
+    /// 读工作树自己的 `.git` 文件里的 `gitdir:` 指向（相对路径按工作树本身解析）；不是普通文件、读不到或格式不对时返回 nil。
+    private static func gitdirTarget(of worktreePath: String) -> URL? {
+        let worktreeURL = URL(fileURLWithPath: worktreePath, isDirectory: true)
+        let dotGitFile = worktreeURL.appendingPathComponent(".git")
+        guard (try? FileInspection.fileType(at: dotGitFile)) == .regular,
+              let content = try? String(contentsOf: dotGitFile, encoding: .utf8),
+              let firstLine = content.split(separator: "\n", maxSplits: 1).first else { return nil }
+        let line = firstLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard line.hasPrefix("gitdir:") else { return nil }
+        let raw = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return nil }
+        return raw.hasPrefix("/")
+            ? URL(fileURLWithPath: raw, isDirectory: true)
+            : URL(fileURLWithPath: raw, relativeTo: worktreeURL).standardizedFileURL
+    }
+
+    /// 两个目录是不是同一个：优先按文件身份比较（不受符号链接、/private 与大小写影响）。
+    private static func isSameDirectory(_ lhs: URL, _ rhs: URL) -> Bool {
+        if let leftID = try? FileInspection.version(at: lhs).identity,
+           let rightID = try? FileInspection.version(at: rhs).identity {
+            return leftID == rightID
+        }
+        return lhs.resolvingSymlinksInPath().standardizedFileURL.path
+            == rhs.resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
     /// 一个仓库登记的工作树（支持 git 2.48+ 的相对路径 gitdir）。
     func worktrees(of repository: URL) -> [(path: String, branch: String?, locked: Bool, headSHA: String?)] {
         let admin = repository.appendingPathComponent(".git/worktrees", isDirectory: true)
@@ -236,6 +262,13 @@ struct WorktreeScanner: Sendable {
                 : URL(fileURLWithPath: dotGit, relativeTo: folder).standardizedFileURL.path
             guard resolvedDotGit.hasSuffix("/.git") else { continue }
             let path = (resolvedDotGit as NSString).deletingLastPathComponent
+            // 复制过的仓库里 gitdir 还指着原仓库的工作树：只有工作树的 .git 可读且明确指向别的已有登记目录时才跳过，
+            // 让真正的所属仓库在扫描时认领它；缺失、空壳、读不到或原仓库已挪走的照旧保留。
+            if let target = Self.gitdirTarget(of: path),
+               (try? FileInspection.fileType(at: target)) == .directory,
+               !Self.isSameDirectory(target, folder) {
+                continue
+            }
             let head = (try? String(contentsOf: folder.appendingPathComponent("HEAD"), encoding: .utf8))?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let branch = head.hasPrefix("ref: refs/heads/") ? String(head.dropFirst("ref: refs/heads/".count)) : nil
@@ -360,6 +393,8 @@ enum WorktreeCleanupScript {
         var recordBusy = ""
         /// 检查之后被锁上了。
         var locked = ""
+        /// 工作树自己的 .git 指向另一个仓库（复制过的仓库残留的登记）。
+        var foreignRepo = ""
         /// 分支没删：只是看起来合并过、移除期间又有新提交、或别处还在用。
         var branchLeft = ""
         /// 移到一半失败：登记没了，文件夹还剩一部分。
@@ -395,6 +430,7 @@ enum WorktreeCleanupScript {
                 special: String(localized: "跳过：里面有子模块、别的 git 仓库，或没做完的合并／变基"),
                 recordBusy: String(localized: "跳过：登记里还有暂存的内容，或没做完的合并／变基"),
                 locked: String(localized: "跳过：工作树已被锁住"),
+                foreignRepo: String(localized: "跳过：这个工作树不属于这个仓库"),
                 branchLeft: String(localized: "分支 {branch} 保留没删（改动可能没全进主分支，或者别处还在用它）"),
                 partial: String(localized: "只移除了一部分：git 的登记已经没了，剩下的文件夹请自己查看后删除；分支没有删"),
                 unmounted: String(localized: "跳过：它所在的磁盘没有连接"),
@@ -454,8 +490,6 @@ enum WorktreeCleanupScript {
             // 从别的 git 命令里带来的环境变量会让 git -C 读到别的仓库。
             "unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_NAMESPACE",
             "export GIT_TERMINAL_PROMPT=0",
-            // 不让 ssh 卡在问密码、问主机指纹上。
-            "export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=10'",
             "INCLUDE_PUSHED=\(includePushed ? 1 : 0)",
             // 提示文字放进变量，翻译里的引号、$ 不会被 shell 解释。
             "M_REMOVED=\(quote(messages.removed))",
@@ -478,6 +512,7 @@ enum WorktreeCleanupScript {
             "M_SPECIAL=\(quote(messages.special))",
             "M_RECORD_BUSY=\(quote(messages.recordBusy))",
             "M_LOCKED=\(quote(messages.locked))",
+            "M_FOREIGN=\(quote(messages.foreignRepo))",
             "M_BRANCH_LEFT=\(quote(messages.branchLeft))",
             "M_PARTIAL=\(quote(messages.partial))",
             "M_UNMOUNTED=\(quote(messages.unmounted))",
@@ -505,7 +540,17 @@ enum WorktreeCleanupScript {
             // 写明要更新哪些：不受用户设置影响——不删本地标签（fetch.pruneTags），也不会漏掉已在远程删掉的分支（只跟踪 main 的仓库）。
             "tidy_fetch() {",
             "  git -C \"$1\" remote get-url origin >/dev/null 2>&1 || return 1",
-            "  if git -C \"$1\" fetch --quiet --prune --no-prune-tags origin '+refs/heads/*:refs/remotes/origin/*' >/dev/null 2>&1; then FETCHED_OK=\"$FETCHED_OK\"$'\\n'\"$1\"; return 0; fi",
+            "  local c=\"${GIT_SSH_COMMAND:-}\" cmd=\"\" ok=0",
+            "  [ -n \"$c\" ] || c=$(git -C \"$1\" config --get core.sshCommand 2>/dev/null) || c=\"\"",
+            "  if [ -z \"$c\" ] && [ -z \"${GIT_SSH:-}\" ]; then c=ssh; fi",
+            // 只给 OpenSSH（第一个词的命令名是 ssh）补上不问密码、超时选项，免得把别的包装脚本或 plink 弄坏。
+            #"  cmd=$(printf '%s\n' "$c" | awk '{print $1}')"#,
+            #"  if [ -n "$cmd" ] && [ "$(basename -- "$cmd")" = "ssh" ]; then"#,
+            #"    if GIT_SSH_COMMAND="$c -o BatchMode=yes -o ConnectTimeout=10" git -C "$1" fetch --quiet --prune --no-prune-tags origin '+refs/heads/*:refs/remotes/origin/*' >/dev/null 2>&1; then ok=1; fi"#,
+            #"  else"#,
+            #"    if git -C "$1" fetch --quiet --prune --no-prune-tags origin '+refs/heads/*:refs/remotes/origin/*' >/dev/null 2>&1; then ok=1; fi"#,
+            #"  fi"#,
+            "  if [ \"$ok\" = 1 ]; then FETCHED_OK=\"$FETCHED_OK\"$'\\n'\"$1\"; return 0; fi",
             "  echo \"– $(basename \"$1\"): $M_OFFLINE\"; return 1",
             "}",
             "REGENERABLE=\(quote(regenerablePattern))",
@@ -650,18 +695,31 @@ enum WorktreeCleanupScript {
             "  if [ -d \"$wt\" ] && [ ! -e \"$wt/.git\" ] && [ ! -L \"$wt/.git\" ]; then tidy_hollow \"$repo\" \"$wt\"; return; fi",
             // 登记的路径本身是链接：git 会清空链接指向的真文件夹，不动。
             #"  if [ -L "$wt" ]; then echo "– $wt: $M_FAILED"; return; fi"#,
+            // 复制过的仓库里 .git/worktrees/*/gitdir 还指着原仓库的工作树：两边必须是同一个公共 git 目录才动，免得误删原工作树的依赖。
+            #"  local common_wt common_repo"#,
+            #"  common_wt=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common_wt="""#,
+            #"  common_repo=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common_repo="""#,
+            #"  if [ -z "$common_wt" ] || [ -z "$common_repo" ] || [ ! "$common_wt" -ef "$common_repo" ]; then echo "– $wt: $M_FOREIGN"; return; fi"#,
             #"  local T_STATE T_PATH rel"#,
             #"  tidy_state "$repo" "$wt" "$junk""#,
             #"  tidy_state_report "$wt" || return"#,
             "  local head; head=$(git -C \"$wt\" rev-parse HEAD 2>/dev/null) || { echo \"– $wt: $M_FAILED\"; return; }",
-            "  local merged=no base tree tried=\"\"",
+            "  local merged=no base tree mb tried=\"\"",
             "  for base in $(git -C \"$repo\" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) origin/main origin/master main master; do",
             "    git -C \"$repo\" rev-parse --verify --quiet \"$base\" >/dev/null || continue",
             "    if git -C \"$repo\" merge-base --is-ancestor \"$head\" \"$base\"; then merged=yes; break; fi",
             // 同一个提交有几个名字（origin/HEAD、origin/main、main）时只查一次。
             #"    tree=$(git -C "$repo" rev-parse "$base^{commit}" 2>/dev/null); case " $tried " in *" $tree "*) continue;; esac; tried="$tried $tree""#,
             // squash 合并：把它合进主分支，主分支的内容一点不变。
-            "    if tree=$(git -C \"$repo\" merge-tree --write-tree \"$base\" \"$head\" 2>/dev/null) && [ \"$(printf '%s\\n' \"$tree\" | head -n1)\" = \"$(git -C \"$repo\" rev-parse \"$base^{tree}\")\" ]; then merged=squash; break; fi",
+            #"    if tree=$(git -C "$repo" merge-tree --write-tree "$base" "$head" 2>/dev/null) && [ "$(printf '%s\n' "$tree" | head -n1)" = "$(git -C "$repo" rev-parse "$base^{tree}")" ]; then"#,
+            // 净改动为空（如提交后又 revert、空提交、或 squash 后又把主分支合回来）：不删分支；停在该分支上时只移除工作树，游离 HEAD 则跳过，并继续看后续基准分支。
+            #"      mb=$(git -C "$repo" merge-base "$base" "$head" 2>/dev/null) || mb="""#,
+            #"      if [ -n "$mb" ] && git -C "$repo" diff-tree --quiet --ignore-submodules=none "$mb" "$head" 2>/dev/null; then"#,
+            #"        [ -n "$branch" ] && [ "$(git -C "$wt" symbolic-ref --quiet HEAD 2>/dev/null)" = "refs/heads/$branch" ] && merged=patch"#,
+            #"        continue"#,
+            #"      fi"#,
+            #"      merged=squash; break"#,
+            #"    fi"#,
             // 指纹认出来的分支会留着，所以只用于现在确实停在那个分支上的（扫描之后可能变成了游离 HEAD，提交只剩这里有）。
             #"    [ -n "$branch" ] && [ "$(git -C "$wt" symbolic-ref --quiet HEAD 2>/dev/null)" = "refs/heads/$branch" ] && tidy_squashed "$repo" "$base" "$head" && { merged=patch; break; }"#,
             "  done",
@@ -732,11 +790,14 @@ enum WorktreeCleanupScript {
             #"}"#,
             // 登记目录里还有不能丢的东西：暂存的内容（和 HEAD 不一样）、没做完的合并／变基。找不到登记目录也算有。
             #"tidy_record_ok() {"#,
-            #"  local repo="$1" wt="$2" common dir head"#,
+            #"  local repo="$1" wt="$2" common dir head g b"#,
             #"  common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1"#,
             #"  head=$(tidy_wt_head "$repo" "$wt")"#,
             #"  for dir in "$common"/worktrees/*/; do"#,
-            #"    [ "$(cat "${dir}gitdir" 2>/dev/null)" = "$wt/.git" ] || continue"#,
+            // 相对路径 gitdir（worktree.useRelativePaths=true）先按登记目录拼成绝对路径再比对，不用 cd（工作树目录可能已不在）。
+            #"    g=$(cat "${dir}gitdir" 2>/dev/null)"#,
+            #"    case "$g" in /*|'') ;; *) b=${dir%/}; while [ "${g#../}" != "$g" ]; do g=${g#../}; b=${b%/*}; done; g="$b/$g";; esac"#,
+            #"    [ "$g" = "$wt/.git" ] || continue"#,
             // 子模块的提交也在登记目录里（modules），清掉就没了。
             #"    { tidy_unfinished "${dir%/}" || tidy_filled "${dir}modules"; } && return 1"#,
             #"    [ -e "${dir}index" ] || return 0"#,

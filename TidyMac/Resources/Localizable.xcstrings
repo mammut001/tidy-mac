@@ -51481,6 +51481,46 @@
         }
       }
     },
+    "跳过：这个工作树不属于这个仓库": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "skipped: this worktree does not belong to this repository"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ignoré : cet arbre de travail n’appartient pas à ce dépôt"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ा: यह वर्कट्री इस रिपॉज़िटरी की नहीं है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ：このワークツリーはこのリポジトリのものではありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뜀: 이 워크트리는 이 저장소의 것이 아닙니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过：这个工作树不属于这个仓库"
+          }
+        }
+      }
+    },
     "跳过：里面有子模块、别的 git 仓库，或没做完的合并／变基": {
       "localizations": {
         "en": {
