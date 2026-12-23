@@ -129,15 +129,32 @@ struct SensitiveDetectorHardeningTests {
             "면접준비자료.pdf",
             "회의준비자료.docx",
             "정비자료.pdf",
+            "경비자료.pdf",
             "설비자재목록.pdf",
             "장비자산.pdf",
+            "비자발적 퇴사.pdf",
+            "비자발성 사직서.pdf",
+            "비자발이직 확인서.pdf",
+            "소비자발급.pdf",
         ] {
             let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
             #expect(!detection.signals.contains(.visaOrImmigration), "\(name) 不该识别为签证")
             #expect(!routed(name), "\(name) 不该进安全箱")
         }
         // 词首的「비자」和明确的复合词仍然是签证。
-        for name in ["비자.pdf", "미국 비자.pdf", "학생비자.pdf"] {
+        for name in [
+            "비자.pdf",
+            "미국 비자.pdf",
+            "학생비자.pdf",
+            "학생비자발급확인서.pdf",
+            "비자발급신청서.pdf",
+            "캐나다비자.pdf",
+            "호주비자.pdf",
+            "영국비자.pdf",
+            "전자비자.pdf",
+            "입국비자.pdf",
+            "워킹홀리데이비자.pdf",
+        ] {
             let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
             #expect(detection.signals.contains(.visaOrImmigration), "\(name) 应当识别为签证")
             #expect(routed(name), "\(name) 应当进安全箱")
@@ -194,6 +211,22 @@ struct SensitiveDetectorHardeningTests {
         let decomposedJapanese = "パスポート".decomposedStringWithCanonicalMapping + ".pdf"
         #expect(SensitiveContentDetector.normalizedName(decomposedJapanese) == "パスポート.pdf")
         #expect(routed(decomposedJapanese), "分解形式的日语名字应当进安全箱")
+        // 韩语同样：macOS 可能把韩语音节拆成 Jamo（NFD）。
+        for name in ["학생비자발급확인서.pdf", "비자발급신청서.pdf", "캐나다비자.pdf"] {
+            let decomposedKorean = name.decomposedStringWithCanonicalMapping
+            #expect(decomposedKorean.unicodeScalars.count > name.unicodeScalars.count)
+            #expect(SensitiveContentDetector.normalizedName(decomposedKorean) == name)
+            let detection = SensitiveContentDetector.detect(fileName: decomposedKorean, content: nil)
+            #expect(detection.signals.contains(.visaOrImmigration), "分解形式的 \(name) 应当识别为签证")
+            #expect(routed(decomposedKorean), "分解形式的 \(name) 应当进安全箱")
+        }
+        for name in ["면접준비자료.pdf", "비자발적 퇴사.pdf"] {
+            let decomposedKorean = name.decomposedStringWithCanonicalMapping
+            #expect(decomposedKorean.unicodeScalars.count > name.unicodeScalars.count)
+            let detection = SensitiveContentDetector.detect(fileName: decomposedKorean, content: nil)
+            #expect(!detection.signals.contains(.visaOrImmigration), "分解形式的 \(name) 不该识别为签证")
+            #expect(!routed(decomposedKorean), "分解形式的 \(name) 不该进安全箱")
+        }
     }
 
     @Test("内容里的私钥头仍然会命中")
