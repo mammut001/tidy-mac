@@ -264,6 +264,60 @@ struct AutoSorterTests {
         }
     }
 
+    @Test("带服务名或外语的疑似密码表留在原地等待判断，不静默归入文档")
+    func uncertainPasswordNamesStayPut() {
+        let clock = MutableDateProvider(start)
+        let sorter = AutoSorter(clock: clock)
+        let grantID = UUID()
+        let old = start.addingTimeInterval(-10 * 86_400)
+        let holdReason = "文件名提到密码，但不确定是不是密码表，留在原地等你判断"
+
+        let uncertainNames = [
+            "Netflix password.txt",
+            "facebook passwords.xlsx",
+            "QQ密码.txt",
+            "淘宝密码.txt",
+            "mes mots de passe.txt",
+            "내 비밀번호.txt",
+        ]
+        for name in uncertainNames {
+            let file = makeFile(name: name, grantID: grantID, firstSeenAt: old)
+            let decision = sorter.evaluate(
+                files: [file],
+                decisions: [],
+                preferenceRules: [],
+                autoSortEnabled: true
+            )[0]
+            #expect(!decision.shouldMove, "\(name) 不应自动移入文档")
+            #expect(decision.kind == .unsorted, "\(name) 应保持未归类")
+            #expect(decision.reason == holdReason, "\(name) 应说明停留原因")
+        }
+
+        // 明确的个人密码表仍直接进安全箱。
+        let safeBoxFile = makeFile(name: "我的密码.txt", grantID: grantID, firstSeenAt: old)
+        let safeBoxDecision = sorter.evaluate(
+            files: [safeBoxFile],
+            decisions: [],
+            preferenceRules: [],
+            autoSortEnabled: true
+        )[0]
+        #expect(safeBoxDecision.shouldMove)
+        #expect(safeBoxDecision.kind == .safeBox)
+
+        // 只含 secrets 或假朋友「密码子」的普通文档仍照常归入文档。
+        for name in ["The Secrets of Success.txt", "密码子优化.xlsx"] {
+            let file = makeFile(name: name, grantID: grantID, firstSeenAt: old)
+            let decision = sorter.evaluate(
+                files: [file],
+                decisions: [],
+                preferenceRules: [],
+                autoSortEnabled: true
+            )[0]
+            #expect(decision.shouldMove, "\(name) 应照常自动归入文档")
+            #expect(decision.kind == .documents, "\(name) 应归入文档")
+        }
+    }
+
     @Test("安全箱目录名参与扫描跳过集合")
     func safeBoxDirectoryIsSkipped() {
         #expect(FileKindClassifier.allDirectoryNames.contains("安全箱"))

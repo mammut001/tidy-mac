@@ -450,8 +450,10 @@ enum SensitiveContentDetector {
             || !keyFileTokens.isDisjoint(with: words)
     }
 
-    /// 文件名是否带有宽松的密码／凭证关键词（供拦截模型分析使用，不直接搬进安全箱）。
-    private static func hasBroadCredentialName(_ fileName: String) -> Bool {
+    /// 文件名是否带有宽松的密码关键词（不直接搬进安全箱，供拦截模型分析及自动整理原地保留使用）。
+    ///
+    /// 只匹配密码词表，不含 `credentialTokens`（例如 `secrets`），以免误拦 `The Secrets of Success.txt`。
+    static func hasBroadPasswordName(_ fileName: String) -> Bool {
         let lowerName = Self.normalizedName(fileName)
         let ext = (fileName as NSString).pathExtension.lowercased()
         guard dataExtensions.contains(ext) else { return false }
@@ -459,10 +461,22 @@ enum SensitiveContentDetector {
         let isReference = !referenceTokens.isDisjoint(with: words)
             || referenceSubstrings.contains { lowerName.contains($0) }
         guard !isReference else { return false }
-        let passwordHit = !passwordTokens.isDisjoint(with: words)
+        return !passwordTokens.isDisjoint(with: words)
             || (passwordSubstrings.contains { lowerName.contains($0) }
                 && !passwordFalseFriends.contains { lowerName.contains($0) })
-        return passwordHit || !credentialTokens.isDisjoint(with: words)
+    }
+
+    /// 文件名是否带有宽松的密码／凭证关键词（供拦截模型分析使用，不直接搬进安全箱）。
+    private static func hasBroadCredentialName(_ fileName: String) -> Bool {
+        if hasBroadPasswordName(fileName) { return true }
+        let lowerName = Self.normalizedName(fileName)
+        let ext = (fileName as NSString).pathExtension.lowercased()
+        guard dataExtensions.contains(ext) else { return false }
+        let words = tokens(of: lowerName)
+        let isReference = !referenceTokens.isDisjoint(with: words)
+            || referenceSubstrings.contains { lowerName.contains($0) }
+        guard !isReference else { return false }
+        return !credentialTokens.isDisjoint(with: words)
     }
 
     /// 文件名是否带有宽松的 W-2／T4 税表特征（供拦截模型分析使用，不直接搬进安全箱）。

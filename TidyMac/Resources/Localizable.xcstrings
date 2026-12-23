@@ -32516,6 +32516,46 @@
         }
       }
     },
+    "文件名提到密码，但不确定是不是密码表，留在原地等你判断": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file name mentions a password, but it's unclear whether it's a password list; it stays put for you to decide"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le nom du fichier mentionne un mot de passe, sans certitude qu’il s’agisse d’une liste de mots de passe ; laissé en place en attente de votre décision"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ाइल नाम में पासवर्ड का ज़िक्र है, लेकिन यह पक्का नहीं है कि यह पासवर्ड सूची है या नहीं, इसलिए आपके निर्णय के लिए अपनी जगह पर है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイル名にパスワードが含まれますが、パスワード一覧か判別できないため、そのままにしてあなたの判断を待ちます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일 이름에 암호가 포함되어 있지만 암호 목록인지 확실하지 않아 판단할 때까지 그대로 둠"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件名提到密码，但不确定是不是密码表，留在原地等你判断"
+          }
+        }
+      }
+    },
     "文件在分析期间发生变化": {
       "localizations": {
         "en": {
