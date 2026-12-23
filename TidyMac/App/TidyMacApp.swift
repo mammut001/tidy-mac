@@ -93,6 +93,10 @@ struct TidyMacApp: App {
         UpdateController.isAppBusy = { [weak appModel] in
             CleanupActivity.isBusy || (appModel?.isBusyForRestart ?? false)
         }
+        // 退出只挡住真正会动文件的操作（清理、整理、归档、恢复），普通扫描和启动检查不挡。
+        AppDelegate.isMovingFiles = { [weak appModel] in
+            appModel?.isExecuting ?? false
+        }
         if !AppDelegate.isProbe {
             BackgroundWake.start(for: appModel)
             // 整理搬动了文件：在屏幕右上角用动画告诉你搬去了哪（设置里可关）。
@@ -453,9 +457,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         false
     }
 
-    /// 清理还在进行就不退出（菜单栏的「退出」和 ⌘Q 都走这里）。
+    /// 整理、归档、废纸篓或恢复批次是否正在执行（由 TidyMacApp.init 接上，不放进全局 CleanupActivity）。
+    @MainActor static var isMovingFiles: @MainActor () -> Bool = { false }
+
+    /// 退出请求的答复：清理、整理或恢复还在进行就先挡下。
+    @MainActor func terminateReply(warn: @MainActor () -> Void = CleanupActivity.presentQuitBlockedAlert) -> NSApplication.TerminateReply {
+        CleanupActivity.terminateReply(isBusy: CleanupActivity.isBusy || Self.isMovingFiles(), warn: warn)
+    }
+
+    /// 清理、整理或恢复还在进行就不退出（菜单栏的「退出」和 ⌘Q 都走这里）。
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        CleanupActivity.terminateReply()
+        terminateReply()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -876,8 +888,8 @@ struct GettingStartedView: View {
                 section("自动整理", "默认关闭，授权目录后会问你一次（这个选择只对当前目录有效，换目录会再问）；开启前会先预览「现在会移动什么」。开启后，文件在最后修改、且进入目录都超过设定的等待时间（默认 1 小时，可在设置里选 10 分钟／30 分钟／1 小时／6 小时／24 小时）后，按类型移入「文档」「软件」「图片」「音视频」「压缩包」（涵盖 .aar/.xip/.cpgz 等）；疑似私钥、密码导出、证件、签证和出入境材料（含行程单、录取通知、在职证明）、银行与税务记录、医疗记录移入「安全箱」——它只是单独的文件夹，没有加密。认不出的留在原地，重名时加「 (2)」，只移动不删除。你把某个文件从分类文件夹拿回来，或在记录里恢复它，之后就不会再自动整理它（标记为「不自动整理」，不挡手动归档，也可随时点「允许自动整理」恢复）。")
                 section("什么时候会整理", "应用在菜单栏运行、Mac 没有睡眠时，每分钟检查一次有没有文件「到点」，到点就整理；Mac 睡眠或应用没在运行时无法整理，醒来或启动后会马上补上。想让它整夜工作，需要保持 Mac 唤醒，并开启「登录时启动」。")
                 section("持续维护", "应用运行并获得目录授权后会在后台检查新文件。用 ⌘⇧P 暂停或恢复；关闭窗口后仍在菜单栏运行，可在菜单栏底部点「退出」或按 ⌘Q 退出。通知和登录时启动默认关闭。")
-                section("清理", "整理只移动文件；删除只发生在「清理」窗口。可通过菜单栏面板「清理…」、菜单「整理 › 清理…」（⌘4）或主窗口侧栏打开。打开页面不会默认勾选任何项，删什么都由你决定；移到废纸篓不会立即释放磁盘空间，清空废纸篓后才会腾出空间。各页面分别处理：概览（显示磁盘占用、可腾出空间和最大的几项；可以用「清理建议项…」把各页的建议项一次移到废纸篓，动手前先让你确认）；下载目录（重复副本、安装包、压缩包等，移到废纸篓）；开发者空间（目录表里写明的缓存和更新包，移到废纸篓或直接删除）；模拟器（缓存和日志直接删除，抹掉内容或删除设备在终端运行确认后的脚本）；项目构建产物（依赖和编译输出，移到废纸篓或直接删除，Rust target 也可精简）；AI 会话（本机对话记录，移到废纸篓）；Git 工作树（已合并且无改动的工作树，在终端运行确认后的脚本）；临时文件（/tmp 和系统临时文件夹里的陈旧文件，移到废纸篓或直接删除）。涉及终端的操作都会先请你确认，且无法撤销。")
-                section("快捷键", "⌘O 选择目录　⌘R 扫描\n⌘1 整理建议　⌘2 整理记录\n⌘3 文件去向　⌘4 清理\n⌘⇧A 勾选可见项　⌘⇧D 清除勾选\n⌘⇧Return 切换当前勾选\n⌘, 设置　⌘⇧P 暂停／恢复\n⌘Q 退出；使用说明位于帮助菜单")
+                section("清理", "整理只移动文件；删除只发生在「清理」窗口。可通过菜单栏面板「清理…」、⌘4 或主窗口侧栏打开。打开页面不会默认勾选任何项，删什么都由你决定；移到废纸篓不会立即释放磁盘空间，清空废纸篓后才会腾出空间。各页面分别处理：概览（显示磁盘占用、可腾出空间和最大的几项；可以用「清理建议项…」把各页的建议项一次移到废纸篓，动手前先让你确认）；下载目录（重复副本、安装包、压缩包等，移到废纸篓）；开发者空间（目录表里写明的缓存和更新包，移到废纸篓或直接删除）；模拟器（缓存和日志直接删除，抹掉内容或删除设备在终端运行确认后的脚本）；项目构建产物（依赖和编译输出，移到废纸篓或直接删除，Rust target 也可精简）；AI 会话（本机对话记录，移到废纸篓）；Git 工作树（已合并且无改动的工作树，在终端运行确认后的脚本）；临时文件（/tmp 和系统临时文件夹里的陈旧文件，移到废纸篓或直接删除）。涉及终端的操作都会先请你确认，且无法撤销。")
+                section("快捷键", "⌘O 选择目录　⌘R 扫描\n⌘1 整理建议　⌘2 整理记录\n⌘3 文件去向　⌘4 清理\n⌘⇧A 勾选可见项　⌘⇧D 清除勾选\n⌘⇧Return 切换当前勾选\n⌘, 设置　⌘⇧P 暂停／恢复\n⌘Q 退出；使用说明位于菜单栏面板")
                 Text("正式版本通过 Sparkle 自动检查并更新（可在设置中调整）。")
                     .font(.caption).foregroundStyle(.secondary)
             }

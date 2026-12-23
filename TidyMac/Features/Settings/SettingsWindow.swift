@@ -111,6 +111,7 @@ struct SettingsWindow: View {
         .frame(minWidth: 760, idealWidth: 760, minHeight: 600, idealHeight: 600)
         .tidyAppearance()
         .task {
+            model.refreshLoginItemStatus()
             await model.refreshClassifierAvailability()
             await model.refreshNotificationPermission()
         }

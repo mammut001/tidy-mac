@@ -31,8 +31,8 @@ enum CleanupActivity {
     static func presentQuitBlockedAlert() {
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = String(localized: "清理还没结束")
-        alert.informativeText = String(localized: "请等清理结束后再退出 Tidy Mac。现在退出，正在处理的那一项可能只做了一半。")
+        alert.messageText = String(localized: "整理、恢复或清理还没结束")
+        alert.informativeText = String(localized: "请等整理、恢复或清理结束后再退出 Tidy Mac。现在退出，正在处理的那一项可能只做了一半。")
         alert.addButton(withTitle: String(localized: "好"))
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
