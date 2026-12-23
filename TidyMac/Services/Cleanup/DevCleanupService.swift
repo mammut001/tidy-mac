@@ -26,6 +26,12 @@ extension DevRootAccessing {
     func invalidateCache() {}
 }
 
+/// 永远没有授权的访问层（隔离测试宿主默认值，避免读到真实书签）。
+struct NeverHomeDevRootAccess: DevRootAccessing {
+    func grantedRoots() -> Set<DevRoot> { [] }
+    func begin(_ root: DevRoot) -> (url: URL, end: @Sendable () -> Void)? { nil }
+}
+
 /// 用 security-scoped 书签保存授权。
 ///
 /// `UserDefaults` 不是 `Sendable`，但这里只按 key 读写、不加锁也不改内部结构，
@@ -246,6 +252,10 @@ struct BookmarkDevRootAccess: DevRootAccessing, @unchecked Sendable {
         var stored = UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: Data] ?? [:]
         stored.removeValue(forKey: root.rawValue)
         UserDefaults.standard.set(stored, forKey: defaultsKey)
+    }
+
+    static func revokeHome(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: homeDefaultsKey)
     }
 
     /// 用户选了别的文件夹：说明选错了，并说清该选哪个，而不是把面板一关什么都不说。

@@ -996,4 +996,39 @@ struct DevCleanupRecheckTests {
         }
         #expect(url.path == expected.path)
     }
+
+    @MainActor
+    @Test("移除个人文件夹授权：删掉书签、清缓存并刷新状态，清理进行中不允许")
+    func revokeHomeClearsBookmarkAndCache() async throws {
+        let home = try TestDirectory(name: "home-revoke-\(UUID().uuidString)")
+        defer { home.cleanup() }
+        let suite = "TidyMacTests.home.revoke.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let resolved = home.root.resolvingSymlinksInPath()
+        let data = try resolved.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        )
+        defaults.set(data, forKey: BookmarkDevRootAccess.homeDefaultsKey)
+
+        let access = BookmarkDevRootAccess(defaults: defaults, home: resolved)
+        let model = DevCleanupModel(
+            access: access,
+            logStore: DevCleanupLog(url: home.url("log.json")),
+            runningApps: { [] },
+            buildRunning: { false },
+            requestAccess: { _ in false },
+            requestHome: { false },
+            revokeHome: { BookmarkDevRootAccess.revokeHome(defaults: defaults) }
+        )
+
+        #expect(model.hasHomeAccess)
+        #expect(model.grantedRoots == Set(DevRoot.allCases))
+        #expect(model.revokeHome())
+        #expect(!model.hasHomeAccess)
+        #expect(model.grantedRoots.isEmpty)
+        #expect(defaults.data(forKey: BookmarkDevRootAccess.homeDefaultsKey) == nil)
+    }
 }

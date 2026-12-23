@@ -56,6 +56,15 @@ struct SnapshotTests {
         )
     }
 
+    private func makeDevCleanup() -> DevCleanupModel {
+        DevCleanupModel(
+            access: FakeDevRootAccess(home: FileManager.default.temporaryDirectory, granted: []),
+            logStore: DevCleanupLog(url: FileManager.default.temporaryDirectory.appendingPathComponent("tm-\(UUID()).json")),
+            runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false },
+            requestHome: { false }, revokeHome: {}
+        )
+    }
+
     private func populatedDirectory() throws -> TestDirectory {
         let directory = try TestDirectory(name: "snapshot-\(UUID().uuidString)")
         for name in ["Project_presentation_final_version.pptx", "Project_presentation_final_version 1.pptx",
@@ -109,8 +118,9 @@ struct SnapshotTests {
         model.banner = nil
         render(MenuBarPanel().environment(model), name: "panel-3-enabled", width: 360)
         render(MenuBarPanel().environment(model), name: "panel-3-enabled-dark", width: 360, dark: true)
-        render(SettingsWindow().environment(model), name: "settings-general", width: 580, height: 600)
-        render(SettingsWindow(initialTab: .preferences).environment(model), name: "settings-preferences", width: 580, height: 600)
+        let dev = makeDevCleanup()
+        render(SettingsWindow().environment(model).environment(dev), name: "settings-general", width: 580, height: 600)
+        render(SettingsWindow(initialTab: .preferences).environment(model).environment(dev), name: "settings-preferences", width: 580, height: 600)
         render(ReviewWindow().environment(model), name: "review-window", width: 1_000, height: 640)
         render(ReviewWindow(initialFilter: .folders).environment(model), name: "review-window-folders", width: 1_000, height: 640)
         render(HistoryWindow().environment(model), name: "history-window", width: 720, height: 420)
@@ -378,5 +388,36 @@ struct SnapshotTests {
     @Test("使用说明")
     func gettingStarted() {
         render(GettingStartedView(), name: "help", width: 580, height: 1_200)
+    }
+
+    @Test("应用内目录选择窗口：未授权与已授权两种状态")
+    func organizeFolderPicker() throws {
+        let home = try TestDirectory(name: "snapshot-picker-\(UUID().uuidString)")
+        defer { home.cleanup() }
+        for folder in ["Downloads", "Desktop", "Documents", "Projects", "Pictures", "Movies"] {
+            try FileManager.default.createDirectory(
+                at: home.root.appendingPathComponent(folder, isDirectory: true),
+                withIntermediateDirectories: true
+            )
+        }
+        let needsHomePicker = OrganizeFolderPickerModel(
+            homeAccess: NeverHomeDevRootAccess(),
+            currentGrantPath: nil,
+            requestHome: { false },
+            authorizeFolder: { _ in false },
+            isBusy: { false },
+            consentText: { _ in "Tidy Mac 只读取顶层文件；移动任何文件前都会先问你。" }
+        )
+        render(OrganizeFolderPickerView(picker: needsHomePicker), name: "organize-picker-needs-home", width: 460)
+
+        let choosingPicker = OrganizeFolderPickerModel(
+            homeAccess: FakeHomeAccess(home: home.root),
+            currentGrantPath: home.root.resolvingSymlinksInPath().appendingPathComponent("Downloads").path,
+            requestHome: { false },
+            authorizeFolder: { _ in true },
+            isBusy: { false },
+            consentText: { _ in "Tidy Mac 只读取顶层文件；移动任何文件前都会先问你。" }
+        )
+        render(OrganizeFolderPickerView(picker: choosingPicker), name: "organize-picker-choosing", width: 460)
     }
 }

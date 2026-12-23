@@ -1871,6 +1871,46 @@
         }
       }
     },
+    "%@（当前）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (current)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (actuel)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (वर्तमान)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（現在）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (현재)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（当前）"
+          }
+        }
+      }
+    },
     "%@，从「%@」移入「安全箱」": {
       "comment": "First %@ is the sensitive-content reason sentence, second %@ is the category the file is currently in",
       "localizations": {
@@ -10466,6 +10506,86 @@
         }
       }
     },
+    "个人文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home folder"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dossier personnel"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "होम फ़ोल्डर"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームフォルダ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 폴더"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人文件夹"
+          }
+        }
+      }
+    },
+    "个人文件夹里没有可选目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No selectable folders in your home folder"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun dossier sélectionnable dans votre dossier personnel"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आपके होम फ़ोल्डर में कोई चुनने योग्य फ़ोल्डर नहीं है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームフォルダ内に選択できるフォルダがありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 폴더에 선택할 수 있는 폴더가 없습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人文件夹里没有可选目录"
+          }
+        }
+      }
+    },
     "中断的下载留下的不完整文件。": {
       "localizations": {
         "en": {
@@ -13809,6 +13929,46 @@
         }
       }
     },
+    "其他文件夹…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other folder…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autre dossier…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अन्य फ़ोल्डर…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかのフォルダ…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 폴더…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他文件夹…"
+          }
+        }
+      }
+    },
     "其他（按建议处理）": {
       "localizations": {
         "en": {
@@ -17027,46 +17187,6 @@
         }
       }
     },
-    "只检查顶层文件。手动整理先由你确认；自动整理需要另外开启，开启前会先预览。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Only top-level files are checked. You confirm manual sorting first; auto-sort is turned on separately, with a preview first."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seuls les fichiers de premier niveau sont examinés. Le tri manuel attend votre confirmation ; le tri automatique s’active séparément, avec un aperçu préalable."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "केवल शीर्ष-स्तर की फ़ाइलें जाँची जाती हैं। मैन्युअल रूप से व्यवस्थित करने से पहले आपकी पुष्टि ली जाती है; ऑटो-सॉर्ट अलग से चालू करना होता है, और चालू करने से पहले पूर्वावलोकन दिखाया जाता है।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最上位のファイルのみ確認します。手動整理はまずあなたが確認します。自動整理は別途オンにする必要があり、オンにする前にプレビューが表示されます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "최상위 파일만 확인합니다. 수동 정리는 먼저 사용자가 확인하며, 자동 정리는 따로 켜야 하고 켜기 전에 미리 보기를 보여 줍니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "只检查顶层文件。手动整理先由你确认；自动整理需要另外开启，开启前会先预览。"
-          }
-        }
-      }
-    },
     "只清选中设备里的缓存和日志，设备、装的 App 和数据都保留": {
       "localizations": {
         "en": {
@@ -17263,6 +17383,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "只给建议、或不会清理的位置"
+          }
+        }
+      }
+    },
+    "只选一个文件夹…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose one folder…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisir un seul dossier…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "केवल एक फ़ोल्डर चुनें…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 つのフォルダだけ選択…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "폴더 하나만 선택…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只选一个文件夹…"
           }
         }
       }
@@ -17587,6 +17747,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "可能含敏感信息"
+          }
+        }
+      }
+    },
+    "可选整理目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Available folders to sort"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dossiers disponibles à ranger"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "व्यवस्थित करने के लिए उपलब्ध फ़ोल्डर"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理できるフォルダ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리할 수 있는 폴더"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可选整理目录"
           }
         }
       }
@@ -19280,6 +19480,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "好"
+          }
+        }
+      }
+    },
+    "如果你只想让应用访问某一个目录，也可以点下方的「只选一个文件夹…」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If you only want to grant access to one folder, click “Choose one folder…” below."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si vous ne souhaitez autoriser l'accès qu'à un seul dossier, cliquez sur « Choisir un seul dossier… » ci-dessous."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यदि आप केवल एक फ़ोल्डर की अनुमति देना चाहते हैं, तो नीचे “केवल एक फ़ोल्डर चुनें…” पर क्लिक करें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 つのフォルダだけ許可したい場合は、下の「1 つのフォルダだけ選択…」をクリックしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "특정 폴더 하나에만 접근을 허용하려면 아래의 ‘폴더 하나만 선택…’을 클릭하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果你只想让应用访问某一个目录，也可以点下方的「只选一个文件夹…」。"
           }
         }
       }
@@ -21985,6 +22225,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "已授权"
+          }
+        }
+      }
+    },
+    "已授权个人文件夹，整理选目录和空间清理共用这一份授权。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home folder access is granted. Picking a folder to sort and cleaning up share this access."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'accès au dossier personnel est accordé. Le choix du dossier à ranger et le nettoyage partagent cette autorisation."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "होम फ़ोल्डर की अनुमति मिल गई है। व्यवस्थित करने के फ़ोल्डर चुनने और सफ़ाई में यही अनुमति काम आएगी।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームフォルダへのアクセスが許可されています。整理フォルダの選択とクリーンアップでこの許可を共有します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 폴더 접근이 허용되었습니다. 정리할 폴더 선택과 공간 청소가 이 권한을 함께 사용합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已授权个人文件夹，整理选目录和空间清理共用这一份授权。"
           }
         }
       }
@@ -25301,6 +25581,46 @@
         }
       }
     },
+    "当前": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actuel"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "वर्तमान"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前"
+          }
+        }
+      }
+    },
     "当前条件下没有文件": {
       "localizations": {
         "en": {
@@ -26545,6 +26865,46 @@
         }
       }
     },
+    "扫描、监视和自动整理都会停止（下次授权时会重新询问）；如果正在执行整理，会先停下。你的文件不会被移动或删除。整理记录和恢复入口会先隐藏，但不会丢失；重新选择同一个目录后会再次显示。如果授权过个人文件夹，应用仍然能访问它，可以在下面单独移除。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scanning, monitoring, and auto-sort will stop (you’ll be asked again next time you grant access); any sorting in progress will stop first. Your files won’t be moved or deleted. History and restore options will be hidden without being lost and will reappear if you select the same folder again. If you granted home folder access, the app can still reach it—you can remove it separately below."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'analyse, la surveillance et le rangement automatique s'arrêteront (la question vous sera reposée lors de la prochaine autorisation) ; tout rangement en cours s'arrêtera d'abord. Vos fichiers ne seront ni déplacés ni supprimés. L'historique et la restauration seront masqués sans être perdus, et réapparaîtront si vous sélectionnez à nouveau le même dossier. Si vous avez autorisé le dossier personnel, l'app peut toujours y accéder ; vous pouvez le retirer séparément ci-dessous."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्कैन, निगरानी और ऑटो-सॉर्ट रुक जाएँगे (अगली बार अनुमति देते समय फिर से पूछा जाएगा); यदि कोई सॉर्टिंग चल रही है तो वह पहले रुकेगी। आपकी फ़ाइलें न हिलाई जाएँगी और न हटाई जाएँगी। इतिहास और रीस्टोर विकल्प छिप जाएँगे लेकिन खोएँगे नहीं, और वही फ़ोल्डर दोबारा चुनने पर फिर दिखेंगे। यदि आपने होम फ़ोल्डर की अनुमति दी है, तो ऐप अब भी उसे एक्सेस कर सकता है—आप इसे नीचे अलग से हटा सकते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキャン、監視、自動整理が停止します（次回の許可時に改めて確認します）。実行中の整理があれば先に停止します。ファイルが移動または削除されることはありません。履歴と復元項目は一時的に非表示になりますが失われず、同じフォルダを選び直すと再び表示されます。ホームフォルダを許可している場合、アプリは引き続きアクセスできます。下の項目から個別に削除できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스캔, 감시, 자동 정리가 중지됩니다(다음에 권한을 허용할 때 다시 묻습니다). 진행 중인 정리가 있으면 먼저 멈춥니다. 파일은 이동되거나 삭제되지 않습니다. 기록과 복구 항목은 잠시 숨겨지지만 사라지지 않으며, 같은 폴더를 다시 선택하면 다시 나타납니다. 홈 폴더 접근을 허용한 경우 앱이 계속 접근할 수 있으며, 아래에서 별도로 제거할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描、监视和自动整理都会停止（下次授权时会重新询问）；如果正在执行整理，会先停下。你的文件不会被移动或删除。整理记录和恢复入口会先隐藏，但不会丢失；重新选择同一个目录后会再次显示。如果授权过个人文件夹，应用仍然能访问它，可以在下面单独移除。"
+          }
+        }
+      }
+    },
     "扫描失败：%@": {
       "localizations": {
         "en": {
@@ -27193,42 +27553,42 @@
         }
       }
     },
-    "按 ⌘O 选择下载目录。应用只自动扫描顶层普通文件；应用包、符号链接和下载中的文件会跳过，顶层文件夹可在整理窗口的「文件夹」分类中单独手动处理。": {
+    "按 ⌘O 选择整理目录。授权一次个人文件夹后，可以直接在应用里选择其中的目录，之后清理页也不用再授权；也可以只选一个目录。应用只自动扫描顶层普通文件；应用包、符号链接和下载中的文件会跳过，顶层文件夹可在整理窗口的「文件夹」分类中单独手动处理。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Press ⌘O to choose your downloads folder. Only top-level regular files are scanned automatically; app bundles, symlinks, and in-progress downloads are skipped. Top-level folders can be handled manually under Folders."
+            "value": "Press ⌘O to choose a folder to sort. After granting your home folder once, you can pick subfolders right inside the app and Cleanup reuses the same access; you can also choose just one folder. Only top-level regular files are scanned automatically; app bundles, symlinks, and in-progress downloads are skipped. Top-level folders can be handled manually under “Folders” in the review window."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Appuyez sur ⌘O pour choisir votre dossier de téléchargements. Seuls les fichiers réguliers de premier niveau sont analysés automatiquement ; les paquets d'app, liens symboliques et téléchargements en cours sont ignorés. Les dossiers de premier niveau se gèrent manuellement dans Dossiers."
+            "value": "Appuyez sur ⌘O pour choisir un dossier à ranger. Après avoir autorisé votre dossier personnel une fois, vous pouvez sélectionner un sous-dossier directement dans l'app et Nettoyage réutilise cette autorisation ; vous pouvez aussi choisir un seul dossier. Seuls les fichiers ordinaires de premier niveau sont analysés automatiquement ; les paquets d'app, les liens symboliques et les téléchargements en cours sont ignorés. Les dossiers de premier niveau peuvent être traités manuellement dans la catégorie « Dossiers » de la fenêtre de revue."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "अपना डाउनलोड फ़ोल्डर चुनने के लिए ⌘O दबाएँ। केवल शीर्ष-स्तरीय सामान्य फ़ाइलें अपने-आप स्कैन होती हैं; ऐप बंडल, सिमलिंग और चल रहे डाउनलोड छोड़ दिए जाते हैं। शीर्ष-स्तरीय फ़ोल्डर ‘फ़ोल्डर’ अनुभाग में मैनुअल रूप से संभाले जा सकते हैं।"
+            "value": "सॉर्ट करने के लिए फ़ोल्डर चुनने हेतु ⌘O दबाएँ। होम फ़ोल्डर को एक बार अनुमति देने के बाद आप ऐप के अंदर ही उसके फ़ोल्डर चुन सकते हैं और सफ़ाई पेज भी यही अनुमति इस्तेमाल करता है; आप चाहें तो केवल एक फ़ोल्डर भी चुन सकते हैं। केवल शीर्ष स्तर की सामान्य फ़ाइलें अपने आप स्कैन होती हैं; ऐप बंडल, सिम्लिंक और चल रहे डाउनलोड छोड़ दिए जाते हैं। शीर्ष स्तर के फ़ोल्डर समीक्षा विंडो के “फ़ोल्डर” अनुभाग में अलग से मैनुअली संभाले जा सकते हैं।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O を押してダウンロードフォルダを選びます。自動スキャンの対象は最上位の通常ファイルのみで、アプリバンドル、シンボリックリンク、ダウンロード中のファイルはスキップされます。最上位のフォルダは「フォルダ」分類で個別に手動処理できます。"
+            "value": "⌘O を押して整理するフォルダを選びます。ホームフォルダを一度許可すればアプリ内でそのままサブフォルダを選べ、クリーンアップでも同じ許可が使えます。1 つのフォルダだけ選ぶこともできます。自動スキャンは最上位の通常ファイルのみで、アプリバンドル、シンボリックリンク、ダウンロード中のファイルはスキップされます。最上位のフォルダはレビューウィンドウの「フォルダ」カテゴリから個別に手動処理できます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O를 눌러 다운로드 폴더를 선택하세요. 최상위 일반 파일만 자동으로 스캔하며, 앱 번들, 심볼릭 링크, 다운로드 중인 파일은 건너뜁니다. 최상위 폴더는 ‘폴더’ 분류에서 수동으로 처리할 수 있습니다."
+            "value": "⌘O를 눌러 정리할 폴더를 선택합니다. 홈 폴더를 한 번만 허용하면 앱 안에서 바로 하위 폴더를 선택할 수 있고 청소 화면에서도 같은 권한을 그대로 사용합니다. 폴더 하나만 선택할 수도 있습니다. 최상위 일반 파일만 자동으로 스캔하며, 앱 번들, 심볼릭 링크, 다운로드 중인 파일은 건너뜁니다. 최상위 폴더는 검토 창의 ‘폴더’ 분류에서 따로 수동 처리할 수 있습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "按 ⌘O 选择下载目录。应用只自动扫描顶层普通文件；应用包、符号链接和下载中的文件会跳过，顶层文件夹可在整理窗口的「文件夹」分类中单独手动处理。"
+            "value": "按 ⌘O 选择整理目录。授权一次个人文件夹后，可以直接在应用里选择其中的目录，之后清理页也不用再授权；也可以只选一个目录。应用只自动扫描顶层普通文件；应用包、符号链接和下载中的文件会跳过，顶层文件夹可在整理窗口的「文件夹」分类中单独手动处理。"
           }
         }
       }
@@ -27597,6 +27957,46 @@
         }
       }
     },
+    "授予个人文件夹访问权后，Tidy Mac 可以在这里直接列出常用目录，空间清理页也能直接使用同一份授权，不用再反复弹窗。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After granting home folder access, Tidy Mac can list common folders right here and reuse the same access for Cleanup without repeated prompts."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une fois l'accès au dossier personnel accordé, Tidy Mac peut afficher vos dossiers courants ici et réutiliser cette même autorisation dans Nettoyage sans multiplier les fenêtres."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "होम फ़ोल्डर की अनुमति मिलने के बाद Tidy Mac आम फ़ोल्डर यहीं दिखा सकता है और सफ़ाई पेज भी बार-बार पूछे बिना यही अनुमति इस्तेमाल कर सकता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームフォルダへのアクセスを許可すると、よく使うフォルダをここに一覧表示でき、クリーンアップでも同じ許可をそのまま使えるため、何度も許可ダイアログが出ません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 폴더 접근을 허용하면 자주 쓰는 폴더가 여기에 바로 표시되며, 청소 화면에서도 같은 권한을 그대로 사용해 반복해서 묻지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授予个人文件夹访问权后，Tidy Mac 可以在这里直接列出常用目录，空间清理页也能直接使用同一份授权，不用再反复弹窗。"
+          }
+        }
+      }
+    },
     "授权": {
       "localizations": {
         "en": {
@@ -27673,6 +28073,166 @@
           "stringUnit": {
             "state": "translated",
             "value": "授权 /tmp…"
+          }
+        }
+      }
+    },
+    "授权一次个人文件夹，之后整理和清理都不用再选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grant your home folder once for both sorting and cleanup"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez votre dossier personnel une seule fois pour le rangement et le nettoyage"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "होम फ़ोल्डर को एक बार अनुमति दें, फिर सॉर्टिंग और सफ़ाई दोनों में दोबारा चुनने की ज़रूरत नहीं होगी"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームフォルダを一度許可すれば、整理でもクリーンアップでも再選択は不要です"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 폴더를 한 번만 허용하면 정리와 청소 모두 다시 선택할 필요가 없습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权一次个人文件夹，之后整理和清理都不用再选"
+          }
+        }
+      }
+    },
+    "授权一次个人文件夹，之后整理和清理都不用再选；也可只选一个目录。手动整理先由你确认，自动整理需要另外开启。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grant your home folder once for sorting and cleanup, or pick just one folder. Manual sorting asks first; auto-sort is turned on separately."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez votre dossier personnel une fois pour ranger et nettoyer, ou choisissez un seul dossier. Le rangement manuel demande confirmation ; le rangement automatique s'active séparément."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सॉर्टिंग और सफ़ाई के लिए होम फ़ोल्डर को एक बार अनुमति दें, या केवल एक फ़ोल्डर चुनें। मैनुअल सॉर्टिंग पहले आपसे पूछती है; ऑटो-सॉर्ट अलग से चालू होता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームフォルダを一度許可すれば整理とクリーンアップの両方に使えます。1 つのフォルダだけ選ぶこともできます。手動整理は先に確認し、自動整理は別途オンにします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 폴더를 한 번만 허용하면 정리와 청소에 모두 사용할 수 있으며, 폴더 하나만 선택할 수도 있습니다. 수동 정리는 먼저 확인하고, 자동 정리는 별도로 켭니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权一次个人文件夹，之后整理和清理都不用再选；也可只选一个目录。手动整理先由你确认，自动整理需要另外开启。"
+          }
+        }
+      }
+    },
+    "授权一次个人文件夹，之后整理选目录和空间清理都不用再逐个选。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grant your home folder once so you don’t have to pick folders separately for sorting and cleanup."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez votre dossier personnel une seule fois pour éviter de choisir les dossiers séparément pour ranger et nettoyer."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "होम फ़ोल्डर को एक बार अनुमति दें ताकि सॉर्टिंग और सफ़ाई के लिए फ़ोल्डर अलग-अलग न चुनने पड़ें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームフォルダを一度許可すれば、整理フォルダの選択やクリーンアップで個別に選び直す必要がありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 폴더를 한 번만 허용하면 정리할 폴더 선택과 공간 청소에서 일일이 다시 선택하지 않아도 됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权一次个人文件夹，之后整理选目录和空间清理都不用再逐个选。"
+          }
+        }
+      }
+    },
+    "授权一次个人文件夹，直接在应用里选目录；也可以只选一个目录。只检查顶层文件，手动整理前会先问你，自动整理需要另外开启。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grant your home folder once to pick folders right inside the app, or choose just one folder. Only top-level files are checked. Manual sorting asks first; auto-sort is turned on separately."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez votre dossier personnel une fois pour choisir un dossier directement dans l'app, ou choisissez-en un seul. Seuls les fichiers de premier niveau sont vérifiés. Le rangement manuel demande confirmation ; le rangement automatique s'active séparément."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ऐप के अंदर से ही फ़ोल्डर चुनने के लिए होम फ़ोल्डर को एक बार अनुमति दें, या केवल एक फ़ोल्डर चुनें। केवल शीर्ष स्तर की फ़ाइलें जाँची जाती हैं। मैनुअल सॉर्टिंग पहले पूछती है; ऑटो-सॉर्ट अलग से चालू होता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームフォルダを一度許可すると、アプリ内でそのままフォルダを選べます。1 つのフォルダだけ選ぶこともできます。最上位のファイルのみを確認し、手動整理は先に確認し、自動整理は別途オンにします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 폴더를 한 번만 허용하면 앱 안에서 바로 폴더를 선택할 수 있으며, 폴더 하나만 선택할 수도 있습니다. 최상위 파일만 확인하며, 수동 정리는 먼저 확인하고 자동 정리는 별도로 켭니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权一次个人文件夹，直接在应用里选目录；也可以只选一个目录。只检查顶层文件，手动整理前会先问你，自动整理需要另外开启。"
           }
         }
       }
@@ -29206,6 +29766,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "整理建议"
+          }
+        }
+      }
+    },
+    "整理目录改名或移动过，已继续使用：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The sorted folder was renamed or moved and is still in use: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dossier rangé a été renommé ou déplacé et reste utilisé : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सॉर्ट किया जाने वाला फ़ोल्डर बदल दिया गया या स्थानांतरित हो गया था, अब यही उपयोग में है: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理フォルダの名前変更または移動を確認したため、そのまま使用を続けます：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리 폴더 이름이 바뀌었거나 이동되어 계속 사용합니다: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理目录改名或移动过，已继续使用：%@"
           }
         }
       }
@@ -31130,6 +31730,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法更改开机启动：%@"
+          }
+        }
+      }
+    },
+    "无法直接授权这个文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t grant access to this folder directly"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d'autoriser ce dossier directement"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस फ़ोल्डर को सीधे अनुमति नहीं दी जा सकी"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダを直接許可できませんでした"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 폴더에 직접 권한을 부여할 수 없습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法直接授权这个文件夹"
+          }
+        }
+      }
+    },
+    "无法直接授权这个文件夹，请改用系统窗口选择。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t grant access directly. Please choose it in the system panel instead."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d'accorder l'accès directement. Veuillez le sélectionner dans la fenêtre système."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस फ़ोल्डर को सीधे अनुमति नहीं दी जा सकी। कृपया इसे सिस्टम विंडो से चुनें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダを直接許可できませんでした。システムダイアログから選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 폴더에 직접 권한을 부여할 수 없습니다. 시스템 창에서 선택해 주세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法直接授权这个文件夹，请改用系统窗口选择。"
           }
         }
       }
@@ -36245,6 +36925,46 @@
         }
       }
     },
+    "正在扫描或执行整理，请完成后再选择目录。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A scan or sort is in progress. Wait for it to finish before choosing a folder."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une analyse ou un rangement est en cours. Attendez la fin avant de choisir un dossier."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्कैन या सॉर्टिंग चल रही है। फ़ोल्डर चुनने से पहले इसके पूरा होने की प्रतीक्षा करें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキャンまたは整理を実行中です。終わってからフォルダを選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스캔 또는 정리가 진행 중입니다. 완료된 후 폴더를 선택해 주세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在扫描或执行整理，请完成后再选择目录。"
+          }
+        }
+      }
+    },
     "正在扫描，已发现 %lld 个文件": {
       "localizations": {
         "en": {
@@ -38808,6 +39528,46 @@
         }
       }
     },
+    "没能打开个人文件夹，请重试或只选一个文件夹。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t open your home folder. Try again or choose just one folder."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d'ouvrir votre dossier personnel. Réessayez ou choisissez un seul dossier."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आपका होम फ़ोल्डर नहीं खुल सका। फिर से प्रयास करें या केवल एक फ़ोल्डर चुनें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームフォルダを開けませんでした。やり直すか、1 つのフォルダだけ選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 폴더를 열 수 없습니다. 다시 시도하거나 폴더 하나만 선택해 주세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能打开个人文件夹，请重试或只选一个文件夹。"
+          }
+        }
+      }
+    },
     "没能抹掉": {
       "localizations": {
         "en": {
@@ -40219,6 +40979,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "清理还没结束"
+          }
+        }
+      }
+    },
+    "清理页会停止读取个人文件夹，单独选过的整理目录不受影响，你的文件不会被移动或删除。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleanup will stop reading your home folder. Any folder you selected separately for sorting won’t be affected, and your files won’t be moved or deleted."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettoyage cessera de lire votre dossier personnel. Les dossiers choisis séparément pour le rangement ne sont pas affectés, et vos fichiers ne seront ni déplacés ni supprimés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सफ़ाई पेज आपके होम फ़ोल्डर को पढ़ना बंद कर देगा। अलग से चुने गए सॉर्टिंग फ़ोल्डर प्रभावित नहीं होंगे, और आपकी फ़ाइलें न हिलाई जाएँगी और न हटाई जाएँगी।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリーンアップはホームフォルダの読み込みを停止します。個別に選択した整理フォルダには影響せず、ファイルが移動または削除されることもありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "청소 화면이 홈 폴더 읽기를 중단합니다. 별도로 선택한 정리 폴더는 영향을 받지 않으며, 파일은 이동되거나 삭제되지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理页会停止读取个人文件夹，单独选过的整理目录不受影响，你的文件不会被移动或删除。"
           }
         }
       }
@@ -43481,6 +44281,86 @@
         }
       }
     },
+    "移除个人文件夹授权…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove home folder access…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer l'accès au dossier personnel…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "होम फ़ोल्डर की अनुमति हटाएँ…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームフォルダの許可を削除…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 폴더 권한 제거…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除个人文件夹授权…"
+          }
+        }
+      }
+    },
+    "移除个人文件夹的授权？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove home folder access?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer l'accès au dossier personnel ?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "होम फ़ोल्डर की अनुमति हटाएँ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームフォルダの許可を削除しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 폴더의 권한을 제거할까요?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除个人文件夹的授权？"
+          }
+        }
+      }
+    },
     "移除授权": {
       "localizations": {
         "en": {
@@ -46649,6 +47529,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "请先用底部「归档类别」为所选文件选择去向。"
+          }
+        }
+      }
+    },
+    "请在上方选择一个文件夹。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a folder above."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélectionnez un dossier ci-dessus."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ऊपर से कोई फ़ोल्डर चुनें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上からフォルダを選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "위에서 폴더를 선택하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在上方选择一个文件夹。"
+          }
+        }
+      }
+    },
+    "请点「其他文件夹…」通过系统窗口选择。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click “Other folder…” to choose one in the system panel."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cliquez sur « Autre dossier… » pour en choisir un dans la fenêtre système."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सिस्टम विंडो से चुनने के लिए “अन्य फ़ोल्डर…” पर क्लिक करें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「ほかのフォルダ…」をクリックしてシステムダイアログから選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‘다른 폴더…’를 클릭해 시스템 창에서 선택하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请点「其他文件夹…」通过系统窗口选择。"
           }
         }
       }
@@ -49828,46 +50788,6 @@
         }
       }
     },
-    "选一个下载目录开始。只检查顶层文件；手动整理每次移动前由你确认，自动整理需要你另外开启（开启前会先预览）。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a downloads folder to begin. Only top-level files are checked. Manual sorting asks before every move, and auto-sort stays off until you enable it after a preview."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choisissez un dossier de téléchargements pour commencer. Seuls les fichiers de premier niveau sont vérifiés. Le tri manuel demande confirmation avant chaque déplacement, et le tri automatique reste désactivé jusqu'à ce que vous l'activiez après aperçu."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "शुरू करने के लिए कोई डाउनलोड फ़ोल्डर चुनें। केवल शीर्ष-स्तरीय फ़ाइलें जाँची जाती हैं। मैनुअल सॉर्ट हर मूव से पहले पुष्टि मांगता है, और ऑटो-सॉर्ट प्रीव्यू के बाद आपके चालू करने तक बंद रहता है।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ダウンロードフォルダを選んで始めます。チェック対象は最上位のファイルのみです。手動整理は移動のたびに確認を求め、自動整理はプレビュー後に有効にするまでオフのままです。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "시작하려면 다운로드 폴더를 선택하세요. 최상위 파일만 검사합니다. 수동 정리는 이동하기 전에 매번 확인을 요청하며, 자동 정리는 미리 보기를 거친 뒤 직접 켜기 전까지 꺼져 있습니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "选一个下载目录开始。只检查顶层文件；手动整理每次移动前由你确认，自动整理需要你另外开启（开启前会先预览）。"
-          }
-        }
-      }
-    },
     "选中的 Python 虚拟环境或 Node 依赖如果有正在运行的服务用着它，请先停掉再删。": {
       "localizations": {
         "en": {
@@ -50704,6 +51624,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "选择或更换整理目录（⌘O）"
+          }
+        }
+      }
+    },
+    "选择整理目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose folder to sort"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisir un dossier à ranger"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सॉर्ट करने के लिए फ़ोल्डर चुनें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理するフォルダを選択"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리할 폴더 선택"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择整理目录"
           }
         }
       }
@@ -52842,6 +53802,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "马上会移入「%@」"
+          }
+        }
+      }
+    },
+    "默认不选中任何项，选中后可直接确认并扫描。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing is selected by default. Select a folder to confirm and scan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien n'est sélectionné par défaut. Choisissez un dossier pour confirmer et analyser."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डिफ़ॉल्ट रूप से कुछ भी चुना नहीं गया है। पुष्टि करने और स्कैन करने के लिए कोई फ़ोल्डर चुनें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "既定では何も選択されていません。選択するとそのまま確認してスキャンできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기본적으로 아무 항목도 선택되지 않습니다. 폴더를 선택해 확인하고 스캔하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认不选中任何项，选中后可直接确认并扫描。"
           }
         }
       }

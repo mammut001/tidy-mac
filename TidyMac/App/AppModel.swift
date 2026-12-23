@@ -13,6 +13,9 @@ final class AppModel {
 
     let thresholds: AppThresholds
     let access: any DirectoryAccessing
+    let homeAccess: any DevRootAccessing
+    /// 请求个人文件夹授权（由 `TidyMacApp.makeCleanupModels` 接上，弱引用 `DevCleanupModel`）。
+    @ObservationIgnored var requestHomeAccess: (@MainActor () -> Bool)?
     private let repository: any Repository
     private let scanner: DirectoryScanner
     private let suggester: RuleBasedSuggester
@@ -274,6 +277,7 @@ final class AppModel {
     init(
         repository: any Repository,
         access: any DirectoryAccessing = BookmarkDirectoryAccess(),
+        homeAccess: (any DevRootAccessing)? = nil,
         thresholds: AppThresholds = .default,
         classifier: (any DocumentClassifying)? = nil,
         extractor: (any ContentExtracting)? = nil,
@@ -309,6 +313,7 @@ final class AppModel {
         self.isSystemBusy = isSystemBusy
         self.repository = repository
         self.access = access
+        self.homeAccess = homeAccess ?? (RuntimeEnvironment.isIsolated ? NeverHomeDevRootAccess() : BookmarkDevRootAccess())
         self.thresholds = thresholds
         self.settingsStore = settingsStore
         self.scanner = DirectoryScanner(thresholds: thresholds)
@@ -428,15 +433,35 @@ final class AppModel {
 
     // MARK: 授权
 
-    /// 用户通过系统目录选择器授权。
+    /// 用户通过系统目录选择器或应用内个人文件夹选择器授权。
     ///
-    /// 只有 `NSOpenPanel.runModal()` 返回 `.OK` 才会走到这里，
+    /// 只有 `NSOpenPanel.runModal()` 返回 `.OK` 或在已授权的个人文件夹会话内选定目录才会走到这里，
     /// 也就是说授权必然来自一次真实的目录选择。代码中没有任何自动授权路径。
-    func authorize(url: URL) async {
-        guard !isUpdatingHistory else { return }
-        let previousGrantID = grant?.id
+    @discardableResult
+    func authorize(url: URL) async -> Bool {
+        guard !isUpdatingHistory else { return false }
         grantTransitionInProgress = true
         defer { grantTransitionInProgress = false }
+        return await performAuthorize(url: url)
+    }
+
+    /// 在已授权的个人文件夹（~）会话内为其中的子文件夹创建普通授权。
+    ///
+    /// 严格校验目标位于 ~ 之内、路径上没有符号链接与 `..`、不是排除位置；失败返回 false，
+    /// 不会改动现有授权，由调用方退回系统选择窗口。
+    @discardableResult
+    func authorizeInsideHome(url: URL) async -> Bool {
+        guard !isUpdatingHistory, !grantTransitionInProgress else { return false }
+        guard let homeSession = homeAccess.beginHome() else { return false }
+        defer { homeSession.end() }
+        guard let validated = OrganizeFolderRules.validatedFolderInsideHome(url, home: homeSession.url) else {
+            return false
+        }
+        return await authorize(url: validated)
+    }
+
+    private func performAuthorize(url: URL) async -> Bool {
+        let previousGrantID = grant?.id
         do {
             abortScan()
             rescanRequested = false
@@ -548,8 +573,10 @@ final class AppModel {
             await refreshFromRepository()
             // 新目录：重新建立监视与到期上下文。
             await startMaintenance()
+            return true
         } catch {
             banner = Banner(level: .error, text: String(localized: "无法保存对该目录的访问权限，请重新选择。"))
+            return false
         }
     }
 
@@ -570,17 +597,22 @@ final class AppModel {
         }
     }
 
-    /// 非空书签（用 `.withoutUI` 和 `.withoutMounting` 解析）是否指向指定路径。
-    /// 仅用于缺少卷 UUID 时的身份确认，不发起安全作用域访问、不挂载卷、不弹窗。
-    private static func bookmarkPointsToPath(_ bookmark: Data, path: String) -> Bool {
-        guard !bookmark.isEmpty else { return false }
+    /// 非空书签（用 `.withoutUI` 和 `.withoutMounting` 解析）指向的 URL（允许过期）。
+    private static func resolveStaleBookmarkURL(_ bookmark: Data) -> URL? {
+        guard !bookmark.isEmpty else { return nil }
         var isStale = false
-        guard let resolved = try? URL(
+        return try? URL(
             resolvingBookmarkData: bookmark,
             options: [.withSecurityScope, .withoutUI, .withoutMounting],
             relativeTo: nil,
             bookmarkDataIsStale: &isStale
-        ) else { return false }
+        )
+    }
+
+    /// 非空书签（用 `.withoutUI` 和 `.withoutMounting` 解析）是否指向指定路径。
+    /// 仅用于缺少卷 UUID 时的身份确认，不发起安全作用域访问、不挂载卷、不弹窗。
+    private static func bookmarkPointsToPath(_ bookmark: Data, path: String) -> Bool {
+        guard let resolved = resolveStaleBookmarkURL(bookmark) else { return false }
         let resolvedPath = resolved.standardizedFileURL.resolvingSymlinksInPath().path
         let targetPath = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
         return resolvedPath == targetPath
@@ -619,7 +651,7 @@ final class AppModel {
     }
 
     func removeGrant() async {
-        guard grant != nil, !isUpdatingHistory else { return }
+        guard grant != nil, !isUpdatingHistory, !grantTransitionInProgress else { return }
         grantTransitionInProgress = true
         defer { grantTransitionInProgress = false }
         abortScan()
@@ -689,7 +721,7 @@ final class AppModel {
         return storageIssue == nil && !isScanning && !isExecuting && !settings.isPaused
     }
 
-    func startScan(userInitiated: Bool = false) {
+    func startScan(userInitiated: Bool = false, allowHomeRecovery: Bool = true) {
         guard var grant, grant.status != .removed else {
             banner = Banner(level: .info, text: String(localized: "先选择一个下载目录。"))
             return
@@ -804,6 +836,12 @@ final class AppModel {
             } catch let error as DirectoryAccessError {
                 guard generation == self.scanGeneration else { return }
                 self.isScanning = false
+                if allowHomeRecovery, await self.recoverGrantFromHome() {
+                    guard self.grant?.status == .active, !self.settings.isPaused, !self.isScanning else { return }
+                    self.startScan(userInitiated: userInitiated, allowHomeRecovery: false)
+                    return
+                }
+                guard generation == self.scanGeneration else { return }
                 await self.markGrantUnavailable(error)
             } catch {
                 guard generation == self.scanGeneration else { return }
@@ -978,14 +1016,122 @@ final class AppModel {
         return true
     }
 
+    /// 授权过期时，先尝试用个人文件夹（~）的授权自动恢复同一文件夹的书签。
+    ///
+    /// - 路径没变：原地换上新书签和 `.active` 状态，保留 ID、创建时间、语言和自动整理同意，不弹提示。
+    /// - 路径变了（改名或移动，仍在 ~ 里）：走重新授权流程（按规则清掉自动整理同意），提示新路径。
+    /// - 已移除、没记过身份、身份对不上、在 ~ 外面或排除位置、新书签打不开、存盘失败：一律不恢复。
+    @discardableResult
+    func recoverGrantFromHome() async -> Bool {
+        guard storageIssue == nil,
+              let currentGrant = grant,
+              currentGrant.status != .removed,
+              currentGrant.rootIdentity != nil,
+              !grantTransitionInProgress,
+              !isExecuting,
+              inFlightAutoSortChains == 0,
+              !isUpdatingHistory
+        else { return false }
+
+        grantTransitionInProgress = true
+        defer { grantTransitionInProgress = false }
+
+        guard let homeSession = homeAccess.beginHome() else { return false }
+        defer { homeSession.end() }
+
+        var candidates: [URL] = [URL(fileURLWithPath: currentGrant.displayPath, isDirectory: true)]
+        if let staleURL = Self.resolveStaleBookmarkURL(currentGrant.bookmark) {
+            candidates.append(staleURL)
+        }
+
+        var matchedURL: URL?
+        for candidate in candidates {
+            guard let validated = OrganizeFolderRules.validatedFolderInsideHome(candidate, home: homeSession.url),
+                  let identity = try? FileInspection.version(at: validated).identity
+            else { continue }
+            let volumeUUID = FileInspection.volumeUUID(at: validated)
+            let probe = DirectoryGrant(
+                id: currentGrant.id,
+                bookmark: Data(),
+                displayPath: validated.path,
+                rootIdentity: identity,
+                createdAt: currentGrant.createdAt,
+                lastVerifiedAt: clock.now,
+                status: .active,
+                folderLanguage: currentGrant.folderLanguage,
+                volumeUUID: volumeUUID
+            )
+            if Self.sameFolder(currentGrant, as: probe) {
+                matchedURL = validated
+                break
+            }
+        }
+        guard let matchedURL else { return false }
+
+        let samePath = OrganizeFolderRules.normalizedPathForComparison(matchedURL.path)
+            == OrganizeFolderRules.normalizedPathForComparison(currentGrant.displayPath)
+
+        if samePath {
+            guard let fresh = try? BookmarkDirectoryAccess().makeGrant(for: matchedURL, clock: clock) else {
+                return false
+            }
+            let recovered = DirectoryGrant(
+                id: currentGrant.id,
+                bookmark: fresh.bookmark,
+                displayPath: currentGrant.displayPath,
+                rootIdentity: fresh.rootIdentity ?? currentGrant.rootIdentity,
+                createdAt: currentGrant.createdAt,
+                lastVerifiedAt: clock.now,
+                status: .active,
+                folderLanguage: currentGrant.folderLanguage,
+                volumeUUID: fresh.volumeUUID ?? currentGrant.volumeUUID
+            )
+            // 换之前先试开一次新授权，打不开就不换。
+            guard let probeAccess = try? access.beginAccess(grant: recovered) else {
+                return false
+            }
+            probeAccess.end()
+            do {
+                try await repository.upsertGrant(recovered)
+            } catch {
+                return false
+            }
+            guard self.grant?.id == currentGrant.id, self.grant?.status != .removed else {
+                return false
+            }
+            self.grant = recovered
+            uiAccess?.end()
+            uiAccess = nil
+            return true
+        }
+
+        let succeeded = await performAuthorize(url: matchedURL)
+        if succeeded {
+            banner = Banner(
+                level: .info,
+                text: String(localized: "整理目录改名或移动过，已继续使用：\(matchedURL.path)")
+            )
+        }
+        return succeeded
+    }
+
     /// 启动、唤醒与定时检查时调用：访问恢复了就重新开始监视与整理。
     func retryAccessIfNeeded() async {
         guard let grant, grant.status == .stale || grant.status == .denied else { return }
-        guard reactivateGrantIfAccessible(), let updated = self.grant else { return }
-        try? await repository.upsertGrant(updated)
+        let reactivated = reactivateGrantIfAccessible()
+        let recovered: Bool
+        if reactivated {
+            recovered = true
+        } else {
+            recovered = await recoverGrantFromHome()
+        }
+        guard recovered, let updated = self.grant else { return }
+        if reactivated {
+            try? await repository.upsertGrant(updated)
+        }
         if isBootstrapped {
             await startMaintenance()
-            startScan()
+            startScan(allowHomeRecovery: false)
         }
     }
 

@@ -217,7 +217,7 @@ struct MenuBarPanel: View {
                 .font(.title3.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("只检查顶层文件。手动整理先由你确认；自动整理需要另外开启，开启前会先预览。")
+            Text("授权一次个人文件夹，之后整理和清理都不用再选；也可只选一个目录。手动整理先由你确认，自动整理需要另外开启。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -395,7 +395,7 @@ struct MenuBarPanel: View {
                 .foregroundStyle(.orange)
             Button("重新授权") {
                 dismiss()
-                DirectoryPicker.present(for: model)
+                DirectoryPicker.reauthorize(for: model)
             }
             .controlSize(.small)
         }

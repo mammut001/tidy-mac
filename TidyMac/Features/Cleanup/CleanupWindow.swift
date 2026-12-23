@@ -221,7 +221,7 @@ struct CleanupWindow: View {
             } description: {
                 Text("无法访问该目录，请重新授权后再整理。")
             } actions: {
-                Button(String(localized: "重新授权")) { DirectoryPicker.present(for: model) }
+                Button(String(localized: "重新授权")) { DirectoryPicker.reauthorize(for: model) }
                     .buttonStyle(.borderedProminent)
             }
             .frame(maxHeight: .infinity)

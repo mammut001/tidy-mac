@@ -41,11 +41,13 @@ struct SettingsWindow: View {
     }
 
     @Environment(AppModel.self) private var model
+    @Environment(DevCleanupModel.self) private var devCleanup
     @State private var selectedTab: Tab
     @State private var newExtension = ""
     @State private var newCategoryID = FileKind.documents.categoryID
     @State private var showingClearCacheConfirmation = false
     @State private var showingRemoveGrantConfirmation = false
+    @State private var showingRevokeHomeConfirmation = false
 
     init(initialTab: Tab = .general) {
         _selectedTab = State(initialValue: initialTab)
@@ -209,6 +211,33 @@ struct SettingsWindow: View {
                         .foregroundStyle(.secondary)
                     Button("选择整理目录…") { DirectoryPicker.present(for: model) }
                 }
+
+                Divider()
+
+                if devCleanup.hasHomeAccess {
+                    LabeledContent("个人文件夹") {
+                        Text("已授权")
+                            .foregroundStyle(.secondary)
+                    }
+                    Text("已授权个人文件夹，整理选目录和空间清理共用这一份授权。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("移除个人文件夹授权…", role: .destructive) {
+                        showingRevokeHomeConfirmation = true
+                    }
+                    .disabled(devCleanup.isCleaning)
+                } else {
+                    LabeledContent("个人文件夹") {
+                        Button("授权个人文件夹…") {
+                            Task { await devCleanup.grantHome() }
+                        }
+                    }
+                    Text("授权一次个人文件夹，之后整理选目录和空间清理都不用再逐个选。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             InterfaceLanguageSection()
@@ -264,7 +293,23 @@ struct SettingsWindow: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("扫描、监视和自动整理都会停止（下次授权时会重新询问）；如果正在执行整理，会先停下。你的文件不会被移动或删除。整理记录和恢复入口会先隐藏，但不会丢失；重新选择同一个目录后会再次显示。")
+            if devCleanup.hasHomeAccess {
+                Text("扫描、监视和自动整理都会停止（下次授权时会重新询问）；如果正在执行整理，会先停下。你的文件不会被移动或删除。整理记录和恢复入口会先隐藏，但不会丢失；重新选择同一个目录后会再次显示。如果授权过个人文件夹，应用仍然能访问它，可以在下面单独移除。")
+            } else {
+                Text("扫描、监视和自动整理都会停止（下次授权时会重新询问）；如果正在执行整理，会先停下。你的文件不会被移动或删除。整理记录和恢复入口会先隐藏，但不会丢失；重新选择同一个目录后会再次显示。")
+            }
+        }
+        .confirmationDialog(
+            "移除个人文件夹的授权？",
+            isPresented: $showingRevokeHomeConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("移除授权", role: .destructive) {
+                devCleanup.revokeHome()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("清理页会停止读取个人文件夹，单独选过的整理目录不受影响，你的文件不会被移动或删除。")
         }
     }
 

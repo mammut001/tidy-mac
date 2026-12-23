@@ -1450,3 +1450,400 @@ struct UserIntentTests {
         #expect(model.grant?.rootIdentity == realIdentity)
     }
 }
+
+/// 计数的假个人文件夹访问层：检查每次 `beginHome()` 都成对 `end()`。
+private final class CountingHomeAccess: DevRootAccessing, @unchecked Sendable {
+    private let lock = NSLock()
+    let home: URL
+    private var _hasAccess: Bool
+    private var _beginCount = 0
+    private var _endCount = 0
+
+    init(home: URL, hasAccess: Bool = true) {
+        self.home = home
+        self._hasAccess = hasAccess
+    }
+
+    var hasHomeAccess: Bool { lock.withLock { _hasAccess } }
+    var beginCount: Int { lock.withLock { _beginCount } }
+    var endCount: Int { lock.withLock { _endCount } }
+
+    func setAccess(_ value: Bool) {
+        lock.withLock { _hasAccess = value }
+    }
+
+    func grantedRoots() -> Set<DevRoot> {
+        hasHomeAccess ? Set(DevRoot.allCases) : []
+    }
+
+    func begin(_ root: DevRoot) -> (url: URL, end: @Sendable () -> Void)? { nil }
+
+    func beginHome() -> (url: URL, end: @Sendable () -> Void)? {
+        let allowed = lock.withLock { () -> Bool in
+            guard _hasAccess else { return false }
+            _beginCount += 1
+            return true
+        }
+        guard allowed else { return nil }
+        return (home, { [weak self] in
+            self?.lock.withLock { self?._endCount += 1 }
+        })
+    }
+}
+
+/// 可单独控制「恢复试开」和「扫描打开」的访问层，用来验证只试恢复一次、不会循环。
+private final class OneShotRecoveryAccess: DirectoryAccessing, @unchecked Sendable {
+    private let lock = NSLock()
+    var failScan = false
+    var failRecoveryProbe = false
+    var recoveryDate: Date?
+    private var _probeSucceeded = false
+
+    func beginAccess(grant: DirectoryGrant) throws -> GrantAccess {
+        let shouldFail = lock.withLock { () -> Bool in
+            if failRecoveryProbe { return true }
+            if failScan {
+                // 仅让 recoverGrantFromHome 构造的新授权（时间等于 recoveryDate）试开成功一次；
+                // 之前的扫描和之后的重试扫描全部失败，以此验证最多恢复一次。
+                if !_probeSucceeded, let recoveryDate, grant.lastVerifiedAt == recoveryDate {
+                    _probeSucceeded = true
+                    return false
+                }
+                return true
+            }
+            return false
+        }
+        if shouldFail { throw DirectoryAccessError.bookmarkStale }
+        return try TemporaryDirectoryAccess().beginAccess(grant: grant)
+    }
+}
+
+@MainActor
+@Suite("个人文件夹授权与自动恢复")
+struct HomeAccessOrganizeTests {
+    private func makeHomeTree() throws -> (home: TestDirectory, sibling: TestDirectory) {
+        let home = try TestDirectory(name: "home-picker-\(UUID().uuidString)")
+        let sibling = try TestDirectory(name: "home-picker-\(UUID().uuidString)-other")
+        // 确保 sibling 的路径与 home 有同名前缀，但不是子目录。
+        let fm = FileManager.default
+        let make = { (url: URL) throws in
+            try fm.createDirectory(at: url, withIntermediateDirectories: true)
+        }
+        try make(home.url("Documents"))
+        try make(home.url("Downloads"))
+        // Desktop 故意不创建：验证常用文件夹不存在时不列。
+        try make(home.url("Zebra"))
+        try make(home.url("Alpha"))
+        try make(home.url("Library"))
+        try make(home.url("Applications"))
+        try make(home.url("Public"))
+        try make(home.url(".hidden"))
+        try make(home.url("FakeApp.app"))
+        try make(home.url("HiddenFlag"))
+        chflags(home.url("HiddenFlag").path, UInt32(UF_HIDDEN))
+        try fm.createSymbolicLink(at: home.url("SymLink"), withDestinationURL: home.url("Alpha"))
+        try make(home.url("Alpha/Sub"))
+        try fm.createSymbolicLink(at: home.url("MidLink"), withDestinationURL: home.url("Alpha"))
+        try make(home.url("Library/Caches"))
+        try make(sibling.url("Downloads"))
+        return (home, sibling)
+    }
+
+    @Test("候选列表：常用文件夹顺序、缺失不列，排除符号链接、隐藏项、包和系统目录")
+    func candidateListOrderAndExclusions() throws {
+        let (home, sibling) = try makeHomeTree()
+        defer { home.cleanup(); sibling.cleanup() }
+
+        let candidates = OrganizeFolderRules.candidates(inHome: home.root)
+        let folderNames = candidates.map { $0.url.lastPathComponent }
+        #expect(folderNames == ["Downloads", "Documents", "Alpha", "Zebra"])
+        #expect(candidates.prefix(2).allSatisfy { $0.isPreferred })
+        #expect(candidates.dropFirst(2).allSatisfy { !$0.isPreferred })
+    }
+
+    @Test("个人文件夹边界：同名前缀兄弟目录、含 .. 的路径、~ 本身、~/Library、中间符号链接全部拒绝")
+    func homeBoundaryRejectsEscapesAndExcludedPaths() throws {
+        let (home, sibling) = try makeHomeTree()
+        defer { home.cleanup(); sibling.cleanup() }
+        // 构造严格同名前缀的兄弟路径：/tmp/xxx-a 与 /tmp/xxx-ab
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TidyMacPrefix-\(UUID().uuidString)", isDirectory: true)
+        let dirA = base.appendingPathComponent("a", isDirectory: true)
+        let dirAB = base.appendingPathComponent("ab", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        try FileManager.default.createDirectory(at: dirA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dirAB.appendingPathComponent("Downloads"), withIntermediateDirectories: true)
+
+        #expect(OrganizeFolderRules.validatedFolderInsideHome(dirAB.appendingPathComponent("Downloads"), home: dirA) == nil)
+        #expect(OrganizeFolderRules.validatedFolderInsideHome(home.root, home: home.root) == nil)
+        #expect(OrganizeFolderRules.validatedFolderInsideHome(URL(fileURLWithPath: home.url("Downloads").path + "/../Documents"), home: home.root) == nil)
+        #expect(OrganizeFolderRules.validatedFolderInsideHome(home.url("Library"), home: home.root) == nil)
+        #expect(OrganizeFolderRules.validatedFolderInsideHome(home.url("Library/Caches"), home: home.root) == nil)
+        #expect(OrganizeFolderRules.validatedFolderInsideHome(home.url(".hidden"), home: home.root) == nil)
+        #expect(OrganizeFolderRules.validatedFolderInsideHome(home.url("FakeApp.app"), home: home.root) == nil)
+        #expect(OrganizeFolderRules.validatedFolderInsideHome(home.url("HiddenFlag"), home: home.root) == nil)
+        #expect(OrganizeFolderRules.validatedFolderInsideHome(home.url("MidLink/Sub"), home: home.root) == nil)
+        #expect(OrganizeFolderRules.validatedFolderInsideHome(sibling.url("Downloads"), home: home.root) == nil)
+        #expect(OrganizeFolderRules.validatedFolderInsideHome(home.url("Downloads"), home: home.root) != nil)
+        #expect(OrganizeFolderRules.validatedFolderInsideHome(home.url("Alpha/Sub"), home: home.root) != nil)
+    }
+
+    @Test("authorizeInsideHome：成功授权并配对结束会话；没有 ~ 授权时返回 false 且不改动现有授权")
+    func authorizeInsideHomeSuccessAndMissingHomeAccess() async throws {
+        let (home, _) = try makeHomeTree()
+        defer { home.cleanup() }
+        let homeAccess = CountingHomeAccess(home: home.root, hasAccess: true)
+        let model = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            homeAccess: homeAccess,
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+
+        let downloads = home.url("Downloads").resolvingSymlinksInPath()
+        let ok = await model.authorizeInsideHome(url: downloads)
+        #expect(ok)
+        #expect(model.grant?.displayPath == downloads.path)
+        #expect(homeAccess.beginCount == 1)
+        #expect(homeAccess.endCount == 1)
+
+        // 失去 ~ 授权后尝试切换：返回 false，旧授权保持不变。
+        homeAccess.setAccess(false)
+        let originalID = model.grant?.id
+        let documents = home.url("Documents").resolvingSymlinksInPath()
+        let denied = await model.authorizeInsideHome(url: documents)
+        #expect(!denied)
+        #expect(model.grant?.id == originalID)
+        #expect(model.grant?.displayPath == downloads.path)
+        #expect(homeAccess.beginCount == homeAccess.endCount)
+    }
+
+    @Test("自动恢复：路径没变保留 ID 与自动整理同意；改名时清掉同意并提示新路径")
+    func recoverGrantSamePathAndRenamed() async throws {
+        let (home, _) = try makeHomeTree()
+        defer { home.cleanup() }
+        let homeAccess = CountingHomeAccess(home: home.root, hasAccess: true)
+        let repository = InMemoryRepository()
+        let access = SwitchableStaleAccess()
+        let model = AppModel(
+            repository: repository,
+            access: access,
+            homeAccess: homeAccess,
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+        let downloads = home.url("Downloads").resolvingSymlinksInPath()
+        await model.authorizeInsideHome(url: downloads)
+        await model.chooseAutoSort(true)
+        await model.waitUntilIdle()
+        let original = try #require(model.grant)
+        model.banner = nil
+
+        // 路径没变：标记 stale 后恢复，保留 ID、createdAt 和自动整理同意，不弹提示。
+        var stale = original
+        stale.status = .stale
+        try await repository.upsertGrant(stale)
+        await model.refreshFromRepository()
+        let recoveredSame = await model.recoverGrantFromHome()
+        #expect(recoveredSame)
+        #expect(model.grant?.id == original.id)
+        #expect(model.grant?.createdAt == original.createdAt)
+        #expect(model.grant?.status == .active)
+        #expect(model.settings.autoSortEnabled)
+        #expect(model.settings.autoSortConsentPath == original.displayPath)
+        #expect(model.banner == nil)
+        #expect(homeAccess.beginCount == homeAccess.endCount)
+
+        // 改名（仍在 ~ 里，靠过期书签找到新路径）：保留 ID，清掉同意，提示新路径。
+        let renamed = home.url("DownloadsRenamed").resolvingSymlinksInPath()
+        try FileManager.default.moveItem(at: downloads, to: renamed)
+        var staleRenamed = try #require(model.grant)
+        staleRenamed.status = .stale
+        try await repository.upsertGrant(staleRenamed)
+        await model.refreshFromRepository()
+        let recoveredRenamed = await model.recoverGrantFromHome()
+        #expect(recoveredRenamed)
+        #expect(model.grant?.id == original.id)
+        #expect(model.grant?.displayPath == renamed.path)
+        #expect(!model.settings.autoSortEnabled)
+        #expect(model.settings.autoSortConsentPath == nil)
+        #expect(model.banner?.text == "整理目录改名或移动过，已继续使用：\(renamed.path)")
+        #expect(homeAccess.beginCount == homeAccess.endCount)
+    }
+
+    @Test("自动恢复：路径换成别的文件夹、没记身份、已移除、存盘失败时均不恢复")
+    func recoverGrantRejectsUnsafeConditions() async throws {
+        let (home, _) = try makeHomeTree()
+        defer { home.cleanup() }
+        let homeAccess = CountingHomeAccess(home: home.root, hasAccess: true)
+        let repository = InMemoryRepository()
+        let access = OneShotRecoveryAccess()
+        let model = AppModel(
+            repository: repository,
+            access: access,
+            homeAccess: homeAccess,
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+        let downloads = home.url("Downloads").resolvingSymlinksInPath()
+        await model.authorizeInsideHome(url: downloads)
+        let original = try #require(model.grant)
+
+        // 1. 没有 rootIdentity：不恢复。
+        var noIdentity = original
+        noIdentity.status = .stale
+        noIdentity.rootIdentity = nil
+        noIdentity.bookmark = Data()
+        try await repository.upsertGrant(noIdentity)
+        await model.refreshFromRepository()
+        #expect(!(await model.recoverGrantFromHome()))
+
+        // 2. 同一路径换成另一个文件夹（不同 inode）：不恢复。
+        let movedAway = home.url("DownloadsOld")
+        try FileManager.default.moveItem(at: downloads, to: movedAway)
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        var replacedGrant = original
+        replacedGrant.status = .stale
+        replacedGrant.bookmark = Data()
+        try await repository.upsertGrant(replacedGrant)
+        await model.refreshFromRepository()
+        #expect(!(await model.recoverGrantFromHome()))
+
+        // 恢复原文件夹以便继续测试 3、4、5。
+        try FileManager.default.removeItem(at: downloads)
+        try FileManager.default.moveItem(at: movedAway, to: downloads)
+        var validStale = original
+        validStale.status = .stale
+        try await repository.upsertGrant(validStale)
+        await model.refreshFromRepository()
+
+        // 3. 新书签试开失败：不换。
+        access.failRecoveryProbe = true
+        #expect(!(await model.recoverGrantFromHome()))
+        #expect(model.grant?.status == .stale)
+        access.failRecoveryProbe = false
+
+        // 4. 存盘失败：不换。
+        repository.failWrites = true
+        #expect(!(await model.recoverGrantFromHome()))
+        #expect(model.grant?.status == .stale)
+        repository.failWrites = false
+
+        // 5. 用户主动移除授权后：绝不因为有 ~ 授权就自动恢复。
+        await model.removeGrant()
+        #expect(model.grant == nil)
+        #expect(!(await model.recoverGrantFromHome()))
+        #expect(homeAccess.beginCount == homeAccess.endCount)
+    }
+
+    @Test("扫描遇到 DirectoryAccessError 时最多自动恢复一次，不会来回循环")
+    func scanRecoversAtMostOnce() async throws {
+        let (home, _) = try makeHomeTree()
+        defer { home.cleanup() }
+        let clock = MutableDateProvider(Date(timeIntervalSince1970: 1_800_000_000))
+        let homeAccess = CountingHomeAccess(home: home.root, hasAccess: true)
+        let access = OneShotRecoveryAccess()
+        let model = AppModel(
+            repository: InMemoryRepository(),
+            access: access,
+            homeAccess: homeAccess,
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            clock: clock,
+            automaticallyBootstrap: false
+        )
+        let downloads = home.url("Downloads").resolvingSymlinksInPath()
+        await model.authorizeInsideHome(url: downloads)
+        let beginBefore = homeAccess.beginCount
+
+        clock.advance(by: 60)
+        access.recoveryDate = clock.now
+        access.failScan = true
+        model.startScan()
+        await model.waitUntilIdle()
+
+        #expect(homeAccess.beginCount - beginBefore == 1)
+        #expect(homeAccess.beginCount == homeAccess.endCount)
+        #expect(model.grant?.status == .stale)
+    }
+
+    @Test("目录选择窗口模型：授权 ~ 成功后切换状态，默认不选，处理与失败流程正确")
+    func pickerModelStateTransitions() async throws {
+        let (home, _) = try makeHomeTree()
+        defer { home.cleanup() }
+        let homeAccess = CountingHomeAccess(home: home.root, hasAccess: false)
+        var grantResult = false
+        var authorizedCount = 0
+        var fallbackReason: String?
+        var closedCount = 0
+        var busy = false
+        var authorizeShouldSucceed = true
+
+        let picker = OrganizeFolderPickerModel(
+            homeAccess: homeAccess,
+            currentGrantPath: home.url("Downloads").path,
+            requestHome: {
+                if grantResult { homeAccess.setAccess(true) }
+                return grantResult
+            },
+            authorizeFolder: { _ in authorizeShouldSucceed },
+            isBusy: { busy },
+            consentText: { url in "consent:\(url.lastPathComponent)" },
+            onAuthorized: { authorizedCount += 1 },
+            onFallbackToSystemPanel: { reason in fallbackReason = reason },
+            onClose: { closedCount += 1 }
+        )
+
+        #expect(picker.phase == .needsHomeAccess)
+        #expect(!picker.canConfirm)
+
+        // 取消/失败留在未授权状态。
+        await picker.grantHome()
+        #expect(picker.phase == .needsHomeAccess)
+
+        // 授权成功后直接切换到选目录状态，默认不选中任何一项。
+        grantResult = true
+        await picker.grantHome()
+        #expect(picker.phase == .choosingFolder)
+        #expect(picker.selectedURL == nil)
+        #expect(!picker.canConfirm)
+        let downloads = try #require(picker.candidates.first)
+        #expect(picker.isCurrent(downloads))
+
+        // 选中后展示同意说明并允许确认。
+        picker.selectedURL = downloads.url
+        #expect(picker.canConfirm)
+        #expect(picker.selectedConsentStatement == "consent:Downloads")
+
+        // 正忙时拒绝确认并说明原因。
+        busy = true
+        #expect(!(await picker.confirmSelection()))
+        #expect(picker.errorMessage != nil)
+        #expect(closedCount == 0)
+        busy = false
+
+        // 授权成功：关窗口并触发扫描回调。
+        #expect(await picker.confirmSelection())
+        #expect(closedCount == 1)
+        #expect(authorizedCount == 1)
+
+        // 授权失败：说明原因并退回系统选择窗口。
+        authorizeShouldSucceed = false
+        #expect(!(await picker.confirmSelection()))
+        #expect(closedCount == 2)
+        #expect(fallbackReason != nil)
+        #expect(homeAccess.beginCount == homeAccess.endCount)
+    }
+}

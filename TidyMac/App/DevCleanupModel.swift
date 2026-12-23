@@ -27,7 +27,10 @@ final class DevCleanupModel {
     @ObservationIgnored private let buildRunning: @Sendable () -> Bool
     @ObservationIgnored private let requestAccess: @MainActor (DevRoot) -> Bool
     @ObservationIgnored private let requestHome: @MainActor () -> Bool
+    @ObservationIgnored private let revokeHomeAction: @MainActor () -> Void
     @ObservationIgnored private let scanner: DevCacheScanner
+    /// 清理页成功授权个人文件夹后的回调（用于自动尝试恢复失效的整理目录授权）。
+    @ObservationIgnored var onHomeGranted: (@MainActor () -> Void)?
     /// 每次扫描加一：旧扫描补算出的大小不能写进新结果。
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var measureTask: Task<Void, Never>?
@@ -41,6 +44,7 @@ final class DevCleanupModel {
         buildRunning: @escaping @Sendable () -> Bool = { TempScanner.isBuildRunning() },
         requestAccess: @escaping @MainActor (DevRoot) -> Bool = { BookmarkDevRootAccess.request($0) },
         requestHome: @escaping @MainActor () -> Bool = { BookmarkDevRootAccess.requestHome() },
+        revokeHome: @escaping @MainActor () -> Void = { BookmarkDevRootAccess.revokeHome() },
         scanner: DevCacheScanner = DevCacheScanner()
     ) {
         self.access = access
@@ -49,6 +53,7 @@ final class DevCleanupModel {
         self.runningApps = runningApps
         self.requestAccess = requestAccess
         self.requestHome = requestHome
+        self.revokeHomeAction = revokeHome
         self.scanner = scanner
         self.buildRunning = buildRunning
         grantedRoots = access.grantedRoots()
@@ -60,11 +65,30 @@ final class DevCleanupModel {
     /// 访问层（概览量空间分布时要用整个个人文件夹）。
     var rootAccess: any DevRootAccessing { access }
 
+    /// 弹窗授权个人文件夹并刷新授权状态，不等扫描完成。
+    @discardableResult
+    func requestHomeGrantOnly(notifyApp: Bool = true) -> Bool {
+        guard requestHome() else { return false }
+        refreshGrants()
+        if notifyApp {
+            onHomeGranted?()
+        }
+        return true
+    }
+
+    /// 移除个人文件夹的授权（清理进行中不允许）。
+    @discardableResult
+    func revokeHome() -> Bool {
+        guard !isCleaning else { return false }
+        revokeHomeAction()
+        refreshGrants()
+        return true
+    }
+
     /// 一次授权整个个人文件夹；成功后重新扫描。
     @discardableResult
     func grantHome() async -> Bool {
-        guard requestHome() else { return false }
-        refreshGrants()
+        guard requestHomeGrantOnly() else { return false }
         // 正在跑的那次扫描是在授权之前开始的，看不到刚能访问的位置：必须再扫一次。
         await scan(requireFresh: true)
         return true

@@ -22,8 +22,10 @@ struct TidyMacApp: App {
     init() {
         if RuntimeEnvironment.isIsolated {
             // 测试宿主：绝不读取真实状态文件、真实授权目录或真实设置，也不启动扫描与监视。
+            let homeAccess = NeverHomeDevRootAccess()
             let isolatedModel = AppModel(
                 repository: InMemoryRepository(),
+                homeAccess: homeAccess,
                 settingsStore: InMemorySettingsStore(),
                 watcher: ManualDirectoryWatcher(),
                 loginItems: NoopLoginItems(),
@@ -31,7 +33,7 @@ struct TidyMacApp: App {
                 automaticallyBootstrap: false
             )
             _model = State(initialValue: isolatedModel)
-            let cleanup = Self.makeCleanupModels(app: isolatedModel)
+            let cleanup = Self.makeCleanupModels(app: isolatedModel, access: homeAccess)
             _devCleanup = State(initialValue: cleanup.dev)
             _overview = State(initialValue: cleanup.overview)
             _agentSessions = State(initialValue: cleanup.sessions)
@@ -72,14 +74,16 @@ struct TidyMacApp: App {
             repository = InMemoryRepository()
             storageIssue = String(localized: "无法保存整理记录，文件操作暂不可用。请检查可用空间和应用数据目录，重启后再试。")
         }
+        let homeAccess = BookmarkDevRootAccess()
         let appModel = AppModel(
             repository: repository,
+            homeAccess: homeAccess,
             storageIssue: storageIssue,
             startupNotice: startupNotice,
             automaticallyBootstrap: !AppDelegate.isProbe
         )
         _model = State(initialValue: appModel)
-        let cleanup = Self.makeCleanupModels(app: appModel)
+        let cleanup = Self.makeCleanupModels(app: appModel, access: homeAccess)
         _devCleanup = State(initialValue: cleanup.dev)
         _overview = State(initialValue: cleanup.overview)
         _agentSessions = State(initialValue: cleanup.sessions)
@@ -223,6 +227,7 @@ struct TidyMacApp: App {
         Window("设置", id: WindowID.settings) {
             SettingsWindow()
                 .environment(model)
+                .environment(devCleanup)
         }
         .defaultSize(width: 800, height: 660)
         .windowResizability(.contentMinSize)
@@ -234,10 +239,29 @@ struct TidyMacApp: App {
     }
 
     @MainActor
-    private static func makeCleanupModels(app model: AppModel)
+    private static func makeCleanupModels(app model: AppModel, access: any DevRootAccessing)
         -> (dev: DevCleanupModel, overview: CleanupOverviewModel, sessions: AgentSessionsModel,
             worktrees: WorktreesModel, tempFiles: TempFilesModel) {
-        let dev = DevCleanupModel()
+        let dev = DevCleanupModel(access: access)
+        // 清理页授权个人文件夹后：若当前整理目录处于失效状态，自动尝试用 ~ 授权恢复。
+        dev.onHomeGranted = { [weak model] in
+            guard let model, let grant = model.grant,
+                  grant.status == .stale || grant.status == .denied else { return }
+            Task { @MainActor in
+                if await model.recoverGrantFromHome() {
+                    model.startScan(allowHomeRecovery: false)
+                }
+            }
+        }
+        // 目录选择窗口共用清理页的个人文件夹授权入口：授权一成功窗口就继续，扫描在后台做。
+        model.requestHomeAccess = { [weak dev] in
+            guard let dev else { return false }
+            guard dev.requestHomeGrantOnly(notifyApp: false) else { return false }
+            Task { @MainActor in
+                await dev.scan(requireFresh: true)
+            }
+            return true
+        }
         let sessions = AgentSessionsModel(access: dev.rootAccess)
         let worktrees = WorktreesModel(access: dev.rootAccess)
         let tempFiles = TempFilesModel()
@@ -390,15 +414,107 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 }
 
-/// 只有系统目录选择器返回用户选择后才创建授权；所有窗口共用同一入口。
+/// 目录选择入口：优先在应用内展示个人文件夹里的目录；未授权或用户选择其他位置时可退回系统选择窗口。
 @MainActor
 enum DirectoryPicker {
     // 系统选择面板由独立进程显示，不能依赖应用容器内的临时目录。
     private static let emptyStartDirectory = URL(fileURLWithPath: "/private/var/empty", isDirectory: true)
 
     private static var activePanel: NSOpenPanel?
+    private static var activeWindow: NSWindow?
+    private static var activeWindowDelegate: PickerWindowDelegate?
 
+    private final class PickerWindowDelegate: NSObject, NSWindowDelegate {
+        let onClose: @MainActor () -> Void
+        init(onClose: @escaping @MainActor () -> Void) {
+            self.onClose = onClose
+        }
+        func windowWillClose(_ notification: Notification) {
+            Task { @MainActor in onClose() }
+        }
+    }
+
+    private static func closeActiveWindow() {
+        let window = activeWindow
+        activeWindow = nil
+        activeWindowDelegate = nil
+        window?.delegate = nil
+        window?.close()
+    }
+
+    /// 打开应用内的目录选择窗口；同时只开一个，再次调用就把它带到前面。
     static func present(for model: AppModel) {
+        if let existing = activeWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            existing.makeKeyAndOrderFront(nil)
+            existing.orderFrontRegardless()
+            return
+        }
+        if let existing = activePanel {
+            NSApp.activate(ignoringOtherApps: true)
+            existing.makeKeyAndOrderFront(nil)
+            existing.orderFrontRegardless()
+            return
+        }
+        guard !model.isExecuting, !model.isScanning else { return }
+
+        let picker = OrganizeFolderPickerModel(
+            homeAccess: model.homeAccess,
+            currentGrantPath: model.grant?.displayPath,
+            requestHome: { model.requestHomeAccess?() ?? false },
+            authorizeFolder: { url in await model.authorizeInsideHome(url: url) },
+            isBusy: { model.isExecuting || model.isScanning },
+            consentText: { url in consentStatement(for: url, model: model) },
+            onAuthorized: { model.startScan() },
+            onFallbackToSystemPanel: { reason in
+                if let reason {
+                    let alert = NSAlert()
+                    alert.messageText = String(localized: "无法直接授权这个文件夹")
+                    alert.informativeText = reason
+                    alert.addButton(withTitle: String(localized: "好", comment: "Alert button"))
+                    NSApp.activate(ignoringOtherApps: true)
+                    alert.runModal()
+                }
+                presentSystemPanel(for: model)
+            },
+            onClose: { closeActiveWindow() }
+        )
+
+        let hosting = NSHostingController(rootView: OrganizeFolderPickerView(picker: picker))
+        let window = NSPanel(contentViewController: hosting)
+        window.title = String(localized: "选择整理目录")
+        window.styleMask = [.titled, .closable]
+        window.isFloatingPanel = false
+        window.level = .normal
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        let delegate = PickerWindowDelegate {
+            activeWindow = nil
+            activeWindowDelegate = nil
+        }
+        window.delegate = delegate
+        activeWindow = window
+        activeWindowDelegate = delegate
+        window.center()
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+    }
+
+    /// 「重新授权」按钮统一入口：先用个人文件夹授权尝试自动恢复，失败才打开选择窗口。
+    static func reauthorize(for model: AppModel) {
+        guard !model.isExecuting, !model.isScanning else { return }
+        Task { @MainActor in
+            if await model.recoverGrantFromHome() {
+                model.startScan(userInitiated: true, allowHomeRecovery: false)
+            } else {
+                present(for: model)
+            }
+        }
+    }
+
+    /// 原来的系统文件夹选择窗口逻辑（含二次确认），供退回或选其他文件夹时使用。
+    static func presentSystemPanel(for model: AppModel) {
         if let existing = activePanel {
             NSApp.activate(ignoringOtherApps: true)
             existing.makeKeyAndOrderFront(nil)
@@ -630,7 +746,7 @@ struct GettingStartedView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("开始使用 Tidy Mac").font(.title2).accessibilityAddTraits(.isHeader)
                 Text("下载后照常使用文件。可以手动勾选整理，也可以开启「自动整理」，让新下载的文件过一会儿自动归位。")
-                section("1. 选择目录", "按 ⌘O 选择下载目录。应用只自动扫描顶层普通文件；应用包、符号链接和下载中的文件会跳过，顶层文件夹可在整理窗口的「文件夹」分类中单独手动处理。")
+                section("1. 选择目录", "按 ⌘O 选择整理目录。授权一次个人文件夹后，可以直接在应用里选择其中的目录，之后清理页也不用再授权；也可以只选一个目录。应用只自动扫描顶层普通文件；应用包、符号链接和下载中的文件会跳过，顶层文件夹可在整理窗口的「文件夹」分类中单独手动处理。")
                 section("2. 查看、排序并勾选", "在整理窗口可按默认分组、大小、发现时间或名称排序。点击文件查看详情和自动整理状态，再点击左侧复选框勾选。方向键浏览列表，⌘⇧Return 切换当前文件勾选，⌘⇧A 勾选可见项，⌘⇧D 清除勾选。搜索或切换分类会清除勾选。")
                 section("3. 确定去向与偏好", "在右侧预览或底部「归档类别」选择去向，再点「归档所选」；对有扩展名的文件也可一键「记住：总是归入某类」（同条件规则会更新而不会重复）。归档分类与自动整理共用「文档／软件／图片／音视频／压缩包／安全箱」（或手动旧分类），不释放磁盘空间，重名不覆盖；文件夹可手动移入「文件夹/」或移到废纸篓。")
                 section("4. 菜单栏、查找与恢复", "菜单栏图标和头部徽标会提示当前状态（未选目录／需重新授权／待核对／已暂停／整理中／自动中／仅手动）。点击「最近整理」中的任意一行可在 Finder 中直接显示；不想等时可点「立即整理」。按 ⌘2 打开整理记录，支持按自动整理／手动／废纸篓／可恢复筛选，也可「显示」定位或尝试「恢复」。")

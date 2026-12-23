@@ -19,6 +19,15 @@ struct UIAppearanceTests {
         )
     }
 
+    private func makeDevCleanup() -> DevCleanupModel {
+        DevCleanupModel(
+            access: FakeDevRootAccess(home: FileManager.default.temporaryDirectory, granted: []),
+            logStore: DevCleanupLog(url: FileManager.default.temporaryDirectory.appendingPathComponent("tm-\(UUID()).json")),
+            runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false },
+            requestHome: { false }, revokeHome: {}
+        )
+    }
+
     /// 窗口给出 `size` 时，视图实际需要多大。
     ///
     /// 用「按建议尺寸求大小」而不是 `fittingSize`：后者是理想尺寸，
@@ -126,7 +135,7 @@ struct UIAppearanceTests {
     @Test("设置三个页面均可在最小尺寸内布局", arguments: SettingsWindow.Tab.allCases)
     func settingsFits(tab: SettingsWindow.Tab) {
         let size = measure(
-            SettingsWindow(initialTab: tab).environment(makeModel()),
+            SettingsWindow(initialTab: tab).environment(makeModel()).environment(makeDevCleanup()),
             size: CGSize(width: 760, height: 600)
         )
         #expect(size.width <= 760)
@@ -249,7 +258,7 @@ struct UIAppearanceTests {
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .dark ? "dark" : "light"
             try export(ReviewWindow().environment(model), size: CGSize(width: 1000, height: 680), scheme: scheme, to: output.appendingPathComponent("review-\(suffix).png"))
-            try export(SettingsWindow().environment(model), size: CGSize(width: 800, height: 660), scheme: scheme, to: output.appendingPathComponent("settings-\(suffix).png"))
+            try export(SettingsWindow().environment(model).environment(makeDevCleanup()), size: CGSize(width: 800, height: 660), scheme: scheme, to: output.appendingPathComponent("settings-\(suffix).png"))
         }
 
         // 仅在本测试创建的临时目录中归位样本，用于展示记录与去向。

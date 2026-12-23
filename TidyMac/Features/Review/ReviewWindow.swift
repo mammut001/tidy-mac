@@ -578,7 +578,7 @@ struct ReviewWindow: View {
             }
         } actions: {
             if state == .grantUnavailable {
-                Button("重新授权") { chooseDirectory() }
+                Button("重新授权") { DirectoryPicker.reauthorize(for: model) }
                     .buttonStyle(.borderedProminent)
             } else if state == .unconfirmed(.notScannedYet), model.settings.isPaused {
                 // 暂停时「重新检查」按不动：这里必须给出恢复入口，否则用户没有下一步。
@@ -603,7 +603,7 @@ struct ReviewWindow: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            Button("重新授权") { chooseDirectory() }
+            Button("重新授权") { DirectoryPicker.reauthorize(for: model) }
                 .controlSize(.small)
                 .buttonStyle(.borderedProminent)
         }
@@ -621,7 +621,7 @@ struct ReviewWindow: View {
             Text(model.grant == nil ? String(localized: "先选择一个整理目录") : model.isScanning ? String(localized: "正在检查目录") : String(localized: "暂时没有需要处理的项目"))
                 .font(.title3)
             if model.grant == nil {
-                Text("选一个下载目录开始。只检查顶层文件；手动整理每次移动前由你确认，自动整理需要你另外开启（开启前会先预览）。")
+                Text("授权一次个人文件夹，直接在应用里选目录；也可以只选一个目录。只检查顶层文件，手动整理前会先问你，自动整理需要另外开启。")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
