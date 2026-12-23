@@ -233,8 +233,12 @@ struct CleanupLogDurabilityTests {
             try folder(tmp.root, "old-b.abc", daysAgo: 20)
             let store = DevCleanupLog(url: trash.url("log.json"))
             let mutator = LogProbeMutator(trash: trash.root) { store.load().count }
+            // 回拨 mtime 改不了 ctime，测「旧项」时注入很早的到达时间。
+            var scanner = TempScanner()
+            scanner.arrivalDate = { _ in .distantPast }
             let model = TempFilesModel(access: CleanupCancellationTests.FakeTempAccess(shared: tmp.root),
-                                       requestAccess: { _ in false }, mutator: mutator, logStore: store)
+                                       requestAccess: { _ in false }, mutator: mutator,
+                                       scanner: scanner, logStore: store)
             await model.scan()
             let ids = Set(model.items.filter(\.isSelectable).map(\.id))
             #expect(ids.count == 2)
