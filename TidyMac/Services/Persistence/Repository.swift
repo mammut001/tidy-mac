@@ -11,6 +11,9 @@ struct RepositorySnapshot: Codable, Sendable, Equatable {
     /// 版本 2：时间无损保存（直接存 Date 的浮点值）。
     /// 版本 1：时间存成「毫秒」，往返后约 2.4% 的纳秒精度 mtime 不再与磁盘相等，
     /// 导致重启后部分归档文件被误判为「已变化」而无法恢复。读取时仍兼容版本 1。
+    ///
+    /// 规则：持久化类型新增必填字段或发生不兼容变更时必须提高 `currentSchemaVersion`；
+    /// 仅新增可选字段时也建议同步评估兼容性（旧版遇更高版本号会只读打开、不改写文件）。
     static let currentSchemaVersion = 2
 
     var schemaVersion: Int = RepositorySnapshot.currentSchemaVersion
@@ -87,6 +90,11 @@ protocol Repository: Sendable {
     ) async throws -> Bool
 
     func saveDecision(_ decision: UserDecision) async throws
+    /// 一次写入多条决定：整批只重写一次状态文件。
+    ///
+    /// 「勾选可见项」后一次忽略上千个文件时，逐条 `saveDecision` 会把整份状态编码并 fsync 上千次，
+    /// 界面还要每条刷新一次列表。
+    func saveDecisions(_ decisions: [UserDecision]) async throws
     func removeDecisions(forFileID fileID: UUID) async throws
     /// 只删一条决定（例如恢复失败时撤回刚记下的「始终忽略」），不碰同一文件的其他决定。
     func removeDecision(id: UUID) async throws
@@ -98,10 +106,23 @@ protocol Repository: Sendable {
     func savePlan(_ plan: OperationPlan) async throws
     func updatePlan(_ plan: OperationPlan) async throws
     func appendRecord(_ record: OperationRecord) async throws
+    /// 追加一条记录并同时更新计划，在**一次**写入里完成。
+    ///
+    /// 执行器每完成一项都要记一条记录、并把计划里的这一项改成最终状态。以前这是两次
+    /// 独立写入，每次都要把整份状态（所有文件、建议、决策、包含全部条目的运行中计划、
+    /// 全部记录）重新编码并 fsync：一千个文件就是三千次整文件重写。合成一次后，
+    /// 每项只需两次写入，而且「记录已写、计划还是执行中」这种中间态不会再落盘。
+    func appendRecordAndUpdatePlan(_ record: OperationRecord, plan: OperationPlan) async throws
     func updateRecord(_ record: OperationRecord) async throws
 
     func savePreferenceRule(_ rule: PreferenceRule) async throws
     func deletePreferenceRule(id: UUID) async throws
+
+    /// 卷重新挂载后设备号变了：把某个授权下所有记录里的旧设备号换成新的。
+    ///
+    /// 必须是一次事务：换一半就扫描，会让另一部分的记录被当成「另一个文件」。
+    /// 可以重复执行（第二次找不到旧设备号就什么都不改）。返回是否真的改了什么。
+    func remapDeviceID(grantID: UUID, from oldDeviceID: UInt64, to newDeviceID: UInt64) async throws -> Bool
 
     /// 清除操作历史（与分析缓存分开调用）。
     func clearOperationHistory() async throws
@@ -267,6 +288,16 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
         let decoder = JSONDecoder()
         if version <= 1 { decoder.dateDecodingStrategy = .millisecondsSince1970 }
 
+        // 状态文件由更新版本写入：只读运行，绝不降级版本号或静默丢掉新版字段。
+        if version > RepositorySnapshot.currentSchemaVersion {
+            let snapshot = (try? decoder.decode(RepositorySnapshot.self, from: data)) ?? RepositorySnapshot()
+            return (
+                snapshot,
+                String(localized: "整理记录文件由更新版本的 Tidy Mac 写入。为避免丢失新版本的数据，这次只能查看、不能整理，请先更新应用。你的文件没有被改动。"),
+                true
+            )
+        }
+
         if var snapshot = try? decoder.decode(RepositorySnapshot.self, from: data) {
             // 内存中升级到当前版本，下一次写入就是新格式。
             snapshot.schemaVersion = RepositorySnapshot.currentSchemaVersion
@@ -387,6 +418,18 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
         }
     }
 
+    func saveDecisions(_ decisions: [UserDecision]) async throws {
+        guard !decisions.isEmpty else { return }
+        try mutate { snapshot in
+            for decision in decisions {
+                snapshot.decisions.removeAll {
+                    $0.fileID == decision.fileID && $0.kind == decision.kind
+                }
+                snapshot.decisions.append(decision)
+            }
+        }
+    }
+
     func removeDecisions(forFileID fileID: UUID) async throws {
         try mutate { snapshot in
             snapshot.decisions.removeAll { $0.fileID == fileID }
@@ -436,6 +479,16 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
         }
     }
 
+    func appendRecordAndUpdatePlan(_ record: OperationRecord, plan: OperationPlan) async throws {
+        try mutate { snapshot in
+            guard let index = snapshot.plans.firstIndex(where: { $0.id == plan.id }) else {
+                throw PersistenceError.planNotFound
+            }
+            snapshot.appendOperationRecord(record)
+            snapshot.plans[index] = plan
+        }
+    }
+
     func updateRecord(_ record: OperationRecord) async throws {
         try mutate { snapshot in
             guard let index = snapshot.records.firstIndex(where: { $0.id == record.id }) else {
@@ -459,6 +512,19 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
         try mutate { snapshot in
             snapshot.preferenceRules.removeAll { $0.id == id }
         }
+    }
+
+    func remapDeviceID(grantID: UUID, from oldDeviceID: UInt64, to newDeviceID: UInt64) async throws -> Bool {
+        var changed = false
+        try mutate { snapshot in
+            changed = RepositoryRules.remapDeviceID(
+                grantID: grantID,
+                from: oldDeviceID,
+                to: newDeviceID,
+                in: &snapshot
+            )
+        }
+        return changed
     }
 
     func clearOperationHistory() async throws {
@@ -558,19 +624,133 @@ enum RepositoryRules {
         compact(&snapshot, now: Date())
     }
 
+    /// 卷重新挂载后设备号变了：把这个授权下所有记录里的旧设备号换成新的。
+    ///
+    /// `FileIdentity` 的格式与所有比较都不变：只是把存下来的 `st_dev` 换成新值，inode 不动。
+    /// 覆盖根身份、文件记录、建议、决策、未完成计划的条目、操作记录（版本前后）。
+    /// 可以重复执行：第二次找不到旧设备号就什么都不改，返回 false。
+    ///
+    /// 决策没有 `grantID`：先按它指向的文件记录判断归属；找不到文件记录的（例如文件已被
+    /// 同名新下载替换、索引里没有那条了）才按旧设备号认，而且必须先确认没有别的授权也在用
+    /// 这个旧设备号（两块盘互换设备号时，那个号码已经属于另一块盘了）。
+    @discardableResult
+    static func remapDeviceID(
+        grantID: UUID,
+        from oldDeviceID: UInt64,
+        to newDeviceID: UInt64,
+        in snapshot: inout RepositorySnapshot
+    ) -> Bool {
+        guard oldDeviceID != newDeviceID else { return false }
+        var changed = false
+
+        func remap(_ version: inout FileVersion) {
+            guard version.identity.deviceID == oldDeviceID else { return }
+            version = version.remappingDeviceID(from: oldDeviceID, to: newDeviceID)
+            changed = true
+        }
+
+        if let index = snapshot.grants.firstIndex(where: { $0.id == grantID }),
+           var root = snapshot.grants[index].rootIdentity,
+           root.deviceID == oldDeviceID {
+            root = FileIdentity(deviceID: newDeviceID, fileID: root.fileID)
+            snapshot.grants[index].rootIdentity = root
+            changed = true
+        }
+
+        var grantFileIDs: Set<UUID> = []
+        for index in snapshot.files.indices where snapshot.files[index].grantID == grantID {
+            grantFileIDs.insert(snapshot.files[index].id)
+            remap(&snapshot.files[index].version)
+        }
+
+        // 建议只有 fileID：按这个授权的文件记录认。
+        for index in snapshot.suggestions.indices where grantFileIDs.contains(snapshot.suggestions[index].fileID) {
+            var version = snapshot.suggestions[index].fileVersion
+            remap(&version)
+            if version != snapshot.suggestions[index].fileVersion {
+                snapshot.suggestions[index] = snapshot.suggestions[index].replacingFileVersion(version)
+            }
+        }
+
+        for index in snapshot.plans.indices where snapshot.plans[index].grantID == grantID {
+            for itemIndex in snapshot.plans[index].items.indices {
+                remap(&snapshot.plans[index].items[itemIndex].expectedVersion)
+            }
+        }
+
+        for index in snapshot.records.indices where snapshot.records[index].grantID == grantID {
+            grantFileIDs.insert(snapshot.records[index].fileID)
+            var before = snapshot.records[index].versionBefore
+            var after = snapshot.records[index].versionAfter
+            remap(&before)
+            if var version = after { remap(&version); after = version }
+            if before != snapshot.records[index].versionBefore || after != snapshot.records[index].versionAfter {
+                snapshot.records[index] = snapshot.records[index].replacingVersions(before: before, after: after)
+            }
+        }
+
+        // 别的授权是否也在用这个旧设备号（两块盘互换设备号时会出现）。
+        let otherGrantUsesOldDevice = snapshot.grants.contains { grant in
+            guard grant.id != grantID else { return false }
+            if grant.rootIdentity?.deviceID == oldDeviceID { return true }
+            if snapshot.files.contains(where: { $0.grantID == grant.id && $0.version.identity.deviceID == oldDeviceID }) {
+                return true
+            }
+            return snapshot.records.contains {
+                $0.grantID == grant.id
+                    && ($0.versionBefore.identity.deviceID == oldDeviceID
+                        || $0.versionAfter?.identity.deviceID == oldDeviceID)
+            }
+        }
+
+        for index in snapshot.decisions.indices {
+            let decision = snapshot.decisions[index]
+            let belongsToGrant = grantFileIDs.contains(decision.fileID)
+            let ownedOnlyByDevice = !belongsToGrant
+                && decision.fileVersion.identity.deviceID == oldDeviceID
+                && !otherGrantUsesOldDevice
+            guard belongsToGrant || ownedOnlyByDevice else { continue }
+            var version = decision.fileVersion
+            remap(&version)
+            if version != decision.fileVersion {
+                snapshot.decisions[index] = UserDecision(
+                    id: decision.id,
+                    fileID: decision.fileID,
+                    fileVersion: version,
+                    kind: decision.kind,
+                    expiresAt: decision.expiresAt,
+                    createdAt: decision.createdAt
+                )
+            }
+        }
+
+        return changed
+    }
+
     /// 清理不再有用的旧数据，让状态文件不随使用时间无限变大。
     ///
     /// 每次变更都要把整个状态文件重写并 fsync；自动整理一年下来会有上万条记录，
     /// 每个被移动的文件至少落盘 3 次，状态文件一大，整理就会越来越慢。
     ///
-    /// 只清理「已完全成功、且早已结束」的计划：它们的每个条目在 `records` 里都有对应记录，
-    /// 历史查询与恢复入口都读 `records`，不读计划。仍在运行、待核对、或带问题结束的计划一律保留，
-    /// 启动核对与「需要核对」的提示依赖它们。
+    /// 只清理「已经收尾、且早已结束」的计划：
+    /// - `.completed`：每个条目在 `records` 里都有对应记录，历史查询与恢复入口都读 `records`，不读计划。
+    /// - `.completedWithIssues`，但已经没有待核对条目：逐项结果（跳过、失败）都记在 `records` 里，
+    ///   启动核对与「需要核对」的提示只看未定条目。以前这类计划一条都不删，
+    ///   一个锁定的文件每天就能留下几十条，状态文件无限变大。
+    ///
+    /// 仍在运行、有待核对条目的计划一律保留。
     static func compact(_ snapshot: inout RepositorySnapshot, now: Date, planRetention: TimeInterval = 30 * 86_400) {
         let cutoff = now.addingTimeInterval(-planRetention)
         snapshot.plans.removeAll { plan in
-            guard plan.status == .completed, let finished = plan.finishedAt else { return false }
-            return finished < cutoff
+            guard let finished = plan.finishedAt, finished < cutoff else { return false }
+            switch plan.status {
+            case .completed:
+                return true
+            case .completedWithIssues:
+                return plan.pendingReconciliationCount == 0
+            default:
+                return false
+            }
         }
     }
 
@@ -652,6 +832,24 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
     private var storage: RepositorySnapshot
     /// 设为 true 时，所有写操作抛错，用于验证"记账失败即停止"。
     var failWrites = false
+    /// 剩余允许成功的写操作数。降到 0 之后，所有写操作抛错；nil 表示不按次数限制。
+    private var remainingSuccessfulWrites: Int?
+    /// 已经成功提交了几次写事务（测试用：确认批量操作只写一次）。
+    private(set) var writeCount = 0
+
+    /// 再放行 `count` 次写操作，之后的写操作一律失败，直到调用 `stopFailingWrites()`。
+    /// 用来确定性地让"第 N 次写入"失败，不依赖时间。每次调用都会重新计数。
+    func failWrites(after count: Int) {
+        lock.withLock { remainingSuccessfulWrites = max(0, count) }
+    }
+
+    /// 取消所有写入失败设置（全部失败与按次数失败）。
+    func stopFailingWrites() {
+        lock.withLock {
+            failWrites = false
+            remainingSuccessfulWrites = nil
+        }
+    }
 
     init(_ snapshot: RepositorySnapshot = RepositorySnapshot()) {
         storage = snapshot
@@ -660,9 +858,15 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
     private func mutate(_ body: (inout RepositorySnapshot) throws -> Void) throws {
         try lock.withLock {
             guard !failWrites else { throw PersistenceError.writeFailed }
+            if let remaining = remainingSuccessfulWrites {
+                guard remaining > 0 else { throw PersistenceError.writeFailed }
+            }
             var updated = storage
             try body(&updated)
             storage = updated
+            writeCount += 1
+            // 只有真正写入成功的操作才消耗额度（例如 updatePlan 找不到计划时不算）。
+            if let remaining = remainingSuccessfulWrites { remainingSuccessfulWrites = remaining - 1 }
         }
     }
 
@@ -736,6 +940,16 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
         }
     }
 
+    func saveDecisions(_ decisions: [UserDecision]) async throws {
+        guard !decisions.isEmpty else { return }
+        try mutate { snapshot in
+            for decision in decisions {
+                snapshot.decisions.removeAll { $0.fileID == decision.fileID && $0.kind == decision.kind }
+                snapshot.decisions.append(decision)
+            }
+        }
+    }
+
     func removeDecisions(forFileID fileID: UUID) async throws {
         try mutate { $0.decisions.removeAll { $0.fileID == fileID } }
     }
@@ -779,6 +993,16 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
         try mutate { $0.appendOperationRecord(record) }
     }
 
+    func appendRecordAndUpdatePlan(_ record: OperationRecord, plan: OperationPlan) async throws {
+        try mutate { snapshot in
+            guard let index = snapshot.plans.firstIndex(where: { $0.id == plan.id }) else {
+                throw PersistenceError.planNotFound
+            }
+            snapshot.appendOperationRecord(record)
+            snapshot.plans[index] = plan
+        }
+    }
+
     func updateRecord(_ record: OperationRecord) async throws {
         try mutate { snapshot in
             guard let index = snapshot.records.firstIndex(where: { $0.id == record.id }) else {
@@ -800,6 +1024,19 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
 
     func deletePreferenceRule(id: UUID) async throws {
         try mutate { $0.preferenceRules.removeAll { $0.id == id } }
+    }
+
+    func remapDeviceID(grantID: UUID, from oldDeviceID: UInt64, to newDeviceID: UInt64) async throws -> Bool {
+        var changed = false
+        try mutate { snapshot in
+            changed = RepositoryRules.remapDeviceID(
+                grantID: grantID,
+                from: oldDeviceID,
+                to: newDeviceID,
+                in: &snapshot
+            )
+        }
+        return changed
     }
 
     func clearOperationHistory() async throws {

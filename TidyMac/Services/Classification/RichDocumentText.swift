@@ -32,6 +32,9 @@ enum RichDocumentText {
 
     // MARK: Word / RTF / ODT
 
+    /// 这些扩展名的文件其实是 zip 包：正文解析前要先看包里的解压后大小。
+    static let zipBackedExtensions: Set<String> = ["docx", "odt"]
+
     static func attributedText(url: URL, type: NSAttributedString.DocumentType) throws -> String {
         do {
             let string = try NSAttributedString(
@@ -42,6 +45,37 @@ enum RichDocumentText {
             return string.string
         } catch {
             throw Failure.unreadable
+        }
+    }
+
+    /// 检查 Word（.docx）与 OpenDocument（.odt）压缩包里声明的解压后总大小。
+    ///
+    /// 系统文档读取器会在应用内解压并解析整个包，一个几百 KB 的文件就能把内存吃光；
+    /// 提取在同步调用里完成，20 秒的分析时限拦不住它。所以解析前先看中央目录里各条目
+    /// 声明的解压后大小（不只看 `.xml`：正文部件的名字来自关系文件，可以是任意扩展名）。
+    ///
+    /// 声明的数值可以伪造，这一层挡住的是普通压缩炸弹，不是所有精心构造的文件。
+    static func checkDeclaredExpansion(url: URL, maxUncompressedBytes: Int) throws {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url, options: .mappedIfSafe)
+        } catch {
+            throw Failure.unreadable
+        }
+        let zip: ZipArchive
+        do {
+            zip = try ZipArchive(data: data)
+        } catch Failure.tooLarge {
+            throw Failure.tooLarge
+        } catch {
+            // 目录读不出来（不是 zip、中央目录损坏）：交给上层当作读不了。
+            throw Failure.unreadable
+        }
+        var total = 0
+        for entry in zip.entries {
+            let (sum, overflow) = total.addingReportingOverflow(entry.uncompressedSize)
+            guard !overflow, sum <= maxUncompressedBytes else { throw Failure.tooLarge }
+            total = sum
         }
     }
 
@@ -213,20 +247,20 @@ enum IWorkArchive {
         var texts: [String] = []
         var reader = ProtobufReader(bytes: stream[...])
         while !reader.isAtEnd {
-            let infoLength = Int(try reader.varint())
+            let infoLength = try reader.length()
             let info = try reader.take(infoLength)
             var messages: [(type: UInt64, length: Int)] = []
             var infoReader = ProtobufReader(bytes: info)
             while !infoReader.isAtEnd {
                 let (field, wire) = try infoReader.key()
                 if field == 2, wire == 2 {
-                    var messageReader = ProtobufReader(bytes: try infoReader.take(Int(try infoReader.varint())))
+                    var messageReader = ProtobufReader(bytes: try infoReader.take(try infoReader.length()))
                     var type: UInt64 = 0
                     var length = 0
                     while !messageReader.isAtEnd {
                         let (f, w) = try messageReader.key()
                         if f == 1, w == 0 { type = try messageReader.varint() }
-                        else if f == 3, w == 0 { length = Int(try messageReader.varint()) }
+                        else if f == 3, w == 0 { length = try messageReader.length() }
                         else { try messageReader.skip(wire: w) }
                     }
                     messages.append((type, length))
@@ -241,7 +275,7 @@ enum IWorkArchive {
                 while !storage.isAtEnd {
                     let (field, wire) = try storage.key()
                     if field == 3, wire == 2 {
-                        let raw = try storage.take(Int(try storage.varint()))
+                        let raw = try storage.take(try storage.length())
                         texts.append(String(decoding: raw, as: UTF8.self))
                     } else {
                         try storage.skip(wire: wire)
@@ -287,10 +321,16 @@ struct ProtobufReader {
         switch wire {
         case 0: _ = try varint()
         case 1: _ = try take(8)
-        case 2: _ = try take(Int(try varint()))
+        case 2: _ = try take(try length())
         case 5: _ = try take(4)
         default: throw RichDocumentText.Failure.corrupt
         }
+    }
+
+    /// 长度字段：varint 装不进 `Int`（≥ 2^63）时当作损坏，绝不 `Int(UInt64)`（那样会直接崩溃）。
+    mutating func length() throws -> Int {
+        guard let n = Int(exactly: try varint()) else { throw RichDocumentText.Failure.corrupt }
+        return n
     }
 }
 
@@ -299,9 +339,10 @@ struct ProtobufReader {
 enum Snappy {
     static func decompress(_ input: ArraySlice<UInt8>, into output: inout [UInt8], maxBytes: Int) throws {
         var reader = ProtobufReader(bytes: input)
-        let expected = Int(try reader.varint())
+        let expected = try reader.length()
         let base = output.count
-        guard base + expected <= maxBytes else { throw RichDocumentText.Failure.tooLarge }
+        // 用减法比较：`base + expected` 在 expected 接近 Int.max 时会溢出崩溃。
+        guard expected <= maxBytes - base else { throw RichDocumentText.Failure.tooLarge }
         output.reserveCapacity(base + expected)
         var src = reader.bytes
         func read(_ n: Int) throws -> Int {

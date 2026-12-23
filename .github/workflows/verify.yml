@@ -5,10 +5,18 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
-    # 需要 macOS 26 SDK（Foundation Models、Swift 6）。仓库还没有远程，推上去之后这个工作流才会运行。
+    # 需要 macOS 26 SDK（Foundation Models、Swift 6）。
     runs-on: macos-26
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -19,4 +27,17 @@ jobs:
           xcodebuild -version
 
       - name: 工程一致性、构建与全量测试
+        # 步骤级超时（不是 job 级）：超时算失败，failure() 才为真，下面的日志上传才会跑；
+        # job 级超时会被 GitHub 当成取消，failure() 为假，卡住的测试就拿不到日志。
+        timeout-minutes: 25
         run: bash scripts/verify.sh
+
+      - name: 上传失败日志与测试结果
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-failure-logs-${{ github.run_id }}
+          if-no-files-found: ignore
+          path: |
+            build/verify/xcodebuild.log
+            build/verify/TestResults.xcresult

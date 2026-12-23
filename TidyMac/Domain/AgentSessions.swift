@@ -1,20 +1,24 @@
 import Foundation
 
-// 「AI 会话」清理：Claude Code、Codex、Grok、Antigravity、WorkBuddy、CodeBuddy、Qoder 留在本机的对话记录。
+// 「AI 会话」清理：Claude Code、Codex、Grok、Antigravity、WorkBuddy、CodeBuddy、Qoder、Cursor 留在本机的对话记录。
 // 读法与 Kanjo 一致；用一个数据库存很多会话的（MiniMax、OpenCode、ZCode……）只列出不动。
 //
 // 规矩（每条都有测试，见 AgentSessionTests）：
 // 1. 只处理会话本身的文件：Claude Code 的「<会话>.jsonl」和同名附件文件夹、对应的文件历史；
-//    Codex 的「rollout-*.jsonl」和它压缩存档的「rollout-*.jsonl.zst」。项目记忆（memory/）、设置、技能、插件一律不碰。
+//    Codex 的「rollout-*.jsonl」和它压缩存档的「rollout-*.jsonl.zst」，以及对应的 visualizations、generated_images、attachments；
+//    Antigravity 的「conversations/<会话>.db」(-wal/-shm) 和不含 git 工作树的「brain/<会话>」。
+//    项目记忆（memory/）、知识库（knowledge/）、设置、技能、插件一律不碰。
 // 2. 正在进行的会话不能选：Claude Code 登记为运行中的，或者一小时内还在写的。
 // 3. 默认一个都不勾选：先让你看清每个会话聊了什么、聊了多少，再由你决定。
 // 4. 移动前再核对：文件在扫描后变过（大小或修改时间不同）就不动。
 // 5. 只移到废纸篓；移走之前把标题和用量记进清理记录。
 // 6. 压缩存档的会话（Codex 的 .jsonl.zst）读不出内容：照样列出大小和日期，写明「已压缩，看不到内容」，
 //    同样默认不勾选、只移到废纸篓。同一个会话既有 .jsonl 又有 .jsonl.zst 时只列 .jsonl。
+// 7. Cursor 的会话是一个文件夹（meta.json + store.db）：只读 meta.json，store.db 是 SQLite，从不打开；
+//    只有 meta.json 和 store.db 都是普通文件的文件夹才列出；meta.json、store.db 及其 -wal/-shm 的修改时间算作最近活动。
 
 enum AgentKind: String, Codable, Sendable, CaseIterable, Identifiable {
-    case claudeCode, codex, grok, antigravity, workBuddy, codeBuddy, qoder
+    case claudeCode, codex, grok, antigravity, workBuddy, codeBuddy, qoder, cursor
 
     var id: String { rawValue }
 
@@ -27,6 +31,7 @@ enum AgentKind: String, Codable, Sendable, CaseIterable, Identifiable {
         case .workBuddy: "WorkBuddy"
         case .codeBuddy: "CodeBuddy"
         case .qoder: "Qoder"
+        case .cursor: "Cursor"
         }
     }
 
@@ -40,6 +45,8 @@ enum AgentKind: String, Codable, Sendable, CaseIterable, Identifiable {
         case grokFolders
         /// Antigravity：「<根>/conversations/<会话 ID>.db」，一个数据库一个会话。
         case antigravityDatabases(roots: [String])
+        /// Cursor 命令行助手：「.cursor/chats/<哈希>/<会话 ID>/」，一个文件夹一个会话（meta.json + store.db）。
+        case cursorChats
     }
 
     // l10n:data-begin
@@ -53,6 +60,7 @@ enum AgentKind: String, Codable, Sendable, CaseIterable, Identifiable {
         case .workBuddy: .projectFiles(roots: [".workbuddy", ".workbuddy-ai"])
         case .codeBuddy: .projectFiles(roots: [".codebuddy"])
         case .qoder: .projectFiles(roots: [".qoder", ".qoder-cn"])
+        case .cursor: .cursorChats
         }
     }
     // l10n:data-end
@@ -76,6 +84,7 @@ struct AgentDatabase: Sendable, Equatable, Identifiable {
         ("Hermes", ".hermes/state.db"),
         ("MiMo Code", "Library/Application Support/mimocode/data/mimocode.db"),
         ("Copilot CLI", ".copilot/session-store.db"),
+        ("Codex", ".codex/thread_history_*.sqlite"),
     ]
     // l10n:data-end
 }
@@ -127,12 +136,34 @@ struct AgentSession: Identifiable, Sendable, Equatable, Codable {
     /// 主文件、核对文件和附件在扫描时的身份及版本。
     let scannedVersions: [String: FileVersion]
     let statisticsVersions: [String: FileVersion]
-    let lastActiveAt: Date
+    var lastActiveAt: Date
     let stats: AgentSessionStats
+    /// 扫描后被跳过、不纳入清理的会话附件目录（例如含 git 工作树的 brain 目录）。
+    var excludedWorktreePaths: [String]? = nil
+    /// 未能确认是否含 git 工作树（搜索超限）而未纳入清理的附件目录。
+    var uncheckedExtraPaths: [String]? = nil
+    /// 每个附件目录或文件的占用大小（相对个人文件夹路径 → 字节数）。
+    var extraSizes: [String: Int64]? = nil
+    /// 附件文件夹里深处的最近改动时间（相对个人文件夹路径 → 时间），扫描与移走前复核用。
+    var extraDeepModifiedAt: [String: Date]? = nil
     /// 不能选的原因（正在进行）。
     var isActive: Bool
+    /// 还有别的会话（Codex）接着它继续，不能单独删。
+    var hasDependentSession: Bool? = nil
+
+    /// 还有别的会话接着它继续。
+    var hasContinuingSession: Bool { hasDependentSession == true }
+    /// 不能选：正在进行，或者还有别的会话接着它继续。
+    var isUnselectable: Bool { isActive || hasContinuingSession }
 
     var allPaths: [String] { [mainPath] + extraPaths }
+
+    /// Antigravity 随会话一起移走的 `brain/<id>` 文件夹大小。
+    var brainSize: Int64? {
+        guard agent == .antigravity else { return nil }
+        let suffix = "/brain/" + sessionID // l10n:data
+        return extraSizes?.first { $0.key.hasSuffix(suffix) }?.value
+    }
 
     /// 压缩存档的会话（规则 6）：读不出提问和用量。
     var isCompressed: Bool { mainPath.hasSuffix(".zst") }
@@ -180,17 +211,17 @@ struct AgentSessionReport: Sendable, Equatable {
     }
 
     func selectableIDs(for agent: AgentKind?, matching query: String = "") -> Set<String> {
-        Set(filtered(for: agent, matching: query).lazy.filter { !$0.isActive }.map(\.id))
+        Set(filtered(for: agent, matching: query).lazy.filter { !$0.isUnselectable }.map(\.id))
     }
 
     func totalSize(of ids: Set<String>) -> Int64 {
         sessions.filter { ids.contains($0.id) }.reduce(0) { $0 + $1.size }
     }
 
-    /// 「多久没用过」的会话（不含正在进行的）。
+    /// 「多久没用过」的会话（不含正在进行或被别的会话接着继续的）。
     func idle(for interval: TimeInterval, now: Date, agent: AgentKind? = nil, matching query: String = "") -> [AgentSession] {
         filtered(for: agent, matching: query)
-            .filter { !$0.isActive && now.timeIntervalSince($0.lastActiveAt) >= interval }
+            .filter { !$0.isUnselectable && now.timeIntervalSince($0.lastActiveAt) >= interval }
     }
 }
 
@@ -199,10 +230,16 @@ struct AgentSessionTrashSelection: Sendable {
     let ids: Set<String>
     let size: Int64
     let scannedAt: Date
+    let brainSize: Int64
+    let includesCodex: Bool
 
     init(report: AgentSessionReport, selectedIDs: Set<String>, agent: AgentKind?, matching query: String = "") {
-        ids = selectedIDs.intersection(report.selectableIDs(for: agent, matching: query))
-        size = report.totalSize(of: ids)
+        let picked = selectedIDs.intersection(report.selectableIDs(for: agent, matching: query))
+        let chosen = report.sessions.filter { picked.contains($0.id) }
+        ids = picked
+        size = chosen.reduce(0) { $0 + $1.size }
+        brainSize = chosen.reduce(0) { $0 + ($1.brainSize ?? 0) }
+        includesCodex = chosen.contains { $0.agent == .codex }
         scannedAt = report.scannedAt
     }
 }

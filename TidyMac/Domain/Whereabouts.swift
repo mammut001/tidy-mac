@@ -178,7 +178,13 @@ enum Whereabouts {
     ///
     /// 只算成功的归档；之后又被「恢复」放回原处的不算（它已经不在那个文件夹了）。
     /// 记录是最新在前；同一文件被归档多次时只认最近一次。
-    static func destinations(from records: [OperationRecord], grantID: UUID? = nil) -> [DestinationFolder] {
+    /// `missingRecordIDs`：已确认原归档位置不再存在文件的记录 ID；必须在 `seenFiles.insert` 之后跳过，
+    /// 避免把同一文件更早的旧记录重新带出来。
+    static func destinations(
+        from records: [OperationRecord],
+        grantID: UUID? = nil,
+        missingRecordIDs: Set<UUID> = []
+    ) -> [DestinationFolder] {
         let restored = Set(records.compactMap { record -> UUID? in
             guard record.action.isRestore, record.status == .succeeded else { return nil }
             return record.restoresRecordID
@@ -195,6 +201,7 @@ enum Whereabouts {
                   let path = record.resultingRelativePath,
                   seenFiles.insert(record.fileID).inserted
             else { continue }
+            if missingRecordIDs.contains(record.id) { continue }
             let folder = (path as NSString).deletingLastPathComponent
             if byFolder[folder] == nil { order.append(folder) }
             byFolder[folder, default: []].append(.init(

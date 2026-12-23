@@ -49,6 +49,27 @@ struct CleanupCandidate: Identifiable, Equatable, Sendable {
     var displayName: String { (relativePath as NSString).lastPathComponent }
     var size: Int64 { version.size }
 
+    /// 比较用户确认过的内容是否一致（忽略 `fileID`：未进索引的文件每次扫描都会重新生成随机 ID）。
+    func matchesConfirmed(_ other: CleanupCandidate) -> Bool {
+        relativePath == other.relativePath
+            && version == other.version
+            && reason == other.reason
+            && isSensitive == other.isSensitive
+            && isPreselected == other.isPreselected
+    }
+
+    /// 同一批里「保留的那份」也在其中的副本的 id。
+    ///
+    /// 「保留的那份」自己也可能因为别的理由（已装好的安装包、已解压、又大又久）被列出；两份都移走就一个不剩，
+    /// 所以这样的副本不能和它的原件一起动：副本留下，只移动原件（原件自己的理由成立）。
+    static func copiesWithKeeperAlsoIn(_ candidates: [CleanupCandidate]) -> Set<String> {
+        let paths = Set(candidates.map(\.relativePath))
+        return Set(candidates.compactMap { candidate in
+            if case .duplicate(let keeper) = candidate.reason, paths.contains(keeper) { return candidate.id }
+            return nil
+        })
+    }
+
     var group: Group {
         if isSensitive { return .sensitive }
         switch reason {
@@ -75,11 +96,46 @@ struct CleanupReport: Equatable, Sendable {
             .map { (group: $0.key, items: $0.value.sorted { $0.size > $1.size }) }
     }
 
+    /// 建议项。副本的原件也是建议项时，只建议原件，不建议副本（否则两份都会被移走）。
     var preselectedIDs: Set<String> {
-        Set(candidates.filter(\.isPreselected).map(\.id))
+        let preselected = candidates.filter(\.isPreselected)
+        return Set(preselected.map(\.id)).subtracting(CleanupCandidate.copiesWithKeeperAlsoIn(preselected))
+    }
+
+    /// 建议项的数量和总大小（不含「又大又久」「可能含敏感信息」等非建议项，也不含原件也在列表里的副本）。
+    var suggestedSummary: (count: Int, size: Int64)? {
+        let ids = preselectedIDs
+        guard !ids.isEmpty else { return nil }
+        return (ids.count, totalSize(of: ids))
+    }
+
+    /// 这个副本的原件也在清理列表里（界面据此给一句提示）。
+    func keeperIsAlsoListed(_ candidate: CleanupCandidate) -> Bool {
+        CleanupCandidate.copiesWithKeeperAlsoIn(candidates).contains(candidate.id)
     }
 
     func totalSize(of ids: Set<String>) -> Int64 {
         candidates.filter { ids.contains($0.id) }.reduce(0) { $0 + $1.size }
+    }
+
+    /// 选中这些项、点「移到废纸篓」之后真正会移动的数量和大小：副本和它的原件同时选中时只动原件，副本留下，不计入。
+    func moveSummary(of ids: Set<String>) -> CleanupMoveSummary {
+        CleanupMoveSummary(candidates: candidates.filter { ids.contains($0.id) })
+    }
+}
+
+/// 一批选中的清理候选里真正会移动的部分（副本和它的原件同时在批里时，副本不动）。
+struct CleanupMoveSummary: Equatable, Sendable {
+    let movingCount: Int
+    let movingSize: Int64
+    /// 因原件也在批里而留下不动的副本数。
+    let pairedCopyCount: Int
+
+    init(candidates: [CleanupCandidate]) {
+        let paired = CleanupCandidate.copiesWithKeeperAlsoIn(candidates)
+        let moving = candidates.filter { !paired.contains($0.id) }
+        movingCount = moving.count
+        movingSize = moving.reduce(0) { $0 + $1.size }
+        pairedCopyCount = paired.count
     }
 }

@@ -68,6 +68,12 @@ struct FolderNaming: Equatable, Sendable {
     /// 目录里已经有哪种语言的分类文件夹，就沿用哪种（文件夹最多的那种）；一个都没有时用 `fallback`。
     ///
     /// 防止「移除授权后重新添加」「换了系统语言再授权同一个目录」时另起一套文件夹。
+    ///
+    /// 中文与其他语言有同名目录（「Documents」「Images」「Archives」在英文和法文里都一样），
+    /// 数量相同时中文优先（保持旧版行为）。但当界面语言是法文时，用户目录里只有一个
+    /// 「Documents」并不能证明那是英文命名：法语用户也会自己建这个名字。以前这种平局一律
+    /// 判给英文，法语用户就永久拿到「Apps」「Media」「Safe Box」，而不是「Applications」
+    /// 「Médias」「Coffre-fort」。因此平局时让 `fallback` 赢得（中文仍然优先）。
     static func detect(in root: URL, fallback: FolderNaming) -> FolderNaming {
         let fm = FileManager.default
         var best: (naming: FolderNaming, count: Int)?
@@ -79,7 +85,18 @@ struct FolderNaming: Equatable, Sendable {
                 var isDir: ObjCBool = false
                 return fm.fileExists(atPath: root.appendingPathComponent(name).path, isDirectory: &isDir) && isDir.boolValue
             }.count
-            if count > 0, count > (best?.count ?? 0) { best = (naming, count) }
+            guard count > 0 else { continue }
+            if let current = best {
+                if count > current.count {
+                    best = (naming, count)
+                } else if count == current.count, language == fallback.language,
+                          current.naming.language != .zhHans {
+                    // 与中文平局：中文优先。与其他语言平局：用户看到的界面语言优先。
+                    best = (naming, count)
+                }
+            } else {
+                best = (naming, count)
+            }
         }
         return best?.naming ?? fallback
     }

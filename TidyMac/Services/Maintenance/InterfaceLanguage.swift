@@ -44,6 +44,18 @@ enum InterfaceLanguage: String, CaseIterable, Identifiable, Sendable {
         return InterfaceLanguage(rawValue: first) ?? .system
     }
 
+    /// 本次启动实际生效的选择。
+    ///
+    /// 设置里换语言后 `current()` 立刻读到新值，但界面要重启才变；两者比较才知道要不要提示重启。
+    /// 必须在 `App.init` 里、`migrateFromChineseOnlyVersion` 之后读一次：
+    /// 做成 lazy static 的话，第一次访问可能已经晚于用户改设置，会把新值当成「启动时的值」。
+    private(set) nonisolated(unsafe) static var launched: InterfaceLanguage = .system
+
+    /// 记录本次启动的语言（只在 App 初始化时调用一次）。
+    static func recordLaunch(in defaults: UserDefaults = .standard, domain: String? = Bundle.main.bundleIdentifier) {
+        launched = current(in: defaults, domain: domain)
+    }
+
     /// 保存选择；下次启动生效。
     static func select(_ language: InterfaceLanguage, in defaults: UserDefaults = .standard) {
         if language == .system {
@@ -73,8 +85,25 @@ enum InterfaceLanguage: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// 重新启动 Tidy Mac（换语言后用）。先启动新实例，再退出自己。
+    /// 正在整理或清理时不重新启动，只说明原因：文件可能移到一半，退出还会被拦下，留下两个 Tidy Mac。
     @MainActor
-    static func relaunch() {
+    static func relaunch(isBusy: Bool = UpdateController.isAppBusy(),
+                         warn: @MainActor () -> Void = { presentBusyAlert() },
+                         open: () -> Void = openNewInstance) {
+        if isBusy { warn() } else { open() }
+    }
+
+    @MainActor
+    private static func presentBusyAlert() {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = String(localized: "现在还不能重新启动")
+        alert.informativeText = String(localized: "Tidy Mac 正在扫描、整理或清理。等它结束后再点「立即重新启动」。")
+        alert.addButton(withTitle: String(localized: "好"))
+        alert.runModal()
+    }
+
+    private static func openNewInstance() {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
         configuration.arguments = [SingleInstance.relaunchArgument]

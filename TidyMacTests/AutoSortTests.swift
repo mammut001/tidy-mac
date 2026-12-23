@@ -149,6 +149,64 @@ struct AutoSorterTests {
         #expect(decisions[0].reason.contains("等你判断"))
     }
 
+    @Test("偏好规则指向手动归档类别（票据等）时留在原地等手动归档，不按扩展名搬进文档")
+    func preferenceTargetingManualCategoryHoldsTheFile() {
+        let clock = MutableDateProvider(start)
+        let sorter = AutoSorter(clock: clock)
+        let grantID = UUID()
+        let file = makeFile(
+            name: "invoice.pdf",
+            grantID: grantID,
+            firstSeenAt: start.addingTimeInterval(-10 * 86_400)
+        )
+        let rule = PreferenceRule(
+            condition: .fileExtension("pdf"),
+            targetCategoryID: ArchiveCategories.receipts.id,
+            createdAt: start
+        )
+
+        let decisions = sorter.evaluate(
+            files: [file],
+            decisions: [],
+            preferenceRules: [rule],
+            autoSortEnabled: true
+        )
+
+        // 以前这里跳过这条规则，pdf 于是按扩展名被搬进「文档」，与用户存下的偏好相反。
+        #expect(!decisions[0].shouldMove)
+        #expect(decisions[0].kind == .unsorted)
+        #expect(decisions[0].reason.contains("票据"))
+        #expect(!decisions[0].reason.contains("认不出"))
+    }
+
+    @Test("偏好规则指向未知类别时仍按扩展名判断，不会因此把文件锁在原地")
+    func preferenceWithUnknownCategoryStillFallsThrough() {
+        let clock = MutableDateProvider(start)
+        let sorter = AutoSorter(clock: clock)
+        let grantID = UUID()
+        let file = makeFile(
+            name: "report.pdf",
+            grantID: grantID,
+            firstSeenAt: start.addingTimeInterval(-10 * 86_400)
+        )
+        // 旧版本或手改过的状态文件里可能有已经不存在的类别 ID。
+        let rule = PreferenceRule(
+            condition: .fileExtension("pdf"),
+            targetCategoryID: "some-removed-category",
+            createdAt: start
+        )
+
+        let decisions = sorter.evaluate(
+            files: [file],
+            decisions: [],
+            preferenceRules: [rule],
+            autoSortEnabled: true
+        )
+
+        #expect(decisions[0].shouldMove)
+        #expect(decisions[0].kind == .documents)
+    }
+
     // MARK: 安全箱
 
     @Test("私钥与证件类文件名改判到安全箱，并给出具体依据")
@@ -206,6 +264,60 @@ struct AutoSorterTests {
         }
     }
 
+    @Test("带服务名或外语的疑似密码表留在原地等待判断，不静默归入文档")
+    func uncertainPasswordNamesStayPut() {
+        let clock = MutableDateProvider(start)
+        let sorter = AutoSorter(clock: clock)
+        let grantID = UUID()
+        let old = start.addingTimeInterval(-10 * 86_400)
+        let holdReason = "文件名提到密码，但不确定是不是密码表，留在原地等你判断"
+
+        let uncertainNames = [
+            "Netflix password.txt",
+            "facebook passwords.xlsx",
+            "QQ密码.txt",
+            "淘宝密码.txt",
+            "mes mots de passe.txt",
+            "내 비밀번호.txt",
+        ]
+        for name in uncertainNames {
+            let file = makeFile(name: name, grantID: grantID, firstSeenAt: old)
+            let decision = sorter.evaluate(
+                files: [file],
+                decisions: [],
+                preferenceRules: [],
+                autoSortEnabled: true
+            )[0]
+            #expect(!decision.shouldMove, "\(name) 不应自动移入文档")
+            #expect(decision.kind == .unsorted, "\(name) 应保持未归类")
+            #expect(decision.reason == holdReason, "\(name) 应说明停留原因")
+        }
+
+        // 明确的个人密码表仍直接进安全箱。
+        let safeBoxFile = makeFile(name: "我的密码.txt", grantID: grantID, firstSeenAt: old)
+        let safeBoxDecision = sorter.evaluate(
+            files: [safeBoxFile],
+            decisions: [],
+            preferenceRules: [],
+            autoSortEnabled: true
+        )[0]
+        #expect(safeBoxDecision.shouldMove)
+        #expect(safeBoxDecision.kind == .safeBox)
+
+        // 只含 secrets 或假朋友「密码子」的普通文档仍照常归入文档。
+        for name in ["The Secrets of Success.txt", "密码子优化.xlsx"] {
+            let file = makeFile(name: name, grantID: grantID, firstSeenAt: old)
+            let decision = sorter.evaluate(
+                files: [file],
+                decisions: [],
+                preferenceRules: [],
+                autoSortEnabled: true
+            )[0]
+            #expect(decision.shouldMove, "\(name) 应照常自动归入文档")
+            #expect(decision.kind == .documents, "\(name) 应归入文档")
+        }
+    }
+
     @Test("安全箱目录名参与扫描跳过集合")
     func safeBoxDirectoryIsSkipped() {
         #expect(FileKindClassifier.allDirectoryNames.contains("安全箱"))
@@ -241,6 +353,105 @@ struct AutoSorterTests {
 
         #expect(!results[0].shouldMove)
         #expect(results[0].reason.contains("保留"))
+    }
+
+    @Test("过期的保留与稍后提醒仍拦住自动整理（含立即整理），文件版本变化后才放行")
+    func expiredKeepAndSnoozeHoldAutoSort() {
+        let clock = MutableDateProvider(start)
+        let sorter = AutoSorter(clock: clock)
+        let grantID = UUID()
+        let kept = makeFile(name: "kept.pdf", grantID: grantID, firstSeenAt: start.addingTimeInterval(-10 * 86_400))
+        let snoozed = makeFile(name: "snoozed.pdf", grantID: grantID, firstSeenAt: start.addingTimeInterval(-10 * 86_400))
+        var changed = makeFile(name: "changed.pdf", grantID: grantID, firstSeenAt: start.addingTimeInterval(-10 * 86_400))
+        let oldVersion = changed.version
+        changed.version.size += 10
+        changed.version.modifiedAt = start.addingTimeInterval(-2 * 3_600)
+
+        let decisions = [
+            UserDecision(
+                fileID: kept.id,
+                fileVersion: kept.version,
+                kind: .keep,
+                expiresAt: start.addingTimeInterval(-60),
+                createdAt: start.addingTimeInterval(-8 * 86_400)
+            ),
+            UserDecision(
+                fileID: snoozed.id,
+                fileVersion: snoozed.version,
+                kind: .snooze,
+                expiresAt: start.addingTimeInterval(-60),
+                createdAt: start.addingTimeInterval(-2 * 86_400)
+            ),
+            UserDecision(
+                fileID: changed.id,
+                fileVersion: oldVersion,
+                kind: .keep,
+                expiresAt: start.addingTimeInterval(-60),
+                createdAt: start.addingTimeInterval(-8 * 86_400)
+            ),
+        ]
+
+        for ignoreDelay in [false, true] {
+            let results = sorter.evaluate(
+                files: [kept, snoozed, changed],
+                decisions: decisions,
+                preferenceRules: [],
+                autoSortEnabled: true,
+                ignoreDelay: ignoreDelay
+            )
+            let byName = Dictionary(uniqueKeysWithValues: results.map { ($0.displayName, $0) })
+            #expect(byName["kept.pdf"]?.shouldMove == false)
+            #expect(byName["kept.pdf"]?.reason == "提醒或保留期已到期，等你决定")
+            #expect(byName["snoozed.pdf"]?.shouldMove == false)
+            #expect(byName["snoozed.pdf"]?.reason == "提醒或保留期已到期，等你决定")
+            #expect(byName["changed.pdf"]?.shouldMove == true)
+        }
+    }
+
+    @Test("「这次保留」「稍后提醒」跟着文件身份走：Finder 里改名后自动整理仍然不动它")
+    func keepAndSnoozeFollowRename() {
+        let clock = MutableDateProvider(start)
+        let sorter = AutoSorter(clock: clock)
+        let grantID = UUID()
+        // 同一个文件，改名之后扫描器给了它一条新记录（新 ID），身份与版本都没变。
+        let renamedKept = makeFile(name: "report-final.pdf", grantID: grantID, firstSeenAt: start.addingTimeInterval(-10 * 86_400), seed: 11)
+        let renamedSnoozed = makeFile(name: "invoice-final.pdf", grantID: grantID, firstSeenAt: start.addingTimeInterval(-10 * 86_400), seed: 12)
+        let renamedExpired = makeFile(name: "contract-final.pdf", grantID: grantID, firstSeenAt: start.addingTimeInterval(-10 * 86_400), seed: 13)
+        let expiredVersion = renamedExpired.version
+        var editedAfterRename = makeFile(name: "edited.pdf", grantID: grantID, firstSeenAt: start.addingTimeInterval(-10 * 86_400), seed: 14)
+        let editedVersion = editedAfterRename.version
+        editedAfterRename.version.size += 10
+
+        // 决策里记的是改名之前的记录 ID：那时文件还叫 report.pdf 等。
+        let decisions = [
+            UserDecision(fileID: UUID(), fileVersion: renamedKept.version, kind: .keep,
+                         expiresAt: start.addingTimeInterval(7 * 86_400), createdAt: start),
+            UserDecision(fileID: UUID(), fileVersion: renamedSnoozed.version, kind: .snooze,
+                         expiresAt: start.addingTimeInterval(86_400), createdAt: start),
+            UserDecision(fileID: UUID(), fileVersion: expiredVersion, kind: .keep,
+                         expiresAt: start.addingTimeInterval(-60), createdAt: start.addingTimeInterval(-8 * 86_400)),
+            UserDecision(fileID: UUID(), fileVersion: editedVersion, kind: .keep,
+                         expiresAt: start.addingTimeInterval(7 * 86_400), createdAt: start),
+        ]
+
+        for ignoreDelay in [false, true] {
+            let results = sorter.evaluate(
+                files: [renamedKept, renamedSnoozed, renamedExpired, editedAfterRename],
+                decisions: decisions,
+                preferenceRules: [],
+                autoSortEnabled: true,
+                ignoreDelay: ignoreDelay
+            )
+            let byName = Dictionary(uniqueKeysWithValues: results.map { ($0.displayName, $0) })
+            #expect(byName["report-final.pdf"]?.shouldMove == false, "改名不该让「这次保留」失效")
+            #expect(byName["report-final.pdf"]?.reason == "你选择了这次保留")
+            #expect(byName["invoice-final.pdf"]?.shouldMove == false, "改名不该让「稍后提醒」失效")
+            #expect(byName["invoice-final.pdf"]?.reason == "你选择了稍后提醒")
+            #expect(byName["contract-final.pdf"]?.shouldMove == false, "改名不该让到期的保留失去保护")
+            #expect(byName["contract-final.pdf"]?.reason == "提醒或保留期已到期，等你决定")
+            // 内容改过就不是同一个版本了：旧决策失效，照常整理。
+            #expect(byName["edited.pdf"]?.shouldMove == true)
+        }
     }
 
     @Test("忽略过的文件不会被自动移动")
@@ -587,6 +798,42 @@ struct AutoSorterTests {
         #expect(aloneWithSortedMedia[0].shouldMove)
         #expect(aloneWithSortedMedia[0].kind == .media)
     }
+
+    @Test("分卷压缩包（.zip + .zNN、.rar + .rNN）一起留在原地，普通压缩包照常移动")
+    func splitArchiveVolumesStayTogether() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        let grantID = UUID()
+        let old = start.addingTimeInterval(-10 * 86_400)
+
+        let files = [
+            makeFile(name: "photos.zip", grantID: grantID, firstSeenAt: old, seed: 1),
+            makeFile(name: "photos.z01", grantID: grantID, firstSeenAt: old, seed: 2),
+            makeFile(name: "photos.z02", grantID: grantID, firstSeenAt: old, seed: 3),
+            makeFile(name: "game.rar", grantID: grantID, firstSeenAt: old, seed: 4),
+            makeFile(name: "game.r00", grantID: grantID, firstSeenAt: old, seed: 5),
+            makeFile(name: "alone.zip", grantID: grantID, firstSeenAt: old, seed: 6),
+        ]
+
+        for ignoreDelay in [false, true] {
+            let decisions = sorter.evaluate(
+                files: files,
+                decisions: [],
+                preferenceRules: [],
+                autoSortEnabled: true,
+                ignoreDelay: ignoreDelay
+            )
+            let byName = Dictionary(uniqueKeysWithValues: decisions.map { ($0.displayName, $0) })
+            #expect(byName["photos.zip"]?.shouldMove == false)
+            #expect(byName["photos.zip"]?.reason == "分卷压缩包，一起留在原地")
+            #expect(byName["photos.z01"]?.shouldMove == false)
+            #expect(byName["photos.z02"]?.shouldMove == false)
+            #expect(byName["game.rar"]?.shouldMove == false)
+            #expect(byName["game.rar"]?.reason == "分卷压缩包，一起留在原地")
+            #expect(byName["game.r00"]?.shouldMove == false)
+            #expect(byName["alone.zip"]?.shouldMove == true)
+            #expect(byName["alone.zip"]?.kind == .archives)
+        }
+    }
 }
 
 @MainActor
@@ -615,7 +862,7 @@ struct AutoSortIntegrationTests {
     /// 等到启动完成、所有扫描（含扫描后的自动整理）都结束。
     /// 不再靠「观察到 isScanning 变 true」：扫描很快时轮询根本看不到它，会白等到超时。
     private func waitForScan(_ model: AppModel, timeout: TimeInterval = 10) async throws {
-        await model.waitUntilIdle(timeout: timeout)
+        await requireIdle(model, timeout: timeout)
     }
 
     @Test("开启自动整理后，旧文件按类型移入分类目录")
@@ -640,8 +887,7 @@ struct AutoSortIntegrationTests {
         await model.authorize(url: directory.root)
         model.startScan()
         try await waitForScan(model)
-        // 等自动整理完成
-        try await Task.sleep(for: .milliseconds(600))
+        #expect(model.scansCompleted >= 1)
 
         #expect(directory.exists("文档/report.pdf"))
         #expect(directory.exists("图片/photo.png"))
@@ -673,7 +919,8 @@ struct AutoSortIntegrationTests {
         await model.authorize(url: directory.root)
         model.startScan()
         try await waitForScan(model)
-        try await Task.sleep(for: .milliseconds(400))
+        #expect(model.scansCompleted >= 1)
+        #expect(model.reviewItems.contains { $0.file.displayName == "report.pdf" })
 
         #expect(directory.exists("report.pdf"))
         #expect(!directory.exists("文档"))
@@ -695,7 +942,8 @@ struct AutoSortIntegrationTests {
         await model.authorize(url: directory.root)
         model.startScan()
         try await waitForScan(model)
-        try await Task.sleep(for: .milliseconds(400))
+        #expect(model.scansCompleted >= 1)
+        #expect(model.reviewItems.contains { $0.file.displayName == "brand-new.pdf" })
 
         #expect(directory.exists("brand-new.pdf"))
         #expect(!directory.exists("文档"))
@@ -717,7 +965,8 @@ struct AutoSortIntegrationTests {
         await model.authorize(url: directory.root)
         model.startScan()
         try await waitForScan(model)
-        try await Task.sleep(for: .milliseconds(400))
+        #expect(model.settings.isPaused)
+        #expect(model.scansStarted == 0)
 
         #expect(directory.exists("old.pdf"))
         #expect(!directory.exists("文档"))
@@ -745,7 +994,7 @@ struct AutoSortIntegrationTests {
         await model.authorize(url: directory.root)
         model.startScan()
         try await waitForScan(model)
-        try await Task.sleep(for: .milliseconds(500))
+        #expect(model.scansCompleted >= 1)
 
         // 扫描不应把「文档」目录本身列为待处理项。
         #expect(!model.reviewItems.contains { $0.file.displayName == "文档" })
@@ -776,7 +1025,7 @@ struct AutoSortIntegrationTests {
         await model.authorize(url: directory.root)
         model.startScan()
         try await waitForScan(model)
-        try await Task.sleep(for: .milliseconds(500))
+        #expect(model.scansCompleted >= 1)
 
         // 已有文件内容不被覆盖。
         #expect(directory.contents(of: "文档/report.pdf") == "existing")
@@ -806,7 +1055,7 @@ struct AutoSortIntegrationTests {
         await model.authorize(url: directory.root)
         model.startScan()
         try await waitForScan(model)
-        try await Task.sleep(for: .milliseconds(600))
+        #expect(model.scansCompleted >= 1)
 
         #expect(directory.exists("安全箱/id_rsa"))
         #expect(directory.exists("安全箱/签证材料.pdf"))
@@ -845,7 +1094,7 @@ struct AutoSortIntegrationTests {
         await model.authorize(url: directory.root)
         model.startScan()
         try await waitForScan(model)
-        try await Task.sleep(for: .milliseconds(500))
+        #expect(model.scansCompleted >= 1)
 
         #expect(!model.reviewItems.contains { $0.file.displayName == "安全箱" })
         #expect(directory.exists("安全箱/already-id_rsa"))
@@ -1008,7 +1257,7 @@ struct AutoSortIntegrationTests {
         #expect(model.autoSortPreview.waitingCount >= 2)
 
         await model.sortNowSkippingDelay()
-        await model.waitUntilIdle(timeout: 10)
+        await requireIdle(model, timeout: 10)
 
         #expect(directory.exists("文档/fresh.pdf"))
         #expect(directory.exists("压缩包/model.aar"))
@@ -1040,5 +1289,283 @@ struct AutoSortIntegrationTests {
         #expect(model.preferenceRules.count == 1)
         #expect(model.preferenceRules.first?.targetCategoryID == FileKind.archives.categoryID)
         #expect(model.reviewItems.first?.suggestion.kind == .archive(categoryID: FileKind.archives.categoryID))
+    }
+
+    // MARK: 锁定、失败记忆、卷不支持
+
+    /// 把文件标成 Finder「已锁定」，并在清理前解锁（锁定的文件删不掉）。
+    private func lock(_ directory: TestDirectory, _ name: String) throws {
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: directory.url(name).path)
+    }
+
+    @Test("锁定的文件不进计划：多次扫描也不会为它记一堆失败，解锁后下一次扫描正常移动")
+    func lockedFileIsHeldBackUntilUnlocked() async throws {
+        let directory = try TestDirectory(name: "locked-autosort-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.setAttributes(
+                [.immutable: false], ofItemAtPath: directory.url("locked.pdf").path
+            )
+            directory.cleanup()
+        }
+        try directory.writeFile("locked.pdf", daysAgo: 30)
+        try directory.writeFile("normal.pdf", daysAgo: 30)
+        try lock(directory, "locked.pdf")
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+
+        let model = makeModel(in: directory, settings: settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+        // 连扫三次：锁定的文件一直留在原处，但没有为它记任何失败，也没有重复提交。
+        model.startScan()
+        try await waitForScan(model)
+        model.startScan()
+        try await waitForScan(model)
+
+        #expect(directory.exists("locked.pdf"))
+        #expect(directory.exists("文档/normal.pdf"))
+        #expect(model.records.filter { $0.originalRelativePath == "locked.pdf" }.isEmpty)
+        // 预览里如实说明「已锁定」，不说「马上会移入」。
+        await model.refreshAutoSortPreview()
+        let lockedID = try #require(model.reviewItems.first { $0.file.displayName == "locked.pdf" }?.file.id)
+        let status = try #require(model.autoSortPreview.fileStatus[lockedID])
+        guard case let .heldBack(reason) = status else {
+            Issue.record("锁定的文件应显示为不会移动，实际 \(status)")
+            return
+        }
+        #expect(reason.contains("锁定"))
+
+        // 解锁后下一次扫描就能移动它。
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: directory.url("locked.pdf").path)
+        model.startScan()
+        try await waitForScan(model)
+        #expect(directory.exists("文档/locked.pdf"))
+    }
+
+    @Test("自动整理失败一次后不再每次扫描重试；用户点「现在整理」时照常再试")
+    func failedFileIsNotRetriedOnEveryScanButSortNowRetries() async throws {
+        let directory = try TestDirectory(name: "retry-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("report.pdf", daysAgo: 30)
+
+        // 每次改名都被系统拒绝（模拟 EPERM），但文件本身在、版本也没变。
+        let mutator = FlakyMutator()
+        mutator.failAtCall = 1
+        let model = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore({
+                var settings = AppSettings.default
+                settings.autoSortEnabled = true
+                settings.autoSortDecided = true
+                settings.autoSortConsentPath = directory.root.path
+                return settings
+            }()),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            mutator: mutator
+        )
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+        #expect(mutator.moveCount == 1)
+        #expect(model.records.filter { $0.originalRelativePath == "report.pdf" }.count == 1)
+
+        // 再扫两次：不再重试，记录也不再增加。
+        model.startScan()
+        try await waitForScan(model)
+        model.startScan()
+        try await waitForScan(model)
+        #expect(mutator.moveCount == 1, "版本没变的失败文件不该每次扫描都再试一遍")
+        #expect(model.records.filter { $0.originalRelativePath == "report.pdf" }.count == 1)
+
+        // 用户自己点「现在整理」：照常再试一次。
+        await model.sortNowSkippingDelay()
+        await requireIdle(model, timeout: 10)
+        #expect(mutator.moveCount == 2)
+    }
+
+    @Test("卷不支持安全的移动方式（ENOTSUP）：整轮停下并只提示一次，不每个文件记一条失败")
+    func unsupportedVolumeStopsAfterFirstBatch() async throws {
+        let directory = try TestDirectory(name: "notsup-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        for index in 1...4 {
+            try directory.writeFile("doc\(index).pdf", daysAgo: 30)
+        }
+
+        struct UnsupportedVolumeMutator: FileSystemMutating {
+            let base = POSIXFileSystemMutator()
+            func moveWithoutOverwrite(from: URL, to: URL) throws {
+                throw FileSystemMutationError.operationRejected(ENOTSUP)
+            }
+            func moveToTrash(_ url: URL) throws -> URL { try base.moveToTrash(url) }
+            func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+        }
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+        let model = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            mutator: UnsupportedVolumeMutator()
+        )
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        // 第一批里每个文件都会失败（执行器已经提交了），但只提交这一批，不再继续。
+        #expect(!model.records.isEmpty)
+        #expect(model.records.count <= 4)
+        #expect(model.records.allSatisfy { $0.issue == .volumeUnsupported })
+        #expect(model.banner?.text.contains("这个磁盘不支持安全的移动方式") == true)
+        for index in 1...4 {
+            #expect(directory.exists("doc\(index).pdf"))
+        }
+        let afterFirstScan = model.records.count
+
+        // 之后的扫描直接跳过：不再新增记录，预览也不再承诺会移动。
+        model.startScan()
+        try await waitForScan(model)
+        #expect(model.records.count == afterFirstScan)
+        await model.refreshAutoSortPreview()
+        let doc1 = try #require(model.reviewItems.first { $0.file.displayName == "doc1.pdf" })
+        if case let .heldBack(reason) = try #require(model.autoSortPreview.fileStatus[doc1.file.id]) {
+            #expect(reason.contains("不支持安全的移动方式"))
+        } else {
+            Issue.record("卷不支持时预览仍说会移动")
+        }
+    }
+
+    @Test("保留期到期后点允许自动整理：只移除过期的保留／稍后，不删掉 noAutoSort 标记")
+    func allowAutoSortReleasesExpiredKeepWithoutRemovingNoAutoSort() async throws {
+        let directory = try TestDirectory(name: "expired-allow-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("contract.pdf", contents: "contract", daysAgo: 30)
+        try directory.writeFile("restored.pdf", contents: "restored", daysAgo: 30)
+
+        let clock = MutableDateProvider(Date())
+        let repository = InMemoryRepository()
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+        let model = AppModel(
+            repository: repository,
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            clock: clock,
+            automaticallyBootstrap: false
+        )
+
+        await model.authorize(url: directory.root)
+        // 先关着自动整理扫描，拿到两个文件条目再加决策。
+        await model.setAutoSortEnabled(false)
+        model.startScan()
+        try await waitForScan(model)
+
+        let contract = try #require(model.reviewItems.first { $0.file.displayName == "contract.pdf" })
+        let restored = try #require(model.reviewItems.first { $0.file.displayName == "restored.pdf" })
+        await model.applyDecision(.keep, to: contract)
+        await model.applyDecision(.noAutoSort, to: restored)
+        await model.applyDecision(.keep, to: restored)
+
+        // 快进过 7 天保留期再开启自动整理：两个文件都必须留在原地。
+        clock.advance(by: 8 * 86_400)
+        await model.setAutoSortEnabled(true)
+        await model.refreshFromRepository()
+        await model.sortNowSkippingDelay()
+        try await waitForScan(model)
+        #expect(directory.exists("contract.pdf"))
+        #expect(directory.exists("restored.pdf"))
+
+        // contract.pdf 只有过期保留：点允许自动整理后移除过期保留并立即自动归入文档。
+        let expiredContract = try #require(model.reviewItems.first { $0.file.displayName == "contract.pdf" })
+        #expect(expiredContract.suppression == nil)
+        #expect(expiredContract.hasExpiredKeepOrSnooze)
+        #expect(!expiredContract.isNoAutoSort)
+        await model.allowAutoSort(for: expiredContract)
+        try await waitForScan(model)
+        #expect(!directory.exists("contract.pdf"))
+        #expect(directory.exists("文档/contract.pdf"))
+
+        // restored.pdf 同时有 noAutoSort 和过期保留：调用一次 allowAutoSort（仅带过期标志）也不能删掉 noAutoSort。
+        var onlyExpiredView = try #require(model.reviewItems.first { $0.file.displayName == "restored.pdf" })
+        #expect(onlyExpiredView.isNoAutoSort)
+        #expect(onlyExpiredView.hasExpiredKeepOrSnooze)
+        onlyExpiredView.isNoAutoSort = false
+        await model.allowAutoSort(for: onlyExpiredView)
+        let restoredDecisions = await repository.snapshot().decisions.filter { $0.fileID == restored.file.id }
+        #expect(restoredDecisions.contains { $0.kind == .noAutoSort })
+        #expect(!restoredDecisions.contains { $0.kind == .keep })
+        #expect(directory.exists("restored.pdf"))
+    }
+
+    @Test("添加指向自动整理分类（非安全箱）的偏好规则时，提示偏好优先于安全箱判断")
+    func preferenceBannerDisclosesSafeBoxOverride() async throws {
+        let directory = try TestDirectory(name: "pref-safebox-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        let model = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+
+        await model.addPreferenceRule(condition: .fileExtension("pdf"), categoryID: FileKind.documents.categoryID)
+        #expect(model.banner?.text.contains("偏好优先于「安全箱」判断") == true)
+
+        await model.addPreferenceRule(condition: .fileExtension("pem"), categoryID: FileKind.safeBox.categoryID)
+        #expect(model.banner?.text.contains("偏好优先于「安全箱」判断") == false)
+
+        await model.addPreferenceRule(condition: .fileExtension("xyz"), categoryID: ArchiveCategories.work.id)
+        #expect(model.banner?.text.contains("偏好优先于「安全箱」判断") == false)
+    }
+
+    @Test("「记住：.扩展名 总是归入…」的说明只在真的绕开安全箱时才说绕开，选安全箱或手动类别时不说反话")
+    func preferenceRuleHelpMatchesWhatTheRuleDoes() {
+        // 自动整理类别、而且不是安全箱：偏好确实让文件不再进「安全箱」。
+        let documents = ReviewWindow.preferenceRuleHelp(forCategoryID: FileKind.documents.categoryID)
+        #expect(documents.contains("不再进入「安全箱」"))
+        #expect(documents.contains("会放到你指定的类别"))
+
+        // 选的就是「安全箱」：按钮说「总是归入「安全箱」」，说明不能说文件不再去那里。
+        let safeBox = ReviewWindow.preferenceRuleHelp(forCategoryID: FileKind.safeBox.categoryID)
+        #expect(!safeBox.contains("不再进入「安全箱」"))
+        #expect(safeBox == "保存为偏好规则，之后相同扩展名也会按此分类。")
+
+        // 手动归档类别：自动整理会留在原地等你归档，不能说「会放到你指定的类别」。
+        let manual = ReviewWindow.preferenceRuleHelp(forCategoryID: ArchiveCategories.receipts.id)
+        #expect(!manual.contains("不再进入「安全箱」"))
+        #expect(!manual.contains("会放到你指定的类别"))
+        #expect(manual == "保存为偏好规则，之后相同扩展名也会按此分类。")
     }
 }

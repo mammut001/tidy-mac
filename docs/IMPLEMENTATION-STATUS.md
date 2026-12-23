@@ -1,6 +1,6 @@
 # 实施状态
 
-最后更新：2026-12-15（本次变更见下方「2026-12-15 批量归档支持混合类别…」；之前的记录保留作历史）
+最后更新：2026-12-23（本次变更见下方「2026-12-23 夜间迭代」「2026-12-23 个人文件夹只授权一次」和「2026-12-22 迭代（feat/iterate-1218 续）」；之前的记录保留作历史）
 
 ## 总体进度
 
@@ -27,11 +27,11 @@ xcodebuild -project TidyMac.xcodeproj -scheme TidyMac \
   -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test
 ```
 
-最近一次结果（2026-12-09，全量隔离回归）：
+最近一次结果（2026-12-23，`feat/iterate-1218` 全量隔离回归）：
 
 ```text
 ** TEST SUCCEEDED **
-✔ Test run with 452 tests in 56 suites passed after 72.508 seconds.
+✔ 1214 个测试全部通过（分三份依次运行：44 + 573 + 597）
 ```
 
 一键检查：`bash scripts/verify.sh`（先核对工程文件与磁盘一致，再跑全量测试）。
@@ -87,6 +87,80 @@ APP=~/Library/Developer/Xcode/DerivedData/TidyMac-*/Build/Products/Debug/TidyMac
 [6] 废纸篓恢复端到端：通过
 ```
 
+## 2026-12-23 夜间迭代（feat/iterate-1218，未合并、未发布）
+
+- **一步清理**：概览新增「清理建议项…」，把开发者空间、项目构建产物、临时文件和下载目录的建议项一次移到废纸篓。先列清单让用户确认，可以停止；动手前重新核对，已不是建议项的不动；记录写不进去时如实写「清理已中断」；切换页面不丢进度和结果。
+- **不再误删**：不清 Android Studio 的 caches（本地历史在里面）；Go 构建缓存里有 fuzz 语料时只给命令；还有别的会话接着的 Codex 会话不能单独删（`.jsonl.zst` 压缩存档读不了，不在保护范围）；Python 虚拟环境的 src/ 里有 git 仓库时不建议、不能直接删；临时文件按「修改时间」和「来到这里的时间」中较晚的算新旧。
+- **敏感文件**：减少误判（签到表、工程签证、第 2 周的 W2、第四季度的 T4、密码子等）；只是提到密码、又不确定是不是密码表的（如 `Netflix password.txt`）留在原地；`.zip`/`.rar` 旁边有分卷时不拆散。
+- **工作树脚本**：处理复制过的仓库、相对路径登记（worktree.useRelativePaths）、自定义 SSH 命令、改动互相抵消的分支。
+- **流程**：正在移动文件时不能退出；取消检查后 30 分钟内不自己重来（取消后才到点的文件照样整理）；「重新授权」遇到系统拒绝时说明去哪里打开；类别文件夹被删后也能恢复到原处；登录项和通知开关跟随系统状态。
+- **占用**：查重和读会话逐行释放内存；量空间时不拉取云端文件；目录变化合并扫描；自动整理预览移到后台计算。
+- **没有验证**：个人文件夹授权、登录时启动、一步清理在真实沙盒里的行为，需要人工点一遍。
+
+## 2026-12-23 个人文件夹只授权一次
+
+用户要求：不要每次都弹授权，能不能直接拿 `~` 的权限。沙盒应用第一次必须由用户在系统窗口里亲手选，之后不再重复。
+
+- **选择整理目录改成应用自己的窗口**（`Features/Access/OrganizeFolderPicker.swift`）：没授权过 `~` 时先请用户授权一次，或「只选一个文件夹…」；授权后直接列出「下载」「桌面」「文稿」和 `~` 顶层其他文件夹。默认不选中；选中后显示完整路径和会不会直接移动文件的说明。列候选时只读顶层名字和属性，不进入候选文件夹。
+- **仍是单独的授权记录**：在 `~` 的访问会话里给整理目录建它自己的书签，扫描、执行、恢复的代码不变。`~` 外面、符号链接、隐藏文件夹、包、`~/Library`、`~/Applications`、`~/Public` 不走这条路，用「其他文件夹…」。
+- **授权过期先自动恢复**（`AppModel.recoverGrantFromHome`）：卷和 inode 都确认是同一个文件夹才恢复。路径没变时保留自动整理的同意，并先换算设备号，「始终忽略」「不自动整理」继续有效；改名或移动过的要重新询问自动整理。用户移除过的授权不会自动恢复；恢复进行中点移除，会等它结束再移除。
+- **设置里可以授权和移除个人文件夹**；移除时连以前逐个位置的书签一起删。单独选过的整理目录不受影响。
+- 临时文件夹（`/tmp`、系统临时文件夹）不在 `~` 里，仍各授权一次。
+
+没有在真实沙盒里验证：授权 `~` 后为子文件夹建书签、重启后仍可用、改名后恢复，以及 macOS 会不会另外询问「下载」「桌面」「文稿」的访问。以上只用临时目录和假的访问层测过。
+
+## 2026-12-22 迭代（feat/iterate-1218 续）
+
+接着 12-18 那一轮，把当时「未合并」和「推迟」里的条目做完，再对合并后的代码做了几轮只读审查，查实的问题都修了。全量 **981 个测试、82 个套件通过**。
+
+- **清理更安全**：
+  - 删除前逐项现查，量完大小再查一次；只删掉一部分时照实记录。
+  - 按进程的程序路径、参数和工作目录判断依赖文件夹是否在用，只读参数，不读环境变量；Homebrew 和系统自带的 Python 也认得。
+  - 太大而没查完的文件夹可以手动选，但说明没有查完。
+- **能清的更多**：
+  - 开发工具：NuGet、Dart、Android Studio、CoreML、没人用的 Playwright 浏览器、更新程序残留、Android 快速启动快照。
+  - 模拟器：系统资源、壁纸数据、已删除设备的日志。
+  - AI 工具：Claude Cowork 镜像、cursor-agent 旧版本、Antigravity 构建数据、Codex 附件。
+- **工作树清理脚本**：保住 `git status` 看不出来的内容；不用 `--force`；移除前重新核对；分支带旧值删除；子模块和指纹认出的工作树分别处理。
+- **清理记录**：移到废纸篓的记录最多留 5000 条，直接删除的留 500 条，不再被一次大批量清理挤掉；移到废纸篓时攒批写，直接删除时每项立刻写。
+- **整理目录的授权**：外接盘重新挂载、文件夹改名、同一路径换了文件夹都认得出；授权失效可以重新授权；没查过或没查成时不再说「没有需要处理」。
+- **自动整理**：锁定的文件、不支持安全移动的磁盘会说清原因，不反复重试；保留文件名的原始写法；全部失败时记录立刻可见。
+- **更新**：检查失败看得见；正在整理或清理时不安装；退出被取消后仍会再装。
+- **发版脚本**：新增 `scripts/publish-release.sh`（默认只预演）、符号文件存档、公钥核对、安装包来源核对，断在半路可以接着发。
+
+**仍未验证**：真实磁盘上的 Rust 精简和大批量缓存删除；重置模拟器壁纸数据和系统资源（只用测试数据跑过）；真实外接盘重新挂载；摘要通知的实际点击；本机模型推理；macOS 26 真机。
+
+**待定**：重复的模拟器即使里面有用户数据也会列为建议项（不会自动勾选），要不要改由使用者决定。
+
+**没做**：Orca 自己那份 Codex 会话（约 3.8 GB）还没有列进「AI 会话」；它和 `~/.codex` 里的会话编号大量重复，要先给编号加来源区分。硬链接的 `node_modules` 大小会偏大。
+
+## 2026-12-18 迭代（feat/iterate-1218）
+
+本轮在分支 `feat/iterate-1218` 上合并了下列修复；最后一次完整测试记录为 749 个（本节写作时未重跑）。分支尚未并入 main，也未发版。
+
+**已合并（按主题，括号内为发现项 id）**
+
+- 取消与并发：清理取消不再只是界面效果（`cleanup-cancellation-is-cosmetic`）；磁盘遍历统一限制最多 3 路并行（`unbounded-concurrentperform-disk-walks`）；临时文件与下载目录扫描支持取消（`temp-and-downloads-scans-still-uncancell`）；AI 会话扫描响应外层任务取消（`agent-session-scan-ignores-task-cancella`）；归档目录读取移出主线程（`main-actor-archive-walks-after-every-sca`）；同一批目录不再重复遍历两三次（`same-trees-walked-two-to-three-times-per`）；后台扫描和删除保持 utility 优先级（`detached-value-defeats-utility-priority`、`permanent-delete-runs-at-user-initiated-`）。
+- 不再误报「没有需要处理」：下载目录清理页（`downloads-cleanup-false-clean-and-silent`）、菜单栏面板（`menubar-false-clean-when-grant-invalid-o`）、整理窗口（`review-window-false-clean-empty-state`）在授权失效或扫描失败时不再显示干净；临时文件与构建产物结果写出没动的项目数（`temp-and-artifact-results-hide-skipped-c`）；开发者空间结果行不再误显示绿勾、跳过原因不再张冠李戴（`dev-cleanup-result-green-check-wrong-rea`）；开发者空间文案如实说明可以直接删除、不能恢复（`dev-page-says-trash-only-but-offers-perm`）；概览不再重复计算工作树里的构建产物（`overview-worktrees-double-counts-artifac`）。
+- 不删正在用或可能有价值的东西：含普通 git 仓库的临时文件行不预选、只能移到废纸篓（`temp-cleanup-deletes-git-clones-with-unp`）；工作树正在使用或一天内改动过不移除（`worktree-cleanup-removes-in-use-worktree`）；原件和副本同时入选时只移动原件（`downloads-cleanup-duplicate-keeper-also-`）；项目构建产物按项目活跃度与依赖清单判断建议项（`project-artifacts-active-project-venv-pr`）；DerivedData 用深层修改时间和构建进程判断是否在用（`derived-data-in-use-signal-shallow-mtime`）。
+- 工作树整理脚本：不再删除 main 等主分支（`worktree-script-deletes-main-branch`）；删除前记录分支末端、便于找回（`worktree-removal-leaves-no-restore-bread`）；「已推送」必须在从 origin 更新成功后确认（`worktree-pushed-check-trusts-stale-remot`）；识别并清理「空壳」登记，包括家目录之外的（`worktree-hollowed-registration-stuck`、`worktree-hollow-shells-outside-home-neve`）。
+- 新增或调整的清理项：Codex 的 Chromium 缓存不再整个受保护（`codex-chromium-cache-hidden-by-protected`）；模拟器照片和视频单独成一块（`simulator-photo-library-17gb-in-system-b`）；Claude iOS 模拟器构建缓存（`claude-ios-sim-build-caches-3gb`）；编译器模块缓存（`clang-module-cache-in-user-cache-dir`）；Cursor 代理 CLI 聊天记录（`cursor-agent-chats-4gb-not-in-ai-session`）；Codex 会话提示改为前往应用内「AI 会话」页（`dev-codex-sessions-sends-user-to-kanjo`）。
+- 其他：清理模拟器缓存时删除失败不再当成功（`simulator-clear-swallows-delete-failures`）；清理记录逐项即时写入，清理进行中拦下退出（`cleanup-logs-written-only-after-whole-ba`）。
+- 测试：补全清理核对的分支覆盖（`cleanup-verify-untested-destructive-bran`）；分类并发与超时测试改为确定性闸门（`classification-tests-wallclock-windows-a`）；执行器记账失败测试改为确定性（`executor-logging-failure-test-vacuous`）。
+
+**未合并（本轮没有拿到可信的完整测试结果）**
+
+- `worktree-regenerable-pattern-too-broad`、`make-release-preflight-and-postchecks`、`sim-poster-store-unclassified`、`worktree-regenerable-pattern-swallows-re`：四项的完整测试都没有跑完（没有通过的计数，不等于测试失败）。原因是从 `~/Documents` 下的工作树运行时，`LocalizationHarnessTests` 的源码扫描测试卡在读取文件上（疑似文件夹访问授权弹窗无人应答），且共享构建锁被另一个卡住的测试进程长期占用。其中最后一项的局部测试（`WorktreeTests` 8 项）通过，完整运行里另有 3 项失败（归档混合类别、字幕自动跟进、取消后 3 秒内启动）且未核对是否与本改动无关。四项都需要从 `~/Documents` 之外的副本重跑完整测试后再决定是否合并。
+
+**推迟（未处理，留待下一轮）**
+
+`worktree-remove-deletes-ignored-files-si`、`worktree-ignored-secrets-deleted`、`publish-release-script`、`update-install-busy-check-incomplete`、`pkg-caches-nuget-pnpm-store-pub`、`claude-electron-cache-symlink-miss`、`temp-in-use-check-only-looks-two-levels-`、`worktree-row-identity-detached`、`scheduled-check-background-priority-leak`、`directoryscanner-stability-tests-weak-an`、`content-analysis-routing-tests-wallclock`、`restore-promise-overstated`、`cleanup-rows-unlabeled-controls`、`archive-button-disabled-without-reason`、`update-silent-noop-outside-applications`、`ci-xcode-26-vs-release-xcode-27-gap`、`android-avd-snapshot-ram`、`updater-leftovers-bundlemigration-google`、`cursor-agent-old-versions`、`worktree-prune-removes-unselected-regist`、`codex-session-extras-visualizations`、`squash-merge-offline-patchid-fallback`、`codex-worktree-leftover-shell-folders`、`cleanup-log-wiped-on-unreadable-file`、`help-window-stale-trial-notice-and-missi`、`mixed-category-batch-accounting-untested`、`pause-event-test-is-vacuous`、`mid-run-interrupt-tests-depend-on-fixed-`、`agent-session-parse-cache-lost-on-cancel`、`overview-downloads-row-says-clean-when-u`、`cleanup-result-and-undo-log-vanish-when-`、`move-toast-ignores-reduce-motion-and-is-`、`staged-update-installs-after-auto-instal`、`release-dsym-not-archived`、`e5rt-bundle-cache-3-9gb-missing`、`worktree-cleanup-ignores-live-agent-in-w`、`remove-grant-no-confirmation-and-hides-h`、`trae-cn-updater-zips-960mb`、`permanent-delete-partial-failure-unaccou`、`ko-ja-collapse-cleanup-and-sort-into-one`、`ci-never-builds-shipping-config-or-check`、`update-config-invariants-untested`、`antigravity-scratch-deriveddata-invisibl`、`permanent-delete-partial-failure-misrepo`、`overview-worktree-numbers-ignore-recent-`、`build-local-trial-keeps-live-update-key`、`appcast-generation-hardcoded-minos-and-n`、`release-signing-key-vs-embedded-public-k`、`simulator-mobileasset-14gb-uncategorised`、`claude-desktop-own-data-4gb-invisible`、`antigravity-brain-per-session-left-after`、`menubar-open-hashes-downloads-userinitia`、`temp-trash-relists-whole-root-per-item`、`corsimulator-logs-orphan-folders`、`simulator-cache-clear-reports-success-wh`、`codex-thread-history-db-copy-unlisted`、`waituntilidle-silent-timeout-and-fixed-s`、`language-relaunch-button-ignores-busy-wo`、`manual-archive-trash-confirm-unbounded-a`、`ci-and-release-build-hygiene-no-timeout-`、`temp-git-search-depth-gap-allows-permane`、`apple-events-prompt-understates-terminal`、`help-window-has-no-cleanup-section`、`update-failures-invisible-and-staged-sta`、`claude-cowork-vm-bundle-6-8gb`、`disk-walk-bound-is-per-scanner-not-machi`、`android-studio-ide-caches-not-cataloged`、`worktree-relative-gitdir-registrations-d`、`remaining-wallclock-and-unbounded-test-w`、`cleanup-logs-capped-at-five-visible-no-f`、`repeated-row-buttons-no-item-context-voi`、`terminal-run-rescan-is-one-shot-not-on-c`、`sparkle-verify-before-extraction-and-sta`、`playwright-orphan-browser-revisions`、`review-toolbar-and-select-commands-act-o`、`downloads-cleanup-badge-overstates-freea`、`build-local-overwrites-shipped-install`、`state-file-from-newer-version-silently-d`、`worktree-prune-missing-detached-head-los`、`dev-cache-delete-skips-recheck-of-age-an`、`worktrees-outside-home-listed-as-0-bytes`、`repository-discovery-walk-uncancellable-`、`disk-walk-bound-not-proven-for-three-sca`、`first-run-copy-still-says-test-folder`、`fixed-width-label-columns-wrap-in-fr-hi`、`gitignore-misses-claude-worktrees`、`orca-codex-runtime-home-sessions-3-8gb`。
+
+## 2026-12-18 Codex 的 Chromium 缓存不再整个受保护
+
+- 实测 `~/Library/Caches/Codex` 里只有 Chromium 配置文件夹 `Default` 和 `codex-browser-app`（Cache、Code Cache 等，没有可执行文件），真正的数据在 `Application Support/Codex`。原来整个文件夹受保护，约 2.2 GB 可再生缓存列不出来。
+- 目录表改为两项 `codex.electronCache.default`／`codex.electronCache.browserApp`（沿用 `electronCaches` 布局，只认缓存子目录和 `Partitions/*` 下的缓存；Local Storage、IndexedDB 等存储类不列），Codex 运行时不能选，满一小时才算建议项。`Caches/Codex` 里其他东西、`Application Support/Codex` 都不在目录表里，不会被列出。移除了原先的受保护项 `codex.browser` 及其两条文案。
+
 ## 2026-12-15 批量归档支持混合类别、积压文件也要等到达延迟、并发改动验收
 
 - **一批归档可以混合类别**。原来一批只能落在一个类别上，混合时提示「请用底部「归档类别」统一选择，或分批归档」；现在每项自己带类别（`OperationItem.categoryID`，旧状态文件没有该字段时回落到计划上的类别），确认弹窗照旧逐条列出每个文件的目标路径。执行器、记账、启动核对与「文件去向」提示都按条目自己的类别算。自动整理仍按类别分批，行为不变。
@@ -115,7 +189,7 @@ APP=~/Library/Developer/Xcode/DerivedData/TidyMac-*/Build/Products/Debug/TidyMac
 ## 2026-12-02 清理（第三阶段：其他 App 的缓存）
 
 - 新增目录表项：App 自动更新已下载的安装包（Electron「*-updater」、Squirrel「*.ShipIt」，一天以上才默认勾选；ShipIt 文件夹名就是 App 的 bundle ID，对应 App 运行时不能选）、Chrome／Firefox 的磁盘缓存子目录（不碰配置文件，浏览器运行时不能选）、SwiftPM 缓存。
-- 新增受保护项：`~/Library/Caches/Codex`（Codex 桌面版运行的内置浏览器，不是缓存）。
+- 新增受保护项：`~/Library/Caches/Codex`（当时的判断；2026-12-18 实测只有 Chromium 缓存，已改为只列缓存子目录）。
 - 目录表重叠测试改为按布局判断「这条规则会不会选中受保护的位置」，并有自检测试证明它能发现问题。
 - 这台 Mac 上可腾出：App 更新下载约 3.7 GB，加上浏览器缓存。全量 **400 个测试通过**。
 

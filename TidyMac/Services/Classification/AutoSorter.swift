@@ -62,6 +62,11 @@ struct AutoSorter: Sendable {
     ///     不必再等「到达」后的延迟，只看最后修改时间。nil 表示没有积压，所有文件都要等。
     ///   - topLevelFolders: 顶层文件夹的名字。另存的网页（`页面.html` + `页面_files/`）
     ///     只搬走 html 会让页面失去图片和样式，所以有配套文件夹的网页留在原地。
+    ///   - lockedIdentities: 带 UF_IMMUTABLE／SF_IMMUTABLE 的文件身份。锁定的文件改名一定失败，
+    ///     不放进计划也不放进「现在就会移动」的预览；解锁之后下一次扫描自然就能移动。
+    ///   - retryHoldIdentities: 本次运行里已经失败过、版本还没变的文件身份。自动整理暂时不再重试它们，
+    ///     预览也不能再说「马上会移入」。
+    ///   - volumeUnsupported: 这个卷不支持不覆盖的原子改名（例如 exFAT）。整批都不会移动，原因说清楚。
     func evaluate(
         files: [FileRecord],
         decisions: [UserDecision],
@@ -72,15 +77,24 @@ struct AutoSorter: Sendable {
         sortedMediaStems: Set<String> = [],
         topLevelFolders: Set<String> = [],
         restoredIdentities: Set<FileIdentity> = [],
+        lockedIdentities: Set<FileIdentity> = [],
+        retryHoldIdentities: Set<FileIdentity> = [],
+        volumeUnsupported: Bool = false,
         ignoreDelay: Bool = false
     ) -> [AutoSortDecision] {
         let delay = delayMinutes ?? thresholds.autoSortDelayMinutes
         let now = clock.now
-        // 按文件分组一次，避免对每个文件都扫一遍全部决策。
-        let decisionsByFile = Dictionary(grouping: decisions, by: \.fileID)
+        // 按文件身份分组一次，避免对每个文件都扫一遍全部决策。
+        // 用身份而不是记录 ID：在 Finder 里改名后扫描会给文件一条新记录（新 ID），
+        // 但仍是同一个文件；按 ID 分组会让「这次保留」「稍后提醒」悄悄失效，自动整理就把文件搬走了。
+        // 下面仍用 `matches` 复核版本，文件内容改了照样失去保护。
+        let decisionsByIdentity = Dictionary(grouping: decisions, by: \.fileVersion.identity)
         // 「始终忽略」跟着文件身份走：改名、拿回顶层、恢复后文件有了新的索引记录，仍然不动。
         let ignoredIdentities = ReviewComposer.ignoredIdentities(in: decisions)
         let noAutoSortIdentities = ReviewComposer.noAutoSortIdentities(in: decisions)
+        // 顶层存在的分卷压缩包主干名：只搬走 .zip/.rar 主卷会让解压软件找不到其余分卷。
+        let splitZipStems = Self.splitArchiveStems(in: files, prefix: "z")
+        let splitRarStems = Self.splitArchiveStems(in: files, prefix: "r")
 
         return files.map { file in
             let resolved = resolveKind(file: file, preferenceRules: preferenceRules)
@@ -99,9 +113,10 @@ struct AutoSorter: Sendable {
             }
 
             // 用户已表达过意图的文件不动。
+            let fileDecisions = decisionsByIdentity[file.version.identity] ?? []
             let suppression: DecisionKind? = ignoredIdentities.contains(file.version.identity)
                 ? .ignore
-                : activeSuppression(for: file, decisions: decisionsByFile[file.id] ?? [])
+                : activeSuppression(for: file, decisions: fileDecisions)
             if let suppression {
                 let text: String
                 switch suppression {
@@ -120,6 +135,19 @@ struct AutoSorter: Sendable {
                 )
             }
 
+            // 「这次保留」「稍后提醒」承诺到期后回来由用户再次决定，而不是被自动整理悄悄搬走。
+            // 「立即整理」（ignoreDelay）同样必须尊重这个保护。
+            if hasExpiredKeepOrSnooze(for: file, decisions: fileDecisions) {
+                return AutoSortDecision(
+                    fileID: file.id,
+                    relativePath: file.relativePath,
+                    displayName: displayName,
+                    kind: kind,
+                    shouldMove: false,
+                    reason: String(localized: "提醒或保留期已到期，等你决定")
+                )
+            }
+
             guard kind.isAutoMovable else {
                 return AutoSortDecision(
                     fileID: file.id,
@@ -127,7 +155,21 @@ struct AutoSorter: Sendable {
                     displayName: displayName,
                     kind: .unsorted,
                     shouldMove: false,
-                    reason: String(localized: "认不出文件类型，留在原地等你判断")
+                    // 偏好指向手动归档类别时，「认不出文件类型」是假话：说明真实原因。
+                    reason: resolved.preferenceHoldReason
+                        ?? String(localized: "认不出文件类型，留在原地等你判断")
+                )
+            }
+
+            // 这个卷不支持不覆盖的原子改名：整批都动不了，说清楚原因，别每个文件都试一次再记一条失败。
+            if volumeUnsupported {
+                return AutoSortDecision(
+                    fileID: file.id,
+                    relativePath: file.relativePath,
+                    displayName: displayName,
+                    kind: kind,
+                    shouldMove: false,
+                    reason: String(localized: "这个磁盘不支持安全的移动方式", comment: "Auto-sort reason: the volume does not support RENAME_EXCL, e.g. exFAT")
                 )
             }
 
@@ -172,6 +214,22 @@ struct AutoSorter: Sendable {
                 )
             }
 
+            // 分卷压缩包（如 .zip + .z01、.rar + .r00）：单独移走主卷会让解压软件报错找不到分卷。
+            if Self.isHeldSplitArchiveMainVolume(
+                fileName: displayName,
+                splitZipStems: splitZipStems,
+                splitRarStems: splitRarStems
+            ) {
+                return AutoSortDecision(
+                    fileID: file.id,
+                    relativePath: file.relativePath,
+                    displayName: displayName,
+                    kind: kind,
+                    shouldMove: false,
+                    reason: String(localized: "分卷压缩包，一起留在原地")
+                )
+            }
+
             // 0 字节文件在整理清单中展示供用户手动处理，但不自动移动。
             if file.version.size == 0 || file.byteCount == 0 {
                 return AutoSortDecision(
@@ -181,6 +239,32 @@ struct AutoSorter: Sendable {
                     kind: kind,
                     shouldMove: false,
                     reason: String(localized: "空文件，不自动整理")
+                )
+            }
+
+            // 锁定的文件（Finder「已锁定」）改名一定失败。不放进计划、不放进「现在就会移动」的预览，
+            // 也不每次扫描都提交一次再记一条「未知错误」。用户解锁后下一次扫描就会移动它。
+            if lockedIdentities.contains(file.version.identity) {
+                return AutoSortDecision(
+                    fileID: file.id,
+                    relativePath: file.relativePath,
+                    displayName: displayName,
+                    kind: kind,
+                    shouldMove: false,
+                    reason: String(localized: "文件已锁定，不会自动整理", comment: "Auto-sort reason: the file has the Finder \"Locked\" flag")
+                )
+            }
+
+            // 这次运行里已经失败过、版本还没变：先不再重试（用户点「现在整理」时不受此限制）。
+            // 预览也要如实，不能继续说「马上会移入」。
+            if !ignoreDelay, retryHoldIdentities.contains(file.version.identity) {
+                return AutoSortDecision(
+                    fileID: file.id,
+                    relativePath: file.relativePath,
+                    displayName: displayName,
+                    kind: kind,
+                    shouldMove: false,
+                    reason: String(localized: "刚才没能移动它，等文件变化或重新打开应用后再试", comment: "Auto-sort reason: the last attempt failed and the file has not changed")
                 )
             }
 
@@ -224,14 +308,17 @@ struct AutoSorter: Sendable {
     ///   证件／签证／财务这类靠文件名判断的，只在新文件入库时采信，
     ///   不拿来搬动用户已经归好类的文件——万一判错，用户会找不到它。
     /// - Parameter suppressedIdentities: 用户表达过意图的文件身份（始终忽略、仍有效的保留／稍后、
-    ///   恢复过的、被用户自己挪过位置的）。这些文件即使命中也不再搬：用户把它从安全箱拿回「文档」，
+    ///   恢复过的、被用户自己挪过位置的、用户亲手确认过归档的）。这些文件即使命中也不再搬：用户把它从安全箱拿回「文档」，
     ///   就是在说「我知道，放这儿」。
+    /// - Parameter lockedIdentities: 带锁定标志的文件身份：改名会失败，不放进计划。
     func reclassification(
         for filed: FiledFile,
         preferenceRules: [PreferenceRule],
-        suppressedIdentities: Set<FileIdentity> = []
+        suppressedIdentities: Set<FileIdentity> = [],
+        lockedIdentities: Set<FileIdentity> = []
     ) -> AutoSortDecision? {
         guard !suppressedIdentities.contains(filed.version.identity) else { return nil }
+        guard !lockedIdentities.contains(filed.version.identity) else { return nil }
         let resolved = resolveKind(
             forFileName: filed.displayName,
             contentTypeIdentifier: nil,
@@ -273,7 +360,7 @@ struct AutoSorter: Sendable {
     private func resolveKind(
         file: FileRecord,
         preferenceRules: [PreferenceRule]
-    ) -> (kind: FileKind, sensitiveReason: String?, sensitiveHighConfidence: Bool) {
+    ) -> (kind: FileKind, sensitiveReason: String?, sensitiveHighConfidence: Bool, preferenceHoldReason: String?) {
         resolveKind(
             forFileName: file.displayName,
             contentTypeIdentifier: file.contentTypeIdentifier,
@@ -289,19 +376,36 @@ struct AutoSorter: Sendable {
         forFileName name: String,
         contentTypeIdentifier: String?,
         preferenceRules: [PreferenceRule]
-    ) -> (kind: FileKind, sensitiveReason: String?, sensitiveHighConfidence: Bool) {
+    ) -> (kind: FileKind, sensitiveReason: String?, sensitiveHighConfidence: Bool, preferenceHoldReason: String?) {
         let ext = (name as NSString).pathExtension.lowercased()
         for rule in preferenceRules where rule.isEnabled {
             switch rule.condition {
             case let .fileExtension(ruleExt):
-                if !ruleExt.isEmpty, ruleExt.lowercased() == ext,
-                   let kind = FileKind.from(categoryID: rule.targetCategoryID) {
-                    return (kind, nil, false)
+                if !ruleExt.isEmpty, ruleExt.lowercased() == ext {
+                    if let kind = FileKind.from(categoryID: rule.targetCategoryID) {
+                        return (kind, nil, false, nil)
+                    }
+                    // 规则指向的是「票据」「研究资料」这类手动归档类别：它们不是自动整理
+                    // 能去的目录。以前这里跳过这条规则，文件于是按扩展名被搬进「文档」，
+                    // 与用户刚存下的偏好相反。现在尊重偏好，留在原地等手动归档。
+                    if let legacy = ArchiveCategories.category(id: rule.targetCategoryID) {
+                        return (.unsorted, nil, false, String(
+                            localized: "按你的偏好归入「\(legacy.displayName)」，需要手动归档",
+                            comment: "Auto-sort reason: a saved preference targets a manual archive category"
+                        ))
+                    }
                 }
             case let .uniformType(identifier):
-                if contentTypeIdentifier == identifier,
-                   let kind = FileKind.from(categoryID: rule.targetCategoryID) {
-                    return (kind, nil, false)
+                if contentTypeIdentifier == identifier {
+                    if let kind = FileKind.from(categoryID: rule.targetCategoryID) {
+                        return (kind, nil, false, nil)
+                    }
+                    if let legacy = ArchiveCategories.category(id: rule.targetCategoryID) {
+                        return (.unsorted, nil, false, String(
+                            localized: "按你的偏好归入「\(legacy.displayName)」，需要手动归档",
+                            comment: "Auto-sort reason: a saved preference targets a manual archive category"
+                        ))
+                    }
                 }
             }
         }
@@ -310,18 +414,23 @@ struct AutoSorter: Sendable {
         // 都不自动移动，留在原地等用户判断（私钥仍留在顶层，没有比以前更糟）。
         if ext == "key" {
             if let sensitive = sensitiveOverride(fileName: name), sensitive.highConfidence {
-                return (.safeBox, sensitive.reason, true)   // server.key、id_rsa.key 这类明确的私钥名
+                return (.safeBox, sensitive.reason, true, nil)   // server.key、id_rsa.key 这类明确的私钥名
             }
-            return (.unsorted, nil, false)
+            return (.unsorted, nil, false, nil)
         }
 
         let kind = FileKindClassifier.kind(forFileName: name)
         // 敏感命中优先于扩展名：私钥、护照扫描、签证材料常常就是 .pdf/.csv/无扩展名，
         // 只按扩展名会把它们送进「文档」这种谁都可能点开的目录。
         if let sensitive = sensitiveOverride(fileName: name) {
-            return (.safeBox, sensitive.reason, sensitive.highConfidence)
+            return (.safeBox, sensitive.reason, sensitive.highConfidence, nil)
         }
-        return (kind, nil, false)
+        // 文件名提到密码但未满足严格的安全箱规则时（例如带服务名的 `Netflix password.txt`、`QQ密码.txt`），
+        // 不把它静默归进「文档」，留在原地等用户判断。
+        if kind == .documents, SensitiveContentDetector.hasBroadPasswordName(name) {
+            return (.unsorted, nil, false, String(localized: "文件名提到密码，但不确定是不是密码表，留在原地等你判断"))
+        }
+        return (kind, nil, false, nil)
     }
 
     /// 敏感文件改判为「安全箱」。
@@ -354,7 +463,41 @@ struct AutoSorter: Sendable {
         return topLevelFolders.contains("\(base)_files") || topLevelFolders.contains("\(base).files")
     }
 
-    /// `decisions` 应已按文件筛好。
+    /// 从顶层文件里收集匹配 `z\d{2,3}` 或 `r\d{2,3}` 分卷扩展名的主干名（小写）。
+    private static func splitArchiveStems(in files: [FileRecord], prefix: Character) -> Set<String> {
+        var stems: Set<String> = []
+        for file in files where !file.relativePath.contains("/") {
+            let name = file.displayName as NSString
+            let ext = name.pathExtension.lowercased()
+            guard ext.first == prefix,
+                  (3...4).contains(ext.count),
+                  ext.dropFirst().allSatisfy({ $0.isASCII && $0.isNumber })
+            else {
+                continue
+            }
+            let stem = name.deletingPathExtension.lowercased()
+            if !stem.isEmpty { stems.insert(stem) }
+        }
+        return stems
+    }
+
+    /// `.zip`／`.rar` 在顶层存在对应的 `.zNN`／`.rNN` 分卷时留在原地，避免拆散分卷。
+    private static func isHeldSplitArchiveMainVolume(
+        fileName: String,
+        splitZipStems: Set<String>,
+        splitRarStems: Set<String>
+    ) -> Bool {
+        let name = fileName as NSString
+        let ext = name.pathExtension.lowercased()
+        let stem = name.deletingPathExtension.lowercased()
+        switch ext {
+        case "zip": return splitZipStems.contains(stem)
+        case "rar": return splitRarStems.contains(stem)
+        default: return false
+        }
+    }
+
+    /// `decisions` 应已按文件身份筛好。
     private func activeSuppression(for file: FileRecord, decisions: [UserDecision]) -> DecisionKind? {
         let now = clock.now
         for decision in decisions {
@@ -370,6 +513,17 @@ struct AutoSorter: Sendable {
             }
         }
         return nil
+    }
+
+    /// 同一文件版本上是否有已到期的「这次保留」或「稍后提醒」。
+    /// `decisions` 应已按文件身份筛好。
+    private func hasExpiredKeepOrSnooze(for file: FileRecord, decisions: [UserDecision]) -> Bool {
+        let now = clock.now
+        return decisions.contains { decision in
+            guard decision.kind == .keep || decision.kind == .snooze else { return false }
+            guard decision.fileVersion.matches(file.version) else { return false }
+            return !decision.isActive(at: now)
+        }
     }
 
     /// 文件最早可以被整理的时刻。

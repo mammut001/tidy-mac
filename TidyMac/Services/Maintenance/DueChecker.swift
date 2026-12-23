@@ -48,26 +48,60 @@ struct DueChecker: Sendable {
     /// 只返回"到期那一刻之前仍在抑制"的项：
     /// - 已过期且对应文件仍是同一版本（版本变了旧决策本来就不生效）。
     /// - ignore 不会到期，永不返回。
+    /// - 文件现在已被别的决策抑制（后来的「稍后提醒」「始终忽略」「这次保留」）时不再返回：
+    ///   以前只看单条决策，过期的「这次保留」留着，界面就一直说这个文件「已重新进入列表」，
+    ///   而它其实被用户后来选的「始终忽略」挡住，根本不在列表里。
+    /// - 每个文件最多一条：过期的一条「保留」和一条「稍后提醒」不该算成两项。
+    ///
+    /// 这里每 60 秒在主线程跑一次，也会在每次扫描、每次决定之后跑。以前对每条过期决策都要
+    /// 扫一遍全部决策（5000 条过期决策就是 2500 万次比较，主线程卡住近一秒）。
+    /// 现在先按文件身份把「始终忽略」和仍有效的保留／稍后各建一份索引，判断变成常数时间。
     func dueItems(
         files: [FileRecord],
         decisions: [UserDecision],
         grantID: UUID
     ) -> [DueItem] {
         let now = clock.now
-        // 不用 uniqueKeysWithValues：重复 ID 会直接崩溃。
-        var filesByID: [UUID: FileRecord] = [:]
+        // 按文件身份找现在的记录：在 Finder 里改名后扫描会给文件一条新记录（新 ID），
+        // 但仍是同一个文件，到期提醒不能因此消失。
+        // 不用 uniqueKeysWithValues：重复身份（同一文件的两条旧记录）会直接崩溃。
+        var filesByIdentity: [FileIdentity: FileRecord] = [:]
         for file in files where file.grantID == grantID && file.isPresentAtSource && !file.isArchived {
-            filesByID[file.id] = file
+            filesByIdentity[file.version.identity] = file
+        }
+
+        // 一次遍历建好两份索引：按文件身份的忽略，和按文件身份的「仍生效的保留／稍后」版本。
+        // 版本比较仍用 `matches`（它带 1 毫秒容差），因此存版本而不是拿版本当键。
+        var ignoredIdentities: Set<FileIdentity> = []
+        var activeSuppressions: [FileIdentity: [FileVersion]] = [:]
+        for decision in decisions {
+            switch decision.kind {
+            case .ignore:
+                ignoredIdentities.insert(decision.fileVersion.identity)
+            case .keep, .snooze:
+                guard decision.isActive(at: now) else { continue }
+                activeSuppressions[decision.fileVersion.identity, default: []]
+                    .append(decision.fileVersion)
+            case .noAutoSort:
+                // noAutoSort 不算抑制：文件仍在列表里，过期的「这次保留」照样该说它回来了。
+                continue
+            }
         }
 
         var result: [DueItem] = []
-        for decision in decisions {
+        var reportedFiles: Set<UUID> = []
+        for decision in decisions.sorted(by: { $0.createdAt < $1.createdAt }) {
             guard let expiresAt = decision.expiresAt else { continue }
             guard expiresAt <= now else { continue }
 
-            guard let file = filesByID[decision.fileID] else { continue }
+            guard let file = filesByIdentity[decision.fileVersion.identity] else { continue }
             // 版本必须一致：否则这是旧决策，不该以它为由打扰用户。
             guard decision.fileVersion.matches(file.version) else { continue }
+            guard !reportedFiles.contains(file.id) else { continue }
+            // 现在有别的决策在抑制这个文件（同一条决策已过期不算）：它不在列表里，别说它回来了。
+            let identity = file.version.identity
+            if ignoredIdentities.contains(identity) { continue }
+            if activeSuppressions[identity]?.contains(where: { $0.matches(file.version) }) == true { continue }
 
             let kind: DueKind
             switch decision.kind {
@@ -76,6 +110,7 @@ struct DueChecker: Sendable {
             case .ignore, .noAutoSort: continue
             }
 
+            reportedFiles.insert(file.id)
             result.append(DueItem(
                 fileID: file.id,
                 relativePath: file.relativePath,
@@ -90,18 +125,46 @@ struct DueChecker: Sendable {
         }
     }
 
+    /// 除了 `excluded` 这一条之外，是否还有决策正在抑制这个文件。
+    ///
+    /// 与 `ReviewComposer` 的口径一致：ignore 看文件身份，keep／snooze 看版本且未到期。
+    /// `noAutoSort` 不算抑制：它只让自动整理跳过这个文件，文件仍显示在列表里，
+    /// 过期的「这次保留」照样该说它回来了。
+    private func isSuppressed(
+        file: FileRecord,
+        decisions: [UserDecision],
+        excluding excluded: UserDecision,
+        at now: Date
+    ) -> Bool {
+        for decision in decisions where decision.id != excluded.id {
+            switch decision.kind {
+            case .ignore:
+                if decision.fileVersion.identity == file.version.identity { return true }
+            case .keep, .snooze:
+                guard decision.fileVersion.matches(file.version) else { continue }
+                if decision.isActive(at: now) { return true }
+            case .noAutoSort:
+                continue
+            }
+        }
+        return false
+    }
+
     /// 该文件是否已到期且应重新进入待处理列表。
     func shouldReappear(
         file: FileRecord,
         decisions: [UserDecision]
     ) -> Bool {
         let now = clock.now
-        for decision in decisions where decision.fileID == file.id {
+        // 同样按文件身份找：改名之后决策记的还是旧记录 ID，但文件没变。
+        for decision in decisions where decision.fileVersion.identity == file.version.identity {
             guard let expiresAt = decision.expiresAt else { continue }
             guard expiresAt <= now else { continue }
             guard decision.kind != .ignore, decision.kind != .noAutoSort else { continue }
             // 只有同版本的过期决策代表"该重新看一次"。
-            if decision.fileVersion.matches(file.version) { return true }
+            if decision.fileVersion.matches(file.version) {
+                return !isSuppressed(file: file, decisions: decisions, excluding: decision, at: now)
+            }
         }
         return false
     }

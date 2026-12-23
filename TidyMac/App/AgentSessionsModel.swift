@@ -10,6 +10,7 @@ final class AgentSessionsModel {
     private(set) var scanProgress: AgentSessionScanProgress?
     private(set) var isCancellingScan = false
     @ObservationIgnored private var scanStop: StopFlag?
+    @ObservationIgnored private let scanGate = ScanGate()
     private(set) var isCleaning = false
     private var savedHistory: [AgentSessionLogEntry] = []
     private var unsavedHistory: [AgentSessionLogEntry] = []
@@ -37,6 +38,8 @@ final class AgentSessionsModel {
     @ObservationIgnored private let cache: AgentSessionCache?
     @ObservationIgnored private let scanner: AgentSessionScanner
     @ObservationIgnored private let now: @Sendable () -> Date
+    /// 读出正在运行的会话（在后台线程里调用）。返回 `nil` 表示读不出来，所有 Claude 会话都当作活跃。测试里可以换掉。
+    @ObservationIgnored private let runningSessions: @Sendable (URL) -> Set<String>?
 
     init(
         access: any DevRootAccessing,
@@ -44,7 +47,8 @@ final class AgentSessionsModel {
         logStore: AgentSessionLog = .standard,
         cache: AgentSessionCache? = .standard,
         scanner: AgentSessionScanner = AgentSessionScanner(),
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        runningSessions: @escaping @Sendable (URL) -> Set<String>? = { AgentSessionScanner.runningClaudeSessions(home: $0) }
     ) {
         self.access = access
         self.mutator = mutator
@@ -52,7 +56,9 @@ final class AgentSessionsModel {
         self.cache = cache
         self.scanner = scanner
         self.now = now
+        self.runningSessions = runningSessions
         refreshHistory()
+        CleanupActivity.register(self) { $0.isCleaning }
     }
 
     var hasAccess: Bool { access.hasHomeAccess }
@@ -67,9 +73,26 @@ final class AgentSessionsModel {
         }
     }
 
+    /// 清空依赖个人文件夹的扫描结果（保留清理记录）。
+    func clearResults() {
+        report = .empty
+    }
+
     /// 扫描默认在 .utility 优先级跑（定时检查传 .background）。
-    func scan(priority: TaskPriority = .utility) async {
-        guard !isScanning, !isCleaning, let home = access.beginHome() else { return }
+    /// `requireFresh`：刚授权了个人文件夹，必须扫一次请求之后才开始的结果（见 `ScanGate`）。
+    func scan(priority: TaskPriority = .utility, requireFresh: Bool = false) async {
+        // 切页会取消上一页的 .task；被取消的扫描还在收尾时，新页面的 scan() 要排在它后面，
+        // 它的结果被丢掉了就轮到自己扫（见 ScanGate），不能因为「正在扫」就白白返回。
+        // 调用它的任务已经被取消（比如页面已离开）：不要再开一次整盘解析。
+        guard !Task.isCancelled, !isCleaning, await scanGate.acquire(requireFresh: requireFresh) else { return }
+        var discarded = true
+        defer { scanGate.finish(discarded: discarded) }
+        // 排队等待期间可能开始了清理或授权没了：这时不扫。
+        guard !isScanning, !isCleaning else { return }
+        guard let home = access.beginHome() else {
+            if !access.hasHomeAccess { clearResults() }
+            return
+        }
         isScanning = true
         let stop = StopFlag()
         scanStop = stop
@@ -91,14 +114,24 @@ final class AgentSessionsModel {
                 self.scanProgress = progress
             }
         }
-        let scanned = await Task.detached(priority: priority) {
-            let running = AgentSessionScanner.runningClaudeSessions(home: home.url)
+        let runningSessions = runningSessions
+        // 不用裸的 Task.detached 再等 .value：从主线程等它会把 .background / .utility 提级（见 CancellableWork.swift）。
+        // runCancellable 让外层任务的取消也传进遍历；取消后得到的是不完整的结果，丢掉。
+        let scanned = await runCancellable(priority: priority) { cancelled in
+            let running = runningSessions(home.url)
             return scanner.scan(
                 home: home.url, now: stamp, running: running, cache: cache,
-                isCancelled: { stop.isSet }, onProgress: updateProgress
+                isCancelled: { stop.isSet || cancelled() }, onProgress: updateProgress
             )
-        }.value
-        guard !stop.isSet else { return }
+        }
+        // 用户点了「取消」：不算被丢掉的，排在后面的请求不必再扫。外层任务被取消才让后来的请求补扫。
+        guard !stop.isSet else { discarded = false; return }
+        guard !Task.isCancelled else { return }
+        guard access.hasHomeAccess else {
+            clearResults()
+            return
+        }
+        discarded = false
         report = scanned
     }
 
@@ -108,18 +141,25 @@ final class AgentSessionsModel {
         scanStop.set()
     }
 
-    /// 把确认过的会话移到废纸篓（移动前逐个再核对）。
-    func trash(_ batch: AgentSessionTrashSelection) async {
+    /// 把勾选的会话移到废纸篓（移动前逐个再核对）。
+    /// 返回是否真的处理了这一批：正在检查时什么都不做、返回 false（界面要说明，并保留勾选）。
+    @discardableResult
+    func trash(_ batch: AgentSessionTrashSelection) async -> Bool {
         guard batch.scannedAt == report.scannedAt, !batch.ids.isEmpty,
-              !isCleaning, !isScanning, let home = access.beginHome() else { return }
+              !isCleaning, !isScanning, let home = access.beginHome() else { return false }
         isCleaning = true
         restoreNotice = nil
-        let selected = report.sessions.filter { batch.ids.contains($0.id) && !$0.isActive }
+        let selected = report.sessions.filter { batch.ids.contains($0.id) && !$0.isUnselectable }
         let mutator = mutator
         let stamp = now()
+        let runningSessions = runningSessions
+        let logStore = logStore
+        let homeURL = home.url
         let result = await Task.detached(priority: .userInitiated) {
-            let running = AgentSessionScanner.runningClaudeSessions(home: home.url)
-            return AgentSessionCleanupService.trash(selected, home: home.url, running: running, mutator: mutator, now: stamp)
+            // 每移走一个文件就写一次记录：中途退出或崩溃时，已经在废纸篓里的也能从记录里放回。
+            // 这里写失败不要紧：批量结束后整批还会再写一次（同一个 id，不会重复）。
+            return AgentSessionCleanupService.trash(selected, home: homeURL, running: { runningSessions(homeURL) }, mutator: mutator, now: stamp,
+                                                    onEntry: { _ = try? logStore.append([$0]) })
         }.value
         home.end()
         if !result.moved.isEmpty {
@@ -131,6 +171,7 @@ final class AgentSessionsModel {
                       result.moved.count - complete.count, result.skipped.count)
         isCleaning = false
         await scan()
+        return true
     }
 
     func restore(_ id: UUID) async {

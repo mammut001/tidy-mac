@@ -77,6 +77,8 @@ actor OperationExecutor {
     nonisolated let stopFlag = StopFlag()
     /// 同一 plan 只执行一次，防止双击重复处理。
     private var executedPlanIDs: Set<UUID> = []
+    /// 上次收尾时没能落盘的最终计划（例如磁盘刚满）。保留在内存里供后续执行或重新核对时重试。
+    private var unsavedFinalPlans: [UUID: OperationPlan] = [:]
 
     init(
         repository: any Repository,
@@ -115,6 +117,7 @@ actor OperationExecutor {
         }
         executedPlanIDs.insert(plan.id)
         stopFlag.reset()
+        await flushUnsavedFinalPlans()
 
         // 步骤 1：先把 running 状态落盘。失败则完全不触碰文件。
         var running = plan
@@ -192,9 +195,11 @@ actor OperationExecutor {
             do {
                 try await repository.updatePlan(running)
             } catch {
-                // 无法记录 executing：不执行该项，停止后续。
+                // 无法记录 executing：从未动过文件，直接标记为跳过并停止后续。
                 abortedByLoggingFailure = true
-                running.items[index].status = .needsReconciliation
+                running.items[index].status = .skipped
+                running.items[index].issue = nil
+                running.items[index].finishedAt = clock.now
                 break
             }
             onItemUpdate?(item)
@@ -243,10 +248,15 @@ actor OperationExecutor {
             }
         }
 
-        // 收尾：把仍是 prepared／executing 的条目交给启动核对，不盲目重试。
+        // 收尾：从未开始执行（prepared）的条目直接标记为跳过（与核对服务结论一致）；
+        // 仍是 executing 的条目交给启动核对，不盲目重试。
         for index in running.items.indices {
             switch running.items[index].status {
-            case .prepared, .executing:
+            case .prepared:
+                running.items[index].status = .skipped
+                running.items[index].issue = nil
+                running.items[index].finishedAt = clock.now
+            case .executing:
                 running.items[index].status = .needsReconciliation
             default:
                 break
@@ -264,11 +274,35 @@ actor OperationExecutor {
         )
     }
 
+    /// 重试落盘之前没能保存的最终计划。返回目标范围内的计划是否全部落盘成功。
+    @discardableResult
+    func flushUnsavedFinalPlans(grantID: UUID? = nil) async -> Bool {
+        guard !unsavedFinalPlans.isEmpty else { return true }
+        var allSaved = true
+        for (id, plan) in unsavedFinalPlans {
+            if let grantID, plan.grantID != grantID { continue }
+            do {
+                try await repository.updatePlan(plan)
+                unsavedFinalPlans.removeValue(forKey: id)
+            } catch {
+                allSaved = false
+            }
+        }
+        return allSaved
+    }
+
+    /// 清除操作记录后丢弃内存里未落盘的计划，避免下一次重试把旧计划写回仓储。
+    func discardUnsavedFinalPlans() {
+        unsavedFinalPlans.removeAll()
+    }
+
     private func saveFinalPlan(_ plan: OperationPlan) async -> Bool {
         do {
             try await repository.updatePlan(plan)
+            unsavedFinalPlans.removeValue(forKey: plan.id)
             return true
         } catch {
+            unsavedFinalPlans[plan.id] = plan
             return false
         }
     }
@@ -308,13 +342,9 @@ actor OperationExecutor {
         )
 
         do {
-            try await repository.appendRecord(record)
-        } catch {
-            return false
-        }
-
-        do {
-            try await repository.updatePlan(plan)
+            // 记录与计划在同一次写入里落盘：整份状态只编码、fsync 一次，
+            // 也不会留下「记录已写、计划还显示执行中」的中间态。
+            try await repository.appendRecordAndUpdatePlan(record, plan: plan)
         } catch {
             return false
         }
@@ -378,6 +408,10 @@ actor OperationExecutor {
         guard let current = try? FileInspection.version(at: sourceURL) else {
             return .invalid(.identityUnavailable)
         }
+        // 锁定的文件改名一定失败（EPERM）。在动文件之前就说清楚原因，别把它记成「未知错误」。
+        if FileInspection.isLocked(at: sourceURL) {
+            return .invalid(.fileLocked)
+        }
         // 身份必须一致；版本变化说明文件已被修改或替换，旧计划失效。
         guard current.identity == item.expectedVersion.identity else {
             return .invalid(.sourceChanged)
@@ -428,6 +462,25 @@ actor OperationExecutor {
         case failed(OperationIssue)
         /// 操作已下发但结果不确定（例如记账前崩溃、系统未返回位置）。
         case indeterminate
+    }
+
+    /// 底层改名被拒绝时，给出能说明原因的具体结论，而不是笼统的「未知错误」。
+    ///
+    /// - EPERM：文件带 UF_IMMUTABLE／SF_IMMUTABLE（Finder「已锁定」），或系统拒绝这次改名。
+    /// - ENOTSUP：这个卷不支持 RENAME_EXCL（例如 exFAT）。绝不退回会覆盖的改名方式。
+    /// - EACCES：没有写入权限。
+    static func issue(forRejectedCode code: Int32) -> OperationIssue {
+        switch code {
+        case EPERM: .fileLocked
+        case ENOTSUP: .volumeUnsupported
+        case EACCES: .permissionDenied
+        default: .unknown
+        }
+    }
+
+    /// 条目里是否出现了「这个卷不支持安全移动」的失败。
+    static func containsUnsupportedVolume(_ plan: OperationPlan) -> Bool {
+        plan.items.contains { $0.status == .failed && $0.issue == .volumeUnsupported }
     }
 
     private func perform(
@@ -521,7 +574,9 @@ actor OperationExecutor {
 
         var finalFileName = fileName
         do {
-            try mutator.moveWithoutOverwrite(from: sourceURL, to: targetURL)
+            // 目标文件名按原样字节传给系统（见 `moveWithoutOverwrite(from:toParent:leafName:)`），
+            // 否则 NFC 的文件名会被改写成 NFD。
+            try mutator.moveWithoutOverwrite(from: sourceURL, toParent: targetDirectory, leafName: fileName)
         } catch FileSystemMutationError.targetExists {
             // 手动整理：同名跳过，让用户自己处理。
             guard policy == .appendSuffix else { return .skipped(.targetExists) }
@@ -533,15 +588,14 @@ actor OperationExecutor {
             var placed: String?
             for number in 2...99 {
                 let candidate = ext.isEmpty ? "\(stem) (\(number))" : "\(stem) (\(number)).\(ext)"
-                let candidateURL = targetDirectory.appendingPathComponent(candidate, isDirectory: false)
                 do {
-                    try mutator.moveWithoutOverwrite(from: sourceURL, to: candidateURL)
+                    try mutator.moveWithoutOverwrite(from: sourceURL, toParent: targetDirectory, leafName: candidate)
                     placed = candidate
                     break
                 } catch FileSystemMutationError.targetExists {
                     continue
                 } catch let FileSystemMutationError.operationRejected(code) {
-                    return .failed(code == EACCES ? .permissionDenied : .unknown)
+                    return .failed(Self.issue(forRejectedCode: code))
                 } catch {
                     return .failed(.unknown)
                 }
@@ -549,7 +603,7 @@ actor OperationExecutor {
             guard let placed else { return .skipped(.targetExists) }
             finalFileName = placed
         } catch let FileSystemMutationError.operationRejected(code) {
-            return .failed(code == EACCES ? .permissionDenied : .unknown)
+            return .failed(Self.issue(forRejectedCode: code))
         } catch {
             return .failed(.unknown)
         }
@@ -598,17 +652,37 @@ actor OperationExecutor {
         do {
             sourceURL = try PathSafety.resolve(relative: item.sourceRelativePath, under: root)
             targetURL = try PathSafety.resolve(relative: targetRelative, under: root)
+            try PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root, allowMissingParents: true)
+        } catch {
+            return .skipped(.pathEscapesGrant)
+        }
+
+        let parent = targetURL.deletingLastPathComponent()
+        if (try? FileInspection.fileType(at: parent)) == nil {
+            do {
+                try mutator.createDirectory(at: parent)
+            } catch {
+                return .failed(.targetDirectoryUnavailable)
+            }
+        }
+        do {
             try PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root)
         } catch {
             return .skipped(.pathEscapesGrant)
         }
 
         do {
-            try mutator.moveWithoutOverwrite(from: sourceURL, to: targetURL)
+            // 恢复也要把原文件名按原样字节写回：否则归档时没改的名字，恢复时反倒被改成 NFD。
+            // 名字取自记录里的相对路径（扫描时列出来的原样字符串），不从 URL 取：URL 会分解它。
+            try mutator.moveWithoutOverwrite(
+                from: sourceURL,
+                toParent: parent,
+                leafName: (targetRelative as NSString).lastPathComponent
+            )
         } catch FileSystemMutationError.targetExists {
             return .skipped(.targetExists)
-        } catch FileSystemMutationError.operationRejected {
-            return .failed(.unknown)
+        } catch let FileSystemMutationError.operationRejected(code) {
+            return .failed(Self.issue(forRejectedCode: code))
         } catch {
             return .failed(.unknown)
         }
@@ -663,7 +737,18 @@ actor OperationExecutor {
         }
 
         guard let targetURL = try? PathSafety.resolve(relative: targetRelative, under: root),
-              (try? PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root)) != nil else {
+              (try? PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root, allowMissingParents: true)) != nil else {
+            return .skipped(.pathEscapesGrant)
+        }
+        let parent = targetURL.deletingLastPathComponent()
+        if (try? FileInspection.fileType(at: parent)) == nil {
+            do {
+                try mutator.createDirectory(at: parent)
+            } catch {
+                return .failed(.targetDirectoryUnavailable)
+            }
+        }
+        guard (try? PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root)) != nil else {
             return .skipped(.pathEscapesGrant)
         }
         if (try? FileInspection.fileType(at: targetURL)) != nil {
@@ -671,9 +756,16 @@ actor OperationExecutor {
         }
 
         do {
-            try mutator.moveWithoutOverwrite(from: trashURL, to: targetURL)
+            // 从废纸篓恢复也要保留原来的名字写法（取自记录，不从 URL 取：URL 会分解它）。
+            try mutator.moveWithoutOverwrite(
+                from: trashURL,
+                toParent: parent,
+                leafName: (targetRelative as NSString).lastPathComponent
+            )
         } catch FileSystemMutationError.targetExists {
             return .skipped(.targetExists)
+        } catch let FileSystemMutationError.operationRejected(code) {
+            return .failed(Self.issue(forRejectedCode: code))
         } catch {
             return .failed(.permissionDenied)
         }

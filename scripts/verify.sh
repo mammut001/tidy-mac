@@ -6,7 +6,17 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 python3 scripts/check-project.py
+python3 scripts/release_checks.py sparkle-pin
+python3 scripts/test_ed25519_verify.py
+python3 scripts/test_release_appcast.py
+python3 scripts/test_release_checks.py
+python3 scripts/test_build_local_helper.py
+python3 scripts/test_publish_release.py
 
+mkdir -p build/verify
+rm -rf build/verify/TestResults.xcresult build/verify/xcodebuild.log
 xcodebuild -project TidyMac.xcodeproj -scheme TidyMac -configuration Debug \
     -destination 'platform=macOS' -derivedDataPath build/TestDerivedData \
-    CODE_SIGNING_ALLOWED=NO test
+    -onlyUsePackageVersionsFromResolvedFile \
+    -resultBundlePath build/verify/TestResults.xcresult \
+    CODE_SIGNING_ALLOWED=NO test 2>&1 | tee build/verify/xcodebuild.log

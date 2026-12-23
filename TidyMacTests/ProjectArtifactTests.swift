@@ -2,6 +2,15 @@ import Foundation
 import Testing
 @testable import TidyMac
 
+/// 不看这台 Mac 上真的在跑什么：测试本身就是 xcodebuild 拉起来的，默认的检查会当作「正在构建」。
+private func quietScanner(cargoLocks: @escaping @Sendable (URL) -> CargoLockHold? = CargoBuildLock.acquire) -> ProjectArtifactScanner {
+    var scanner = ProjectArtifactScanner()
+    scanner.cargoLocks = cargoLocks
+    scanner.buildRunning = { false }
+    scanner.runningProcessUsage = { [] }
+    return scanner
+}
+
 @Suite("项目构建产物：查找与删除")
 struct ProjectArtifactTests {
     private static let now = Date()
@@ -21,6 +30,32 @@ struct ProjectArtifactTests {
         let url = root.appendingPathComponent(path)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try "x".write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    /// 一个 git 项目：.git 里有 index、HEAD、logs/HEAD，项目顶层有 package.json 和 requirements.txt；
+    /// 所有东西的修改时间都设成 40 天前（没人在动）。返回项目。
+    private func makeProject(_ home: URL, _ name: String = "proj") throws -> URL {
+        let repo = home.appendingPathComponent("Documents/GitHub/\(name)")
+        for file in [".git/index", ".git/HEAD", ".git/logs/HEAD", "package.json", "requirements.txt"] { try touch(repo, file) }
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/worktrees"), withIntermediateDirectories: true)
+        return repo
+    }
+
+    /// 把项目的 git 活动文件和顶层文件、文件夹（依赖和输出文件夹除外）的修改时间设成几天前。
+    private func calm(_ project: URL, daysAgo: Double = 40, gitDir: URL? = nil) {
+        let git = gitDir ?? project.appendingPathComponent(".git")
+        for name in ProjectArtifactScanner.gitActivityFiles {
+            RustFixture.setTimes(git.appendingPathComponent(name), modified: daysAgo)
+        }
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: project.path)) ?? []
+        where !ProjectArtifactScanner.skipped.contains(name) {
+            RustFixture.setTimes(project.appendingPathComponent(name), modified: daysAgo)
+        }
+    }
+
+    private func scanArtifacts(_ home: URL) -> [String: ProjectArtifact] {
+        Dictionary(uniqueKeysWithValues: quietScanner().scan(home: home, now: Self.now)
+            .map { ($0.relativePath, $0) })
     }
 
     private func setup(_ home: URL) throws -> URL {
@@ -56,6 +91,10 @@ struct ProjectArtifactTests {
         try FileManager.default.createDirectory(at: admin, withIntermediateDirectories: true)
         try (worktree.path + "/.git\n").write(to: admin.appendingPathComponent("gitdir"), atomically: true, encoding: .utf8)
         try "ref: refs/heads/feature\n".write(to: admin.appendingPathComponent("HEAD"), atomically: true, encoding: .utf8)
+        // .venv 旁边有依赖清单；项目本身没人在动（顶层文件和 git 文件都是很久以前的）。
+        try touch(repo, "requirements.txt")
+        calm(repo)
+        calm(worktree, gitDir: admin)
         return repo
     }
 
@@ -63,7 +102,7 @@ struct ProjectArtifactTests {
     func findsArtifacts() throws {
         let home = try TestDirectory(); defer { home.cleanup() }
         _ = try setup(home.root)
-        let found = ProjectArtifactScanner().scan(home: home.root, now: Self.now)
+        let found = quietScanner().scan(home: home.root, now: Self.now)
         let byPath = Dictionary(uniqueKeysWithValues: found.map { ($0.relativePath + "@" + $0.projectName, $0) })
         #expect(Set(byPath.keys) == ["src-tauri/target@app", "web/node_modules@app", ".venv@app", "target@feature"],
                 "\(byPath.keys.sorted())")
@@ -87,7 +126,7 @@ struct ProjectArtifactTests {
     func removesWithRecheck() throws {
         let home = try TestDirectory(); defer { home.cleanup() }
         let repo = try setup(home.root)
-        let scanner = ProjectArtifactScanner()
+        let scanner = quietScanner()
         let found = scanner.scan(home: home.root, now: Self.now)
         // 扫描之后：工作树的 Cargo.toml 被删了（不再是 Rust 项目）。
         let worktree = home.root.appendingPathComponent("Documents/GitHub/app-wt/feature")
@@ -105,12 +144,344 @@ struct ProjectArtifactTests {
         #expect(FileManager.default.fileExists(atPath: repo.appendingPathComponent("dist").path))
     }
 
+    @MainActor
+    @Test("项目今天有动静（.git/index 刚更新）：产物很旧也不算建议项，仍可手动选，行里说明可能正在用")
+    func activeProjectIsNotSuggested() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = try makeProject(home.root)
+        try make(repo, "node_modules", daysAgo: 30)
+        try make(repo, ".venv", daysAgo: 30)
+        try touch(repo, ".venv/pyvenv.cfg")
+        RustFixture.setTimes(repo.appendingPathComponent(".venv/pyvenv.cfg"), modified: 30)
+        RustFixture.setTimes(repo.appendingPathComponent(".venv"), modified: 30)
+        calm(repo)
+        // 对照：项目安静时，两个都是建议项。
+        var found = scanArtifacts(home.root)
+        #expect(found["node_modules"]?.isPreselected == true)
+        #expect(found[".venv"]?.isPreselected == true)
+        #expect(found["node_modules"]?.isProjectActive == false)
+        // 一次提交或 git status 刷新了 index。
+        try "x".write(to: repo.appendingPathComponent(".git/index"), atomically: true, encoding: .utf8)
+        found = scanArtifacts(home.root)
+        for key in ["node_modules", ".venv"] {
+            let item = try #require(found[key])
+            #expect(item.isProjectActive, Comment(rawValue: key))
+            #expect(!item.isPreselected, Comment(rawValue: key))
+            #expect(item.isSelectable, Comment(rawValue: "\(key) 仍可手动选"))
+            #expect(item.isRecent == false)
+            #expect(ProjectArtifactsView.detail(item).contains("可能正在用"), Comment(rawValue: ProjectArtifactsView.detail(item)))
+            #expect(ProjectArtifactsView.isWarning(item))
+        }
+    }
+
+    @Test("项目顶层文件刚改过（没有提交）也算有动静；依赖文件夹自己的改动不算")
+    func topLevelEditsCount() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = try makeProject(home.root)
+        try make(repo, "node_modules", daysAgo: 30)
+        try touch(repo, "src/main.js")
+        calm(repo)
+        #expect(scanArtifacts(home.root)["node_modules"]?.isPreselected == true)
+        // 项目里的文件夹 src 里加了文件：src 文件夹的修改时间变新。
+        try touch(repo, "src/new.js")
+        #expect(scanArtifacts(home.root)["node_modules"]?.isPreselected == false)
+        calm(repo)
+        // 只有依赖文件夹自己变新（安装依赖）：不算项目有动静。
+        try "x".write(to: repo.appendingPathComponent("node_modules/extra"), atomically: true, encoding: .utf8)
+        RustFixture.setTimes(repo.appendingPathComponent("node_modules/extra"), modified: 30)
+        #expect(scanArtifacts(home.root)["node_modules"]?.isProjectActive == false)
+    }
+
+    @Test("很久没动的项目：旧产物照旧是建议项")
+    func quietProjectStaysSuggested() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = try makeProject(home.root)
+        try make(repo, "node_modules", daysAgo: 60)
+        calm(repo, daysAgo: 20)
+        let item = try #require(scanArtifacts(home.root)["node_modules"])
+        #expect(item.isPreselected)
+        #expect(!item.isProjectActive)
+        #expect(item.projectActivity < Self.now.addingTimeInterval(-19 * 86_400))
+    }
+
+    @Test("linked 工作树：读 .git 文件指向的 git 目录里的 index")
+    func worktreeActivityUsesGitFile() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = try makeProject(home.root, "main")
+        let worktree = home.root.appendingPathComponent("Documents/GitHub/main-wt/feature")
+        try touch(worktree, "package.json")
+        try make(worktree, "node_modules", daysAgo: 30)
+        let admin = repo.appendingPathComponent(".git/worktrees/feature")
+        for file in ["gitdir", "HEAD", "index", "logs/HEAD"] { try touch(admin, file) }
+        try (worktree.path + "/.git\n").write(to: admin.appendingPathComponent("gitdir"), atomically: true, encoding: .utf8)
+        try "gitdir: \(admin.path)\n".write(to: worktree.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
+        calm(repo)
+        calm(worktree, gitDir: admin)
+        #expect(ProjectArtifactScanner.gitDirectory(of: worktree)?.standardizedFileURL.path == admin.standardizedFileURL.path)
+        func item() throws -> ProjectArtifact {
+            try #require(quietScanner().scan(home: home.root, now: Self.now)
+                .first { $0.projectName == "feature" })
+        }
+        let quiet = try item()
+        #expect(quiet.isPreselected)
+        try "x".write(to: admin.appendingPathComponent("index"), atomically: true, encoding: .utf8)
+        let busy = try item()
+        #expect(busy.isProjectActive)
+        #expect(!busy.isPreselected)
+    }
+
+    @MainActor
+    @Test("Python 虚拟环境：旁边没有依赖清单不算建议项；requirements*.txt、pyproject.toml 和各种锁文件都算有")
+    func venvNeedsManifestToBeSuggested() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = try makeProject(home.root)
+        try FileManager.default.removeItem(at: repo.appendingPathComponent("requirements.txt"))
+        func addVenv() throws {
+            try make(repo, ".venv", daysAgo: 30)
+            try touch(repo, ".venv/pyvenv.cfg")
+            RustFixture.setTimes(repo.appendingPathComponent(".venv/pyvenv.cfg"), modified: 30)
+            RustFixture.setTimes(repo.appendingPathComponent(".venv"), modified: 30)
+            calm(repo)
+        }
+        try addVenv()
+        var item = try #require(scanArtifacts(home.root)[".venv"])
+        #expect(item.lacksDependencyManifest)
+        #expect(!item.isPreselected)
+        #expect(item.isSelectable)
+        #expect(ProjectArtifactsView.detail(item).contains("requirements.txt"), Comment(rawValue: ProjectArtifactsView.detail(item)))
+        #expect(ProjectArtifactsView.removeMessage([item]).contains("requirements.txt"))
+        for manifest in ["requirements-dev.txt", "pyproject.toml", "Pipfile.lock", "poetry.lock", "uv.lock"] {
+            try touch(repo, manifest)
+            calm(repo)
+            item = try #require(scanArtifacts(home.root)[".venv"])
+            #expect(!item.lacksDependencyManifest, Comment(rawValue: manifest))
+            #expect(item.isPreselected, Comment(rawValue: manifest))
+            try FileManager.default.removeItem(at: repo.appendingPathComponent(manifest))
+        }
+        // 名字像但不是：requirements 没有 .txt、Pipfile（不是 Pipfile.lock）。
+        for fake in ["requirements", "Pipfile", "notes.txt"] { try touch(repo, fake) }
+        calm(repo)
+        let fakes = try #require(scanArtifacts(home.root)[".venv"])
+        #expect(fakes.lacksDependencyManifest)
+    }
+
+    @MainActor
+    @Test("Python 虚拟环境：src 里有 git 仓库时不建议、不能直接删除（删前及量大小后复核），但可移到废纸篓；普通虚拟环境不受影响")
+    func venvWithGitCloneCannotBeDeletedPermanently() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let fm = FileManager.default
+        let scanner = quietScanner()
+
+        func makeVenvRepo(_ name: String) throws -> (repo: URL, venv: URL) {
+            let repo = try makeProject(home.root, name)
+            try make(repo, ".venv", daysAgo: 30)
+            try touch(repo, ".venv/pyvenv.cfg")
+            RustFixture.setTimes(repo.appendingPathComponent(".venv/pyvenv.cfg"), modified: 30)
+            RustFixture.setTimes(repo.appendingPathComponent(".venv"), modified: 30)
+            calm(repo)
+            return (repo, repo.appendingPathComponent(".venv", isDirectory: true))
+        }
+
+        // 1. src/lib/.git 是目录：不建议，可手动选，文案提示只能移到废纸篓。
+        let (cloneRepo, cloneVenv) = try makeVenvRepo("with-dir-git")
+        try fm.createDirectory(at: cloneVenv.appendingPathComponent("src/lib/.git", isDirectory: true), withIntermediateDirectories: true)
+        try touch(cloneVenv, "src/lib/edit.py")
+        RustFixture.setTimes(cloneVenv.appendingPathComponent("src/lib"), modified: 30)
+        RustFixture.setTimes(cloneVenv.appendingPathComponent("src"), modified: 30)
+        RustFixture.setTimes(cloneVenv, modified: 30)
+        calm(cloneRepo)
+
+        // 2. src/lib/.git 是普通文件（gitdir 指针）：同样识别。
+        let (fileGitRepo, fileGitVenv) = try makeVenvRepo("with-file-git")
+        try fm.createDirectory(at: fileGitVenv.appendingPathComponent("src/lib", isDirectory: true), withIntermediateDirectories: true)
+        try touch(fileGitVenv, "src/lib/.git")
+        RustFixture.setTimes(fileGitVenv.appendingPathComponent("src/lib"), modified: 30)
+        RustFixture.setTimes(fileGitVenv.appendingPathComponent("src"), modified: 30)
+        RustFixture.setTimes(fileGitVenv, modified: 30)
+        calm(fileGitRepo)
+
+        // 3. 普通虚拟环境：src 里没有 .git，不受影响。
+        let (normalRepo, normalVenv) = try makeVenvRepo("normal")
+        try fm.createDirectory(at: normalVenv.appendingPathComponent("src/plain", isDirectory: true), withIntermediateDirectories: true)
+        try touch(normalVenv, "src/plain/mod.py")
+        RustFixture.setTimes(normalVenv.appendingPathComponent("src/plain"), modified: 30)
+        RustFixture.setTimes(normalVenv.appendingPathComponent("src"), modified: 30)
+        RustFixture.setTimes(normalVenv, modified: 30)
+        calm(normalRepo)
+
+        // 4. src 是指向外部含 .git 目录的符号链接：不跟随符号链接，不受影响。
+        let external = try TestDirectory(); defer { external.cleanup() }
+        try fm.createDirectory(at: external.root.appendingPathComponent("ext/.git", isDirectory: true), withIntermediateDirectories: true)
+        let (symlinkRepo, symlinkVenv) = try makeVenvRepo("symlink-src")
+        try fm.createSymbolicLink(at: symlinkVenv.appendingPathComponent("src"), withDestinationURL: external.root)
+        // 不跟随符号链接，只把链接本身的修改时间调回 30 天前，否则 lastBuilt 会把它当成刚构建过。
+        RustFixture.setTimes(symlinkVenv.appendingPathComponent("src"), modified: 30)
+        RustFixture.setTimes(symlinkVenv, modified: 30)
+        calm(symlinkRepo)
+
+        // 5. src 存在但列不出来：按含有 git 仓库保守处理。
+        let (unreadableRepo, unreadableVenv) = try makeVenvRepo("unreadable-src")
+        let unreadableSrc = unreadableVenv.appendingPathComponent("src", isDirectory: true)
+        try fm.createDirectory(at: unreadableSrc, withIntermediateDirectories: true)
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: unreadableSrc.path) }
+        RustFixture.setTimes(unreadableSrc, modified: 30)
+        RustFixture.setTimes(unreadableVenv, modified: 30)
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadableSrc.path)
+        let srcReallyUnreadable = (try? fm.contentsOfDirectory(atPath: unreadableSrc.path)) == nil
+        calm(unreadableRepo)
+
+        let scanned = scanner.scan(home: home.root, now: Self.now)
+        let byProject = Dictionary(uniqueKeysWithValues: scanned.map { ($0.projectName, $0) })
+
+        let cloneItem = try #require(byProject["with-dir-git"])
+        #expect(cloneItem.containsGitClone)
+        #expect(!cloneItem.isPreselected)
+        #expect(cloneItem.isSelectable)
+        #expect(ProjectArtifactsView.isWarning(cloneItem))
+        #expect(ProjectArtifactsView.detail(cloneItem).contains("git"))
+        #expect(ProjectArtifactsView.detail(cloneItem).contains("废纸篓"))
+        #expect(ProjectArtifactsView.removeMessage([cloneItem]).contains("git"))
+        #expect(ProjectArtifactsView.removeMessage([cloneItem]).contains("废纸篓"))
+
+        let fileGitItem = try #require(byProject["with-file-git"])
+        #expect(fileGitItem.containsGitClone)
+        #expect(!fileGitItem.isPreselected)
+
+        let normalItem = try #require(byProject["normal"])
+        #expect(!normalItem.containsGitClone)
+        #expect(normalItem.isPreselected)
+        #expect(!ProjectArtifactsView.removeMessage([normalItem]).contains("git 仓库"))
+
+        let symlinkItem = try #require(byProject["symlink-src"])
+        #expect(!symlinkItem.containsGitClone)
+        #expect(symlinkItem.isPreselected)
+
+        if srcReallyUnreadable {
+            let unreadableItem = try #require(byProject["unreadable-src"])
+            #expect(unreadableItem.containsGitClone)
+            #expect(!unreadableItem.isPreselected)
+        }
+
+        // 即使传给 remove 的扫描结果里 containsGitClone 为 false，直接删除前也会重查磁盘并跳过。
+        let staleCloneItem = ProjectArtifact(
+            project: cloneItem.project, path: cloneItem.path, kind: cloneItem.kind,
+            size: cloneItem.size, lastBuilt: cloneItem.lastBuilt, isRecent: false,
+            isPreselected: true, projectActivity: cloneItem.projectActivity, containsGitClone: false
+        )
+        let blockedPerm = scanner.remove([staleCloneItem, fileGitItem], home: home.root, now: Self.now,
+                                         mutator: POSIXFileSystemMutator(), permanently: true)
+        #expect(blockedPerm.removed.isEmpty)
+        #expect(blockedPerm.skipped == 2)
+        #expect(blockedPerm.skippedReasons[.containsGitClone] == 2)
+        #expect(fm.fileExists(atPath: cloneVenv.path))
+        #expect(fm.fileExists(atPath: fileGitVenv.path))
+        let resultText = ProjectArtifactsView.resultText((0, 0, 2, true, 0), skipReasons: blockedPerm.skippedReasons)
+        #expect(resultText.contains("git 仓库") && resultText.contains("废纸篓"), "\(resultText)")
+
+        // 量大小之后、真正 removePermanently 之前才冒出 .git：同样必须跳过。
+        let (lateRepo, lateVenv) = try makeVenvRepo("late-clone")
+        var lateScanner = quietScanner()
+        lateScanner.sizer = { url, _ in
+            if url.standardizedFileURL.path == lateVenv.standardizedFileURL.path {
+                try? FileManager.default.createDirectory(at: lateVenv.appendingPathComponent("src/late/.git", isDirectory: true), withIntermediateDirectories: true)
+            }
+            return 4_096
+        }
+        let lateItem = ProjectArtifact(
+            project: lateRepo.path, path: lateVenv.path, kind: .pythonVenv,
+            size: 4_096, lastBuilt: Self.now.addingTimeInterval(-30 * 86_400), isRecent: false,
+            isPreselected: true, projectActivity: Self.now.addingTimeInterval(-40 * 86_400), containsGitClone: false
+        )
+        let blockedLate = lateScanner.remove([lateItem], home: home.root, now: Self.now,
+                                             mutator: POSIXFileSystemMutator(), permanently: true)
+        #expect(blockedLate.removed.isEmpty)
+        #expect(blockedLate.skippedReasons[.containsGitClone] == 1)
+        #expect(fm.fileExists(atPath: lateVenv.path))
+
+        // 移到废纸篓仍然允许（可恢复）。
+        let trashed = scanner.remove([cloneItem], home: home.root, now: Self.now,
+                                     mutator: FakeTrashMutator(trash: trash.root), permanently: false)
+        #expect(trashed.removed.count == 1)
+        #expect(trashed.skipped == 0)
+        #expect(!fm.fileExists(atPath: cloneVenv.path))
+
+        // 普通虚拟环境照常可直接删除。
+        let deletedNormal = scanner.remove([normalItem], home: home.root, now: Self.now,
+                                           mutator: POSIXFileSystemMutator(), permanently: true)
+        #expect(deletedNormal.removed.count == 1)
+        #expect(deletedNormal.skipped == 0)
+        #expect(!fm.fileExists(atPath: normalVenv.path))
+    }
+
+    @Test("删之前再核对：扫描之后项目又有动静就跳过；没动静照删；自己删东西不算动静")
+    func removeSkipsWhenProjectBecameActive() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = try makeProject(home.root)
+        try make(repo, "web/node_modules", daysAgo: 30)
+        try touch(repo, "web/package.json")
+        try make(repo, "web/.venv", daysAgo: 30)
+        try touch(repo, "web/.venv/pyvenv.cfg")
+        try touch(repo, "web/requirements.txt")
+        for path in ["web/.venv/pyvenv.cfg", "web/.venv", "web/node_modules"] {
+            RustFixture.setTimes(repo.appendingPathComponent(path), modified: 30)
+        }
+        calm(repo)
+        let scanner = quietScanner()
+        let found = scanner.scan(home: home.root, now: Self.now)
+        #expect(found.count == 2)
+        #expect(found.allSatisfy { $0.isPreselected }, Comment(rawValue: "\(found.map { ($0.relativePath, $0.isPreselected) })"))
+
+        // 项目又有人提交了：全部跳过，文件夹原样在。
+        try "x".write(to: repo.appendingPathComponent(".git/index"), atomically: true, encoding: .utf8)
+        let skippedAll = scanner.remove(found, home: home.root, now: Self.now, mutator: POSIXFileSystemMutator(),
+                                        permanently: true)
+        #expect(skippedAll.removed.isEmpty)
+        #expect(skippedAll.skipped == 2)
+        #expect(FileManager.default.fileExists(atPath: repo.appendingPathComponent("web/node_modules").path))
+
+        // 安静下来重新扫描：两项都删掉（第一项删掉会改动 web 文件夹的修改时间，不能挡住第二项）。
+        calm(repo)
+        let again = scanner.scan(home: home.root, now: Self.now)
+        let done = scanner.remove(again, home: home.root, now: Self.now, mutator: POSIXFileSystemMutator(),
+                                  permanently: true)
+        #expect(done.removed.count == 2, Comment(rawValue: "\(done.removed.map { $0.item.relativePath }) skipped \(done.skipped)"))
+        #expect(done.skipped == 0)
+        #expect(!FileManager.default.fileExists(atPath: repo.appendingPathComponent("web/node_modules").path))
+        #expect(!FileManager.default.fileExists(atPath: repo.appendingPathComponent("web/.venv").path))
+    }
+
+    @Test("扫描时项目已经有动静、用户手动选了：没有新动静就照删（用户看到了「可能正在用」）")
+    func removeAllowsChosenActiveItemWhenUnchanged() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = try makeProject(home.root)
+        try make(repo, "node_modules", daysAgo: 30)
+        calm(repo)
+        try "x".write(to: repo.appendingPathComponent(".git/index"), atomically: true, encoding: .utf8)
+        let scanner = quietScanner()
+        let found = scanner.scan(home: home.root, now: Self.now)
+        #expect(found.first?.isProjectActive == true)
+        let done = scanner.remove(found, home: home.root, now: Self.now, mutator: POSIXFileSystemMutator(), permanently: true)
+        #expect(done.removed.count == 1)
+        // 扫描后又有新动静：index 的时间比扫描时记下的新。
+        try make(repo, "node_modules", daysAgo: 30)
+        calm(repo)
+        try "x".write(to: repo.appendingPathComponent(".git/index"), atomically: true, encoding: .utf8)
+        let rescanned = scanner.scan(home: home.root, now: Self.now)
+        try FileManager.default.setAttributes([.modificationDate: Self.now.addingTimeInterval(60)],
+                                              ofItemAtPath: repo.appendingPathComponent(".git/HEAD").path)
+        let later = scanner.remove(rescanned, home: home.root, now: Self.now.addingTimeInterval(120),
+                                   mutator: POSIXFileSystemMutator(), permanently: true)
+        #expect(later.removed.isEmpty)
+        #expect(later.skipped == 1)
+    }
+
     @Test("默认移到废纸篓：记下废纸篓位置，文件还在（可以放回原处）")
     func trashesByDefault() throws {
         let home = try TestDirectory(); defer { home.cleanup() }
         let trash = try TestDirectory(); defer { trash.cleanup() }
         let repo = try setup(home.root)
-        let scanner = ProjectArtifactScanner()
+        let scanner = quietScanner()
         let found = scanner.scan(home: home.root, now: Self.now)
         let mutator = FakeTrashMutator(trash: trash.root)
         let result = scanner.remove(found, home: home.root, now: Self.now, mutator: mutator)
@@ -127,7 +498,7 @@ struct ProjectArtifactTests {
         let trash = try TestDirectory(); defer { trash.cleanup() }
         _ = try setup(home.root)
         let model = ProjectArtifactsModel(
-            access: FakeHomeAccess(home: home.root),
+            access: FakeHomeAccess(home: home.root), scanner: quietScanner(),
             mutator: FakeTrashMutator(trash: trash.root),
             logStore: DevCleanupLog(url: trash.root.appendingPathComponent("artifacts-log.json"))
         )
@@ -139,6 +510,128 @@ struct ProjectArtifactTests {
         #expect(model.log.allSatisfy { $0.isPermanent })
         #expect(model.log.allSatisfy { $0.displayPath.hasPrefix("~/") }, "\(model.log.map(\.displayPath))")
         #expect(model.lastResult?.permanently == true)
+        #expect(!model.logSaveFailed)
+    }
+
+    @MainActor
+    @Test("清理记录写不进去（权限、磁盘满）时要说出来：永久删除不能悄悄没记下")
+    func reportsFailedLogWrite() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        _ = try setup(home.root)
+        // 记录文件的位置被一个普通文件占着，写不进去。
+        let blocked = trash.root.appendingPathComponent("log-dir")
+        try Data("not a folder".utf8).write(to: blocked)
+        let model = ProjectArtifactsModel(
+            access: FakeHomeAccess(home: home.root),
+            mutator: FakeTrashMutator(trash: trash.root),
+            logStore: DevCleanupLog(url: blocked.appendingPathComponent("artifacts-log.json"))
+        )
+        await model.scan()
+        let ids = model.preselectedIDs
+        try #require(!ids.isEmpty)
+        await model.remove(ids: ids, permanently: true)
+        #expect((model.lastResult?.removed ?? 0) > 0, "删除照常完成")
+        #expect(model.log.isEmpty)
+        #expect(model.logSaveFailed, "记录没写成必须提示")
+    }
+
+    @MainActor
+    @Test("项目构建产物：记录写入先失败一次、再成功一次，失败提示消失")
+    func clearsLogSaveFailedAfterSubsequentSuccess() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        _ = try setup(home.root)
+        let logDir = trash.root.appendingPathComponent("log-dir")
+        try Data("not a folder".utf8).write(to: logDir)
+        let model = ProjectArtifactsModel(
+            access: FakeHomeAccess(home: home.root), scanner: quietScanner(),
+            mutator: FakeTrashMutator(trash: trash.root),
+            logStore: DevCleanupLog(url: logDir.appendingPathComponent("artifacts-log.json"))
+        )
+        await model.scan()
+        let ids = model.preselectedIDs.sorted()
+        try #require(ids.count == 2)
+
+        await model.remove(ids: [ids[0]], permanently: false)
+        #expect(model.lastResult?.removed == 1)
+        #expect(model.logSaveFailed)
+
+        try FileManager.default.removeItem(at: logDir)
+        await model.remove(ids: [ids[1]], permanently: false)
+        #expect(model.lastResult?.removed == 1)
+        #expect(!model.logSaveFailed, "这一批全部写成功后失败提示必须消失")
+        #expect(model.log.count == 1)
+    }
+
+    @Test("嵌套仓库：构建产物只列一次、归属最内层仓库，仅内层活跃时不算建议项")
+    func nestedCloneListedOnceUnderInnerRepo() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let outer = try makeProject(home.root, "mono")
+        let inner = outer.appendingPathComponent("sub", isDirectory: true)
+        for file in [".git/index", ".git/HEAD", ".git/logs/HEAD", "package.json"] { try touch(inner, file) }
+        try make(inner, "node_modules", daysAgo: 30)
+        calm(outer)
+        calm(inner)
+
+        // 两层都安静时：只出一行，归属给 sub，是建议项。
+        let quiet = quietScanner().scan(home: home.root, now: Self.now)
+        #expect(quiet.count == 1)
+        #expect(quiet.first?.project == inner.path)
+        #expect(quiet.first?.relativePath == "node_modules")
+        #expect(quiet.first?.isPreselected == true)
+
+        // 只有内层仓库今天有动静：仍只出一行，归属 sub，且不能被外层带成建议项。
+        try "x".write(to: inner.appendingPathComponent(".git/index"), atomically: true, encoding: .utf8)
+        let active = quietScanner().scan(home: home.root, now: Self.now)
+        #expect(active.count == 1)
+        #expect(active.first?.project == inner.path)
+        #expect(active.first?.isProjectActive == true)
+        #expect(active.first?.isPreselected == false)
+    }
+
+    @Test("仓库内的非隐藏工作树：构建产物只列一次、归属工作树，仅工作树活跃时不算建议项")
+    func inRepoWorktreeListedOnceUnderWorktree() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let outer = try makeProject(home.root, "mono")
+        let worktree = outer.appendingPathComponent("worktrees/feat", isDirectory: true)
+        try touch(worktree, "package.json")
+        try make(worktree, "node_modules", daysAgo: 30)
+        let admin = outer.appendingPathComponent(".git/worktrees/feat", isDirectory: true)
+        for file in ["gitdir", "HEAD", "index", "logs/HEAD"] { try touch(admin, file) }
+        try (worktree.path + "/.git\n").write(to: admin.appendingPathComponent("gitdir"), atomically: true, encoding: .utf8)
+        try "gitdir: \(admin.path)\n".write(to: worktree.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
+        calm(outer)
+        calm(worktree, gitDir: admin)
+
+        // 只有工作树今天有动静：只出一行，归属 feat，不算建议项。
+        try "x".write(to: admin.appendingPathComponent("index"), atomically: true, encoding: .utf8)
+        let found = quietScanner().scan(home: home.root, now: Self.now)
+        #expect(found.count == 1)
+        #expect(found.first?.project == worktree.path)
+        #expect(found.first?.projectName == "feat")
+        #expect(found.first?.isProjectActive == true)
+        #expect(found.first?.isPreselected == false)
+    }
+
+    @Test("子模块（只有 .git 文件、不是独立项目）：它的构建产物仍归在外层仓库名下列出一次")
+    func submoduleArtifactRemainsListedUnderOuterRepo() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let outer = try makeProject(home.root, "mono")
+        let submod = outer.appendingPathComponent("submod", isDirectory: true)
+        try touch(submod, "package.json")
+        try make(submod, "node_modules", daysAgo: 30)
+        let gitModules = outer.appendingPathComponent(".git/modules/submod", isDirectory: true)
+        for file in ["HEAD", "index", "logs/HEAD"] { try touch(gitModules, file) }
+        try "gitdir: ../.git/modules/submod\n".write(to: submod.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
+        calm(outer)
+        calm(submod, gitDir: gitModules)
+
+        let found = quietScanner().scan(home: home.root, now: Self.now)
+        #expect(found.count == 1)
+        #expect(found.first?.project == outer.path)
+        #expect(found.first?.relativePath == "submod/node_modules")
+        #expect(found.first?.isPreselected == true)
     }
 }
 
@@ -448,7 +941,7 @@ struct RustTargetArtifactTests {
         // 量的时候读了 json，不能把它们读成「刚用过」：再量一次还是一样多。
         #expect(CargoTargetSweep.measure(target, now: now).trimmable == expected)
 
-        let scanner = ProjectArtifactScanner()
+        let scanner = quietScanner()
         let item = try #require(scanner.scan(home: home.root, now: now).first { $0.kind == .rustTarget })
         #expect(item.trimmableSize == expected)
         #expect(item.canTrim)
@@ -571,7 +1064,7 @@ struct RustTargetArtifactTests {
         let deps = target.appendingPathComponent("debug/deps")
         chmod(deps.path, 0o555)
         defer { chmod(deps.path, 0o755); home.cleanup() }
-        let scanner = ProjectArtifactScanner()
+        let scanner = quietScanner()
         let item = try #require(scanner.scan(home: home.root, now: now).first { $0.kind == .rustTarget })
         guard case let .trimmed(freed, complete) = scanner.trim(item, home: home.root, now: now) else {
             Issue.record("应该精简了一部分"); return
@@ -591,7 +1084,7 @@ struct RustTargetArtifactTests {
         try "{}".write(to: repo.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
         try RustFixture.write(repo.appendingPathComponent("node_modules/x/index.js"))
 
-        let found = ProjectArtifactScanner().scan(home: home.root, now: now)
+        let found = quietScanner().scan(home: home.root, now: now)
         let rust = try #require(found.first { $0.kind == .rustTarget })
         #expect(rust.isRecent && rust.isSelectable && !rust.isPreselected && !rust.isBuilding)
         let node = try #require(found.first { $0.kind == .nodeModules })
@@ -599,16 +1092,16 @@ struct RustTargetArtifactTests {
 
         // 一个月没编译的 Rust target 是建议项。
         RustFixture.backdate(target, days: 30)
-        #expect(ProjectArtifactScanner().scan(home: home.root, now: now).first { $0.kind == .rustTarget }?.isPreselected == true)
+        #expect(quietScanner().scan(home: home.root, now: now).first { $0.kind == .rustTarget }?.isPreselected == true)
 
         // 正在编译（真的有人锁着）：不能选、不能精简、不是建议项。
         let cargo = try #require(FakeCargo(target.appendingPathComponent("debug/.cargo-lock")))
-        let building = try #require(ProjectArtifactScanner().scan(home: home.root, now: now).first { $0.kind == .rustTarget })
+        let building = try #require(quietScanner().scan(home: home.root, now: now).first { $0.kind == .rustTarget })
         #expect(building.isBuilding && !building.isSelectable && !building.canTrim && !building.isPreselected)
-        #expect(ProjectArtifactScanner().trim(rust, home: home.root, now: now) == .building)
+        #expect(quietScanner().trim(rust, home: home.root, now: now) == .building)
         cargo.stop()
         // 换成注入的探针也一样。
-        let probe = ProjectArtifactScanner(cargoLocks: { _ in nil })
+        let probe = quietScanner(cargoLocks: { _ in nil })
         #expect(probe.scan(home: home.root, now: now).first { $0.kind == .rustTarget }?.isBuilding == true)
     }
 
@@ -617,23 +1110,23 @@ struct RustTargetArtifactTests {
         let home = try TestDirectory(); defer { home.cleanup() }
         let (target, _) = try RustFixture.makeTarget(home: home.root)
         let lock = target.appendingPathComponent("debug/.cargo-lock")
-        let item = try #require(ProjectArtifactScanner().scan(home: home.root, now: now).first { $0.kind == .rustTarget })
+        let item = try #require(quietScanner().scan(home: home.root, now: now).first { $0.kind == .rustTarget })
         #expect(item.isSelectable)
 
         // 扫描之后 cargo 开始编译了：跳过。
         let cargo = try #require(FakeCargo(lock))
-        let blocked = ProjectArtifactScanner().remove([item], home: home.root, now: now, mutator: POSIXFileSystemMutator(),
+        let blocked = quietScanner().remove([item], home: home.root, now: now, mutator: POSIXFileSystemMutator(),
                                                       permanently: true)
         #expect(blocked.removed.isEmpty && blocked.skipped == 1)
         cargo.stop()
         #expect(RustFixture.exists(target))
-        let probe = ProjectArtifactScanner(cargoLocks: { _ in nil })
+        let probe = quietScanner(cargoLocks: { _ in nil })
         #expect(probe.remove([item], home: home.root, now: now, mutator: POSIXFileSystemMutator(), permanently: true).skipped == 1)
         #expect(RustFixture.exists(target))
 
         // 没在编译：删掉，删的时候锁在我们手里，删完就放了。
         let mutator = LockCheckingMutator(lockFile: lock)
-        let result = ProjectArtifactScanner().remove([item], home: home.root, now: now, mutator: mutator, permanently: true)
+        let result = quietScanner().remove([item], home: home.root, now: now, mutator: mutator, permanently: true)
         #expect(result.removed.count == 1)
         #expect(mutator.lockHeldWhileRemoving == [true])
         #expect(!RustFixture.exists(target))
@@ -674,7 +1167,7 @@ struct RustTargetArtifactTests {
         RustFixture.backdate(repo, days: 30)
 
         #expect(!ProjectArtifactScanner.isXcodeDerivedData(repo.appendingPathComponent("build"), project: repo))
-        let scanner = ProjectArtifactScanner()
+        let scanner = quietScanner()
         let found = scanner.scan(home: home.root, now: now).filter { $0.kind == .xcodeDerivedData }
         #expect(Set(found.map(\.relativePath)) == ["build/TestDerivedData", "dist/build", "DerivedData", "build/agents/app"],
                 "\(found.map(\.relativePath).sorted())")
@@ -696,7 +1189,7 @@ struct RustTargetArtifactTests {
         let dd = repo.appendingPathComponent("build/DevDerivedData")
         try RustFixture.write(dd.appendingPathComponent("Build/Intermediates.noindex/x.o"))
         try RustFixture.write(dd.appendingPathComponent("info.plist"), bytes: 100)
-        let scanner = ProjectArtifactScanner()
+        let scanner = quietScanner()
         let fresh = try #require(scanner.scan(home: home.root, now: now).first { $0.kind == .xcodeDerivedData })
         #expect(fresh.isRecent && !fresh.isSelectable)
 
@@ -719,7 +1212,7 @@ struct RustTargetArtifactTests {
         try "{}".write(to: repo.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
         try RustFixture.write(repo.appendingPathComponent("node_modules/x/index.js"))
         let model = ProjectArtifactsModel(
-            access: FakeHomeAccess(home: home.root),
+            access: FakeHomeAccess(home: home.root), scanner: quietScanner(),
             mutator: FakeTrashMutator(trash: trash.root),
             logStore: DevCleanupLog(url: trash.root.appendingPathComponent("artifacts-log.json"))
         )
@@ -745,7 +1238,7 @@ struct RustTargetArtifactTests {
         let home = try TestDirectory(); defer { home.cleanup() }
         let (target, _) = try RustFixture.makeTarget(home: home.root)
         RustFixture.backdate(target, days: 30)
-        let scanner = ProjectArtifactScanner()
+        let scanner = quietScanner()
         let item = try #require(scanner.scan(home: home.root, now: now).first { $0.kind == .rustTarget })
         let result = scanner.remove([item], home: home.root, now: now, mutator: HalfwayMutator(), permanently: true)
         #expect(result.skipped == 0)
@@ -781,5 +1274,630 @@ struct AllocatedSizeTests {
         try FileManager.default.linkItem(at: original, to: folder.appendingPathComponent("deps/lib-copy.rlib"))
         #expect(single > 0)
         #expect(DevCacheScanner.allocatedSize(folder) == single)
+    }
+}
+
+// MARK: - 删除和精简在 utility 里跑，不被主线程的等待提级
+
+/// 记下删除时的任务优先级，其余照常移到测试用的「废纸篓」。
+private final class TaskPriorityRecordingMutator: FileSystemMutating, @unchecked Sendable {
+    let probe: PriorityProbe
+    private let base: FakeTrashMutator
+    init(trash: URL, probe: PriorityProbe) { self.base = FakeTrashMutator(trash: trash); self.probe = probe }
+    func moveWithoutOverwrite(from: URL, to: URL) throws { try base.moveWithoutOverwrite(from: from, to: to) }
+    func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+    func moveToTrash(_ url: URL) throws -> URL { probe.record(); return try base.moveToTrash(url) }
+    func removePermanently(_ url: URL) throws { probe.record(); try FileManager.default.removeItem(at: url) }
+}
+
+@MainActor
+@Suite("项目构建产物：删除和精简不被提级")
+struct ProjectArtifactsPriorityTests {
+    @Test("删除：从 userInitiated 的主线程任务发起，删除工作仍在 utility 里跑")
+    func removeRunsAtUtility() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try RustFixture.makeTarget(home: home.root)
+        let probe = PriorityProbe()
+        let model = ProjectArtifactsModel(
+            access: FakeHomeAccess(home: home.root), scanner: quietScanner(),
+            mutator: TaskPriorityRecordingMutator(trash: trash.root, probe: probe),
+            logStore: DevCleanupLog(url: trash.root.appendingPathComponent("artifacts-log.json"))
+        )
+        await model.scan()
+        let rust = try #require(model.items.first { $0.kind == .rustTarget })
+        await Task(priority: .userInitiated) { @MainActor in
+            await model.remove(ids: [rust.id])
+        }.value
+        #expect(model.lastResult?.removed == 1)
+        #expect(probe.allAtMost(.utility), "\(probe.summary)")
+    }
+
+    @Test("精简：从 userInitiated 的主线程任务发起，精简工作仍在 utility 里跑")
+    func trimRunsAtUtility() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let (_, expected) = try RustFixture.makeTarget(home: home.root)
+        let probe = PriorityProbe()
+        let armed = StopFlag()
+        var scanner = quietScanner()
+        // 扫描时也会拿 cargo 锁；只记精简那一次（精简之后的重新扫描不算）。
+        scanner.cargoLocks = { url in
+            if armed.isSet, probe.count == 0 { probe.record() }
+            return CargoBuildLock.acquire(url)
+        }
+        let model = ProjectArtifactsModel(
+            access: FakeHomeAccess(home: home.root), scanner: scanner,
+            mutator: FakeTrashMutator(trash: trash.root),
+            logStore: DevCleanupLog(url: trash.root.appendingPathComponent("artifacts-log.json"))
+        )
+        await model.scan()
+        let rust = try #require(model.items.first { $0.kind == .rustTarget && $0.canTrim })
+        armed.set()
+        await Task(priority: .userInitiated) { @MainActor in
+            await model.trim(id: rust.id)
+        }.value
+        #expect(model.lastTrim?.outcome == .trimmed(freed: expected, complete: true))
+        #expect(probe.allAtMost(.utility), "\(probe.summary)")
+    }
+
+    @Test("构建产物在用检查：构建中跳过 Xcode/Swift，进程可执行文件在内跳过 .venv/node_modules，读不出进程路径时不建议但不挡住")
+    func inUseChecksForBuildAndProcessPaths() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let now = Date()
+        let old = now.addingTimeInterval(-30 * 86_400)
+        func ageAll(_ url: URL) {
+            if let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil) {
+                for case let item as URL in enumerator {
+                    try? FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: item.path)
+                }
+            }
+            try? FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+        }
+        let repo = home.root.appendingPathComponent("Documents/GitHub/app", isDirectory: true)
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/worktrees"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/logs"), withIntermediateDirectories: true)
+        for file in [".git/index", ".git/HEAD", ".git/logs/HEAD", "Package.swift", "package.json", "requirements.txt"] {
+            let u = repo.appendingPathComponent(file)
+            try Data("x".utf8).write(to: u)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: u.path)
+        }
+        // SwiftPM .build
+        let swiftBuild = repo.appendingPathComponent(".build", isDirectory: true)
+        try FileManager.default.createDirectory(at: swiftBuild, withIntermediateDirectories: true)
+        try Data(count: 4_096).write(to: swiftBuild.appendingPathComponent("cache.bin"))
+        // Xcode DerivedData
+        let derived = repo.appendingPathComponent("build/DerivedData", isDirectory: true)
+        try FileManager.default.createDirectory(at: derived.appendingPathComponent("Build/Intermediates.noindex"), withIntermediateDirectories: true)
+        try Data("plist".utf8).write(to: derived.appendingPathComponent("info.plist"))
+        // .venv
+        let venv = repo.appendingPathComponent(".venv", isDirectory: true)
+        try FileManager.default.createDirectory(at: venv.appendingPathComponent("bin"), withIntermediateDirectories: true)
+        try Data("home = /usr/bin".utf8).write(to: venv.appendingPathComponent("pyvenv.cfg"))
+        let py = venv.appendingPathComponent("bin/python")
+        try Data(count: 4_096).write(to: py)
+        // node_modules
+        let nodeModules = repo.appendingPathComponent("node_modules", isDirectory: true)
+        try FileManager.default.createDirectory(at: nodeModules, withIntermediateDirectories: true)
+        try Data(count: 4_096).write(to: nodeModules.appendingPathComponent("pkg.js"))
+        ageAll(repo)
+
+        // 1. 构建中：Xcode、Swift 跳过，原因明确。
+        var buildingScanner = quietScanner()
+        buildingScanner.buildRunning = { true }
+        buildingScanner.runningProcessUsage = { [] }
+        let items = buildingScanner.scan(home: home.root, now: now)
+        let byKind = Dictionary(uniqueKeysWithValues: items.map { ($0.kind, $0) })
+        let swiftItem = try #require(byKind[.swiftBuild])
+        let xcodeItem = try #require(byKind[.xcodeDerivedData])
+        let venvItem = try #require(byKind[.pythonVenv])
+        let nodeItem = try #require(byKind[.nodeModules])
+        #expect(venvItem.isPreselected && nodeItem.isPreselected)
+
+        let buildBlocked = buildingScanner.remove([swiftItem, xcodeItem], home: home.root, now: now,
+                                                  mutator: FakeTrashMutator(trash: trash.root))
+        #expect(buildBlocked.removed.isEmpty)
+        #expect(buildBlocked.skipped == 2)
+        #expect(buildBlocked.skippedReasons[.buildRunning] == 2)
+        let buildText = ProjectArtifactsView.resultText((0, 0, 2, false, 0), skipReasons: buildBlocked.skippedReasons)
+        #expect(buildText.contains("编译器") || buildText.contains("构建工具"), "\(buildText)")
+
+        // 2. 进程路径读不出（nil）：.venv、node_modules 不作为建议项，但不挡住手动删除。
+        var unknownProcScanner = quietScanner()
+        unknownProcScanner.buildRunning = { false }
+        unknownProcScanner.runningProcessUsage = { nil }
+        let unknownItems = unknownProcScanner.scan(home: home.root, now: now)
+        let unknownVenv = try #require(unknownItems.first { $0.kind == .pythonVenv })
+        let unknownNode = try #require(unknownItems.first { $0.kind == .nodeModules })
+        #expect(!unknownVenv.isPreselected && unknownVenv.isSelectable)
+        #expect(!unknownNode.isPreselected && unknownNode.isSelectable)
+
+        // 3. 有进程可执行文件在 .venv 内：跳过并给出说明；确认框始终提示停掉服务。
+        var busyProcScanner = quietScanner()
+        busyProcScanner.buildRunning = { false }
+        busyProcScanner.runningProcessUsage = {
+            [DevCacheScanner.ProcessUsage(executable: py.path, argumentPaths: [], workingDirectory: nil)]
+        }
+        let busyRemoved = busyProcScanner.remove([venvItem], home: home.root, now: now,
+                                                 mutator: FakeTrashMutator(trash: trash.root))
+        #expect(busyRemoved.removed.isEmpty)
+        #expect(busyRemoved.skippedReasons[.processRunning] == 1)
+        let procText = ProjectArtifactsView.resultText((0, 0, 1, false, 0), skipReasons: busyRemoved.skippedReasons)
+        #expect(procText.contains("正在运行的程序在用这个文件夹或它所在的项目"), "\(procText)")
+        #expect(ProjectArtifactsView.removeMessage([venvItem]).contains("停掉"))
+        #expect(ProjectArtifactsView.removeMessage([nodeItem]).contains("停掉"))
+
+        // 进程路径为 nil 时删除不被挡住。
+        let allowed = unknownProcScanner.remove([unknownNode], home: home.root, now: now,
+                                                mutator: FakeTrashMutator(trash: trash.root))
+        #expect(allowed.removed.count == 1)
+    }
+
+    @Test("构建产物直接删除部分失败且扫描后变大过：按删除前刚量的大小计算腾出并标没删干净")
+    func partialRemoveAfterGrowthReportsActualFreed() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let now = Date()
+        let (target, _) = try RustFixture.makeTarget(home: home.root)
+        RustFixture.backdate(target, days: 30)
+        let scanner = quietScanner()
+        let item = try #require(scanner.scan(home: home.root, now: now).first { $0.kind == .rustTarget })
+
+        // 扫描后 target 里多出一个比原来还大的旧文件。
+        let extra = target.appendingPathComponent("grown.bin")
+        try Data(repeating: 9, count: Int(item.size) + 200_000).write(to: extra)
+        RustFixture.setTimes(extra, modified: 30)
+
+        let result = scanner.remove([item], home: home.root, now: now, mutator: HalfwayMutator(), permanently: true)
+        #expect(result.skipped == 0)
+        let removal = try #require(result.removed.first)
+        #expect(!removal.isComplete)
+        #expect(removal.freed > 0)
+    }
+
+    @Test("构建产物历史记录：直接删除只删掉一部分时保留 isComplete = false 标记")
+    func modelLogsIncompleteFlag() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let (target, _) = try RustFixture.makeTarget(home: home.root)
+        RustFixture.backdate(target, days: 30)
+        let model = ProjectArtifactsModel(
+            access: FakeHomeAccess(home: home.root), scanner: quietScanner(),
+            mutator: HalfwayMutator(),
+            logStore: DevCleanupLog(url: trash.root.appendingPathComponent("artifacts-log.json"))
+        )
+        await model.scan()
+        let rust = try #require(model.items.first { $0.kind == .rustTarget })
+        await model.remove(ids: [rust.id], permanently: true)
+        #expect(model.lastResult?.incomplete == 1)
+        let entry = try #require(model.log.first)
+        #expect(entry.isComplete == false)
+    }
+
+    // MARK: 进程参数（.venv、node_modules 的在用判断）
+
+    /// 拼一个 `KERN_PROCARGS2` 缓冲区：argc、可执行文件路径、参数、然后是环境变量。
+    private func procargs(_ executable: String, _ arguments: [String], environment: [String] = ["HOME=/Users/me"]) -> [UInt8] {
+        var bytes = withUnsafeBytes(of: Int32(arguments.count)) { Array($0) }
+        bytes += Array(executable.utf8) + [0]
+        bytes += [0]   // 路径和参数之间可能有空字节
+        for argument in arguments { bytes += Array(argument.utf8) + [0] }
+        for entry in environment { bytes += Array(entry.utf8) + [0] }
+        return bytes
+    }
+
+    @Test("进程参数解析：正常、参数里有空格、--flag=路径、缓冲区截断、argc 异常；不读环境变量")
+    func parsesProcessArguments() throws {
+        let normal = procargs("/usr/bin/python3", ["app.py", "--port", "8080"])
+        let parsed = try #require(DevCacheScanner.parseArguments(normal))
+        #expect(parsed.executable == "/usr/bin/python3")
+        #expect(parsed.arguments == ["app.py", "--port", "8080"])
+
+        // 参数里有空格。
+        let spaced = procargs("/opt/homebrew/bin/node", ["server with space.js", "-c", "a b"])
+        #expect(DevCacheScanner.parseArguments(spaced)?.arguments == ["server with space.js", "-c", "a b"])
+
+        // --flag=路径：等号后面的才算路径。
+        let flagged = procargs("/usr/bin/python3", ["--config=/Users/me/proj/.venv/pyvenv.cfg", "run"])
+        #expect(DevCacheScanner.parseArguments(flagged)?.arguments.first == "--config=/Users/me/proj/.venv/pyvenv.cfg")
+
+        // 缓冲区截断（最后一个参数没写完）：返回 nil，不猜。
+        var truncated = procargs("/usr/bin/python3", ["app.py", "a-long-argument"], environment: [])
+        truncated.removeLast(6)
+        #expect(DevCacheScanner.parseArguments(truncated) == nil)
+
+        // argc 异常：0、负数、比缓冲区还大。
+        var zero = procargs("/usr/bin/python3", [], environment: [])
+        zero.replaceSubrange(0..<4, with: withUnsafeBytes(of: Int32(0)) { Array($0) })
+        #expect(DevCacheScanner.parseArguments(zero) == nil)
+        var negative = zero
+        negative.replaceSubrange(0..<4, with: withUnsafeBytes(of: Int32(-1)) { Array($0) })
+        #expect(DevCacheScanner.parseArguments(negative) == nil)
+        var tooLarge = procargs("/usr/bin/python3", ["a"], environment: [])
+        tooLarge.replaceSubrange(0..<4, with: withUnsafeBytes(of: Int32(9_999)) { Array($0) })
+        #expect(DevCacheScanner.parseArguments(tooLarge) == nil)
+
+        // 后面跟着环境变量：只取 argc 个参数，环境变量不进结果。
+        let withEnvironment = procargs("/usr/bin/python3", ["app.py"], environment: ["SECRET_TOKEN=abc", "PATH=/usr/bin"])
+        let limited = DevCacheScanner.parseArguments(withEnvironment)
+        #expect(limited?.arguments == ["app.py"])
+        #expect(limited?.arguments.contains { $0.contains("SECRET_TOKEN") } == false)
+
+        // 空缓冲区、只有 argc：nil。
+        #expect(DevCacheScanner.parseArguments([]) == nil)
+        #expect(DevCacheScanner.parseArguments([1, 0, 0, 0]) == nil)
+    }
+
+    @Test("进程参数解析：中间有空参数不读取环境变量；argv[0] 为空时也不出现环境变量")
+    func parsesEmptyArgumentsWithoutReadingEnvironment() throws {
+        let withEmptyMiddle = procargs("/usr/bin/node", ["node", "", "server.js"],
+                                       environment: ["SECRET=/x/.venv/bin"])
+        let parsed = try #require(DevCacheScanner.parseArguments(withEmptyMiddle))
+        #expect(parsed.arguments == ["node", "", "server.js"])
+        #expect(!parsed.arguments.contains { $0.contains("SECRET") })
+
+        let emptyArgv0 = procargs("/usr/bin/node", ["", "node", "server.js"],
+                                  environment: ["SECRET=/x/.venv/bin"])
+        let parsedEmpty0 = try #require(DevCacheScanner.parseArguments(emptyArgv0))
+        #expect(!parsedEmpty0.arguments.contains { $0.contains("SECRET") })
+
+        let doubleEmptyArgv0 = procargs("/usr/bin/node", ["", "", "server.js"],
+                                        environment: ["HOME=/Users/me", "SECRET=/x/.venv/bin"])
+        let parsedDoubleEmpty = try #require(DevCacheScanner.parseArguments(doubleEmptyArgv0))
+        #expect(!parsedDoubleEmpty.arguments.contains { $0.contains("HOME") || $0.contains("SECRET") })
+
+        let onlyEmptyArg = procargs("/usr/bin/node", [""],
+                                    environment: ["SECRET=/x/.venv/bin"])
+        let parsedOnlyEmpty = try #require(DevCacheScanner.parseArguments(onlyEmptyArg))
+        #expect(!parsedOnlyEmpty.arguments.contains { $0.contains("SECRET") })
+    }
+
+    @Test("参数里的路径：绝对路径原样，带斜杠的相对路径用工作目录补全，开关和名字不算")
+    func resolvesArgumentPaths() {
+        let paths = DevCacheScanner.argumentPaths(
+            ["scripts/serve.py", "--port", "8080", "--root=/Users/me/proj", "-m", "uvicorn", "/opt/data.json"],
+            workingDirectory: "/Users/me/proj"
+        )
+        #expect(paths == ["/Users/me/proj/scripts/serve.py", "/Users/me/proj", "/opt/data.json"])
+        // 不带斜杠的名字（子命令、脚本名）不算路径，工作目录读不出来时也不猜。
+        #expect(DevCacheScanner.argumentPaths(["app.py", "run"], workingDirectory: "/Users/me/proj").isEmpty)
+        #expect(DevCacheScanner.argumentPaths(["scripts/serve.py"], workingDirectory: nil).isEmpty)
+        #expect(DevCacheScanner.isInterpreterName("python3.12") && DevCacheScanner.isInterpreterName("node")
+                && DevCacheScanner.isInterpreterName("bun") && DevCacheScanner.isInterpreterName("deno"))
+        #expect(DevCacheScanner.isInterpreterName("Python") && DevCacheScanner.isInterpreterName("Python3.12")
+                && DevCacheScanner.isInterpreterName("PYTHON"))
+        #expect(!DevCacheScanner.isInterpreterName("node-gyp") && !DevCacheScanner.isInterpreterName("python-config")
+                && !DevCacheScanner.isInterpreterName("Python3.12-config"))
+    }
+
+    @Test("在用的判断：解释器在 .venv 外，但参数或工作目录落在项目里；符号链接别名和 /private 写法都算")
+    func detectsVenvInUseThroughArguments() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = home.root.appendingPathComponent("Documents/GitHub/app", isDirectory: true)
+        let venv = repo.appendingPathComponent(".venv", isDirectory: true)
+        let nodeModules = repo.appendingPathComponent("node_modules", isDirectory: true)
+        for folder in [venv, nodeModules] {
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent("sub"), withIntermediateDirectories: true)
+            try Data(count: 64).write(to: folder.appendingPathComponent("sub/blob.bin"))
+        }
+        let realVenv = venv.resolvingSymlinksInPath()
+
+        // 解释器在 .venv 外（Homebrew），脚本路径在 .venv 里。
+        let byScript = DevCacheScanner.ProcessUsage(
+            executable: "/opt/homebrew/bin/python3.12",
+            argumentPaths: [venv.appendingPathComponent("bin/app.py").path],
+            workingDirectory: "/Users/me/elsewhere"
+        )
+        #expect(DevCacheScanner.isFolderInUse(venv, project: repo, usages: [byScript]) == true)
+
+        // 脚本用相对路径：靠工作目录补全成 .venv 里的路径。
+        let relative = DevCacheScanner.ProcessUsage(
+            executable: "/opt/homebrew/bin/python3.12",
+            argumentPaths: DevCacheScanner.argumentPaths(["bin/app.py"], workingDirectory: venv.path),
+            workingDirectory: venv.path
+        )
+        #expect(DevCacheScanner.isFolderInUse(venv, project: repo, usages: [relative]) == true)
+
+        // node 在 node_modules 外，但工作目录是项目根：算在用。
+        let nodeInProject = DevCacheScanner.ProcessUsage(
+            executable: "/opt/homebrew/bin/node", argumentPaths: [], workingDirectory: repo.path)
+        #expect(DevCacheScanner.isFolderInUse(nodeModules, project: repo, usages: [nodeInProject]) == true)
+        #expect(DevCacheScanner.isFolderInUse(venv, project: repo, usages: [nodeInProject]) == true)
+
+        // 别的项目里的 python 不算。
+        let otherProject = DevCacheScanner.ProcessUsage(
+            executable: "/opt/homebrew/bin/node", argumentPaths: [], workingDirectory: "/Users/me/Other")
+        #expect(DevCacheScanner.isFolderInUse(nodeModules, project: repo, usages: [otherProject]) == false)
+
+        // /private 写法与符号链接别名都算。
+        let privateStylePath = venv.path.hasPrefix("/private/")
+            ? String(venv.path.dropFirst("/private".count)) : "/private" + venv.path
+        let privateStyle = DevCacheScanner.ProcessUsage(
+            executable: "/opt/homebrew/bin/node",
+            argumentPaths: [privateStylePath + "/bin/app.py"],
+            workingDirectory: nil
+        )
+        #expect(DevCacheScanner.isFolderInUse(venv, project: repo, usages: [privateStyle]) == true)
+        let viaSymlink = DevCacheScanner.ProcessUsage(
+            executable: "/opt/homebrew/bin/node", argumentPaths: [realVenv.path + "/bin/app.js"], workingDirectory: nil)
+        #expect(DevCacheScanner.isFolderInUse(venv, project: repo, usages: [viaSymlink]) == true)
+
+        // 进程表读不出来：不能确认（nil），不是「没用」。
+        #expect(DevCacheScanner.isFolderInUse(venv, project: repo, usages: nil) == nil)
+    }
+
+    @Test("Homebrew 框架版 Python.app（首字母大写 Python）：参数无路径、工作目录在项目里也算 .venv 在用")
+    func detectsFrameworkPythonAppInUse() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let repo = home.root.appendingPathComponent("Documents/GitHub/app", isDirectory: true)
+        let venv = repo.appendingPathComponent(".venv", isDirectory: true)
+        try FileManager.default.createDirectory(at: venv, withIntermediateDirectories: true)
+
+        let frameworkPython = DevCacheScanner.ProcessUsage(
+            executable: "/opt/homebrew/Cellar/python@3.12/3.12.7/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python",
+            argumentPaths: [],
+            workingDirectory: repo.path
+        )
+        #expect(DevCacheScanner.isFolderInUse(venv, project: repo, usages: [frameworkPython]) == true)
+
+        let otherRepo = home.root.appendingPathComponent("Documents/GitHub/other", isDirectory: true)
+        try FileManager.default.createDirectory(at: otherRepo, withIntermediateDirectories: true)
+        #expect(DevCacheScanner.isFolderInUse(venv, project: otherRepo, usages: [frameworkPython]) == false)
+    }
+
+    @Test("扫描和删除前复核都用进程参数：.venv 里有服务在跑时不建议、不删")
+    func venvInUseIsNotSuggestedAndNotRemoved() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let now = Date()
+        let old = now.addingTimeInterval(-30 * 86_400)
+        let repo = home.root.appendingPathComponent("Documents/GitHub/app", isDirectory: true)
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/worktrees"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/logs"), withIntermediateDirectories: true)
+        for file in [".git/index", ".git/HEAD", ".git/logs/HEAD", "requirements.txt"] {
+            let url = repo.appendingPathComponent(file)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+        }
+        let venv = repo.appendingPathComponent(".venv", isDirectory: true)
+        try FileManager.default.createDirectory(at: venv.appendingPathComponent("bin"), withIntermediateDirectories: true)
+        try Data("home = /usr/bin".utf8).write(to: venv.appendingPathComponent("pyvenv.cfg"))
+        try Data(count: 4_096).write(to: venv.appendingPathComponent("bin/app.py"))
+        for url in [venv.appendingPathComponent("bin/app.py"), venv.appendingPathComponent("bin"),
+                    venv.appendingPathComponent("pyvenv.cfg"), venv] {
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+        }
+
+        // 正在跑的 python 在 .venv 外，脚本路径在 .venv 里。
+        var busy = quietScanner()
+        busy.runningProcessUsage = {
+            [DevCacheScanner.ProcessUsage(executable: "/opt/homebrew/bin/python3.12",
+                                          argumentPaths: [venv.appendingPathComponent("bin/app.py").path],
+                                          workingDirectory: venv.path)]
+        }
+        let items = busy.scan(home: home.root, now: now)
+        let venvItem = try #require(items.first { $0.kind == .pythonVenv })
+        #expect(!venvItem.isPreselected && venvItem.isSelectable)
+        let blocked = busy.remove([venvItem], home: home.root, now: now, mutator: FakeTrashMutator(trash: trash.root))
+        #expect(blocked.removed.isEmpty)
+        #expect(blocked.skippedReasons[.processRunning] == 1)
+        #expect(FileManager.default.fileExists(atPath: venv.path))
+
+        // 没有进程在用它：照常建议、照常删。
+        var idle = quietScanner()
+        idle.runningProcessUsage = { [] }
+        let idleItems = idle.scan(home: home.root, now: now)
+        let idleVenv = try #require(idleItems.first { $0.kind == .pythonVenv })
+        #expect(idleVenv.isPreselected)
+        let removed = idle.remove([idleVenv], home: home.root, now: now, mutator: FakeTrashMutator(trash: trash.root))
+        #expect(removed.removed.count == 1)
+        #expect(!FileManager.default.fileExists(atPath: venv.path))
+    }
+
+    @Test("删除项目构建产物：逐项重读进程列表，第一项后启动的 .venv 服务必须跳过第二项")
+    func rechecksProcessUsageBeforeEachRemovedItem() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let now = Date()
+        let old = now.addingTimeInterval(-30 * 86_400)
+        func makeVenvRepo(_ name: String) throws -> URL {
+            let repo = home.root.appendingPathComponent("Documents/GitHub/\(name)", isDirectory: true)
+            for file in [".git/index", ".git/HEAD", ".git/logs/HEAD", "requirements.txt"] {
+                let url = repo.appendingPathComponent(file)
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data("x".utf8).write(to: url)
+                try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+            }
+            try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/worktrees"), withIntermediateDirectories: true)
+            let venv = repo.appendingPathComponent(".venv", isDirectory: true)
+            try FileManager.default.createDirectory(at: venv.appendingPathComponent("bin"), withIntermediateDirectories: true)
+            try Data("home = /usr/bin".utf8).write(to: venv.appendingPathComponent("pyvenv.cfg"))
+            try Data(count: 4_096).write(to: venv.appendingPathComponent("bin/app.py"))
+            for url in [venv.appendingPathComponent("bin/app.py"), venv.appendingPathComponent("bin"),
+                        venv.appendingPathComponent("pyvenv.cfg"), venv] {
+                try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+            }
+            return venv
+        }
+
+        let venvA = try makeVenvRepo("app-a")
+        let venvB = try makeVenvRepo("app-b")
+        let secondStarted = StopFlag()
+
+        final class FlippingMutator: FileSystemMutating, @unchecked Sendable {
+            let base: FakeTrashMutator
+            let flag: StopFlag
+            init(trash: URL, flag: StopFlag) {
+                self.base = FakeTrashMutator(trash: trash)
+                self.flag = flag
+            }
+            func moveWithoutOverwrite(from: URL, to: URL) throws { try base.moveWithoutOverwrite(from: from, to: to) }
+            func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+            func moveToTrash(_ url: URL) throws -> URL {
+                let moved = try base.moveToTrash(url)
+                flag.set()
+                return moved
+            }
+            func removePermanently(_ url: URL) throws {
+                try base.removePermanently(url)
+                flag.set()
+            }
+        }
+
+        var scanner = quietScanner()
+        scanner.runningProcessUsage = {
+            if secondStarted.isSet {
+                return [DevCacheScanner.ProcessUsage(
+                    executable: "/opt/homebrew/bin/python3.12",
+                    argumentPaths: [venvB.appendingPathComponent("bin/app.py").path],
+                    workingDirectory: venvB.path
+                )]
+            }
+            return []
+        }
+
+        let scanned = scanner.scan(home: home.root, now: now)
+        let first = try #require(scanned.first { $0.path == venvA.path })
+        let second = try #require(scanned.first { $0.path == venvB.path })
+
+        let mutator = FlippingMutator(trash: trash.root, flag: secondStarted)
+        let result = scanner.remove([first, second], home: home.root, now: now, mutator: mutator)
+        #expect(result.removed.count == 1)
+        #expect(result.removed.first?.item.path == venvA.path)
+        #expect(result.skipped == 1)
+        #expect(result.skippedReasons[.processRunning] == 1)
+        #expect(!FileManager.default.fileExists(atPath: venvA.path))
+        #expect(FileManager.default.fileExists(atPath: venvB.path))
+    }
+
+    @Test("有程序正从构建产物里运行：不建议、可以手动选；删的时候跳过；项目里别的 node 进程不挡住 Rust、.build 和 Xcode 构建数据")
+    func runningProgramFromBuildOutputIsNotSuggested() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let now = Date()
+        let old = now.addingTimeInterval(-30 * 86_400)
+        let repo = home.root.appendingPathComponent("Documents/GitHub/app", isDirectory: true)
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git/worktrees"), withIntermediateDirectories: true)
+        for file in [".git/index", ".git/HEAD", "Cargo.toml", "Package.swift", "package.json"] {
+            let url = repo.appendingPathComponent(file)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: url)
+        }
+        func makeFolder(_ relative: String, _ bytes: Int = 4_096) throws -> URL {
+            let url = repo.appendingPathComponent(relative, isDirectory: true)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            try Data(count: bytes).write(to: url.appendingPathComponent("blob.bin"))
+            return url
+        }
+        let target = try makeFolder("target")
+        let swiftBuild = try makeFolder(".build")
+        let nodeModules = try makeFolder("node_modules")
+        let nextBuild = try makeFolder(".next")
+        let derived = repo.appendingPathComponent("build/DerivedData", isDirectory: true)
+        try FileManager.default.createDirectory(at: derived.appendingPathComponent("Build/Intermediates.noindex"), withIntermediateDirectories: true)
+        try Data("plist".utf8).write(to: derived.appendingPathComponent("info.plist"))
+        try Data(count: 4_096).write(to: derived.appendingPathComponent("Build/Intermediates.noindex/x.o"))
+        func ageAll(_ url: URL) {
+            if let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil) {
+                for case let item as URL in enumerator {
+                    try? FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: item.path)
+                }
+            }
+            try? FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+        }
+        ageAll(repo)
+
+        // 对照：没有任何进程在用，全是建议项。
+        let idle = quietScanner().scan(home: home.root, now: now)
+        #expect(idle.count == 5 && idle.allSatisfy { $0.isPreselected }, "\(idle.map { ($0.kind, $0.isPreselected) })")
+
+        // 每种构建产物里都有一个程序正在运行（可执行文件就在里面）。
+        let running: [ProjectArtifact.Kind: String] = [
+            .rustTarget: target.appendingPathComponent("release/tool").path,
+            .swiftBuild: swiftBuild.appendingPathComponent("release/tool").path,
+            .nodeModules: nodeModules.appendingPathComponent(".bin/tsc").path,
+            .nextBuild: nextBuild.appendingPathComponent("server.js").path,
+            .xcodeDerivedData: derived.appendingPathComponent("Build/Products/Debug/App.app/Contents/MacOS/App").path,
+        ]
+        var busy = quietScanner()
+        busy.runningProcessUsage = {
+            running.map { DevCacheScanner.ProcessUsage(executable: $0.value, argumentPaths: [], workingDirectory: nil) }
+        }
+        let busyItems = busy.scan(home: home.root, now: now)
+        for item in busyItems {
+            #expect(!item.isPreselected, "\(item.kind) 里有程序在运行，不能当建议项")
+            #expect(item.isSelectable, "\(item.kind) 仍然可以手动选")
+        }
+        // 删的时候每一项都跳过，什么都没动。
+        let blocked = busy.remove(busyItems, home: home.root, now: now, mutator: FakeTrashMutator(trash: trash.root))
+        #expect(blocked.removed.isEmpty)
+        #expect(blocked.skipped == busyItems.count)
+        #expect(blocked.skippedReasons[.processRunning] == busyItems.count)
+        for url in [target, swiftBuild, nodeModules, nextBuild, derived] {
+            #expect(RustFixture.exists(url))
+        }
+
+        // 项目里有个 node 进程（工作目录在项目里）：挡住 .venv／node_modules／.next，但不挡住 Rust、.build 和 Xcode 构建数据。
+        var nodeInProject = quietScanner()
+        nodeInProject.runningProcessUsage = {
+            [DevCacheScanner.ProcessUsage(executable: "/opt/homebrew/bin/node", argumentPaths: [],
+                                          workingDirectory: repo.path)]
+        }
+        let mixed = Dictionary(uniqueKeysWithValues: nodeInProject.scan(home: home.root, now: now).map { ($0.kind, $0) })
+        #expect(mixed[.nodeModules]?.isPreselected == false)
+        #expect(mixed[.nextBuild]?.isPreselected == false)
+        #expect(mixed[.rustTarget]?.isPreselected == true)
+        #expect(mixed[.swiftBuild]?.isPreselected == true)
+        #expect(mixed[.xcodeDerivedData]?.isPreselected == true)
+
+        // 进程表读不出来：哪一种都不建议，但都不挡住手动选。
+        var unknown = quietScanner()
+        unknown.runningProcessUsage = { nil }
+        let unknownItems = unknown.scan(home: home.root, now: now)
+        #expect(unknownItems.count == 5)
+        #expect(unknownItems.allSatisfy { !$0.isPreselected && $0.isSelectable })
+    }
+
+    @Test("Xcode 只是开着（常驻的 XCBBuildService）：项目 .build 和构建数据照常清理；真的在编译或 xcodebuild 在跑时照旧挡住")
+    func xcodeResidentServicesDoNotBlockProjectArtifacts() throws {
+        #expect(!TempScanner.isProjectBuildRunning(among: ["Xcode", "XCBBuildService", "SWBBuildService"]))
+        #expect(TempScanner.isProjectBuildRunning(among: ["xcodebuild"]))
+        #expect(TempScanner.isProjectBuildRunning(among: ["swift-frontend"]))
+        #expect(TempScanner.isProjectBuildRunning(among: nil), "进程表读不出来：当作有")
+        // 开发者空间的判断不变：常驻的构建服务仍算在构建。
+        #expect(TempScanner.isBuildRunning(among: ["XCBBuildService"]))
+        #expect(TempScanner.isBuildRunning(among: ["SWBBuildService"]))
+    }
+
+    @Test("单独扫描项目构建产物：跳过没权限的 .Trash 和普通隐藏文件夹，只报告会进去找仓库的顶层文件夹（与概览一致）")
+    @MainActor
+    func standaloneScanSkipsUnreadableTrashAndHiddenFolders() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let trashDir = home.root.appendingPathComponent(".Trash", isDirectory: true)
+        let hiddenDir = home.root.appendingPathComponent(".secret", isDirectory: true)
+        let documentsDir = home.root.appendingPathComponent("Documents", isDirectory: true)
+        for dir in [trashDir, hiddenDir, documentsDir] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: dir.path)
+        }
+        defer {
+            for dir in [trashDir, hiddenDir, documentsDir] {
+                try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+            }
+        }
+
+        let model = ProjectArtifactsModel(
+            access: FakeHomeAccess(home: home.root),
+            scanner: quietScanner(),
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("artifacts-log.json"))
+        )
+        await model.scan()
+        let discovery = WorktreeScanner().discoverRepositories(home: home.root)
+        #expect(FileInspection.unreadableChildren(of: home.root) == ["Documents"])
+        #expect(model.unreadableFolders == ["Documents"])
+        #expect(model.unreadableFolders == discovery.unreadableFolders)
     }
 }

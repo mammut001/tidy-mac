@@ -13,6 +13,8 @@ struct AgentSessionsView: View {
     @State private var expanded: Set<String> = []
     @State private var pendingTrash: AgentSessionTrashSelection?
     @State private var showingHistory = false
+    /// 确认时正在检查：什么都没动，要如实说出来。
+    @State private var busyNotice: String?
 
     private var confirming: Binding<Bool> {
         Binding(get: { pendingTrash != nil }, set: { if !$0 { pendingTrash = nil } })
@@ -42,10 +44,12 @@ struct AgentSessionsView: View {
                 ContentUnavailableView {
                     Label(String(localized: "授权一次，分析整个个人文件夹"), systemImage: "lock.open")
                 } description: {
-                    Text("Tidy Mac 在沙盒里运行，只能读你选过的文件夹。选一次你的个人文件夹，就能看到空间都在哪、找出所有可以清理的缓存，以后不用再选。只读取和计算大小，移动任何东西前都会让你确认。")
+                    Text("Tidy Mac 在沙盒里运行，只能读你选过的文件夹。授权个人文件夹后，可以看到空间都在哪、找出个人文件夹里可以清理的缓存，也能直接选择其中的整理目录；清理前都会让你确认，自动整理只在你开启过的目录里运行。")
                 } actions: {
                     Button(String(localized: "授权个人文件夹…")) {
                         Task {
+                            // grantHome 之后会完整检查一遍（包括 AI 会话）；这次扫描只是补上检查被中途取消的情况，
+                            // 所以不必强制重扫。
                             await overview.grantHome()
                             await sessions.scan()
                         }
@@ -74,6 +78,15 @@ struct AgentSessionsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
                 }
+                if let busyNotice {
+                    Label(busyNotice, systemImage: "clock")
+                        .font(.callout)
+                        .foregroundStyle(TidyPalette.warning)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
+                }
                 if sessions.isScanning && !hasCompletedScan {
                     VStack(spacing: 10) {
                         scanProgress
@@ -90,7 +103,7 @@ struct AgentSessionsView: View {
                         .frame(maxHeight: .infinity)
                 } else if report.sessions.isEmpty && report.databases.isEmpty {
                     ContentUnavailableView(String(localized: "没有找到 AI 会话记录"), systemImage: "bubble.left.and.bubble.right",
-                                           description: Text("会在 ~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder 里找对话记录。"))
+                                           description: Text("会在 ~/.claude、~/.codex、~/.grok、~/.gemini、~/.workbuddy、~/.codebuddy、~/.qoder、~/.cursor 里找对话记录。"))
                         .frame(maxHeight: .infinity)
                 } else if visible.isEmpty && !searchQuery.isEmpty {
                     ContentUnavailableView {
@@ -106,7 +119,7 @@ struct AgentSessionsView: View {
             Divider()
             actionBar
         }
-        .task {
+        .task(id: overview.dev.hasHomeAccess) {
             if overview.dev.hasHomeAccess, !hasCompletedScan { await sessions.scan() }
         }
         .onChange(of: agentFilter) {
@@ -119,6 +132,7 @@ struct AgentSessionsView: View {
         }
         .onChange(of: report.scannedAt) {
             pendingTrash = nil
+            busyNotice = nil
             if let agentFilter, !presentAgents.contains(agentFilter) { self.agentFilter = nil }
             selection.formIntersection(selectable)
         }
@@ -136,13 +150,18 @@ struct AgentSessionsView: View {
         ) { batch in
             Button(String(localized: "移到废纸篓"), role: .destructive) {
                 Task {
-                    await sessions.trash(batch)
-                    selection.subtract(batch.ids)
+                    // 只有真的处理过的那批才从勾选里去掉；正在检查时什么都没动，勾选保留并说明原因。
+                    if await sessions.trash(batch) {
+                        selection.subtract(batch.ids)
+                        busyNotice = nil
+                    } else if sessions.isScanning || sessions.isCleaning {
+                        busyNotice = CleanupBusyNotice.text
+                    }
                 }
             }
             Button(String(localized: "取消"), role: .cancel) {}
-        } message: { _ in
-            Text("标题和用量会留在清理记录里。会话文件还在废纸篓且原位置可用时，可以从清理记录恢复。")
+        } message: { batch in
+            Text(Self.confirmationMessage(batch))
         }
     }
 
@@ -265,12 +284,12 @@ struct AgentSessionsView: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 10) {
                 Toggle(isOn: Binding(
-                    get: { !session.isActive && selection.contains(session.id) },
+                    get: { !session.isUnselectable && selection.contains(session.id) },
                     set: { on in if on { selection.insert(session.id) } else { selection.remove(session.id) } }
                 )) { EmptyView() }
                 .toggleStyle(.checkbox)
                 .labelsHidden()
-                .disabled(session.isActive)
+                .disabled(session.isUnselectable)
                 .accessibilityLabel(String(localized: "选择 \(session.displayTitle ?? session.sessionID)"))
                 .accessibilityHint(Text(verbatim: "~/" + session.mainPath))
 
@@ -280,12 +299,33 @@ struct AgentSessionsView: View {
                         .lineLimit(1)
                     Text(Self.subtitle(session))
                         .font(.caption)
-                        .foregroundStyle(session.isActive ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(session.isUnselectable ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Text(Self.counts(session))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
+                    if let brainSize = session.brainSize {
+                        Text("包含会话文件夹 \(FileInspection.formatBytes(brainSize))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    } else if session.excludedWorktreePaths?.isEmpty == false {
+                        Text("这个会话的文件夹里包含 git 工作树，未包含在清理里。")
+                            .font(.caption)
+                            .foregroundStyle(TidyPalette.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if session.uncheckedExtraPaths?.isEmpty == false {
+                        Text("这些附件文件夹没能完整检查（太大，或没能确认里面有没有 git 工作树）：不会清理，会留在原处。")
+                            .font(.caption)
+                            .foregroundStyle(TidyPalette.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if session.agent == .codex {
+                        Text("Codex 还会在历史数据库里保留一份对话副本，清理会话不会移除它。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .layoutPriority(1)
                 Spacer(minLength: 8)
@@ -303,12 +343,14 @@ struct AgentSessionsView: View {
                             .font(.caption)
                     }
                     .buttonStyle(.borderless)
+                    .accessibilityLabel(Self.summaryToggleLabel(title: session.displayTitle ?? session.sessionID, isExpanded: isExpanded))
+                    .accessibilityValue(Self.summaryToggleValue(isExpanded: isExpanded))
                 }
             }
             if isExpanded { detail(session).transition(TidyMotion.slideIn(reduceMotion: reduceMotion)) }
         }
         .padding(.vertical, 4)
-        .opacity(session.isActive ? 0.6 : 1)
+        .opacity(session.isUnselectable ? 0.6 : 1)
     }
 
     private func detail(_ session: AgentSession) -> some View {
@@ -317,6 +359,46 @@ struct AgentSessionsView: View {
                 .font(.caption.monospaced())
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
+            if !session.extraPaths.isEmpty {
+                Text("会一起移到废纸篓的附件：")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                ForEach(session.extraPaths, id: \.self) { path in
+                    HStack(spacing: 8) {
+                        Text(verbatim: "~/" + path)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                        if let size = session.extraSizes?[path] {
+                            Text(FileInspection.formatBytes(size))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                }
+            }
+            if let excluded = session.excludedWorktreePaths, !excluded.isEmpty {
+                Text("这个会话的文件夹里包含 git 工作树，未包含在清理里。")
+                    .font(.caption)
+                    .foregroundStyle(TidyPalette.warning)
+                ForEach(excluded, id: \.self) { path in
+                    Text(verbatim: "~/" + path)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            }
+            if let unchecked = session.uncheckedExtraPaths, !unchecked.isEmpty {
+                Text("这些附件文件夹没能完整检查（太大，或没能确认里面有没有 git 工作树）：不会清理，会留在原处。")
+                    .font(.caption)
+                    .foregroundStyle(TidyPalette.warning)
+                ForEach(unchecked, id: \.self) { path in
+                    Text(verbatim: "~/" + path)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            }
             if !session.sharedPaths.isEmpty {
                 Text("多个会话共用的附件会留在原处。")
                     .font(.caption)
@@ -330,6 +412,10 @@ struct AgentSessionsView: View {
             }
             if session.isCompressed {
                 Text("Codex 把这个会话压缩存档了（.jsonl.zst），Tidy Mac 读不出里面聊了什么。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if session.agent == .grok && !session.stats.countsKnown {
+                Text("没有找到或读不了对话记录文件，看不到提问内容。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else if session.stats.firstPrompts.isEmpty {
@@ -414,7 +500,20 @@ struct AgentSessionsView: View {
 
     // MARK: 文案
 
+    static func summaryToggleLabel(title: String, isExpanded: Bool) -> String {
+        isExpanded
+            ? String(localized: "收起 \(title) 的对话摘要")
+            : String(localized: "展开 \(title) 的对话摘要")
+    }
+
+    static func summaryToggleValue(isExpanded: Bool) -> String {
+        isExpanded ? String(localized: "已展开") : String(localized: "已收起")
+    }
+
     static func subtitle(_ session: AgentSession) -> String {
+        if session.hasContinuingSession {
+            return String(localized: "\(session.agent.displayName) · 另一个会话接着它继续，不能选")
+        }
         if session.isActive {
             return String(localized: "\(session.agent.displayName) · 正在进行，不能选")
         }
@@ -425,10 +524,25 @@ struct AgentSessionsView: View {
         return String(localized: "\(session.agent.displayName) · 最后使用 \(when)")
     }
 
+    static func confirmationMessage(_ batch: AgentSessionTrashSelection) -> String {
+        var sentences = [String(localized: "标题和用量会留在清理记录里。会话文件还在废纸篓且原位置可用时，可以从清理记录恢复。")]
+        if batch.brainSize > 0 {
+            sentences.append(String(localized: "其中包含会话文件夹 \(FileInspection.formatBytes(batch.brainSize))。"))
+        }
+        if batch.includesCodex {
+            sentences.append(String(localized: "Codex 还会在历史数据库里保留一份对话副本，清理会话不会移除它。"))
+        }
+        return LocalizedText.sentences(sentences)
+    }
+
     static func counts(_ session: AgentSession) -> String {
         if session.isCompressed { return String(localized: "已压缩，看不到内容") }
         let stats = session.stats
-        guard stats.countsKnown else { return String(localized: "存在数据库里，读不出提问和用量") }
+        guard stats.countsKnown else {
+            return session.agent == .grok
+                ? String(localized: "读不出提问和回复数")
+                : String(localized: "存在数据库里，读不出提问和用量")
+        }
         let tokens = stats.tokens.formatted(.number.notation(.compactName))
         return String(localized: "提问 \(stats.prompts) · 回复 \(stats.replies) · \(tokens) tokens")
     }

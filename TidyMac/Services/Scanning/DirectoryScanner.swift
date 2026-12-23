@@ -56,6 +56,10 @@ struct ScanOptions: Sendable {
     /// 1,000 个文件要扫 6 分钟，扫描期间到来的目录事件还会被丢弃。
     /// 设为 `.infinity` 表示每个文件都观察。
     var quietPeriod: TimeInterval = AppThresholds.default.stabilityQuietPeriodSeconds
+    /// 两次元数据观察之间的等待方式。默认 `Thread.sleep`；测试可注入回调以确定性地模拟并发写入或统计等待次数。
+    var wait: @Sendable (Duration) -> Void = { duration in
+        Thread.sleep(forTimeInterval: max(0, duration.seconds))
+    }
 
     static func defaultOptions(_ thresholds: AppThresholds = .default) -> ScanOptions {
         ScanOptions(
@@ -194,8 +198,15 @@ final class DirectoryScanner: Sendable {
                 let isPackage = FileInspection.isPackage(at: url)
                 let reason: SkipReason = isPackage ? .package : .directory
                 skipped.append(SkippedItem(relativePath: name, reason: reason))
-                if !isPackage, let folder = Self.inspectTopLevelFolder(at: url, name: name, listedNames: listedNames) {
-                    folders.append(folder)
+                if !isPackage {
+                    // 枚举子项要读整个目录：期间取消就返回「已取消」，不拿半份结果当结论。
+                    let inspected = Self.inspectTopLevelFolder(
+                        at: url, name: name, listedNames: listedNames, isCancelled: isCancelled
+                    )
+                    if inspected.cancelled {
+                        return ScanOutput(records: [], skipped: skipped, listedFiles: listed, wasCancelled: true)
+                    }
+                    if let folder = inspected.folder { folders.append(folder) }
                 }
                 continue
             case .other:
@@ -256,7 +267,7 @@ final class DirectoryScanner: Sendable {
 
         // 需要观察的文件一起等一次再统一复核：逐个等待会让 N 个文件等 N 次。
         if pending.contains(where: \.needsObservation) {
-            Thread.sleep(forTimeInterval: max(0, options.stabilityInterval.seconds))
+            options.wait(options.stabilityInterval)
             if isCancelled() {
                 return ScanOutput(records: [], skipped: skipped, listedFiles: listed, wasCancelled: true)
             }
@@ -334,20 +345,47 @@ final class DirectoryScanner: Sendable {
     private static func inspectTopLevelFolder(
         at url: URL,
         name: String,
-        listedNames: Set<String>
-    ) -> TopLevelFolder? {
+        listedNames: Set<String>,
+        isCancelled: @Sendable () -> Bool
+    ) -> (folder: TopLevelFolder?, cancelled: Bool) {
         guard FileInspection.isReadable(at: url),
               let version = try? FileInspection.version(at: url)
-        else { return nil }
+        else { return (nil, false) }
 
-        let childURLs = (try? FileManager.default.contentsOfDirectory(
+        // 只要一个数量和六个示例名字，却把整个目录列出来、再把每个名字跑一遍
+        // localizedStandardCompare：解压出来的数据集或照片导出有两千个直接子项时，
+        // 每次扫描都要为此花掉几秒和上百 MB 临时内存。改成逐项枚举、边数边留最小的六个。
+        var childCount = 0
+        var sample: [String] = []
+        sample.reserveCapacity(6)
+        if let enumerator = FileManager.default.enumerator(
             at: url,
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]
-        )) ?? []
-        let childNames = childURLs.map(\.lastPathComponent).sorted {
-            $0.localizedStandardCompare($1) == .orderedAscending
+        ) {
+            var sinceLastCheck = 0
+            for case let child as URL in enumerator {
+                childCount += 1
+                let childName = child.lastPathComponent
+                // 只维护最小的六个：比现在最大的那个还大就直接丢掉，不做整表排序。
+                if sample.count < 6 {
+                    sample.append(childName)
+                    sample.sort { $0.localizedStandardCompare($1) == .orderedAscending }
+                } else if let last = sample.last,
+                          childName.localizedStandardCompare(last) == .orderedAscending {
+                    sample[sample.count - 1] = childName
+                    sample.sort { $0.localizedStandardCompare($1) == .orderedAscending }
+                }
+                // 大目录里每几百项看一眼取消：以前只有顶层条目之间才检查，扫描卡在这里时
+                // 点「取消」或暂停都不生效。
+                sinceLastCheck += 1
+                if sinceLastCheck >= 256 {
+                    sinceLastCheck = 0
+                    if isCancelled() { return (nil, true) }
+                }
+            }
         }
+        if isCancelled() { return (nil, true) }
 
         let companionBase: String?
         if name.hasSuffix("_files") {
@@ -363,15 +401,15 @@ final class DirectoryScanner: Sendable {
             }
         } ?? false
 
-        return TopLevelFolder(
+        return (TopLevelFolder(
             id: name,
             relativePath: name,
             displayName: name,
             version: version,
-            directItemCount: childNames.count,
-            sampleChildren: Array(childNames.prefix(6)),
+            directItemCount: childCount,
+            sampleChildren: sample,
             isCompanionWebFolder: isCompanion
-        )
+        ), false)
     }
 }
 

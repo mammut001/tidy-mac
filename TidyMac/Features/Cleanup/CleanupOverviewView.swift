@@ -11,40 +11,16 @@ struct CleanupOverviewView: View {
 
     private var dev: DevCleanupModel { overview.dev }
     /// 模拟器页查过之后，模拟器的数字以那一页为准（不再按「建议」算）。
-    private var simulators: SimulatorsModel? {
-        overview.simulators.flatMap { $0.scannedAt == .distantPast ? nil : $0 }
-    }
-    private var devReclaimable: ReclaimableSummary {
-        var summary = dev.report.reclaimable
-        if simulators != nil {
-            summary.advisory -= dev.report.notices.filter { $0.owner == .simulator && !$0.isProtected }
-                .reduce(0) { $0 + ($1.size ?? 0) }
-        }
-        return summary
-    }
+    private var simulators: SimulatorsModel? { overview.scannedSimulators }
+    private var devReclaimable: ReclaimableSummary { overview.devReclaimable }
     private var downloadsReclaimable: ReclaimableSummary { model.cleanupReport.reclaimable }
-    // 规则 4：每一页只算现在能选的；正在用的单独记，不算可腾出。
-    /// 测试副本下次跑测试会重新创建：放心删；其余设备要你看一眼；开着的算正在用。
-    private var simulatorsSummary: ReclaimableSummary {
-        simulators.map { ReclaimableSummary.simulators(devices: $0.devices, clones: $0.testClones, kept: $0.kept) } ?? ReclaimableSummary()
-    }
-    /// 项目构建产物：两周没构建过的放心删，其余要你看一眼；最近构建过的算正在用。
-    private var artifactsSummary: ReclaimableSummary {
-        overview.artifacts.map { ReclaimableSummary.artifacts($0.items) } ?? ReclaimableSummary()
-    }
-    private var tempSummary: ReclaimableSummary {
-        overview.tempFiles.map { ReclaimableSummary.temp($0.items) } ?? ReclaimableSummary()
-    }
-    private var worktreesSummary: ReclaimableSummary {
-        overview.worktrees.map { ReclaimableSummary.worktrees($0.worktrees) } ?? ReclaimableSummary()
-    }
-    /// AI 会话一律要你自己确认，算进「需要你确认」；正在进行的算正在用。
-    private var sessionsSummary: ReclaimableSummary {
-        overview.sessions.map { ReclaimableSummary.sessions($0.report.sessions) } ?? ReclaimableSummary()
-    }
+    private var simulatorsSummary: ReclaimableSummary { overview.simulatorsSummary }
+    private var artifactsSummary: ReclaimableSummary { overview.artifactsSummary }
+    private var tempSummary: ReclaimableSummary { overview.tempSummary }
+    private var worktreesSummary: ReclaimableSummary { overview.worktreesSummary }
+    private var sessionsSummary: ReclaimableSummary { overview.sessionsSummary }
     private var reclaimable: ReclaimableSummary {
-        devReclaimable + downloadsReclaimable + simulatorsSummary + artifactsSummary + tempSummary
-            + worktreesSummary + sessionsSummary
+        overview.reclaimableSummary(downloads: downloadsReclaimable)
     }
     /// 「最大的几项」（规则 6）：只用各页已经查过的数据。
     private var largestItems: [LargestItem] {
@@ -61,8 +37,8 @@ struct CleanupOverviewView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     if !dev.hasHomeAccess { authorizationCard }
                     diskCard
-                    if !largestItems.isEmpty { largestCard }
                     reclaimCard
+                    if !largestItems.isEmpty { largestCard }
                     if dev.hasHomeAccess { distributionCard }
                 }
                 .padding(20)
@@ -74,7 +50,40 @@ struct CleanupOverviewView: View {
             Divider()
             footer
         }
-        .task { await overview.refreshIfStale() }
+        // `task(id:)`：概览开着的时候在设置或选择窗口里授权了个人文件夹，也要重新检查一次，
+        // 否则构建产物、AI 会话、工作树和模拟器一直缺着，底部却显示刚检查过。
+        .task(id: dev.hasHomeAccess) { await overview.refreshIfStale() }
+    }
+
+    // MARK: 清理建议项
+
+    /// 能由 Tidy Mac 自己移到废纸篓的建议项（与「可以放心腾出」同一口径）。
+    private var reclaimGroups: [ReclaimBatchModel.Group] {
+        overview.reclaimSuggestions(downloads: model.grant == nil ? nil : model.cleanupReport,
+                                    downloadsRoot: model.grant?.displayPath)
+    }
+
+    /// 正在检查、清理或整理时不能开始，免得两边同时动文件或基于旧列表重新打开弹窗。
+    static func isReclaimBusy(overview: CleanupOverviewModel, app: AppModel) -> Bool {
+        overview.isChecking || overview.dev.isScanning || app.isScanningCleanup
+            || overview.dev.isCleaning || overview.isReclaimRescanning || overview.reclaimBatch != nil
+            || overview.artifacts?.isScanning == true || overview.artifacts?.isCleaning == true
+            || overview.tempFiles?.isScanning == true || overview.tempFiles?.isCleaning == true
+            || app.isExecuting || app.isScanning
+    }
+
+    private var reclaimBusy: Bool {
+        Self.isReclaimBusy(overview: overview, app: model)
+    }
+
+    private var reclaimButton: some View {
+        Button(String(localized: "清理建议项…")) {
+            overview.reclaimBatch = ReclaimBatchModel.make(overview: overview, app: model)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .disabled(reclaimBusy)
+        .help(reclaimBusy ? String(localized: "正在检查或清理，等它结束再来。") : String(localized: "把所有建议项一次移到废纸篓，先让你确认。"))
     }
 
     // MARK: 授权
@@ -87,7 +96,7 @@ struct CleanupOverviewView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("授权一次，分析整个个人文件夹")
                     .font(.headline)
-                Text("Tidy Mac 在沙盒里运行，只能读你选过的文件夹。选一次你的个人文件夹，就能看到空间都在哪、找出所有可以清理的缓存，以后不用再选。只读取和计算大小，移动任何东西前都会让你确认。")
+                Text("Tidy Mac 在沙盒里运行，只能读你选过的文件夹。授权个人文件夹后，可以看到空间都在哪、找出个人文件夹里可以清理的缓存，也能直接选择其中的整理目录；清理前都会让你确认，自动整理只在你开启过的目录里运行。")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -171,7 +180,7 @@ struct CleanupOverviewView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(String(localized: "最大的几项"), systemImage: "list.number")
                 .font(.headline)
-            Text("各页查到的最大的单项。点「去处理」会打开那一页、标出这一项，清理前那一页还会让你确认。")
+            Text("各页查到的最大的单项（AI 会话不列在这里，见下面的「AI 会话记录」）。点「去处理」会打开那一页、标出这一项，清理前那一页还会让你确认。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -200,6 +209,13 @@ struct CleanupOverviewView: View {
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                if item.excludedSize > 0 {
+                    Text("另有 \(FileInspection.formatBytes(item.excludedSize)) 已算在「项目构建产物」里")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
             Spacer(minLength: 8)
             Text(FileInspection.formatBytes(item.size))
@@ -212,9 +228,16 @@ struct CleanupOverviewView: View {
             }
             .controlSize(.small)
             .fixedSize()
+            .accessibilityLabel(Self.largestRowActionLabel(for: item))
         }
         .padding(.vertical, 3)
         .transition(TidyMotion.row(reduceMotion: reduceMotion))
+    }
+
+    static func largestRowActionLabel(for item: LargestItem) -> String {
+        item.status == .inUse
+            ? String(localized: "查看 \(item.name)")
+            : String(localized: "去处理 \(item.name)")
     }
 
     static func statusTitle(_ status: LargestItem.Status) -> String {
@@ -247,21 +270,32 @@ struct CleanupOverviewView: View {
         String(localized: "磁盘快满了：移到废纸篓不会马上腾出空间，直接删除才会。")
     }
 
+    /// 磁盘快满、但这一批没有直接删除可选时的那一句：不能还劝人直接删除。
+    static var lowDiskTrashWarning: String {
+        String(localized: "磁盘快满了：移到废纸篓后，要清空废纸篓才会腾出空间。")
+    }
+
     @ViewBuilder private func diskLegend(_ capacity: DiskCapacity) -> some View {
-        legend(String(localized: "已用 \(FileInspection.formatBytes(capacity.used))"), color: .secondary)
+        legend(String(localized: "已用 \(FileInspection.formatBytes(capacity.used))"), color: DiskBar.usedColor)
         if reclaimable.safe > 0 {
-            legend(String(localized: "其中可以放心腾出 \(FileInspection.formatBytes(reclaimable.safe))"), color: TidyPalette.accent)
+            legend(String(localized: "其中可以放心腾出 \(FileInspection.formatBytes(reclaimable.safe))"), color: DiskBar.reclaimableColor)
         }
-        legend(String(localized: "可用 \(FileInspection.formatBytes(capacity.available))"), color: .green)
+        legend(String(localized: "可用 \(FileInspection.formatBytes(capacity.available))"),
+               color: DiskBar.availableColor, border: DiskBar.availableBorderColor)
         if capacity.purgeable > 1_000_000_000 {
             Text("另有 \(FileInspection.formatBytes(capacity.purgeable)) 系统需要时会自动释放")
                 .foregroundStyle(.secondary)
         }
     }
 
-    private func legend(_ text: String, color: Color) -> some View {
+    private func legend(_ text: String, color: Color, border: Color? = nil) -> some View {
         HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 8, height: 8)
+            Circle()
+                .fill(color)
+                .overlay {
+                    if let border { Circle().strokeBorder(border, lineWidth: 0.75) }
+                }
+                .frame(width: 8, height: 8)
             Text(text).monospacedDigit()
         }
     }
@@ -280,6 +314,11 @@ struct CleanupOverviewView: View {
                         .monospacedDigit()
                         .contentTransition(.numericText())
                         .tidyNumeric(reclaimable.safe)
+                    if model.cleanupPageState == .grantUnavailable || model.cleanupPageState == .scanFailed {
+                        Text("未计入下载目录（当前无法检查）")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
                 }
                 Spacer()
                 if busy {
@@ -289,6 +328,7 @@ struct CleanupOverviewView: View {
                     }
                 }
             }
+            if !reclaimGroups.isEmpty { reclaimButton }
             if reclaimable.review > 0 || reclaimable.advisory > 0 || reclaimable.inUse > 0 {
                 Text(extraText)
                     .font(.caption)
@@ -324,12 +364,12 @@ struct CleanupOverviewView: View {
                               size: sessionsSummary.total, inUse: sessionsSummary.inUse, scope: .aiSessions)
                 }
                 if worktreesSummary.total > 0 || worktreesSummary.inUse > 0 {
-                    sourceRow(title: String(localized: "Git 工作树（已合并的才清理）"), symbol: "arrow.triangle.branch",
+                    sourceRow(title: String(localized: "Git 工作树（不含已列在「项目构建产物」里的部分，git 核对后才清理）"), symbol: "arrow.triangle.branch",
                               size: worktreesSummary.total, inUse: worktreesSummary.inUse, scope: .worktrees)
                 }
-                if tempSummary.total > 0 || tempSummary.inUse > 0 {
+                if let tempDisplay = Self.tempFilesRowDisplay(grantedRoots: overview.tempFiles?.grantedRoots, summary: tempSummary) {
                     sourceRow(title: String(localized: "临时文件"), symbol: "clock.arrow.circlepath",
-                              size: tempSummary.total, inUse: tempSummary.inUse, scope: .tempFiles)
+                              size: tempDisplay.size, inUse: tempDisplay.inUse, note: tempDisplay.note, scope: .tempFiles)
                 }
                 downloadsRow
                 if !dev.hasHomeAccess && dev.grantedRoots.isEmpty {
@@ -359,20 +399,65 @@ struct CleanupOverviewView: View {
         return parts.joined(separator: String(localized: "、", comment: "list separator"))
     }
 
-    @ViewBuilder private var downloadsRow: some View {
-        if model.grant == nil {
-            sourceRow(title: String(localized: "下载目录"), symbol: "arrow.down.circle", size: nil,
-                      note: String(localized: "还没有选择目录"), scope: .downloads)
-        } else {
-            let total = downloadsReclaimable.safe + downloadsReclaimable.review
-            sourceRow(title: String(localized: "下载目录"), symbol: "arrow.down.circle",
-                      size: total, note: total == 0 ? String(localized: "没有需要清理的文件") : nil, scope: .downloads)
+    struct TempFilesRowDisplay: Equatable, Sendable {
+        let size: Int64?
+        let inUse: Int64
+        let note: String?
+    }
+
+    /// 纯计算（只看传进来的参数），测试在非主线程调用它也不会踩到隔离断言。
+    nonisolated static func tempFilesRowDisplay(grantedRoots: Set<TempRoot>?, summary: ReclaimableSummary) -> TempFilesRowDisplay? {
+        guard let grantedRoots else {
+            return summary.total > 0 || summary.inUse > 0
+                ? TempFilesRowDisplay(size: summary.total, inUse: summary.inUse, note: nil)
+                : nil
         }
+        if grantedRoots.isEmpty {
+            // 临时目录未授权：明确提示未检查，避免看起来像没有可清理的临时文件。
+            return TempFilesRowDisplay(size: nil, inUse: 0, note: String(localized: "还没有授权，未检查"))
+        }
+        let hasAllRoots = Set(TempRoot.allCases).isSubset(of: grantedRoots)
+        guard summary.total > 0 || summary.inUse > 0 || !hasAllRoots else { return nil }
+        return TempFilesRowDisplay(size: summary.total, inUse: summary.inUse, note: nil)
+    }
+
+    struct DownloadsRowDisplay: Equatable, Sendable {
+        let size: Int64?
+        let note: String?
+        let isWarning: Bool
+    }
+
+    nonisolated static func downloadsRowDisplay(state: AppModel.CleanupPageState, total: Int64) -> DownloadsRowDisplay {
+        switch state {
+        case .noGrant:
+            DownloadsRowDisplay(size: nil, note: String(localized: "还没有选择目录"), isWarning: false)
+        case .grantUnavailable:
+            DownloadsRowDisplay(size: nil, note: String(localized: "目录授权已失效"), isWarning: true)
+        case .scanFailed:
+            DownloadsRowDisplay(size: nil, note: String(localized: "没能检查目录"), isWarning: true)
+        case .notScanned:
+            DownloadsRowDisplay(size: nil, note: String(localized: "还没有检查"), isWarning: false)
+        case .scanning:
+            DownloadsRowDisplay(size: nil, note: String(localized: "正在检查…"), isWarning: false)
+        case .clean:
+            DownloadsRowDisplay(size: 0, note: String(localized: "没有需要清理的文件"), isWarning: false)
+        case .hasCandidates:
+            DownloadsRowDisplay(size: total, note: nil, isWarning: false)
+        }
+    }
+
+    @ViewBuilder private var downloadsRow: some View {
+        let display = Self.downloadsRowDisplay(
+            state: model.cleanupPageState,
+            total: downloadsReclaimable.safe + downloadsReclaimable.review
+        )
+        sourceRow(title: String(localized: "下载目录"), symbol: "arrow.down.circle",
+                  size: display.size, note: display.note, isWarning: display.isWarning, scope: .downloads)
     }
 
     /// `size` 只算现在能选的；`inUse` 是正在用、暂时不能清的（规则 4），单独一行小字。
     private func sourceRow(title: String, symbol: String, size: Int64?, inUse: Int64 = 0, note: String? = nil,
-                           scope: CleanupWindow.CleanupScope) -> some View {
+                           isWarning: Bool = false, scope: CleanupWindow.CleanupScope) -> some View {
         Button { open(scope) } label: {
             HStack(spacing: 10) {
                 Image(systemName: symbol)
@@ -388,7 +473,7 @@ struct CleanupOverviewView: View {
                 }
                 Spacer(minLength: 8)
                 if let note {
-                    Text(note).font(.caption).foregroundStyle(.tertiary)
+                    Text(note).font(.caption).foregroundStyle(isWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.tertiary))
                 } else if size == 0, inUse > 0 {
                     Text("暂时不能清").font(.caption).foregroundStyle(.tertiary)
                 } else if let size {
@@ -423,14 +508,29 @@ struct CleanupOverviewView: View {
                 }
             }
             if items.isEmpty {
-                Text(overview.isMeasuring
-                     ? String(localized: "正在量个人文件夹里的各个文件夹，几百 GB 要一两分钟。")
-                     : String(localized: "还没有量过。"))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                // 规则 2：一个位置都量不到时，也要说清是「还没量过」还是「没权限读」。
+                if !overview.isMeasuring, let unreadable = Self.unreadableFoldersNote(overview.breakdown.unmeasured) {
+                    Label(unreadable, systemImage: "lock.fill")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(overview.isMeasuring
+                         ? String(localized: "正在量个人文件夹里的各个文件夹，几百 GB 要一两分钟。")
+                         : String(localized: "还没有量过。"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             } else {
                 ForEach(items) { item in
                     distributionRow(item, fraction: Double(item.size) / Double(largest))
+                }
+                if let unreadable = Self.unreadableFoldersNote(overview.breakdown.unmeasured) {
+                    // 规则 2：没权限读的位置没有数字，不说清楚会被当成「里面没东西」。
+                    Label(unreadable, systemImage: "lock.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let capacity = overview.capacity, !overview.isMeasuring {
                     let rest = capacity.used - overview.breakdown.measuredTotal
@@ -487,10 +587,11 @@ struct CleanupOverviewView: View {
                 let url = BookmarkDevRootAccess.realHome.appendingPathComponent(item.homeRelativePath, isDirectory: true)
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             } label: {
-                Image(systemName: "magnifyingglass")
+                Image(systemName: "folder")
             }
             .buttonStyle(.borderless)
             .help(String(localized: "在 Finder 中显示"))
+            .accessibilityLabel(String(localized: "在 Finder 中显示 \(Self.title(for: item.homeRelativePath))"))
         }
         .padding(.vertical, 2)
         .transition(TidyMotion.row(reduceMotion: reduceMotion))
@@ -523,19 +624,36 @@ struct CleanupOverviewView: View {
         .background(.bar)
     }
 
-    private var lastCheckedText: String {
-        guard overview.lastCheckedAt > .distantPast else { return String(localized: "还没有检查过") }
-        let relative = overview.lastCheckedAt.formatted(.relative(presentation: .named))
+    nonisolated static func lastCheckedText(lastCheckedAt: Date, isChecking: Bool, scheduledCheckDeferred: Bool) -> String {
+        guard lastCheckedAt > .distantPast else {
+            return isChecking ? String(localized: "正在检查…") : String(localized: "还没有检查过")
+        }
+        let relative = lastCheckedAt.formatted(.relative(presentation: .named))
         let checked = String(localized: "上次检查：\(relative)")
-        guard overview.scheduledCheckDeferred else { return checked }
+        guard scheduledCheckDeferred else { return checked }
         return checked + String(localized: "、", comment: "list separator")
             + String(localized: "电脑正忙，定时检查稍后再试")
     }
 
+    private var lastCheckedText: String {
+        Self.lastCheckedText(lastCheckedAt: overview.lastCheckedAt,
+                             isChecking: busy,
+                             scheduledCheckDeferred: overview.scheduledCheckDeferred)
+    }
+
     // MARK: 文案
 
+    /// 「没权限读」那一句（规则 2）：说明是哪几个文件夹没读到、可以去哪里打开。
+    /// 没有这样的文件夹时返回 nil（系统保护的位置不算：它们本来就不进去量）。
+    nonisolated static func unreadableFoldersNote(_ unmeasured: [String]) -> String? {
+        let folders = SpaceBreakdown.unreadableFolders(in: unmeasured)
+        guard !folders.isEmpty else { return nil }
+        let names = folders.map { title(for: $0) }.formatted(.list(type: .and))
+        return String(localized: "没能读取 \(names)：请到「系统设置 › 隐私与安全性 › 文件与文件夹」里允许 Tidy Mac 访问，这几个文件夹的大小没有算进这里。")
+    }
+
     /// 常见文件夹的名字；其他的显示最后一段路径。
-    static func title(for homeRelativePath: String) -> String {
+    nonisolated static func title(for homeRelativePath: String) -> String {
         switch homeRelativePath {
         case "Documents": String(localized: "文稿")
         case "Downloads": String(localized: "下载")
@@ -560,6 +678,12 @@ struct CleanupOverviewView: View {
 
 /// 磁盘条：已用（其中能放心腾出的高亮）、可用。
 struct DiskBar: View {
+    /// 条形图与图例共用的颜色定义，确保两者一致。
+    static let usedColor = Color.secondary.opacity(0.55)
+    static let reclaimableColor = TidyPalette.accent
+    static let availableColor = Color.primary.opacity(0.08)
+    static let availableBorderColor = Color.primary.opacity(0.2)
+
     let capacity: DiskCapacity
     let reclaimable: Int64
 
@@ -570,12 +694,13 @@ struct DiskBar: View {
             let used = width * Double(capacity.used) / total
             let freeable = min(used, width * Double(reclaimable) / total)
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.green.opacity(0.35))
+                Capsule().fill(Self.availableColor)
                 HStack(spacing: 0) {
-                    Rectangle().fill(Color.secondary.opacity(0.55)).frame(width: max(0, used - freeable))
-                    Rectangle().fill(TidyPalette.accent).frame(width: freeable)
+                    Rectangle().fill(Self.usedColor).frame(width: max(0, used - freeable))
+                    Rectangle().fill(Self.reclaimableColor).frame(width: freeable)
                 }
                 .clipShape(Capsule())
+                Capsule().strokeBorder(Self.availableBorderColor, lineWidth: 0.75)
             }
         }
         .accessibilityElement()
@@ -616,5 +741,236 @@ func scrollToCleanupFocus(_ id: String, with proxy: ScrollViewProxy) {
     Task { @MainActor in
         try? await Task.sleep(for: .milliseconds(200))
         withAnimation(TidyMotion.gentle) { proxy.scrollTo(id, anchor: .center) }
+    }
+}
+
+// MARK: - 「清理建议项」窗口
+
+/// 确认 → 进行中 → 结果，都在同一个窗口里。
+struct ReclaimBatchSheet: View {
+    @Bindable var batch: ReclaimBatchModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            switch batch.phase {
+            case .reviewing: ReclaimBatchReview(batch: batch, cancel: { dismiss() })
+            case .running: ReclaimBatchProgress(batch: batch)
+            case .finished: ReclaimBatchResultView(batch: batch, done: { dismiss() })
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+        .interactiveDismissDisabled(batch.phase == .running)
+    }
+}
+
+/// 确认清单：每个来源一行，可以展开看每一项。
+struct ReclaimBatchReview: View {
+    @Bindable var batch: ReclaimBatchModel
+    var cancel: () -> Void
+    @State private var expanded: Set<ReclaimBatchModel.Source> = []
+
+    var body: some View {
+        Text("清理建议项")
+            .font(.title3.weight(.semibold))
+        Text("下面是各页里「建议」清理的项目，取消勾选的来源不会动。清理前每一项还会再核对一遍。")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        ScrollView {
+            VStack(spacing: 4) {
+                ForEach(batch.groups) { group in groupRow(group) }
+            }
+        }
+        .frame(maxHeight: 280)
+        if batch.terminalOnlySize > 0 {
+            Text("另有 \(FileInspection.formatBytes(batch.terminalOnlySize)) 模拟器测试副本要用终端处理，不在这里；请到「模拟器」页。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        Divider()
+        HStack {
+            Text("合计 \(batch.selectedCount) 项，\(FileInspection.formatBytes(batch.selectedSize))")
+                .font(.headline)
+                .monospacedDigit()
+            Spacer()
+        }
+        if batch.diskLow {
+            Text(CleanupOverviewView.lowDiskTrashWarning)
+                .font(.callout)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text("移到废纸篓后，清空废纸篓才真正腾出空间。")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        HStack {
+            Spacer()
+            Button(String(localized: "取消"), action: cancel)
+                .keyboardShortcut(.cancelAction)
+            Button(String(localized: "移到废纸篓")) { Task { await batch.start() } }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+                .disabled(batch.selectedCount == 0)
+        }
+    }
+
+    private func groupRow(_ group: ReclaimBatchModel.Group) -> some View {
+        let isOpen = expanded.contains(group.source)
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Toggle(isOn: Binding(get: { batch.isSelected(group.source) },
+                                     set: { batch.setSelected(group.source, $0) })) {
+                    EmptyView()
+                }
+                .labelsHidden()
+                .accessibilityLabel(group.source.title)
+                Image(systemName: group.source.symbol).foregroundStyle(.tint).frame(width: 20)
+                Text(group.source.title)
+                Spacer(minLength: 8)
+                Text("\(group.items.count) 项")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Text(FileInspection.formatBytes(group.size))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Button {
+                    if isOpen { expanded.remove(group.source) } else { expanded.insert(group.source) }
+                } label: {
+                    Image(systemName: isOpen ? "chevron.down" : "chevron.right").frame(width: 14)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isOpen ? String(localized: "收起") : String(localized: "展开"))
+            }
+            if isOpen {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(group.items) { item in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(verbatim: item.name)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .help(item.path)
+                                Text(verbatim: item.path)
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Spacer(minLength: 8)
+                            Text(FileInspection.formatBytes(item.size))
+                                .monospacedDigit()
+                                .fixedSize()
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.leading, 56)
+                .padding(.bottom, 4)
+            }
+        }
+        .padding(.vertical, 3)
+    }
+}
+
+/// 进行中：说明正在处理哪一个来源，可以点「停止」。
+struct ReclaimBatchProgress: View {
+    @Bindable var batch: ReclaimBatchModel
+
+    var body: some View {
+        Text("正在移到废纸篓…")
+            .font(.title3.weight(.semibold))
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            if batch.stopRequested {
+                Text("正在停止：处理完手上这一项就停")
+            } else if let source = batch.currentSource {
+                Text("正在处理：\(source.title)")
+            }
+        }
+        .font(.callout)
+        Text("每一项移动前都会再核对一遍。")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        HStack {
+            Spacer()
+            Button(String(localized: "停止")) { batch.stop() }
+                .disabled(batch.stopRequested)
+        }
+    }
+}
+
+/// 结果：移走多少、多大、没动的概括。
+struct ReclaimBatchResultView: View {
+    let batch: ReclaimBatchModel
+    var done: () -> Void
+
+    var body: some View {
+        let result = batch.result ?? ReclaimBatchModel.Result()
+        Text(Self.title(result))
+            .font(.title3.weight(.semibold))
+        Label {
+            Text("已移到废纸篓 \(result.moved) 项，\(FileInspection.formatBytes(result.size))")
+                .monospacedDigit()
+        } icon: {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        }
+        if result.loggingFailed {
+            Text(Self.loggingFailureMessage(result))
+                .font(.callout)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if result.skipped > 0 {
+            Text("\(result.skipped) 项没有动：核对时发现它们变了、正在使用，或已经不在原处。")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if !result.failedSources.isEmpty {
+            Text("没能清理：\(result.failedSources.map(\.title).formatted(.list(type: .and)))。可以到对应的页面再试。")
+                .font(.callout)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if result.stopped {
+            Text(Self.stoppedMessage(result))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        Text("清空废纸篓后才真正腾出空间。")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        HStack {
+            Spacer()
+            Button(String(localized: "打开废纸篓")) { CleanupOverviewView.openTrash() }
+            Button(String(localized: "完成"), action: done)
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+        }
+    }
+
+    static func title(_ result: ReclaimBatchModel.Result) -> String {
+        if result.loggingFailed { return String(localized: "清理已中断") }
+        return result.stopped ? String(localized: "已停止") : String(localized: "清理完成")
+    }
+
+    static func loggingFailureMessage(_ result: ReclaimBatchModel.Result) -> String {
+        if result.pending > 0 {
+            return String(localized: "清理记录写入失败，已停止后续操作。有 \(result.notStarted) 项没有开始，另有 \(result.pending) 项待核对，请查看「整理记录」。")
+        }
+        return String(localized: "清理记录写入失败，已停止后续操作。有 \(result.notStarted) 项没有开始。")
+    }
+
+    static func stoppedMessage(_ result: ReclaimBatchModel.Result) -> String {
+        result.hasUnstartedSources
+            ? String(localized: "你点了「停止」，有 \(result.notStarted) 项没有处理（含后面没开始的来源）。")
+            : String(localized: "你点了「停止」，有 \(result.notStarted) 项没有处理。")
     }
 }

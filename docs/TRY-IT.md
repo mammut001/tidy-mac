@@ -1,6 +1,6 @@
 # Tidy Mac 本机试用说明
 
-更新：2026 年 12 月 9 日（补了「清理」一节，修正了删除与自动更新的描述）。当前版本是本机 ad-hoc 签名试用构建，未公证，尚不是对外发布包。
+更新：2026 年 12 月 23 日（同步本机试用包默认关闭更新、正式发布已启用 Developer ID 签名与公证）。`scripts/build-local.sh` 生成的是本机 ad-hoc 签名试用构建（默认不嵌入更新公钥、未公证）；对外正式发布包由 `scripts/make-release.sh` 使用 Developer ID 签名并经 Apple 公证。
 
 ## 打开与构建
 
@@ -13,14 +13,14 @@ cd "$HOME/Documents/ChatGPT/tidy mac/Untitled"
 bash scripts/build-local.sh
 ```
 
-脚本构建、验证签名和沙盒权限，再更新固定应用；不会启动应用、注册登录项或请求通知。运行中的旧应用应先按 ⌘Q（或菜单栏底部「退出」）退出，再打开新构建。构建记录保存在 `build/LOCAL-BUILD.json`，完整日志保存在 `build/LOCAL-BUILD.log`。
+脚本构建、验证签名和沙盒权限，再更新固定应用；默认不嵌入 Sparkle 更新公钥（避免未发布的试用构建被线上正式版自动覆盖），需要测试应用内更新时显式加 `--with-updates`（不能与 `--dev`、`--validation`、`--preview` 同用）。如果目标路径正在运行、是团队签名（Developer ID）正式包，或者其 build 号高于新构建，脚本会拒绝覆盖（这三项检查在 `xcodebuild` 之前先跑一遍，装好前还会再核对一次），确需覆盖请加 `--force`。build 号相同不算降级：`project.yml` 的 build 号在发布前不变，改了源码直接重跑同一条命令即可，正式发布包由团队签名检查拦住。脚本不会启动应用、注册登录项或请求通知。运行中的旧应用应先按 ⌘Q（或菜单栏底部「退出」）退出，再打开新构建。构建记录保存在 `build/LOCAL-BUILD.json`（含被替换应用的签名与版本），完整日志保存在 `build/LOCAL-BUILD.log`。
 
 ## 第一次整理
 
-1. 按 ⌘O 选择整理目录。建议第一次先选含几份测试文件的文件夹，确认体验后再选择 Downloads。
+1. 按 ⌘O 选择整理目录。第一次会请你授权一次个人文件夹（也可以只选一个文件夹），之后「下载」「桌面」等直接在应用的窗口里选。建议第一次先选含几份测试文件的文件夹，确认体验后再选择 Downloads。
 2. 扫描完成后查看文件列表。应用只自动扫描顶层普通文件；应用包、符号链接、下载中或云端占位文件会跳过，顶层普通文件夹可在左侧「文件夹」分类中手动查看与处理。
 3. 列表右上角支持按「默认分组」「按大小从大到小」「按发现时间从新到旧」「按名称」排序；点击文件查看详情和自动整理预计时间，勾选左侧复选框（支持方向键、⌘⇧Return、⌘⇧A）。改变搜索或分类会清除勾选，避免误处理当前看不到的文件。
-4. 在右侧预览或底部「归档类别」指定去向（包含「文档／软件／图片／音视频／压缩包／安全箱」及旧手动分类），也可在预览区一键「记住：.ext 总是归入某类」。操作栏会显示所选文件总大小，确认窗口会列出具体目标。一次只提交同一类别，不同类别分批处理；「稍后提醒」支持选 1 天、7 天或 30 天后重新评估。
+4. 在右侧预览或底部「归档类别」指定去向（包含「文档／软件／图片／音视频／压缩包／安全箱」及旧手动分类），也可在预览区一键「记住：.ext 总是归入某类」。操作栏会显示所选文件总大小，确认窗口会列出具体目标。一批可以混合不同类别，确认窗口会逐条列出每个文件的去向；「稍后提醒」支持选 1 天、7 天或 30 天后重新评估。
 5. 文件移到对应的分类子目录（新类别放在目录根下，旧手动类别放在「已归档／类别」下）；顶层文件夹可手动移入「文件夹/」或移到废纸篓。同名目标不会覆盖。
 
 “移到废纸篓”是另一个需确认的动作。整理流程不会判断文件有没有用，也不会删除任何东西；安装包和压缩包只会被归档。要清理文件请用「清理」窗口，见下面「清理：删除类操作都在这里」。
@@ -51,7 +51,7 @@ bash scripts/build-local.sh
 
 ## AI 与持续维护
 
-在设置 → 数据与隐私中可开启本机 AI，支持 txt、md 和有可提取文字的 PDF。首次默认关闭。文件内容不上传，应用不会自动切到云端。
+在设置 → 数据与隐私中可开启本机 AI，支持 txt、md、文字型 PDF、Word（doc／docx）、RTF、OpenDocument（odt）和 Pages。首次默认关闭。文件内容不上传，应用不会自动切到云端。
 
 如果显示“系统模型尚未就绪”，仍可使用规则、手动类别、归档与恢复；稍后点击“重新检查”。这不是已经完成智能分类。当前设备上真实模型推理与分类质量仍待验证，不能以测试替身的结果代替。
 
@@ -61,18 +61,18 @@ bash scripts/build-local.sh
 
 ## 清理：删除类操作都在这里
 
-整理只移动文件。**删除**只发生在「清理」窗口：菜单栏面板的「清理…」、菜单「整理 › 清理…」（⌘4），或主窗口侧栏。
+整理只移动文件。**删除**只发生在「清理」窗口：菜单栏面板的「清理…」、⌘4，或主窗口侧栏。
 
 | 页面 | 动什么 | 怎么动 | 能不能反悔 |
 | --- | --- | --- | --- |
-| 概览 | 不动任何东西 | 只读：磁盘用了多少、能腾出多少、空间都在哪；「最大的几项」跨页列出最大的单项，点「去处理」跳到那一页并标出那一项；「已移到废纸篓、还没清空」估计还卡在废纸篓里的空间 | — |
+| 概览 | 各页的建议项（点「清理建议项…」并确认后） | 移到废纸篓。检查本身只读：磁盘用了多少、能腾出多少、空间都在哪；「最大的几项」跨页列出最大的单项，点「去处理」跳到那一页并标出那一项；「已移到废纸篓、还没清空」估计还卡在废纸篓里的空间 | 下载目录的在「整理记录」里恢复，其余在废纸篓里「放回原处」 |
 | 下载目录 | 重复副本、安装包、已解压的压缩包、下载残余、空文件、又大又久的文件、疑似敏感文件 | 只移到废纸篓 | 可以在「整理记录」（⌘2）里恢复 |
 | 开发者空间 | Xcode、包管理器（npm、npx、Cargo、Gradle 等）、AI 工具和 Electron App（Antigravity、Cursor 等）的缓存、App 下好的更新包（只处理目录表里写明的位置；登录信息、本地存储永远不碰） | 移到废纸篓，或直接删除 | 废纸篓里可以「放回原处」；直接删除不能恢复 |
-| 模拟器 | 设备里的缓存和日志；整台设备的内容；不用的模拟器设备、跑测试时复制的设备副本；没有设备在用的系统版本 | 缓存和日志由 Tidy Mac 直接删除（设备和 App 都留着）；抹掉内容、删除设备在终端里用 `xcrun simctl erase`／`delete`；系统版本在终端里逐个问过才 `xcrun simctl runtime delete` | 不能（开着的设备、「模拟器」App 在运行时都会跳过；删掉的系统版本要在 Xcode 里重新下载） |
+| 模拟器 | 设备里的缓存和日志；整台设备的内容；不用的模拟器设备、跑测试时复制的设备副本；没有设备在用的系统版本 | 缓存和日志由 Tidy Mac 直接删除（设备和 App 都留着）；每台设备的菜单里另有单独的「重置壁纸数据」（只清空 PRBPosterExtensionDataStore，壁纸恢复默认、下次开机重新生成，永远不是建议项，照片和媒体 data/Media 从不自动清）；抹掉内容、删除设备在终端里用 `xcrun simctl erase`／`delete`；系统版本在终端里逐个问过才 `xcrun simctl runtime delete` | 不能（开着的设备、「模拟器」App 在运行时都会跳过；删掉的系统版本要在 Xcode 里重新下载） |
 | 项目构建产物 | git 项目和工作树里的 target、node_modules、.next、.build、.venv，以及 build/、dist/ 里的 Xcode 构建数据（-derivedDataPath） | 移到废纸篓，或直接删除；Rust 的 target 还可以「精简」：只删三天里没有任何构建用到的部分（按 cargo 记下的依赖关系算），三天里用过的构建连同它依赖的 crate 都保留，三天没用过的构建配置下次用时要重新编译；cargo 正在编译时不能动 | 废纸篓里可以「放回原处」；直接删除和精简不能恢复 |
 | AI 会话 | Claude Code、Codex（包括压缩存档的 .jsonl.zst）、Grok 等留在本机的对话记录和附件 | 移到废纸篓 | 在「清理记录」里点「恢复」，把仍在废纸篓的文件放回原处；同名文件会跳过 |
 | Git 工作树 | 已合并且没有改动的工作树 | 在终端里由 git 逐个核对后移除 | 不能（没合并、有改动的不进脚本） |
-| 临时文件 | /tmp 和系统临时文件夹里你自己的、三天以上没动过的东西；AI 助手的会话临时目录每个一行、一天没动过才能选；含 git 工作树的不能选 | 移到废纸篓，或直接删除 | 废纸篓里可以「放回原处」；直接删除不能恢复 |
+| 临时文件 | /tmp 和系统临时文件夹里你自己的、三天以上没动过的东西；AI 助手的会话临时目录每个一行、一天没动过才能选；含 git 工作树的不能选；含普通 git 仓库的不算建议项，也只能移到废纸篓 | 移到废纸篓，或直接删除（含 git 仓库的只能移到废纸篓） | 废纸篓里可以「放回原处」；直接删除不能恢复 |
 
 **默认不勾选任何东西**：打开页面不会替你勾任何一项，删什么完全由你勾。规则只给建议——想按建议来，点底部的「全选建议项」：下载目录会勾上内容相同的副本、已装好的安装包、已解压的压缩包、陈旧的下载残余和空文件；开发者空间、项目构建产物、临时文件按「多久没动过」勾；模拟器只勾残留和重复的设备（不看多久没用），标了「保留」的设备永远不勾。疑似敏感文件和「又大又久」的文件永远不会算进建议项。每个分组标题右边还有「全选／全不选」。
 
@@ -82,7 +82,7 @@ bash scripts/build-local.sh
 
 **电脑卡、磁盘快满时**：清理时会尽量不和你抢磁盘——扫描在低优先级跑，量大小最多几个并行；定时检查在系统负载高时推迟。磁盘快满时确认框会提醒：移到废纸篓腾不出空间，要直接删除或清空废纸篓。正在编译的 Rust 项目（cargo 占着编译锁）、开着的模拟器、正在运行的 App 的缓存都不会动。
 
-**授权**：概览、开发者空间、模拟器、项目构建产物、AI 会话、Git 工作树都读你的个人文件夹（一次授权）；临时文件要单独授权 /tmp 和系统临时文件夹。Tidy Mac 在沙盒里运行，只能读你授权过的位置。
+**授权**：概览、开发者空间、模拟器、项目构建产物、AI 会话、Git 工作树都读你的个人文件夹（一次授权），选择整理目录也共用这份授权，可以在「设置 › 通用」里移除；临时文件要单独授权 /tmp 和系统临时文件夹。Tidy Mac 在沙盒里运行，只能读你授权过的位置。
 
 ## 记录与恢复
 
@@ -132,5 +132,12 @@ bash scripts/build-local.sh
 - 应用本体仍然没有网络权限：下载和安装走 Sparkle 自带的 Downloader / Installer XPC 服务（Info.plist 的 `SUEnableDownloaderService`、`SUEnableInstallerLauncherService`，entitlements 里只多了 `-spks`/`-spki` 两个 mach-lookup 名字）。
 - `config/sparkle-public-ed-key.txt` 还是占位符时，更新整套不启动，设置里只显示「本机试用版，应用内更新未启用」。
 - 第一次发布：`generate_keys --account tidymac` 生成密钥 → 公钥写进 `config/sparkle-public-ed-key.txt` → 建 GitHub 仓库 `mammut001/tidy-mac`（或改 `project.yml` 的 `TIDYMAC_SPARKLE_FEED_URL` 与脚本里的 `REPO_SLUG`）→ `bash scripts/make-release.sh 0.2.0 2` → 把 zip 和 appcast.xml 上传到 v0.2.0 release。
-- 默认每 6 小时检查一次并自动下载；空闲时（没有扫描、移动文件、清理检查，也没有打开的窗口）自动安装并重新打开，菜单栏面板顶部显示「已自动更新到 X」。设置 › 通用 › 更新里可以关掉自动安装，回到「只提醒」。从 0.2.x 升级到这一版仍需在提示里点一次「更新」。
-- 尚未做：Developer ID 签名 + 公证（ad-hoc 签名的更新包下载后可能被 Gatekeeper 拦）。
+- 发布流程：`scripts/make-release.sh <版本> <build> [notes-file]` 使用 Developer ID（Hardened Runtime + 时间戳）签名、由内向外重签 Sparkle 嵌套组件并校验其 entitlements、用 `notarytool` 公证并 `staple`、生成含内嵌发布说明的 `appcast.xml`（`minimumSystemVersion` 取自包内 `Info.plist`），并额外核对：工作区干净、HEAD 已在 `origin/main` 上、`v<版本>` tag 还不存在、`project.yml` 的版本/build 号与参数一致、`Package.resolved` 锁定版本与包内 `Sparkle.framework` 一致、钥匙串私钥与 `config/sparkle-public-ed-key.txt` 一致、最终 zip 解开重新验签/`stapler validate`/`spctl` 并通过独立 EdDSA 公钥验签、dSYM 与最终二进制全架构 UUID 一致（归档至 `build/release/dSYMs/`，仅本机留存，不要上传到公开 release）。构建一开始记下当时的 HEAD，`xcodebuild` 成功后立刻再核对一次 HEAD 与工作区（构建期间被别的 session 改过源码或切过分支就中止），最后写成 `build/release/BUILD-SOURCE.json`（`{commit, version, build, zipSha256}`），每次运行开头会删掉旧的。
+- 密钥备份提醒：Sparkle EdDSA 私钥只存在本机钥匙串账号 `tidymac` 中，务必将其备份到本机以外的安全位置（一旦丢失，已安装的老版本无法再通过自动更新升级）。
+- 上传与发布复核：运行 `scripts/publish-release.sh <版本> <build>` 先执行 dry-run 预检（确认 CI `verify.yml` 通过、HEAD == `origin/main`、build 高于线上 appcast、`build/release` 无旧 zip、`BUILD-SOURCE.json` 记录的提交就是 HEAD 且 zip 的 sha256 对得上），确认后加 `--publish` 创建 annotated tag、仅推送该 tag、`gh release create --verify-tag` 显式上传 zip 与 appcast.xml，并轮询线上 appcast、单次下载校验 sha256/长度/EdDSA/codesign/stapler。**`BUILD-SOURCE.json` 的提交必须等于 HEAD**：构建之后 main 上又合了别的提交（哪怕版本号和 build 号没变）时预检会拒绝，此时重新跑一次 `make-release.sh`。
+- 发布失败重跑：`--publish` 在打了 tag 之后失败（推送失败、`gh release create` 因 token 过期或断网失败）时，tag 已经指向 HEAD，**直接重跑同一条命令**即可从失败的那一步继续，不用换版本号；只有 tag 指向别的提交时才拒绝。
+- 上传成功后复核失败：`gh release create` 成功那一刻这个版本就已经公开了（装了旧版的用户在默认设置下 6 小时内会看到它），脚本退出时会把这句话和两条出路一起打印出来。只是复核没过（appcast 还没更新、CDN 太慢、下载断了）就**重跑同一条命令**：只要 tag 指向 HEAD、`gh release view --json isDraft,assets` 显示 release 已发布且带齐 `TidyMac-<版本>-macos.zip` 与 `appcast.xml`，脚本会跳过打 tag、推送和上传，只重跑线上复核（`--publish` 之外先 dry-run 只打印这个计划）。真的是包本身有问题（sha256、EdDSA、codesign、stapler 没过）就撤回成草稿：`gh release edit v<版本> --repo mammut001/tidy-mac --draft`，`releases/latest` 会回落到上一个 release，已经下载到用户机器上的副本收不回来。release 还是草稿或资产不全时仍按「上传中断」处理：先 `gh release delete` 再重跑。
+- 构建期间的源码变动：`make-release.sh` 在 `xcodebuild` 一成功就再核对一次 `git rev-parse HEAD` 与 `git status --porcelain`；构建期间别的 session 在这个 checkout 里改了源码或切了分支（哪怕之后又改回去），本次产物不会写 `BUILD-SOURCE.json`，直接报错重跑。发布说明是唯一到构建后期才读的源码文件，脚本在开头就把它拷到临时目录，appcast 只用这份拷贝。
+- 试验构建：`TIDYMAC_ALLOW_DIRTY=1` 可跳过 git 检查，但会改成只签名不公证并留下 `build/release/UNPUBLISHABLE`，产物不能发布。纯逻辑核对与单测在 `scripts/release_checks.py`、`scripts/release_appcast.py`、`scripts/ed25519_verify.py`、`scripts/build_local_helper.py` 及对应 `test_*.py`，由 `verify.sh` 运行。
+- 默认每 6 小时检查一次并自动下载；空闲时（没有扫描、移动文件、清理检查，也没有打开的窗口）自动安装并重新打开，菜单栏面板顶部显示「已自动更新到 X」。设置 › 通用 › 更新里可以关掉自动安装，回到「只提醒」。
+- 正式发布包已启用 Developer ID 签名与 Apple 公证（`build/release/TidyMac-<版本>-macos.zip`）；`scripts/build-local.sh` 生成的仍是 ad-hoc 本地试用构建，两者请勿混淆。

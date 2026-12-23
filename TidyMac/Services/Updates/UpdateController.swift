@@ -44,13 +44,26 @@ final class UpdateController: NSObject, ObservableObject {
     @Published private(set) var stagedUpdateVersion: String?
     /// 刚被自动更新到的版本（这次启动前是旧版本）；面板里显示一行，关掉后不再显示。
     @Published private(set) var justUpdatedVersion: String?
+    /// 最近一次真正成功的检查与失败记录（不依赖 Sparkle 的 lastUpdateCheckDate，因为后者失败时也会被更新）。
+    /// 每次变化都存进 UserDefaults：重启后仍然显示上次成功检查的时间。
+    @Published private(set) var health = UpdateHealth() {
+        didSet { if isActive { Self.save(health) } }
+    }
 
-    /// 应用是否正忙（扫描、移动文件）。由 App 在创建模型后设置；静态的，免得提前创建更新器。
+    /// 应用是否正忙（扫描、移动、撤销、清理）。由 App 在创建模型后设置；静态的，免得提前创建更新器。
     static var isAppBusy: @MainActor () -> Bool = { false }
 
     private var immediateInstall: (() -> Void)?
     private var installTimer: Timer?
+    private var userRequestedInstall = false
+    /// 防止同一轮失败同时触发 didAbortWithError 与 didFinishUpdateCycleFor 时重复计数。
+    private var didRecordAbortInCurrentCycle = false
     static let lastLaunchedVersionKey = "TidyMac.LastLaunchedVersion"
+    /// 上次成功检查的时间、上次失败的内容与时间：存在 UserDefaults 里，重启后仍然显示，
+    /// 否则每次启动设置里都回到「还没检查过」，要等下一次定时检查（最多 6 小时）。
+    static let lastSuccessfulCheckKey = "TidyMac.LastSuccessfulCheck"
+    static let lastFailureMessageKey = "TidyMac.LastFailureMessage"
+    static let lastFailureDateKey = "TidyMac.LastFailureDate"
 
     private var updaterController: SPUStandardUpdaterController?
     private var cancellables = Set<AnyCancellable>()
@@ -64,6 +77,7 @@ final class UpdateController: NSObject, ObservableObject {
         )
         super.init()
         guard isActive else { return }
+        health = Self.loadHealth()
 
         let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         let defaults = UserDefaults.standard
@@ -116,6 +130,35 @@ final class UpdateController: NSObject, ObservableObject {
             .store(in: &cancellables)
     }
 
+    /// 从 UserDefaults 读回上次的成功与失败记录（只在更新启用时读）。
+    static func loadHealth(defaults: UserDefaults = .standard) -> UpdateHealth {
+        var health = UpdateHealth()
+        if let date = defaults.object(forKey: lastSuccessfulCheckKey) as? Date {
+            health.recordSuccess(at: date)
+        }
+        if let message = defaults.string(forKey: lastFailureMessageKey),
+           let date = defaults.object(forKey: lastFailureDateKey) as? Date {
+            health.recordFailure(message: message, at: date)
+        }
+        return health
+    }
+
+    /// 存起来，重启后仍然显示上次成功检查的时间（失败的内容也留着）。
+    static func save(_ health: UpdateHealth, defaults: UserDefaults = .standard) {
+        if let date = health.lastSuccessfulCheck {
+            defaults.set(date, forKey: lastSuccessfulCheckKey)
+        } else {
+            defaults.removeObject(forKey: lastSuccessfulCheckKey)
+        }
+        if let failure = health.lastFailure {
+            defaults.set(failure.message, forKey: lastFailureMessageKey)
+            defaults.set(failure.date, forKey: lastFailureDateKey)
+        } else {
+            defaults.removeObject(forKey: lastFailureMessageKey)
+            defaults.removeObject(forKey: lastFailureDateKey)
+        }
+    }
+
     /// 把 Sparkle 的更新窗口带到前台。定时检查已经找到的更新会直接显示，不会重新检查。
     func checkForUpdates() {
         guard let updater = updaterController?.updater else { return }
@@ -139,6 +182,44 @@ final class UpdateController: NSObject, ObservableObject {
         justUpdatedVersion = nil
     }
 
+    /// 面板里点了「现在更新」：空闲就立即安装，正忙则记下意图等空闲时自动装。
+    func installStagedUpdate() {
+        guard immediateInstall != nil else { return }
+        userRequestedInstall = true
+        scheduleInstallWhenIdle()
+    }
+
+    /// 清掉已暂存的更新状态与定时器（例如更新周期中止、或安装失败时），避免卡住不再检查。
+    func clearStagedUpdate() {
+        installTimer?.invalidate()
+        installTimer = nil
+        immediateInstall = nil
+        stagedUpdateVersion = nil
+        userRequestedInstall = false
+        _ = InitialWindowPolicy.consumePostAutoUpdateLaunch()
+    }
+
+    /// 测试和代理共用：记录一次更新周期结束，真实失败时清掉暂存状态。
+    func handleCycleOutcome(isBenign: Bool, errorMessage: String?, at date: Date = Date(), clearStagedOnFailure: Bool = true) {
+        health.recordCycle(isBenign: isBenign, errorMessage: errorMessage, at: date)
+        if !isBenign, clearStagedOnFailure {
+            clearStagedUpdate()
+        }
+    }
+
+    /// 测试和代理共用：找到了有效新版本（提醒模式与自动下载模式都会走到这里）。
+    func recordValidUpdateFound(at date: Date = Date()) {
+        didRecordAbortInCurrentCycle = false
+        health.recordSuccess(at: date)
+    }
+
+    /// 供测试或触发器模拟 Sparkle 的暂存回调。
+    func setStagedUpdateForTesting(version: String?, install: (() -> Void)?) {
+        stagedUpdateVersion = version
+        immediateInstall = install
+        userRequestedInstall = false
+    }
+
     /// 更新已下载好：空闲就立即安装，否则每分钟再看一次。
     private func scheduleInstallWhenIdle() {
         installTimer?.invalidate()
@@ -154,12 +235,25 @@ final class UpdateController: NSObject, ObservableObject {
     private func tryInstallNow() -> Bool {
         guard let install = immediateInstall else { return true }
         let hasVisibleWindow = NSApp.windows.contains { $0.isVisible && $0.canBecomeMain }
-        guard UpdateInstallPolicy.canInstallNow(isBusy: Self.isAppBusy(), hasVisibleWindow: hasVisibleWindow) else {
-            return false
+        let isUserInitiated = userRequestedInstall
+        let canInstall = isUserInitiated
+            ? !Self.isAppBusy()
+            : UpdateInstallPolicy.canInstallNow(
+                isBusy: Self.isAppBusy(),
+                hasVisibleWindow: hasVisibleWindow,
+                autoInstall: automaticallyDownloadsUpdates
+            )
+        guard canInstall else { return false }
+        // 若退出被取消（例如刚确认了清理，或确认框挡住了退出），immediateInstall 必须保留：
+        // 只在 clearStagedUpdate() 里清掉。同时清掉 userRequestedInstall，避免定时重试在窗口开着时反复要求退出。
+        userRequestedInstall = false
+        if !isUserInitiated {
+            // 自动更新重启后留在菜单栏，不主动弹出主窗口抢焦点。
+            InitialWindowPolicy.markAutoUpdateInstallStarting()
         }
-        immediateInstall = nil
         install()   // Sparkle 退出本应用、替换、再重新打开
-        return true
+        // 若退出被取消、闭包仍在，继续保留 60 秒定时器，等空闲且无可见窗口时再自动试。
+        return immediateInstall == nil
     }
 
     var formattedCurrentVersion: String {
@@ -172,6 +266,10 @@ final class UpdateController: NSObject, ObservableObject {
 
     var formattedLastCheckDate: String {
         UpdateFormatting.lastCheckDescription(date: lastUpdateCheckDate)
+    }
+
+    var formattedLastSuccessDate: String {
+        UpdateFormatting.lastCheckDescription(date: health.lastSuccessfulCheck)
     }
 }
 
@@ -206,6 +304,24 @@ extension UpdateController: SPUStandardUserDriverDelegate {
 }
 
 extension UpdateController: SPUUpdaterDelegate {
+    private nonisolated static func isBenignError(_ error: (any Error)?) -> Bool {
+        guard let error else { return true }
+        let nsError = error as NSError
+        return nsError.domain == SUSparkleErrorDomain && (
+            nsError.code == SUError.noUpdateError.rawValue
+            || nsError.code == SUError.installationCanceledError.rawValue
+        )
+    }
+
+    /// 找到了新版本（提醒模式和自动下载模式都会走到这里）：这次检查本身已经成功，
+    /// 否则提醒模式下「上次检查失败」会一直留到用户处理更新。
+    /// 如果随后的下载或安装失败，didAbortWithError 会再记下新的失败。
+    nonisolated func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        MainActor.assumeIsolated {
+            recordValidUpdateFound()
+        }
+    }
+
     /// 自动下载好的更新要在退出时安装：我们接手，空闲时就装（见 `UpdateInstallPolicy`）。
     nonisolated func updater(
         _ updater: SPUUpdater,
@@ -213,13 +329,43 @@ extension UpdateController: SPUUpdaterDelegate {
         immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
     ) -> Bool {
         let version = item.displayVersionString
-        // Sparkle 在主线程回调；这个闭包只会在主线程上被调用一次。
+        // Sparkle 在主线程回调；若退出被取消，这个闭包可能会被再次调用，只在 clearStagedUpdate() 里清掉。
         nonisolated(unsafe) let install = immediateInstallHandler
         MainActor.assumeIsolated {
+            didRecordAbortInCurrentCycle = false
             stagedUpdateVersion = version
             immediateInstall = install
+            // 找到了新版本并下载好，这就是一次成功的检查：Sparkle 不会再来一次成功周期，
+            // 不记的话「上次检查失败」会一直和「已下载」并排显示。
+            health.recordSuccess()
             scheduleInstallWhenIdle()
         }
         return true
+    }
+
+    nonisolated func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
+        let isBenign = Self.isBenignError(error)
+        let message = error.localizedDescription
+        MainActor.assumeIsolated {
+            didRecordAbortInCurrentCycle = true
+            handleCycleOutcome(isBenign: isBenign, errorMessage: message)
+        }
+    }
+
+    nonisolated func updater(
+        _ updater: SPUUpdater,
+        didFinishUpdateCycleFor updateCheck: SPUUpdateCheck,
+        error: (any Error)?
+    ) {
+        let isBenign = Self.isBenignError(error)
+        let message = error?.localizedDescription
+        MainActor.assumeIsolated {
+            if didRecordAbortInCurrentCycle {
+                didRecordAbortInCurrentCycle = false
+                if !isBenign { clearStagedUpdate() }
+                return
+            }
+            handleCycleOutcome(isBenign: isBenign, errorMessage: message)
+        }
     }
 }

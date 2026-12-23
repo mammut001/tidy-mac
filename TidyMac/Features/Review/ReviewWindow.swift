@@ -88,6 +88,8 @@ enum FileTypeDisplay {
 /// 整理窗口：建议分类、文件列表与预览详情。
 struct ReviewWindow: View {
     @Environment(AppModel.self) private var model
+    /// 部分测试渲染 `ReviewWindow` 时不注入概览模型，因此按可选读取。
+    @Environment(CleanupOverviewModel.self) private var overview: CleanupOverviewModel?
 
     @State private var selection: Set<UUID> = []
     @State private var focusedItemID: UUID?
@@ -144,42 +146,61 @@ struct ReviewWindow: View {
         .frame(minWidth: 960, minHeight: 600)
         .tidyAppearance()
         .navigationTitle(cleanupScope == nil ? String(localized: "整理建议") : String(localized: "清理"))
-        .onAppear { if let scope = router.takeCleanupRequest() { cleanupScope = scope } }
+        .onAppear {
+            if let scope = router.takeCleanupRequest() { cleanupScope = scope }
+            // 菜单栏「查看整理建议」、⌘1、重新打开应用都要求回到整理建议页。
+            if router.takeReviewRequest() { cleanupScope = nil }
+        }
         .onChange(of: router.cleanupRequest) { _, request in
             guard request != nil, let scope = router.takeCleanupRequest() else { return }
             withAnimation(TidyMotion.gentle) { cleanupScope = scope }
         }
-        .toolbar {
-            if cleanupScope != .aiSessions { toolbarContent }
+        .onChange(of: router.reviewRequest) { _, _ in
+            guard router.takeReviewRequest() else { return }
+            withAnimation(TidyMotion.gentle) { cleanupScope = nil }
         }
-        .focusedSceneValue(\.reviewCommands, ReviewCommands(
-            selectAll: {
-                if filter == .folders {
-                    selectAllVisibleFolders()
-                } else {
-                    selectAllVisible()
-                }
-            },
-            clear: {
-                if filter == .folders {
-                    selectedFolderIDs.removeAll()
-                } else {
-                    selection.removeAll()
-                }
-            },
-            toggleCurrent: {
-                if filter == .folders {
-                    if let folder = focusedFolder { toggleFolderSelection(folder) }
-                } else if let item = focusedItem, item.suppression == nil {
-                    toggleSelection(item)
-                }
-            },
-            hasVisibleItems: filter == .folders ? !visibleFolders.isEmpty : !visibleItems.isEmpty,
-            canToggleCurrent: filter == .folders
-                ? focusedFolder != nil
-                : (focusedItem?.suppression == nil && focusedItem != nil),
-            hasSelection: filter == .folders ? !selectedFolderIDs.isEmpty : !selection.isEmpty
-        ))
+        .sheet(item: Binding(
+            get: { overview?.reclaimBatch },
+            set: { overview?.reclaimBatch = $0 }
+        )) { batch in
+            ReclaimBatchSheet(batch: batch)
+        }
+        .toolbar {
+            if ReviewCommandAvailability.isAvailable(cleanupScope: cleanupScope) { toolbarContent }
+        }
+        .focusedSceneValue(
+            \.reviewCommands,
+            ReviewCommandAvailability.isAvailable(cleanupScope: cleanupScope)
+                ? ReviewCommands(
+                    selectAll: {
+                        if filter == .folders {
+                            selectAllVisibleFolders()
+                        } else {
+                            selectAllVisible()
+                        }
+                    },
+                    clear: {
+                        if filter == .folders {
+                            selectedFolderIDs.removeAll()
+                        } else {
+                            selection.removeAll()
+                        }
+                    },
+                    toggleCurrent: {
+                        if filter == .folders {
+                            if let folder = focusedFolder { toggleFolderSelection(folder) }
+                        } else if let item = focusedItem, item.suppression == nil {
+                            toggleSelection(item)
+                        }
+                    },
+                    hasVisibleItems: filter == .folders ? !visibleFolders.isEmpty : !visibleItems.isEmpty,
+                    canToggleCurrent: filter == .folders
+                        ? focusedFolder != nil
+                        : (focusedItem?.suppression == nil && focusedItem != nil),
+                    hasSelection: filter == .folders ? !selectedFolderIDs.isEmpty : !selection.isEmpty
+                )
+                : nil
+        )
         .confirmationDialog(
             pendingPlan?.targetCategoryID == FolderArchive.categoryID ? String(localized: "确认移入「文件夹」？") : String(localized: "确认归档所选文件？"),
             isPresented: $showingArchiveConfirmation,
@@ -193,12 +214,11 @@ struct ReviewWindow: View {
             }
         } message: {
             if let plan = pendingPlan {
-                Text(plan.items.compactMap(\.targetRelativePath).joined(separator: "\n")
-                     + "\n" + (plan.targetCategoryID == FolderArchive.categoryID ? String(localized: "重名文件夹会被跳过，不会覆盖。") : String(localized: "重名文件会被跳过，不会覆盖。")))
+                Text(Self.archiveConfirmationMessage(for: plan))
             }
         }
         .confirmationDialog(
-            "确认移到废纸篓？",
+            pendingPlan.map(Self.trashConfirmationTitle(for:)) ?? String(localized: "确认移到废纸篓？"),
             isPresented: $showingTrashConfirmation,
             titleVisibility: .visible
         ) {
@@ -209,14 +229,19 @@ struct ReviewWindow: View {
                 Button("取消", role: .cancel) { pendingPlan = nil }
             }
         } message: {
-            Text("文件会进入系统废纸篓。之后能否在应用内恢复取决于系统返回的访问权限。")
+            Text(Self.trashConfirmationMessage(for: pendingPlan))
         }
-        .onChange(of: model.reviewItems.map { ReviewRevision(id: $0.id, version: $0.file.version, suppression: $0.suppression) }) { old, current in
+        .onChange(of: model.reviewItems.map { ReviewRevision(id: $0.id, version: $0.file.version, suppression: $0.suppression, kind: $0.suggestion.kind) }) { old, current in
             let oldVersions = Dictionary(uniqueKeysWithValues: old.map { ($0.id, $0.version) })
             let validIDs = Set(current.filter { oldVersions[$0.id] == $0.version && $0.suppression == nil }.map(\.id))
             selection = selection.intersection(validIDs)
             categoryOverrides = categoryOverrides.filter { validIDs.contains($0.key) }
             refreshPreview()
+        }
+        // 分析或规则改判会让文件离开当前分类：看不见的行绝不能还留在勾选里，
+        // 否则「移到废纸篓」会把用户眼前没有的文件也一起处理掉。
+        .onChange(of: visibleItemIDs) { _, _ in
+            selection = ReviewSelection.retained(selection, visibleItems: visibleItems)
         }
         .onChange(of: model.topLevelFolders) { _, current in
             let validFolderIDs = Set(current.map(\.id))
@@ -344,6 +369,12 @@ struct ReviewWindow: View {
             }
             OperationBanner()
 
+            // 授权失效时列表里还是旧文件，不能让它看起来一切照常：重新授权就在列表上方。
+            // 列表为空时下面的空状态已经说了同一件事，不重复。
+            if model.grant != nil, !isGrantActive, !(model.reviewItems.isEmpty && model.topLevelFolders.isEmpty) {
+                reauthorizeBar
+            }
+
             analysisStatusBar
             dueItemsBar
 
@@ -396,6 +427,9 @@ struct ReviewWindow: View {
                     folderPreviewPane.frame(width: 310)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.reviewItems.isEmpty, case let state = ReviewEmptyState.from(model), state != .clean {
+                // 授权失效、扫描失败或被取消时，空列表不代表「处理完了」。
+                unconfirmedState(state)
             } else if model.reviewItems.isEmpty {
                 ContentUnavailableView {
                     Label("顶层文件已处理完", systemImage: "checkmark.circle")
@@ -517,7 +551,76 @@ struct ReviewWindow: View {
         }
     }
 
+    @ViewBuilder
     private var emptyState: some View {
+        let state = ReviewEmptyState.from(model)
+        // 正在扫描时先说「正在检查」；授权失效时扫描不可能成功，直接说明。
+        if state == .grantUnavailable || (!model.isScanning && state != .clean && state != .noGrant) {
+            unconfirmedState(state)
+        } else {
+            plainEmptyState
+        }
+    }
+
+    /// 无法确认有没有需要处理的项目：不显示绿色对勾，并给出下一步。
+    private func unconfirmedState(_ state: ReviewEmptyState) -> some View {
+        ContentUnavailableView {
+            switch state {
+            case .grantUnavailable:
+                Label("目录授权已失效", systemImage: "exclamationmark.triangle")
+            default:
+                Label("无法确认有没有需要处理的项目", systemImage: "questionmark.circle")
+            }
+        } description: {
+            switch state {
+            case .grantUnavailable:
+                Text("无法访问该目录，请重新授权后再整理。")
+            case .unconfirmed(.scanFailed):
+                Text("上次检查没有完成，结果可能不是最新的。")
+            case .unconfirmed(.scanCancelled):
+                Text("上次检查被取消了，结果可能不完整。")
+            case .unconfirmed(.notScannedYet):
+                Text(model.settings.isPaused ? String(localized: "持续维护已暂停，这次打开后还没有检查过这个目录。恢复后会重新扫描。") : String(localized: "这次打开后还没有检查过这个目录。"))
+            default:
+                EmptyView()
+            }
+        } actions: {
+            if state == .grantUnavailable {
+                Button("重新授权") { DirectoryPicker.reauthorize(for: model) }
+                    .buttonStyle(.borderedProminent)
+            } else if state == .unconfirmed(.notScannedYet), model.settings.isPaused {
+                // 暂停时「重新检查」按不动：这里必须给出恢复入口，否则用户没有下一步。
+                Button("恢复并检查") { Task { await model.setPaused(false) } }
+                    .buttonStyle(.borderedProminent)
+            } else if state.showsRecheckButton {
+                Button("重新检查") { model.startScan(userInitiated: true) }
+                    .disabled(!model.canStartScan)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// 授权还在但已失效（外接盘拔掉、权限被收回）：列表里的旧文件不能当成正常可操作项。
+    private var reauthorizeBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.caption)
+                .foregroundStyle(.orange)
+            Text("无法访问该目录，请重新授权后再整理。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("重新授权") { DirectoryPicker.reauthorize(for: model) }
+                .controlSize(.small)
+                .buttonStyle(.borderedProminent)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .background(Color.orange.opacity(0.08))
+    }
+
+    private var plainEmptyState: some View {
         VStack(spacing: 12) {
             Spacer()
             Image(systemName: model.grant == nil ? "folder.badge.questionmark" : "checkmark.circle")
@@ -526,7 +629,7 @@ struct ReviewWindow: View {
             Text(model.grant == nil ? String(localized: "先选择一个整理目录") : model.isScanning ? String(localized: "正在检查目录") : String(localized: "暂时没有需要处理的项目"))
                 .font(.title3)
             if model.grant == nil {
-                Text("可以先选测试目录。只检查顶层文件；手动整理每次移动前由你确认，自动整理需要你另外开启（开启前会先预览）。")
+                Text("授权一次个人文件夹，直接在应用里选目录；也可以只选一个目录。只检查顶层文件，手动整理前会先问你，自动整理需要另外开启。")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -638,7 +741,7 @@ struct ReviewWindow: View {
 
                         categoryPicker(for: item)
 
-                        if item.suppression != nil || item.isNoAutoSort {
+                        if item.suppression != nil || item.isNoAutoSort || item.hasExpiredKeepOrSnooze {
                             suppressionNotice(for: item)
                         }
 
@@ -665,21 +768,75 @@ struct ReviewWindow: View {
                 )
             }
         }
+        // 预览跟着当前文件走：排序、筛选或分析改判让焦点换人时，预览必须一起换，
+        // 否则详情说的是 B、预览里还是 A 的内容。
+        .onChange(of: focusedItem?.id, initial: true) { _, _ in refreshPreview() }
+    }
+
+    static let maxListedPathsInConfirmation = 5
+
+    /// 归档确认框说明：限制预览路径数量并给出汇总、重名策略与恢复说明。
+    static func archiveConfirmationMessage(for plan: OperationPlan) -> String {
+        let count = plan.items.count
+        let isFolders = plan.targetCategoryID == FolderArchive.categoryID
+            || (count > 0 && plan.items.allSatisfy(\.isDirectory))
+        let hasOnlyFiles = count > 0 && plan.items.allSatisfy { !$0.isDirectory }
+        var lines: [String] = []
+        if hasOnlyFiles {
+            let totalSize = plan.items.reduce(Int64(0)) { $0 + max(0, $1.expectedVersion.size) }
+            lines.append(String(localized: "共 \(count) 项（\(FileInspection.formatBytes(totalSize))）："))
+        } else {
+            lines.append(String(localized: "共 \(count) 项："))
+        }
+        let targets = plan.items.compactMap(\.targetRelativePath)
+        let preview = targets.prefix(maxListedPathsInConfirmation)
+        lines.append(contentsOf: preview)
+        let remaining = targets.count - preview.count
+        if remaining > 0 {
+            lines.append(String(localized: "…另有 \(remaining) 项"))
+        }
+        lines.append(isFolders
+            ? String(localized: "重名文件夹会被跳过，不会覆盖。")
+            : String(localized: "重名文件会被跳过，不会覆盖。"))
+        lines.append(String(localized: "每一步都记在「整理记录」里；满足恢复条件时可以移回原位。"))
+        return lines.joined(separator: "\n")
+    }
+
+    static func trashConfirmationTitle(for plan: OperationPlan) -> String {
+        let count = plan.items.count
+        guard count > 0 else { return String(localized: "确认移到废纸篓？") }
+        let hasOnlyFiles = plan.items.allSatisfy { !$0.isDirectory }
+        if hasOnlyFiles {
+            let totalSize = plan.items.reduce(Int64(0)) { $0 + max(0, $1.expectedVersion.size) }
+            return String(localized: "把 \(count) 项（\(FileInspection.formatBytes(totalSize))）移到废纸篓？")
+        }
+        return String(localized: "把 \(count) 项移到废纸篓？")
+    }
+
+    static func trashConfirmationMessage(for plan: OperationPlan?) -> String {
+        var lines: [String] = []
+        // 只给数量和总大小时，用户没法核对到底哪些文件要进废纸篓。
+        if let plan, !plan.items.isEmpty {
+            let names = plan.items.prefix(maxListedPathsInConfirmation).map(\.sourceRelativePath)
+            lines.append(contentsOf: names)
+            let remaining = plan.items.count - names.count
+            if remaining > 0 {
+                lines.append(String(localized: "…另有 \(remaining) 项"))
+            }
+        }
+        lines.append(String(localized: "文件会进入系统废纸篓，可以在废纸篓里「放回原处」，清空后无法找回。之后能否在应用内恢复取决于系统返回的访问权限。"))
+        return lines.joined(separator: "\n")
     }
 
     private func metadataGrid(for item: ReviewItem) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
             // 只有存在可靠来源时才写"下载于"；第一版一律使用首次发现时间。
             detailRow(String(localized: "首次发现", comment: "detail label: first seen date"), AppModel.relativeDateText(item.file.firstSeenAt))
             detailRow(String(localized: "大小", comment: "detail label: file size"), FileInspection.formatBytes(item.file.byteCount))
             detailRow(String(localized: "类型", comment: "detail label: file type"), FileTypeDisplay.description(for: item.file))
             // 开着自动整理时，直接说清楚这个文件什么时候会被整理、或为什么不会。
-            // 旧的「缓冲期」是 7 天的概念，与现在设置里的等待时间（默认 1 小时）互相矛盾，
-            // 看到只会更困惑，所以只在没开自动整理时才显示。
             if let line = autoSortStatusLine(for: item) {
                 detailRow(String(localized: "自动整理", comment: "detail label: auto-sort status"), line)
-            } else if !model.isBeyondBuffer(item) {
-                detailRow(String(localized: "状态", comment: "detail label: status"), String(localized: "刚发现，仍在缓冲期内"))
             }
         }
     }
@@ -701,11 +858,16 @@ struct ReviewWindow: View {
     }
 
     private func detailRow(_ title: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        Self.detailLabelRow(title, value)
+    }
+
+    static func detailLabelRow(_ title: String, _ value: String) -> some View {
+        GridRow(alignment: .firstTextBaseline) {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .frame(width: 60, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: 60, alignment: .leading)
             Text(value)
                 .font(.caption)
                 .textSelection(.enabled)
@@ -739,7 +901,11 @@ struct ReviewWindow: View {
                 get: { categoryOverrides[item.id] ?? item.suggestion.kind.categoryID ?? "" },
                 set: { categoryOverrides[item.id] = $0.isEmpty ? nil : $0 }
             )) {
-                Text("不归档").tag("")
+                // 有建议类别时「不归档」会立刻弹回建议值（getter 回落到建议），
+                // 不勾选这一行本来就不会归档，所以只在没有建议类别时才提供。
+                if item.suggestion.kind.categoryID == nil {
+                    Text("不归档").tag("")
+                }
                 Section("自动整理分类") {
                     ForEach(FileKind.allCases.filter(\.isAutoMovable), id: \.self) { kind in
                         Text(kind.displayName).tag(kind.categoryID)
@@ -772,9 +938,21 @@ struct ReviewWindow: View {
                 }
                 .buttonStyle(.borderless)
                 .font(.caption)
-                .help("保存为偏好规则，之后相同扩展名也会按此分类")
+                .help(Self.preferenceRuleHelp(forCategoryID: effectiveID))
             }
         }
+    }
+
+    /// 「记住：.扩展名 总是归入…」按钮的说明。
+    ///
+    /// 与 `addPreferenceRule` 的提示用同一套判断：只有自动整理类别、而且不是「安全箱」时，
+    /// 偏好才真的会让文件绕开「安全箱」判断、直接放进那个类别；指向手动归档类别时自动整理会留在原地等你归档，
+    /// 选「安全箱」时文件本来就去「安全箱」。这两种情况都不能说「不再进入「安全箱」」「会放到你指定的类别」。
+    static func preferenceRuleHelp(forCategoryID categoryID: String) -> String {
+        if let kind = FileKind.from(categoryID: categoryID), kind.isAutoMovable, kind != .safeBox {
+            return String(localized: "保存为偏好规则，之后相同扩展名也会按此分类。偏好优先于「安全箱」判断：符合偏好的文件即使看起来像证件、私钥或密码导出，也会放到你指定的类别，不再进入「安全箱」。")
+        }
+        return String(localized: "保存为偏好规则，之后相同扩展名也会按此分类。")
     }
 
     private func hasEnabledExtensionRule(ext: String, categoryID: String) -> Bool {
@@ -798,6 +976,8 @@ struct ReviewWindow: View {
             case .none:
                 if item.isNoAutoSort {
                     Text("不自动整理（你恢复过或拿回过它）")
+                } else if item.hasExpiredKeepOrSnooze {
+                    Text("提醒或保留期已到期，等你决定")
                 }
             }
             Spacer(minLength: 8)
@@ -808,7 +988,7 @@ struct ReviewWindow: View {
                 }
                 .buttonStyle(.borderless)
                 .help("撤销后这个文件重新出现在建议里；开着自动整理时会按规则处理它。")
-            } else if item.isNoAutoSort || item.suppression == .noAutoSort {
+            } else if item.isNoAutoSort || item.suppression == .noAutoSort || item.hasExpiredKeepOrSnooze {
                 Button("允许自动整理") {
                     Task { await model.allowAutoSort(for: item) }
                 }
@@ -836,8 +1016,8 @@ struct ReviewWindow: View {
                 .buttonStyle(.borderless)
             }
 
-            if let previewURL {
-                QuickLookPreview(url: previewURL)
+            if let url = Self.resolvedPreviewURL(for: item, root: model.accessibleRootURL, cached: previewURL) {
+                QuickLookPreview(url: url)
                     .frame(height: 260)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay {
@@ -873,7 +1053,7 @@ struct ReviewWindow: View {
 
     @ViewBuilder private var moveButtons: some View {
         Button("移到废纸篓…", role: .destructive) { prepareTrashPlan() }
-            .disabled(selection.isEmpty || model.storageIssue != nil)
+            .disabled(selection.isEmpty || !ReviewFileActions.isEnabled(grant: model.grant, storageIssue: model.storageIssue))
         Button("归档所选 \(selection.count) 项") { prepareArchivePlan() }
             .buttonStyle(.borderedProminent)
             .disabled(!canArchiveNow)
@@ -902,17 +1082,25 @@ struct ReviewWindow: View {
                 HStack(spacing: 8) {
                     Spacer(minLength: 8)
                     Button("移到废纸篓…", role: .destructive) { prepareFolderTrashPlan() }
-                        .disabled(selectedFolderIDs.isEmpty || model.storageIssue != nil)
+                        .disabled(selectedFolderIDs.isEmpty || !ReviewFileActions.isEnabled(grant: model.grant, storageIssue: model.storageIssue))
                     Button("移入「文件夹」 \(selectedFolderIDs.count) 项") { prepareFolderArchivePlan() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(selectedFolderIDs.isEmpty || model.storageIssue != nil)
+                        .disabled(selectedFolderIDs.isEmpty || !ReviewFileActions.isEnabled(grant: model.grant, storageIssue: model.storageIssue))
                 }
                 .controlSize(.small)
             } else {
-                HStack {
-                    Text(selectionSummaryText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(selectionSummaryText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if uncategorizedSelectedCount > 0 {
+                            Text("其中 \(uncategorizedSelectedCount) 项还没选归档类别，请用「归档类别」菜单选择")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     Spacer()
                     Menu("归档类别") {
                         Section("自动整理分类") {
@@ -970,13 +1158,13 @@ struct ReviewWindow: View {
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
             Button {
-                model.startScan()
+                model.startScan(userInitiated: true)
             } label: {
                 Label("扫描", systemImage: "arrow.clockwise")
                     .foregroundStyle(TidyPalette.accent)
             }
             .tint(TidyPalette.accent)
-            .disabled(model.isScanning || model.isExecuting || model.settings.isPaused || model.grant == nil)
+            .disabled(!model.canStartScan)
         }
 
         ToolbarItem(placement: .primaryAction) {
@@ -1032,6 +1220,15 @@ struct ReviewWindow: View {
     }
 
     // MARK: 数据
+
+    private var isGrantActive: Bool {
+        model.grant?.status == .active
+    }
+
+    /// 当前列表里看得见的条目 ID；勾选只能留在这个集合里。
+    private var visibleItemIDs: [UUID] {
+        visibleItems.map(\.id)
+    }
 
     private var visibleItems: [ReviewItem] {
         model.reviewItems.filter { item in
@@ -1142,7 +1339,7 @@ struct ReviewWindow: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
 
-                        VStack(alignment: .leading, spacing: 6) {
+                        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
                             detailRow(String(localized: "直接子项", comment: "detail label: direct children count"), String(localized: "\(folder.directItemCount) 项"))
                             detailRow(String(localized: "修改时间", comment: "detail label: modification date"), AppModel.relativeDateText(folder.version.modifiedAt))
                             detailRow(String(localized: "自动整理", comment: "detail label: auto-sort status"), String(localized: "不自动移动文件夹，可手动移入「文件夹」或移到废纸篓"))
@@ -1217,17 +1414,18 @@ struct ReviewWindow: View {
     }
 
     private var canArchiveNow: Bool {
-        model.grant != nil
-            && model.storageIssue == nil
+        ReviewFileActions.isEnabled(grant: model.grant, storageIssue: model.storageIssue)
             && !model.isExecuting
             && !selection.isEmpty
             && canArchiveSelection
     }
 
+    private var uncategorizedSelectedCount: Int {
+        ReviewComposer.uncategorizedCount(selected: selectedItems, overrides: categoryOverrides)
+    }
+
     private var canArchiveSelection: Bool {
-        selectedItems.allSatisfy { item in
-            categoryOverrides[item.id] != nil || item.suggestion.kind.categoryID != nil
-        }
+        uncategorizedSelectedCount == 0
     }
 
     private var selectedItems: [ReviewItem] {
@@ -1305,14 +1503,14 @@ struct ReviewWindow: View {
         let targets = selectedItems.filter { $0.suppression == nil }
         guard !targets.isEmpty else { return }
         Task {
-            for item in targets {
-                await model.applyDecision(kind, to: item, snoozeDays: snoozeDays)
-            }
+            // 一次提交整批：逐条保存会把整份状态重写上千次，列表也要重建上千次。
+            await model.applyDecision(kind, to: targets, snoozeDays: snoozeDays)
             selection.removeAll()
         }
     }
 
     private func prepareArchivePlan() {
+        selection = visibleSelection
         do {
             let plan = try model.makePlan(
                 action: .archive,
@@ -1334,6 +1532,7 @@ struct ReviewWindow: View {
     }
 
     private func prepareTrashPlan() {
+        selection = visibleSelection
         do {
             let plan = try model.makePlan(
                 action: .trash,
@@ -1344,6 +1543,11 @@ struct ReviewWindow: View {
         } catch {
             model.banner = AppModel.Banner(level: .warning, text: String(localized: "没有可清理的选中项。"))
         }
+    }
+
+    /// 只保留此刻看得见、未被抑制的勾选。列表外（分析改判、换分类、搜索）的条目绝不能一起处理。
+    private var visibleSelection: Set<UUID> {
+        ReviewSelection.retained(selection, visibleItems: visibleItems)
     }
 
     private func runPlan(_ plan: OperationPlan) {
@@ -1363,6 +1567,18 @@ struct ReviewWindow: View {
         }
         let url = root.appendingPathComponent(item.file.relativePath)
         previewURL = FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    /// 预览必须画的是详情里那个文件。
+    ///
+    /// `previewURL` 是异步刷新的状态；焦点换人的第一帧它可能还是上一个文件的地址，
+    /// 这里先核对地址，对不上就按当前文件重新算，绝不拿 A 的预览配 B 的说明。
+    /// 纯计算（只查一次磁盘），标成 `nonisolated` 让测试可以在非主线程调用。
+    nonisolated static func resolvedPreviewURL(for item: ReviewItem, root: URL?, cached: URL?) -> URL? {
+        guard let root else { return nil }
+        let expected = root.appendingPathComponent(item.file.relativePath)
+        if let cached, cached.standardizedFileURL == expected.standardizedFileURL { return cached }
+        return FileManager.default.fileExists(atPath: expected.path) ? expected : nil
     }
 
     private func openInFinder(_ item: ReviewItem) {
@@ -1435,7 +1651,7 @@ private struct ReviewRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
 
-                if item.suppression != nil || item.isNoAutoSort {
+                if item.suppression != nil || item.isNoAutoSort || item.hasExpiredKeepOrSnooze {
                     Text(suppressionText)
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
@@ -1500,7 +1716,14 @@ private struct ReviewRow: View {
         case .snooze: String(localized: "稍后提醒", comment: "suppression state")
         case .ignore: String(localized: "已忽略", comment: "suppression state")
         case .noAutoSort: String(localized: "不自动整理（你恢复过或拿回过它）")
-        case .none: item.isNoAutoSort ? String(localized: "不自动整理（你恢复过或拿回过它）") : ""
+        case .none:
+            if item.isNoAutoSort {
+                String(localized: "不自动整理（你恢复过或拿回过它）")
+            } else if item.hasExpiredKeepOrSnooze {
+                String(localized: "提醒或保留期已到期，等你决定")
+            } else {
+                ""
+            }
         }
     }
 }
@@ -1617,6 +1840,38 @@ private struct ReviewRevision: Equatable {
     let id: UUID
     let version: FileVersion
     let suppression: DecisionKind?
+    /// 建议的类别也参与比较：本地 AI 或规则改判时文件版本不变，只有它会变。
+    let kind: SuggestionKind
+}
+
+/// 勾选与可见列表的关系。
+///
+/// 删除或归档的必须正好是用户此刻看得见、勾上的那些：分析改判、切换分类、
+/// 搜索都会让行从列表里消失，看不见的行不能继续留在勾选里。
+enum ReviewSelection {
+    /// 只保留当前可见且未被抑制的勾选。
+    static func retained(_ selection: Set<UUID>, visibleItems: [ReviewItem]) -> Set<UUID> {
+        let visible = Set(visibleItems.lazy.filter { $0.suppression == nil }.map(\.id))
+        return selection.intersection(visible)
+    }
+}
+
+/// 归档／废纸篓按钮什么时候能按。
+///
+/// 授权还在但已失效（外接盘拔掉、权限被收回）时按下去只会换来一句「文件状态已变化」，
+/// 所以在界面这一层就不让按，并说明要去重新授权。
+enum ReviewFileActions {
+    static func isEnabled(grant: DirectoryGrant?, storageIssue: String?) -> Bool {
+        grant?.status == .active && storageIssue == nil
+    }
+}
+
+/// 整理工具栏与快捷键命令只在「整理建议」页面可用；切到任意「清理」页面时隐藏／禁用，
+/// 避免在看不到的列表上悄悄修改勾选状态。
+enum ReviewCommandAvailability {
+    static func isAvailable(cleanupScope: CleanupWindow.CleanupScope?) -> Bool {
+        cleanupScope == nil
+    }
 }
 
 /// 标准菜单使用当前整理窗口的动作；不依赖工具栏 Menu 是否已被打开。

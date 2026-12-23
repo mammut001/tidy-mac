@@ -32,7 +32,7 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Tidy Mac opens Terminal to run the official cleanup command you confirmed (for example, deleting unavailable simulators).</string>
+	<string>Tidy Mac opens Terminal only to run commands or generated scripts you confirmed in the app, such as removing Git worktrees or deleting or erasing Xcode simulators. These actions cannot be undone.</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
@@ -52,10 +52,13 @@
 	<true/>
 	<key>SUScheduledCheckInterval</key>
 	<integer>21600</integer>
-	<!-- 不静默安装：只有你在更新窗口里点「安装」才会装。 -->
+	<!-- 默认自动下载并在空闲时安装更新，用户可在设置 › 通用 › 更新中关闭自动安装。 -->
 	<key>SUAutomaticallyUpdate</key>
 	<true/>
 	<key>SUAllowsAutomaticUpdates</key>
+	<true/>
+	<!-- 解压前校验更新包的 EdDSA 签名，防止未验证的压缩包进入解压流程。 -->
+	<key>SUVerifyUpdateBeforeExtraction</key>
 	<true/>
 	<!-- 沙盒应用：安装交给 Sparkle 的 Installer XPC，下载交给 Downloader XPC，
 	     应用本体因此不需要 com.apple.security.network.client。 -->

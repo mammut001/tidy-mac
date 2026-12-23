@@ -22,6 +22,10 @@ struct RestoreCandidate: Identifiable, Sendable {
     var currentRelativePath: String
     var originalRelativePath: String
     var availability: RestoreAvailability
+    /// 归档位置的文件已经不见了（被移动、改名或删除）。「现在在哪」据此跳过它。
+    var isSourceMissing: Bool = false
+    /// 这条记录已经被恢复过（不是「出了问题不能恢复」）。「恢复这一批」的统计据此不把它算成失败。
+    var isAlreadyRestored: Bool = false
 
     var id: UUID { record.id }
 }
@@ -141,7 +145,8 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: currentPath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: String(localized: "这份文件已经恢复过"))
+                availability: .unavailable(reason: String(localized: "这份文件已经恢复过")),
+                isAlreadyRestored: true
             )
         }
 
@@ -179,12 +184,13 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: currentPath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: String(localized: "文件已不在原归档位置"))
+                availability: .unavailable(reason: String(localized: "文件已不在原归档位置")),
+                isSourceMissing: true
             )
         }
 
         guard let targetURL = try? PathSafety.resolve(relative: record.originalRelativePath, under: root),
-              (try? PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root)) != nil else {
+              (try? PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root, allowMissingParents: true)) != nil else {
             return RestoreCandidate(
                 record: record,
                 displayName: record.originalDisplayName,
@@ -213,6 +219,7 @@ actor RestoreService {
             allowDirectory: record.isDirectory
         ) {
             let reason: String
+            var sourceMissing = false
             switch issue {
             case .sourceChanged:
                 reason = String(localized: "归档位置的文件已被替换或外部改动，不是当初归档的那一份，请在 Finder 中处理")
@@ -220,6 +227,7 @@ actor RestoreService {
                 reason = String(localized: "归档位置已不是普通文件")
             case .sourceMissing:
                 reason = String(localized: "文件已不在原归档位置")
+                sourceMissing = true
             default:
                 reason = String(localized: "无法确认文件身份")
             }
@@ -228,7 +236,8 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: currentPath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: reason)
+                availability: .unavailable(reason: reason),
+                isSourceMissing: sourceMissing
             )
         }
 
@@ -320,7 +329,7 @@ actor RestoreService {
         guard let targetURL = try? PathSafety.resolve(
             relative: record.originalRelativePath,
             under: grantAccess.rootURL
-        ), (try? PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: grantAccess.rootURL)) != nil else {
+        ), (try? PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: grantAccess.rootURL, allowMissingParents: true)) != nil else {
             return RestoreCandidate(
                 record: record,
                 displayName: record.originalDisplayName,

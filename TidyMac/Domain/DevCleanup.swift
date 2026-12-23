@@ -7,7 +7,7 @@ import Foundation
 // 2. 三种处理方式：
 //    - 可清理：工具会自己重建的缓存（DerivedData、旧的设备支持文件、包管理器缓存、AI 工具缓存）；
 //    - 只给建议：由别的程序管理、我们在沙盒里不能安全处理的（模拟器设备、测试设备副本、AI 会话记录），
-//      给出官方命令或交给 Kanjo；
+//      给出官方命令，或指到本 App 里处理它的那一页（Codex 会话 → 「AI 会话」）；
 //    - 受保护：模型文件、归档、会被工具直接运行的浏览器等，列出来但永远不动。
 // 3. 只移到废纸篓（可以在 Finder 里「放回原处」），从不直接删除。
 // 4. 对应 App 正在运行时，它的缓存不能选（与 Kanjo 的「active」一样）。
@@ -25,6 +25,26 @@ import Foundation
 // 12. 构建只读不写的缓存（Cargo 的 registry/src、git/checkouts），文件夹的修改时间说明不了最近有没有在用：
 //     改看工具自己记录使用的文件（Cargo 的 ~/.cargo/.global-cache），它最近改过就不算建议项；
 //     这个文件不存在（老版本 Cargo）就看不出来，也不算建议项。只影响建议项，照样能手动选。
+// 13. Claude 桌面版的 iOS 模拟器构建缓存（Application Support/Claude/simulator-builds、simulator-build-cache）：
+//     每个子文件夹是一个项目的构建输出，下次构建会重新生成。Claude 桌面版一直开着，它的 iOS 模拟器小程序
+//     （com.anthropic.claude.ios-sim，没有图标和界面的后台程序）也会跟着常驻整个会话，所以两者都不能拿来守卫
+//     （会永远选不了，而且用户也没法单独退出小程序）。只看每个子文件夹自己的 `.last-used`
+//     （内容是毫秒时间戳，读不出就用文件夹的修改时间），三天内用过的不能选；清理前服务层会再查一次。不预勾；
+//     只有 `.project` 里记的源项目已经不存在（明确是 ENOENT）、又三天没用的，才算建议项。
+// 14. DerivedData（和 Xcode 缓存）：构建写在 Logs／Build／Index 的深处，文件夹自己和第一层的修改时间不变，
+//     所以活动时间取整个文件夹里最新的修改时间（最多看 5 万项，被取消当作还在用，不能选）。
+//     文件太多、没查完时不当作在用：照样可以手动选，但不预勾，行里写明「文件太多，没能全部检查」；
+//     清理前复核时建议项照旧跳过，用户亲手勾选的照常清理，但复核中真的发现近期改动仍跳过。
+//     命令行的 xcodebuild、swift build 检测不到 Xcode.app，所以内核进程表里有编译器或 xcodebuild／XCBBuildService／
+//     SWBBuildService 时，DerivedData 整项不能选（读不出进程表也当作有）；清理前服务层再查一次。
+//     所有项目共用的编译缓存（SDKExplicitPrecompiledModules、ModuleCache.noindex、CompilationCache.noindex）
+//     每次构建都读但只在生成新模块时才写，修改时间看不出在用：永远不是建议项，写明下次构建会重新生成。
+// 15. DerivedData 的源项目已经不存在（info.plist 里的 WorkspacePath）：那个路径不会再构建，这份数据不会再被用到，
+//     所以最短闲置时间从 7 天降到 1 天，行里写明「源项目已经不存在」。判断要保守：只有对路径和它的上级都能正常
+//     lstat、而且明确返回 ENOENT 才算；读不到 plist、没有权限（EPERM／EACCES）、`/Volumes/<名字>` 的卷没挂载，
+//     一律按还在处理。清理前再读一次，源项目又出现了就回到 7 天。
+// 16. 有程序正从构建产物里运行（构建出来的 App、.build/release 里的命令行工具、Rust 的 target/release、
+//     `next start` 用的 .next）时不算建议项，清理时跳过：程序运行不会改动这些文件夹，修改时间看不出在用。
 
 /// 需要你单独授权的位置（沙盒应用只能访问你在弹窗里选过的文件夹）。
 enum DevRoot: String, CaseIterable, Codable, Sendable, Identifiable {
@@ -36,6 +56,9 @@ enum DevRoot: String, CaseIterable, Codable, Sendable, Identifiable {
     case cargo = ".cargo"
     case gradle = ".gradle"
     case android = ".android"
+    case nuget = ".nuget"
+    case local = ".local"
+    case pubCache = ".pub-cache"
 
     var id: String { rawValue }
 
@@ -43,7 +66,7 @@ enum DevRoot: String, CaseIterable, Codable, Sendable, Identifiable {
     var isIndividuallyGrantable: Bool {
         switch self {
         case .library, .npm, .dotCache, .codex, .gemini: true
-        case .cargo, .gradle, .android: false
+        case .cargo, .gradle, .android, .nuget, .local, .pubCache: false
         }
     }
 
@@ -62,6 +85,7 @@ struct DevTarget: Sendable, Identifiable, Equatable {
         case xcode, npm, yarn, pnpm, pip, homebrew, cocoapods, go, uv, claude, codex, antigravity, simulator, huggingface, playwright
         case appUpdates, chrome, firefox, swiftpm
         case cursor, manus, grok, lark, python, cargo, gradle, android
+        case nuget, dart, appleML, androidStudio
     }
 
     enum Layout: Sendable, Equatable {
@@ -81,6 +105,23 @@ struct DevTarget: Sendable, Identifiable, Equatable {
         case matchingChildren(prefixes: [String], subpath: String)
         /// 名字以某后缀结尾的子文件夹，每个一项（Caches 里的「*-updater」「*.ShipIt」）。
         case childrenWithSuffix(String)
+        /// 名字以某后缀结尾的子文件夹里的同名子目录（.android/avd/*.avd/snapshots/default_boot）。
+        case childrenWithSuffixSubpath(suffix: String, subpath: String)
+        /// 名字是标准 UUID、且不在指定目录集合里的子文件夹（Logs/CoreSimulator 里已不存在设备的日志）。
+        /// 只读那些目录里的文件夹名（不解析 plist）；任一目录是符号链接或无法读取时保守地返回空（不确定就不动）。
+        case childrenNotIn(deviceSets: [String])
+        /// 根目录下直接子文件夹里的同名孙目录（Caches/<进程名>/com.apple.e5rt.e5bundlecache），跳过指定前缀。
+        case grandchildNamed(String, excludingPrefixes: [String])
+        /// 只列出明确写名的普通文件（不跟随符号链接，其余文件如会话数据、密钥、.origin 永远不列）。
+        case namedChildren([String])
+        /// 按版本存放的子目录，排除指定符号链接（相对 root）解析后指向的版本目录。
+        /// 符号链接无法解析或指向目录外时保守返回空（不猜最新）；隐藏的半成品下载只在超过 `includeHiddenOlderThan` 后列出。
+        case versionedDirsExcludingSymlinkTargets(symlinks: [String], includeHiddenOlderThan: TimeInterval)
+        /// Playwright 浏览器目录（Caches/ms-playwright）：只列出可识别的版本目录，按 `.links/*` 指向项目的 `browsers.json` 判断是否在用；
+        /// 任一链接不可读、无法解析或超出授权范围时保守地全部当作在用。`.links` 和未知目录永远不列。
+        case playwrightBrowsers
+        /// Antigravity 脑区 scratch 里按内容识别出的 Xcode DerivedData（深度 <= 2），跳过包含 `.git` 的目录，所属对话 1 小时内活跃时不可选。
+        case antigravityScratchDerivedData
     }
 
     enum Handling: Sendable, Equatable {
@@ -103,8 +144,6 @@ struct DevTarget: Sendable, Identifiable, Equatable {
     var runningAppBundleIDs: [String] = []
     /// 子文件夹名去掉这个后缀就是对应 App 的 bundle ID（Squirrel 的「com.example.App.ShipIt」）。
     var appBundleIDFromChildSuffix: String? = nil
-    /// 只给建议的项交给哪个 App 处理（例如 Codex 会话交给 Kanjo）。
-    var advisoryApp: String? = nil
     /// 只给建议的项：每一项自己的命令，「{name}」换成这一项的名字（去掉 `childrenWithSuffix` 的后缀）。
     /// 这种命令只给你复制，不在终端里替你运行（终端只运行目录表里写死的命令）。
     var itemCommandTemplate: String? = nil
@@ -113,13 +152,70 @@ struct DevTarget: Sendable, Identifiable, Equatable {
     /// 工具自己记录使用的文件（相对 `root`）。它们里最新的修改时间也算这一项最近的活动；
     /// 写了但一个都不存在时看不出最近有没有在用，不算建议项（规则 12）。
     var activityMarkers: [String] = []
+    /// 每个子文件夹自己的使用记录文件名（内容是毫秒时间戳，规则 13）。写了它，子文件夹在 `minimumAge` 内用过就不能选；
+    /// 读不出内容时用文件夹的修改时间。
+    var childActivityFile: String? = nil
+    /// 子文件夹里记着源项目路径的文件名（规则 13）。记的路径已经不存在（ENOENT）就是孤儿，算建议项。
+    var orphanProjectFile: String? = nil
+    /// 活动时间要往深处看（DerivedData：构建写在 Logs／Build／Index 里，文件夹和第一层的修改时间不变）。
+    /// 在 `DevCacheScanner.deepLimit` 项内取整个文件夹里最新的修改时间；看不完就当作还在用（规则 14）。
+    var deepActivityScan = false
+    /// 有编译器或构建工具（xcodebuild 等）在运行时整项不能清理（规则 14）。
+    var guardsBuildProcesses = false
+    /// 这些名字的子文件夹是所有项目共用的编译缓存：构建只读它，修改时间看不出在用，所以永远不是建议项（规则 14）。
+    var sharedCacheChildren: Set<String> = []
+    /// 父文件夹名是进程名：该进程正在运行（或进程表读不出）时不能清理（用于 com.apple.e5rt.e5bundlecache）。
+    var guardsParentProcessName = false
+    /// 最近这么久内改过就直接跳过不列出（用于 GoogleUpdater crx_cache 等定时活跃的更新缓存）。
+    var skipIfModifiedWithin: TimeInterval? = nil
+    /// 最近这么久内改过就当作还在用、不能选（用于 Logs/CoreSimulator 的孤儿日志：3 天内改过不能选，7 天以上才建议）。
+    var blockIfModifiedWithin: TimeInterval? = nil
+    /// Android AVD 快照守卫：对父目录的 `multiinstance.lock` 试加非阻塞排他锁，并检查锁文件与
+    /// `hardware-qemu.ini` 是否在一小时内改过；打不开、是符号链接或不确定时一律当作在用。
+    var guardsAVDLock = false
+    /// 检查是否有正在运行的进程（proc_pidpath）的可执行文件位于该项目录内；读不出进程表或路径时保守当作在用。
+    var guardsProcessExecutablePath = false
+    /// 检查是否有正在运行的进程（可执行文件或命令行参数路径）正在使用该目录；读不出进程表或路径时保守当作在用。
+    var guardsProcessUsage = false
+    /// 仅允许移到废纸篓，不提供直接删除（例如 Claude Cowork 镜像、Playwright 浏览器、Antigravity scratch DerivedData）。
+    var trashOnly = false
+    /// 源项目已经不存在的项（规则 15）改用这个最短闲置时间：设了就表示要读 info.plist 里的 WorkspacePath。
+    /// nil 表示这一项不看源项目在不在。
+    var orphanWorkspaceMinimumAge: TimeInterval? = nil
 
     /// Cargo 每次运行都会更新的使用记录（Cargo 1.78 起的 last-use 数据库）。
     static let cargoActivityMarkers = [".global-cache", ".global-cache-wal", ".global-cache-journal"]
 
     /// Electron／Chromium 的磁盘缓存子目录（规则 7）。存储类的（Local Storage、IndexedDB、Cookies、Session Storage）不在里面。
-    static let electronCacheSubpaths = ["Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache",
-                                        "Service Worker/CacheStorage"]
+    /// Cache.noindex 是部分 Chromium 构建使用的真实缓存目录（Cache 常是指向它的符号链接）；GraphiteDawnCache 是新版 Chromium 的 Dawn 缓存。
+    static let electronCacheSubpaths = ["Cache", "Cache.noindex", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache",
+                                        "GraphiteDawnCache", "Service Worker/CacheStorage"]
+
+    /// 「最近用过」的占位原因：放在 `DevCandidate.blockedBy` 里表示不能选，但不是因为某个 App 在运行（规则 13）。
+    static let recentlyUsedBlock = "tidymac.recentlyUsed"
+    /// 「里面最近有改动」的占位原因（规则 14）：当作正在用，不能选。文件太多没查完不在此列（可以手动选）。
+    static let recentActivityBlock = "tidymac.recentActivity"
+    /// 「有编译器或构建工具在运行」的占位原因（规则 14）：不能选。
+    static let buildRunningBlock = "tidymac.buildRunning"
+    /// 「对应的进程正在运行，或无法读取进程表」的占位原因：不能选。
+    static let processRunningBlock = "tidymac.processRunning"
+    /// 「Android 模拟器可能正在运行（或无法确认锁状态）」的占位原因：不能选。
+    static let avdInUseBlock = "tidymac.avdInUse"
+    /// 「Playwright 浏览器仍被项目使用（或无法确认引用）」的占位原因：不能选。
+    static let playwrightInUseBlock = "tidymac.playwrightInUse"
+    /// DerivedData 里所有项目共用的编译缓存文件夹（规则 14）。
+    static let derivedDataSharedCaches: Set<String> = ["SDKExplicitPrecompiledModules", "ModuleCache.noindex", "CompilationCache.noindex"]
+
+    /// DerivedData 的源项目已经不存在时的最短闲置时间（规则 15）：那个路径不会再构建，一天没用过就够旧了。
+    static let derivedDataOrphanMinimumAge: TimeInterval = 86_400
+
+    /// 实际用的最短闲置时间（规则 15）：源项目已经不存在的 DerivedData 用 `orphanWorkspaceMinimumAge`，
+    /// 其余用目录表写的。扫描、往深处看、清理前复核都用它，三处的门槛才不会各算一套。
+    func minimumAge(orphanWorkspaceMissing: Bool) -> TimeInterval? {
+        guard case let .cleanable(_, minimumAge) = handling else { return nil }
+        guard orphanWorkspaceMissing, let orphanWorkspaceMinimumAge else { return minimumAge }
+        return min(orphanWorkspaceMinimumAge, minimumAge)
+    }
 
     /// 某一项对应的、运行时不能清理的 App。
     func guardingApps(forItemNamed name: String) -> [String] {
@@ -163,14 +259,37 @@ struct DevCandidate: Identifiable, Sendable, Equatable {
     let isPreselected: Bool
     /// 比文件夹名更好认的名字（npx 的包名）。读不出就是 nil。
     var label: String? = nil
+    /// 记着的源项目已经不存在（规则 13）。
+    var isOrphan = false
+    /// 仅允许移到废纸篓（不提供直接删除）。
+    var trashOnly = false
 
     var name: String { (homeRelativePath as NSString).lastPathComponent }
+
+    /// 因为最近用过而不能选（不是某个 App 在运行）。
+    var isRecentlyUsed: Bool { blockedBy == DevTarget.recentlyUsedBlock }
+    /// 里面最近有改动，当作正在用（规则 14）。
+    var isRecentlyActive: Bool { blockedBy == DevTarget.recentActivityBlock }
+    /// 有编译器或构建工具在运行（规则 14）。
+    var isBuildRunning: Bool { blockedBy == DevTarget.buildRunningBlock }
+    /// 对应的进程可能正在运行（或进程表读不出）。
+    var isProcessRunning: Bool { blockedBy == DevTarget.processRunningBlock }
+    /// Android 模拟器可能正在运行（或无法确认锁状态）。
+    var isAVDInUse: Bool { blockedBy == DevTarget.avdInUseBlock }
+    /// Playwright 浏览器仍被某个项目引用，或无法安全核对 `.links`。
+    var isPlaywrightInUse: Bool { blockedBy == DevTarget.playwrightInUseBlock }
+    /// 不能选的原因是「在用」而不是某个 App 在运行：照常列在各组里，灰着并写明原因。
+    var isInUseBlock: Bool { isRecentlyUsed || isRecentlyActive || isBuildRunning || isProcessRunning || isAVDInUse || isPlaywrightInUse }
+    /// 所有项目共用的编译缓存（规则 14）：永远不是建议项。
+    var isSharedCache = false
+    /// 深处文件太多、没能全部检查（规则 14）：可以手动选，但不预勾，行里要写明「没查完」。
+    var deepCheckIncomplete = false
 
     var group: Group {
         switch owner {
         case .xcode, .simulator: .xcode
         case .claude, .codex, .antigravity, .cursor, .manus, .grok: .aiTools
-        case .appUpdates, .chrome, .firefox, .lark: .otherApps
+        case .appUpdates, .chrome, .firefox, .lark, .appleML, .androidStudio: .otherApps
         default: .packageManagers
         }
     }
@@ -188,8 +307,6 @@ struct DevNotice: Identifiable, Sendable, Equatable {
     var size: Int64?
     let isProtected: Bool
     let command: String?
-    /// 交给哪个 App 处理（bundle ID）。
-    var appBundleID: String? = nil
     /// false：不算大小（规则 10），界面上也不显示「计算中」。
     var measuresSize = true
 
@@ -218,7 +335,7 @@ struct DevCleanupReport: Sendable, Equatable {
     }
 
     var blockedApps: [BlockedApp] {
-        Dictionary(grouping: candidates.filter { $0.blockedBy != nil }, by: { $0.blockedBy! })
+        Dictionary(grouping: candidates.filter { $0.blockedBy != nil && !$0.isInUseBlock }, by: { $0.blockedBy! })
             .map { BlockedApp(bundleID: $0.key, count: $0.value.count, size: $0.value.reduce(0) { $0 + $1.size }) }
             .sorted { ($0.size, $0.bundleID) > ($1.size, $1.bundleID) }
     }
@@ -240,6 +357,7 @@ enum DevTargetCatalog {
         .manus: manusBundleID,
         .grok: grokBundleID,
         .lark: larkBundleID,
+        .androidStudio: androidStudioBundleID,
     ]
     static let simulatorBundleIDs = ["com.apple.iphonesimulator"]
 
@@ -253,10 +371,16 @@ enum DevTargetCatalog {
     static let grokBundleID = "com.anysphere.sand"
     /// 「Lark.app」（飞书国际版），数据在 Application Support/LarkShell。
     static let larkBundleID = "com.electron.lark"
+    static let codexBundleID = "com.openai.codex"
+    /// 「Trae CN.app」。
+    static let traeCNBundleID = "cn.trae.app"
+    /// 「Android Studio.app」。
+    static let androidStudioBundleID = "com.google.android.studio"
 
     /// 一个 Electron／Chromium App 的磁盘缓存（规则 7）。`folder` 是 Application Support 下的文件夹名。
-    static func electronApp(id: String, folder: String, owner: DevTarget.Owner, bundleID: String) -> DevTarget {
-        DevTarget(id: id, root: .library, path: "Application Support/" + folder, layout: .electronCaches, owner: owner,
+    /// `path` 默认是 Application Support 下的 `folder`；Codex 的缓存在 Caches 里，要写明路径。
+    static func electronApp(id: String, folder: String, owner: DevTarget.Owner, bundleID: String, path: String? = nil) -> DevTarget {
+        DevTarget(id: id, root: .library, path: path ?? "Application Support/" + folder, layout: .electronCaches, owner: owner,
                   handling: .cleanable(preselect: true, minimumAge: 3_600), runningAppBundleIDs: [bundleID])
     }
 
@@ -266,7 +390,9 @@ enum DevTargetCatalog {
         DevTarget(id: "xcode.derivedData", root: .library, path: "Developer/Xcode/DerivedData",
                   layout: .eachChild, owner: .xcode,
                   handling: .cleanable(preselect: true, minimumAge: 7 * 86_400),
-                  runningAppBundleIDs: xcodeBundleIDs),
+                  runningAppBundleIDs: xcodeBundleIDs,
+                  deepActivityScan: true, guardsBuildProcesses: true, sharedCacheChildren: DevTarget.derivedDataSharedCaches,
+                  guardsProcessExecutablePath: true, orphanWorkspaceMinimumAge: DevTarget.derivedDataOrphanMinimumAge),
         // 设备支持文件：建议项看「这台设备型号有没有更新的版本」，不看修改时间（那是复制符号的时间，规则 9）。
         DevTarget(id: "xcode.deviceSupport.iOS", root: .library, path: "Developer/Xcode/iOS DeviceSupport",
                   layout: .deviceSupport, owner: .xcode,
@@ -282,14 +408,25 @@ enum DevTargetCatalog {
                   handling: .cleanable(preselect: true, minimumAge: 0), runningAppBundleIDs: xcodeBundleIDs),
         DevTarget(id: "xcode.cache", root: .library, path: "Caches/com.apple.dt.Xcode",
                   layout: .directory, owner: .xcode,
-                  handling: .cleanable(preselect: true, minimumAge: 3_600), runningAppBundleIDs: xcodeBundleIDs),
+                  handling: .cleanable(preselect: true, minimumAge: 3_600), runningAppBundleIDs: xcodeBundleIDs,
+                  deepActivityScan: true),
         // 模拟器设备：这条命令只删已经不能用的设备，往往一点空间也腾不出；整个文件夹的大小不算（规则 10），
-        // 每台设备占多少、怎么删，交给「模拟器」页。
+        // 每台设备占多少、怎么删，交给「模拟器」页。测试副本也一样：「模拟器」页本来就量它，这里再量一遍
+        // 是把同一个文件夹（曾有 1576 个副本、82 GB）在一次检查里读两遍。
         DevTarget(id: "simulator.devices", root: .library, path: "Developer/CoreSimulator/Devices",
                   layout: .directory, owner: .simulator, handling: .advisory(command: "xcrun simctl delete unavailable"),
                   measuresSize: false),
         DevTarget(id: "simulator.testDevices", root: .library, path: "Developer/XCTestDevices",
-                  layout: .directory, owner: .simulator, handling: .advisory(command: "xcrun simctl --set testing delete all")),
+                  layout: .directory, owner: .simulator, handling: .advisory(command: "xcrun simctl --set testing delete all"),
+                  measuresSize: false),
+        // 已经不存在的模拟器设备留下的日志（Logs/CoreSimulator/<UDID>）：
+        // 不在 Developer/CoreSimulator/Devices 和 Developer/XCTestDevices 里的标准 UUID 子文件夹。
+        // 顶层 *.log 文件和非 UUID 目录一律忽略；3 天内改过、或「模拟器」／Xcode 在运行时不能选；超过 7 天算建议项。
+        DevTarget(id: "simulator.orphanLogs", root: .library, path: "Logs/CoreSimulator",
+                  layout: .childrenNotIn(deviceSets: ["Developer/CoreSimulator/Devices", "Developer/XCTestDevices"]),
+                  owner: .simulator, handling: .cleanable(preselect: true, minimumAge: 7 * 86_400),
+                  runningAppBundleIDs: simulatorBundleIDs + xcodeBundleIDs,
+                  blockIfModifiedWithin: 3 * 86_400),
         DevTarget(id: "xcode.archives", root: .library, path: "Developer/Xcode/Archives",
                   layout: .directory, owner: .xcode, handling: .protected),
 
@@ -299,11 +436,30 @@ enum DevTargetCatalog {
         // npx 下载的包，每个一个文件夹。MCP 服务器常从这里运行，而 npx 复用缓存时不改动任何文件，
         // 所以「多久没改过」看不出是不是正在跑：只列出、不算建议项，删了下次 npx 会重新下载。
         DevTarget(id: "npm.npx", root: .npm, path: "_npx", layout: .eachChild, owner: .npm,
-                  handling: .cleanable(preselect: false, minimumAge: 7 * 86_400)),
+                  handling: .cleanable(preselect: false, minimumAge: 7 * 86_400),
+                  guardsProcessUsage: true),
         DevTarget(id: "yarn.cache", root: .library, path: "Caches/Yarn", layout: .directory, owner: .yarn,
                   handling: .cleanable(preselect: true, minimumAge: 3_600)),
-        DevTarget(id: "pnpm.cache", root: .library, path: "Caches/pnpm", layout: .directory, owner: .pnpm,
+        // pnpm 的缓存（v11、v12… 以及 pnpm 10 及更早的 metadata-v1.3、metadata-full-v1.3、metadata-ff-v1.3）：
+        // 装过的包元数据按版本存，删了下次安装会重新下载。
+        // 只认这些子文件夹：`dlx/` 是 `pnpm dlx` 下载的、常被 MCP 服务器直接从里面运行的安装
+        // （和 npx 的 `_npx` 一样，复用时不改动任何文件，看不出在用），`lockfile-verified.jsonl` 是校验记录，都不碰。
+        DevTarget(id: "pnpm.cache", root: .library, path: "Caches/pnpm",
+                  layout: .childrenMatching(pattern: #"^(v[0-9]+|metadata(-[a-z]+)*-v[0-9]+(\.[0-9]+)*)$"#), owner: .pnpm,
                   handling: .cleanable(preselect: true, minimumAge: 3_600)),
+        // pnpm 全局存储：links/ 与 projects/ 可能被沙盒外的项目通过符号链接引用，无法安全确认没有项目在用，
+        // 只给官方命令 pnpm store prune（由 pnpm 自己判断引用关系），不直接清理。
+        DevTarget(id: "pnpm.store", root: .library, path: "pnpm/store",
+                  layout: .childrenMatching(pattern: #"^v[0-9]+$"#), owner: .pnpm,
+                  handling: .advisory(command: "pnpm store prune")),
+        // NuGet 与 Dart pub 缓存：均可重新下载，但重新下载较慢且需要联网，只列出、不算建议项。
+        // ~/.nuget、~/.local/share、~/.pub-cache 只通过整个个人文件夹授权访问（规则 11）。
+        DevTarget(id: "nuget.packages", root: .nuget, path: "packages", layout: .directory, owner: .nuget,
+                  handling: .cleanable(preselect: false, minimumAge: 3_600)),
+        DevTarget(id: "nuget.httpCache", root: .local, path: "share/NuGet/http-cache", layout: .directory, owner: .nuget,
+                  handling: .cleanable(preselect: false, minimumAge: 3_600)),
+        DevTarget(id: "dart.pubCache", root: .pubCache, path: "hosted", layout: .directory, owner: .dart,
+                  handling: .cleanable(preselect: false, minimumAge: 3_600)),
         DevTarget(id: "pip.cache", root: .library, path: "Caches/pip", layout: .directory, owner: .pip,
                   handling: .cleanable(preselect: true, minimumAge: 3_600)),
         DevTarget(id: "homebrew.cache", root: .library, path: "Caches/Homebrew", layout: .directory, owner: .homebrew,
@@ -340,40 +496,92 @@ enum DevTargetCatalog {
         // Android 模拟器：里面装着模拟器里的 App 和数据，只给每台的命令（或用 Android Studio 的 Device Manager 删除）。
         DevTarget(id: "android.avd", root: .android, path: "avd", layout: .childrenWithSuffix(".avd"), owner: .android,
                   handling: .advisory(command: nil), itemCommandTemplate: "avdmanager delete avd -n {name}"),
+        // Android 模拟器的快速启动快照（<avd>/snapshots/default_boot）：纯启动加速，删掉只是下次冷启动慢一两分钟，
+        // 关闭模拟器时会自动重新生成。同一个文件夹里别的快照是用户自己存的，不列出；userdata 和 sdcard 不碰；
+        // 只列出不建议，拿不准是否在用就不能选。
+        DevTarget(id: "android.avdSnapshots", root: .android, path: "avd",
+                  layout: .childrenWithSuffixSubpath(suffix: ".avd", subpath: "snapshots/default_boot"), owner: .android,
+                  handling: .cleanable(preselect: false, minimumAge: 86_400),
+                  guardsAVDLock: true),
         // uv 的虚拟环境常常和缓存共用硬链接：删了腾出的空间可能远小于显示的大小，重新下载也慢。只列出。
         DevTarget(id: "uv.cache", root: .dotCache, path: "uv", layout: .directory, owner: .uv,
-                  handling: .cleanable(preselect: false, minimumAge: 3_600)),
-        // 模型文件与 Playwright 浏览器：看着像缓存，其实是工具要直接用的东西（Mole 的教训）。
+                  handling: .cleanable(preselect: false, minimumAge: 3_600),
+                  guardsProcessUsage: true),
+        // 模型文件受保护；Playwright 浏览器按 `.links/*/browsers.json` 判断孤儿修订版（不预勾、仅移到废纸篓，拿不准全当在用）。
+        // `.links` 只在 `playwright install` 时写，项目 B 复用已有浏览器时不会再写：没有活链接不等于没人用。
+        // 所以再看一遍有没有进程正从这个文件夹里运行（浏览器、Playwright MCP 服务器），有就不动。
         DevTarget(id: "huggingface.models", root: .dotCache, path: "huggingface", layout: .directory, owner: .huggingface,
                   handling: .protected),
-        DevTarget(id: "playwright.browsers", root: .library, path: "Caches/ms-playwright", layout: .directory, owner: .playwright,
-                  handling: .protected),
+        DevTarget(id: "playwright.browsers", root: .library, path: "Caches/ms-playwright",
+                  layout: .playwrightBrowsers, owner: .playwright,
+                  handling: .cleanable(preselect: false, minimumAge: 0),
+                  guardsProcessExecutablePath: true, trashOnly: true),
 
-        // AI 工具（来自 Kanjo 的规则：缓存随时可删；会话要先由 Kanjo 记下用量；记忆永远不删）
+        // AI 工具（来自 Kanjo 的规则：缓存随时可删；会话在「AI 会话」页确认后才移走；记忆永远不删）
         // Electron／Chromium App 的磁盘缓存（规则 7），每个 App 由它自己的 bundle ID 守着。
         electronApp(id: "claude.electronCache", folder: "Claude", owner: .claude, bundleID: claudeBundleID),
         electronApp(id: "antigravity.electronCache", folder: "Antigravity", owner: .antigravity, bundleID: antigravityBundleID),
         electronApp(id: "cursor.electronCache", folder: "Cursor", owner: .cursor, bundleID: cursorBundleID),
         electronApp(id: "manus.electronCache", folder: "Manus", owner: .manus, bundleID: manusBundleID),
         electronApp(id: "grok.electronCache", folder: "Grok Bot", owner: .grok, bundleID: grokBundleID),
+        // Claude 桌面版 iOS 模拟器的构建输出（规则 13）：DerivedData、共享编译缓存，下次模拟器构建会重新生成（第一次会慢一些）。
+        // 文件夹名是项目哈希，每个子文件夹一项。不拿 Claude 主程序和它的 iOS 模拟器小程序守卫（都是整个会话常驻，
+        // 会让这两项永远选不了）：看每个子文件夹的 `.last-used`，三天内用过的不能选。
+        DevTarget(id: "claude.iosSim.builds", root: .library, path: "Application Support/Claude/simulator-builds",
+                  layout: .eachChild, owner: .claude, handling: .cleanable(preselect: false, minimumAge: 3 * 86_400),
+                  childActivityFile: ".last-used", orphanProjectFile: ".project"),
+        DevTarget(id: "claude.iosSim.cache", root: .library, path: "Application Support/Claude/simulator-build-cache",
+                  layout: .eachChild, owner: .claude, handling: .cleanable(preselect: false, minimumAge: 3 * 86_400),
+                  childActivityFile: ".last-used"),
+        // Claude Cowork 虚拟机镜像：只列明确的 5 个可重新下载镜像文件，绝不碰 sessiondata.img、machineIdentifier、
+        // gvisorMacAddress、vmIP、.cowork-adopted 和 .*.origin。不预勾、仅移到废纸篓、Claude 运行时不能选。
+        DevTarget(id: "claude.coworkVM", root: .library, path: "Application Support/Claude/vm_bundles/claudevm.bundle",
+                  layout: .namedChildren(["rootfs.img", "rootfs.img.zst", "initrd", "initrd-micro", "vmlinuz"]),
+                  owner: .claude, handling: .cleanable(preselect: false, minimumAge: 7 * 86_400),
+                  runningAppBundleIDs: [claudeBundleID], trashOnly: true),
+        // Claude 桌面版缓存的 Claude Code 与 VM 版本目录：只看子目录（忽略 predownload-version 和 .sdk-version），
+        // 保留最新、不预勾，Claude 运行时或有进程可执行文件位于目录内时不能选。
+        DevTarget(id: "claude.code", root: .library, path: "Application Support/Claude/claude-code",
+                  layout: .eachChildExceptNewest, owner: .claude,
+                  handling: .cleanable(preselect: false, minimumAge: 7 * 86_400),
+                  runningAppBundleIDs: [claudeBundleID], guardsProcessExecutablePath: true),
+        DevTarget(id: "claude.codeVM", root: .library, path: "Application Support/Claude/claude-code-vm",
+                  layout: .eachChildExceptNewest, owner: .claude,
+                  handling: .cleanable(preselect: false, minimumAge: 7 * 86_400),
+                  runningAppBundleIDs: [claudeBundleID], guardsProcessExecutablePath: true),
         // Cursor 每个版本留一份编译好的代码缓存，只有最新的那个在用（规则 8）。旧版本的跟 Cursor 运行与否无关。
         DevTarget(id: "cursor.cachedData", root: .library, path: "Application Support/Cursor/CachedData",
                   layout: .eachChildExceptNewest, owner: .cursor, handling: .cleanable(preselect: true, minimumAge: 86_400)),
+        // cursor-agent 旧版本（~/.local/share/cursor-agent/versions）：以 ~/.local/bin/{cursor-agent,agent} 符号链接指向为准，
+        // 无法解析时不猜测最新、直接返回空；隐藏的半成品下载只在超过 7 天后列出；不预勾、有进程从目录内运行时不能选。
+        DevTarget(id: "cursor.agentVersions", root: .local, path: "share/cursor-agent/versions",
+                  layout: .versionedDirsExcludingSymlinkTargets(symlinks: ["bin/cursor-agent", "bin/agent"],
+                                                               includeHiddenOlderThan: 7 * 86_400),
+                  owner: .cursor, handling: .cleanable(preselect: false, minimumAge: 14 * 86_400),
+                  guardsProcessExecutablePath: true),
         DevTarget(id: "antigravity.appCache", root: .library, path: "Caches/com.google.antigravity",
                   layout: .directory, owner: .antigravity, handling: .cleanable(preselect: true, minimumAge: 3_600),
                   runningAppBundleIDs: [antigravityBundleID]),
-        DevTarget(id: "codex.logs", root: .codex, path: "logs", layout: .directory, owner: .codex,
-                  handling: .cleanable(preselect: true, minimumAge: 86_400),
-                  runningAppBundleIDs: ["com.openai.codex"]),
+        DevTarget(id: "codex.logs", root: .library, path: "Logs/com.openai.codex", layout: .directory, owner: .codex,
+                  handling: .cleanable(preselect: false, minimumAge: 86_400),
+                  runningAppBundleIDs: [codexBundleID],
+                  deepActivityScan: true),
         DevTarget(id: "codex.sessions", root: .codex, path: "sessions", layout: .directory, owner: .codex,
-                  handling: .advisory(command: nil), advisoryApp: "com.lanshuagent.kanjo"),
-        DevTarget(id: "antigravity.cache", root: .gemini, path: ".",
-                  layout: .matchingChildren(prefixes: ["antigravity", "gemini-cli"], subpath: "cache"),
-                  owner: .antigravity, handling: .cleanable(preselect: true, minimumAge: 3_600),
-                  runningAppBundleIDs: ["com.google.antigravity"]),
-        // Codex 桌面版在这里放着它要运行的浏览器（codex-browser-app）：不是缓存。
-        DevTarget(id: "codex.browser", root: .library, path: "Caches/Codex", layout: .directory, owner: .codex,
-                  handling: .protected),
+                  handling: .advisory(command: nil)),
+        // Antigravity 脑区 scratch 里按内容识别的 Xcode DerivedData（深度 <= 2）：不碰 brain 其他内容和 .system_generated；
+        // 含 .git 的跳过；所属对话 1 小时内活跃时不可选；构建进程运行时不可选；不预勾、仅移到废纸篓。
+        DevTarget(id: "antigravity.scratchDerivedData", root: .gemini, path: ".",
+                  layout: .antigravityScratchDerivedData, owner: .antigravity,
+                  handling: .cleanable(preselect: false, minimumAge: 0),
+                  guardsBuildProcesses: true, trashOnly: true),
+        // Codex 桌面版的 Chromium 磁盘缓存在 Caches/Codex 里：实测只有 Default 和 codex-browser-app 两个配置文件夹，
+        // 里面都是 Cache、Code Cache 之类，没有可执行文件；真正的数据在 Application Support/Codex，不碰。
+        // 只认这两个文件夹下 `electronCacheSubpaths` 列出的缓存子目录（含 Default/Partitions/*），
+        // Caches/Codex 里其他任何东西都不在目录表里，不会被列出。Codex 运行时不能选。
+        electronApp(id: "codex.electronCache.default", folder: "Codex", owner: .codex, bundleID: codexBundleID,
+                    path: "Caches/Codex/Default"),
+        electronApp(id: "codex.electronCache.browserApp", folder: "Codex", owner: .codex, bundleID: codexBundleID,
+                    path: "Caches/Codex/codex-browser-app"),
 
         // 其他 App
         // App 自动更新下载好的安装包：Electron 的「*-updater」、Squirrel 的「*.ShipIt」。删了只是下次更新重新下载。
@@ -383,6 +591,26 @@ enum DevTargetCatalog {
         DevTarget(id: "updates.shipit", root: .library, path: "Caches", layout: .childrenWithSuffix(".ShipIt"),
                   owner: .appUpdates, handling: .cleanable(preselect: true, minimumAge: 86_400),
                   appBundleIDFromChildSuffix: ".ShipIt"),
+        // 待安装的更新包（如 WorkBuddy 的 *.BundleMigration）：包含下载的包、解压后的新版本和旧版本备份，
+        // 可能是还没应用的更新，只列出不建议，且对应 App 运行时不能选。
+        DevTarget(id: "updates.bundleMigration", root: .library, path: "Caches", layout: .childrenWithSuffix(".BundleMigration"),
+                  owner: .appUpdates, handling: .cleanable(preselect: false, minimumAge: 7 * 86_400),
+                  appBundleIDFromChildSuffix: ".BundleMigration"),
+        // GoogleUpdater 下载的更新包缓存（crx_cache）：不碰旁边带版本号的程序目录和 Current 符号链接。
+        // 只列出不建议；一小时内有改动说明更新器正在工作，直接跳过。
+        DevTarget(id: "updates.googleUpdater", root: .library, path: "Application Support/Google/GoogleUpdater/crx_cache",
+                  layout: .directory, owner: .appUpdates, handling: .cleanable(preselect: false, minimumAge: 86_400),
+                  skipIfModifiedWithin: 3_600),
+        // Trae CN 的 electron-updater 更新包文件夹不带「-updater」后缀，单独列一条并用它的 bundle ID 守卫。
+        DevTarget(id: "updates.traeCN", root: .library, path: "Caches/Trae CN", layout: .directory,
+                  owner: .appUpdates, handling: .cleanable(preselect: true, minimumAge: 86_400),
+                  runningAppBundleIDs: [traeCNBundleID]),
+        // Neural Engine／CoreML 编译模型缓存：跳过 com.apple.* 系统进程和受保护的 Playwright 浏览器；父目录名是进程名而不是 bundle ID，
+        // 所以只列出不建议、至少闲置 1 天（往深处检查修改时间），并在该进程运行时阻止清理。
+        DevTarget(id: "appleML.e5bundlecache", root: .library, path: "Caches",
+                  layout: .grandchildNamed("com.apple.e5rt.e5bundlecache", excludingPrefixes: ["com.apple.", "ms-playwright"]),
+                  owner: .appleML, handling: .cleanable(preselect: false, minimumAge: 86_400),
+                  deepActivityScan: true, guardsParentProcessName: true),
         // Lark（飞书）下载好、等着安装的更新：整个 update 文件夹一起算一项——update.task 记着要装 update.noindex 里的包，
         // 只删包会留下指向空处的安装任务。里面还有更新程序 darwin-updater，删了要靠 Lark 下次更新时重新下载，
         // 所以只列出、不算建议项；Lark 运行时不能选。
@@ -398,6 +626,12 @@ enum DevTargetCatalog {
                   layout: .matchingChildren(prefixes: ["Default", "Profile "], subpath: "Code Cache"),
                   owner: .chrome, handling: .cleanable(preselect: true, minimumAge: 3_600),
                   runningAppBundleIDs: ["com.google.Chrome"]),
+        // Android Studio 的索引：只碰 index。caches 存着 VFS 内容存储，Local History 依赖它，删掉会丢掉未提交或已删除代码的历史记录，
+        // 所以排除；也不碰 LocalHistory、plugins、gmaven.index 或 Application Support 设置。
+        DevTarget(id: "androidStudio.index", root: .library, path: "Caches/Google",
+                  layout: .matchingChildren(prefixes: ["AndroidStudio"], subpath: "index"),
+                  owner: .androidStudio, handling: .cleanable(preselect: true, minimumAge: 3_600),
+                  runningAppBundleIDs: [androidStudioBundleID]),
         DevTarget(id: "firefox.cache", root: .library, path: "Caches/Firefox/Profiles",
                   layout: .matchingChildren(prefixes: [""], subpath: "cache2"),
                   owner: .firefox, handling: .cleanable(preselect: true, minimumAge: 3_600),

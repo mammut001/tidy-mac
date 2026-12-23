@@ -41,10 +41,13 @@ struct SettingsWindow: View {
     }
 
     @Environment(AppModel.self) private var model
+    @Environment(DevCleanupModel.self) private var devCleanup
     @State private var selectedTab: Tab
     @State private var newExtension = ""
     @State private var newCategoryID = FileKind.documents.categoryID
     @State private var showingClearCacheConfirmation = false
+    @State private var showingRemoveGrantConfirmation = false
+    @State private var showingRevokeHomeConfirmation = false
 
     init(initialTab: Tab = .general) {
         _selectedTab = State(initialValue: initialTab)
@@ -107,7 +110,11 @@ struct SettingsWindow: View {
         }
         .frame(minWidth: 760, idealWidth: 760, minHeight: 600, idealHeight: 600)
         .tidyAppearance()
-        .task { await model.refreshClassifierAvailability() }
+        .task {
+            model.refreshLoginItemStatus()
+            await model.refreshClassifierAvailability()
+            await model.refreshNotificationPermission()
+        }
     }
 
     // MARK: 通用
@@ -128,7 +135,7 @@ struct SettingsWindow: View {
                     }
                 ))
 
-                Text("按文件类型移入「文档」「软件」「图片」「音视频」「压缩包」文件夹，疑似私钥、证件、签证、密码导出的移入「安全箱」。只移动不删除，认不出的留在原地等你判断；重名时在文件名后加「 (2)」，不会覆盖。")
+                Text("按文件类型移入「文档」「软件」「图片」「音视频」「压缩包」文件夹，疑似私钥、密码导出、证件、签证和出入境材料（含行程单、录取通知、在职证明）、银行与税务记录、医疗记录移入「安全箱」。只移动不删除，认不出的留在原地等你判断；重名时在文件名后加「 (2)」，不会覆盖。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -199,13 +206,39 @@ struct SettingsWindow: View {
                             ])
                         }
                     }
-                    Button("移除这个目录的授权", role: .destructive) {
-                        Task { await model.removeGrant() }
+                    Button("移除这个目录的授权…", role: .destructive) {
+                        showingRemoveGrantConfirmation = true
                     }
+                    .disabled(model.isExecuting)
                 } else {
                     Text("尚未授权任何目录")
                         .foregroundStyle(.secondary)
                     Button("选择整理目录…") { DirectoryPicker.present(for: model) }
+                }
+
+                if devCleanup.hasHomeAccess {
+                    LabeledContent("个人文件夹") {
+                        Text("已授权")
+                            .foregroundStyle(.secondary)
+                    }
+                    Text("已授权个人文件夹，整理选目录和空间清理共用这一份授权。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("移除个人文件夹授权…", role: .destructive) {
+                        showingRevokeHomeConfirmation = true
+                    }
+                    .disabled(devCleanup.isCleaning)
+                } else {
+                    LabeledContent("个人文件夹") {
+                        Button("授权个人文件夹…") {
+                            Task { await devCleanup.grantHome() }
+                        }
+                    }
+                    Text("授权一次个人文件夹，里面的目录以后可以直接在应用里选，清理页也共用这份授权。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -243,15 +276,64 @@ struct SettingsWindow: View {
                 Text("最多每周一次，只在出现新的可操作建议时提醒。通知不含文件名。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if model.settings.notificationsEnabled && model.notificationsDeniedBySystem {
+                    Label {
+                        Text("系统未允许通知，可在系统设置中开启")
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Button("打开系统设置…") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .controlSize(.small)
+                }
             }
 
             Section("时间设置") {
                 LabeledContent("这次保留", value: String(localized: "\(model.thresholds.keepSuppressionDays) 天", comment: "number of days"))
-                LabeledContent("新文件缓冲", value: String(localized: "\(model.thresholds.newFileBufferDays) 天", comment: "number of days"))
                 LabeledContent("稍后提醒预设", value: model.thresholds.snoozePresets.map { String(localized: "\($0) 天", comment: "number of days") }.joined(separator: String(localized: "、", comment: "list separator")))
             }
         }
         .formStyle(.grouped)
+        .confirmationDialog(
+            String(localized: "移除「\(model.rootDisplayName)」的授权？"),
+            isPresented: $showingRemoveGrantConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("移除授权", role: .destructive) {
+                Task { await model.removeGrant() }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            if devCleanup.hasHomeAccess {
+                Text("扫描、监视和自动整理都会停止（下次授权时会重新询问）；如果正在执行整理，会先停下。你的文件不会被移动或删除。整理记录和恢复入口会先隐藏，但不会丢失；重新选择同一个目录后会再次显示。这个目录如果在个人文件夹里，应用仍然能访问；可以在下面移除个人文件夹的授权。")
+            } else {
+                Text("扫描、监视和自动整理都会停止（下次授权时会重新询问）；如果正在执行整理，会先停下。你的文件不会被移动或删除。整理记录和恢复入口会先隐藏，但不会丢失；重新选择同一个目录后会再次显示。")
+            }
+        }
+        .confirmationDialog(
+            "移除个人文件夹的授权？",
+            isPresented: $showingRevokeHomeConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("移除授权", role: .destructive) {
+                if !devCleanup.revokeHome() {
+                    model.banner = AppModel.Banner(
+                        level: .warning,
+                        text: String(localized: "正在进行清理，请完成后再移除个人文件夹授权。")
+                    )
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("清理页会停止读取个人文件夹，单独选过的整理目录不受影响，你的文件不会被移动或删除。")
+        }
     }
 
     // MARK: 偏好
@@ -260,7 +342,7 @@ struct SettingsWindow: View {
         VStack(alignment: .leading, spacing: 0) {
             // 以前写「不会自动移动文件」，但开着自动整理时，指向「文档」「图片」等类别的偏好
             // 确实决定了自动整理的去向（用户说了算，优先于扩展名）。如实说明。
-            Text("偏好决定整理建议的类别；开着自动整理时，指向「文档」「软件」「图片」「音视频」「压缩包」的偏好也决定自动整理把文件放到哪里。")
+            Text("偏好决定整理建议的类别；开着自动整理时，指向「文档」「软件」「图片」「音视频」「压缩包」的偏好也决定自动整理把文件放到哪里。偏好优先于「安全箱」判断：符合偏好的文件即使看起来像证件、私钥或密码导出，也会放到你指定的类别，不再进入「安全箱」。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
@@ -318,23 +400,38 @@ struct SettingsWindow: View {
 
                 Button("添加规则") { submitNewRule() }
                     .buttonStyle(.borderedProminent)
-                    .disabled(normalizedExtensionInput.isEmpty)
+                    .disabled(normalizedExtensionInput.isEmpty || extensionInputIssue != nil)
             }
             .padding(16)
             .background(.bar)
+
+            // 匹配只看扩展名最后一段：「*.pdf」「tar.gz」这样存下去永远不会命中，得当场说清楚。
+            if let issue = extensionInputIssue, !newExtension.isEmpty {
+                Text(issue)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 10)
+            }
         }
     }
 
+    /// 规范化后的扩展名：去掉首尾空白与点，也去掉开头的 `*`（用户习惯写「*.pdf」）。
     private var normalizedExtensionInput: String {
-        newExtension
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
-            .lowercased()
+        PreferenceRuleInput.normalized(newExtension)
+    }
+
+    /// 输入不能当成单个扩展名时给出说明；可以添加时为 nil。
+    private var extensionInputIssue: String? {
+        guard !newExtension.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return PreferenceRuleInput.extensionIssue(normalizedExtensionInput)
     }
 
     private func submitNewRule() {
         let ext = normalizedExtensionInput
-        guard !ext.isEmpty else { return }
+        guard !ext.isEmpty, PreferenceRuleInput.extensionIssue(ext) == nil else { return }
         Task {
             await model.addPreferenceRule(
                 condition: .fileExtension(ext),
@@ -483,27 +580,67 @@ private struct PreferenceRuleRow: View {
     }
 }
 
+/// 偏好规则的扩展名输入规则。
+///
+/// 匹配只看 `NSString.pathExtension`（最后一段），所以「*.pdf」「tar.gz」「pdf, docx」
+/// 存下去永远不会命中。宁可当场拒绝并说明，也不让一条看似生效的规则一直不起作用。
+enum PreferenceRuleInput {
+    /// 规范化输入：去掉首尾空白与点，也去掉开头的 `*`（用户习惯写「*.pdf」）。
+    static func normalized(_ raw: String) -> String {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("*") { text.removeFirst() }
+        return text
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            .lowercased()
+    }
+
+    /// 不能当单个扩展名时的说明；可以添加时为 nil。
+    static func extensionIssue(_ normalized: String) -> String? {
+        guard !normalized.isEmpty else { return nil }
+        if normalized.contains(where: { $0 == "." || $0 == "*" || $0 == "/" || $0 == "," || $0.isWhitespace }) {
+            return String(localized: "只填一个扩展名，例如 pdf；.tar.gz 请填 gz。")
+        }
+        return nil
+    }
+}
+
 /// 「更新」一节：与 Kanjo 相同的 Sparkle 应用内更新。没有启用更新（本地试用包）时说明原因。
 private struct UpdateSettingsSection: View {
     @ObservedObject private var updates = UpdateController.shared
 
     var body: some View {
         Section("更新") {
+            if UpdateGate.installLocationIssue(bundleURL: Bundle.main.bundleURL) != nil {
+                Label("Tidy Mac 正在临时位置或只读磁盘映像中运行，应用内更新已停用。请将它移到「应用程序」后重新打开。", systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if updates.isActive {
                 Toggle("自动检查更新", isOn: $updates.automaticallyChecksForUpdates)
                 Toggle("自动下载并安装更新", isOn: $updates.automaticallyDownloadsUpdates)
                     .disabled(!updates.automaticallyChecksForUpdates)
-                Text(updates.automaticallyDownloadsUpdates && updates.automaticallyChecksForUpdates
-                     ? String(localized: "每 6 小时检查一次。新版本在后台下载，等 Tidy Mac 空闲（没有在整理文件、没有打开的窗口）时安装并重新打开。")
-                     : String(localized: "每 6 小时检查一次。发现新版本时，菜单栏面板顶部会出现一行提示；只有你点「更新」才会安装。"))
+                Text(UpdateFormatting.autoCheckDescription(
+                    checksAutomatically: updates.automaticallyChecksForUpdates,
+                    downloadsAutomatically: updates.automaticallyDownloadsUpdates
+                ))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if let staged = updates.stagedUpdateVersion {
-                    Text("Tidy Mac \(staged) 已下载，关闭窗口后会在空闲时安装。")
+                    // 关掉自动下载并安装后，关窗口不会再装：文案要跟着变，不能还承诺空闲时安装。
+                    Text(UpdateFormatting.stagedUpdateDescription(version: staged,
+                                                                 autoInstall: updates.automaticallyDownloadsUpdates))
                         .font(.caption)
                         .foregroundStyle(.tint)
                 }
-                LabeledContent("上次检查", value: updates.formattedLastCheckDate)
+                LabeledContent("上次成功检查", value: updates.formattedLastSuccessDate)
+                if let failure = updates.health.lastFailure {
+                    let when = UpdateFormatting.lastCheckDescription(date: failure.date)
+                    Text("上次检查失败：\(failure.message)（\(when)）")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack {
                     Button("立即检查更新…") { updates.checkForUpdates() }
                         .disabled(!updates.canCheckForUpdates || updates.isChecking)
@@ -523,8 +660,6 @@ private struct UpdateSettingsSection: View {
 /// 界面语言：跟随系统，或为 Tidy Mac 单独指定。重新启动后生效。
 private struct InterfaceLanguageSection: View {
     @State private var selection = InterfaceLanguage.current()
-    /// 本次启动时实际生效的选择；和它不同说明需要重新启动。
-    @State private var launchedWith = InterfaceLanguage.current()
 
     var body: some View {
         Section("界面语言") {
@@ -535,7 +670,10 @@ private struct InterfaceLanguageSection: View {
             }
             .onChange(of: selection) { _, value in InterfaceLanguage.select(value) }
 
-            if selection != launchedWith {
+            // 和「本次启动实际生效的语言」比，而不是和视图里的 @State 比：
+            // 切到别的设置页再回来时这个视图会重建，用 @State 记的基准会被新选择覆盖，
+            // 提示和「立即重新启动」就消失了（界面其实还是旧语言）。
+            if selection != InterfaceLanguage.launched {
                 HStack {
                     Text("重新启动 Tidy Mac 后生效。")
                         .font(.caption)

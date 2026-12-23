@@ -56,6 +56,15 @@ struct SnapshotTests {
         )
     }
 
+    private func makeDevCleanup() -> DevCleanupModel {
+        DevCleanupModel(
+            access: FakeDevRootAccess(home: FileManager.default.temporaryDirectory, granted: []),
+            logStore: DevCleanupLog(url: FileManager.default.temporaryDirectory.appendingPathComponent("tm-\(UUID()).json")),
+            runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false },
+            requestHome: { false }, revokeHome: {}
+        )
+    }
+
     private func populatedDirectory() throws -> TestDirectory {
         let directory = try TestDirectory(name: "snapshot-\(UUID().uuidString)")
         for name in ["Project_presentation_final_version.pptx", "Project_presentation_final_version 1.pptx",
@@ -109,8 +118,9 @@ struct SnapshotTests {
         model.banner = nil
         render(MenuBarPanel().environment(model), name: "panel-3-enabled", width: 360)
         render(MenuBarPanel().environment(model), name: "panel-3-enabled-dark", width: 360, dark: true)
-        render(SettingsWindow().environment(model), name: "settings-general", width: 580, height: 600)
-        render(SettingsWindow(initialTab: .preferences).environment(model), name: "settings-preferences", width: 580, height: 600)
+        let dev = makeDevCleanup()
+        render(SettingsWindow().environment(model).environment(dev), name: "settings-general", width: 580, height: 600)
+        render(SettingsWindow(initialTab: .preferences).environment(model).environment(dev), name: "settings-preferences", width: 580, height: 600)
         render(ReviewWindow().environment(model), name: "review-window", width: 1_000, height: 640)
         render(ReviewWindow(initialFilter: .folders).environment(model), name: "review-window-folders", width: 1_000, height: 640)
         render(HistoryWindow().environment(model), name: "history-window", width: 720, height: 420)
@@ -221,6 +231,22 @@ struct SnapshotTests {
                name: "cleanup-overview-unauthorized", width: 760, height: 700)
     }
 
+    @Test("清理建议项：确认窗口和结果窗口")
+    func reclaimBatchSheets() async {
+        let groups: [ReclaimBatchModel.Group] = [
+            .init(source: .developer, items: [.init(id: "a", name: "Xcode 派生数据", path: "~/Library/Developer/Xcode/DerivedData", size: 12_000_000_000),
+                                              .init(id: "b", name: "npm 缓存", path: "~/.npm", size: 2_000_000_000)]),
+            .init(source: .buildArtifacts, items: [.init(id: "c", name: "demo › target", path: "~/demo/target", size: 5_000_000_000)]),
+            .init(source: .tempFiles, items: [.init(id: "d", name: "gaokao-mobile-ci.jyV1TU", path: "/tmp/x", size: 300_000_000)]),
+            .init(source: .downloads, items: [.init(id: "e", name: "Xcode.xip", path: "~/Downloads/Xcode.xip", size: 3_000_000_000)]),
+        ]
+        let model = ReclaimBatchModel(groups: groups, terminalOnlySize: 8_000_000_000, diskLow: true,
+                                      run: { _, ids, _ in ReclaimSourceOutcome(moved: ids.count, size: 1_000_000_000, skipped: 1) })
+        render(ReclaimBatchSheet(batch: model), name: "reclaim-batch-review", width: 520)
+        await model.start()
+        render(ReclaimBatchSheet(batch: model), name: "reclaim-batch-result", width: 520)
+    }
+
     @Test("清理窗口：开发者空间")
     func developerCleanup() async throws {
         let home = try TestDirectory(name: "snapshot-dev-\(UUID().uuidString)")
@@ -257,7 +283,7 @@ struct SnapshotTests {
             access: FakeDevRootAccess(home: home.root, granted: [.library, .dotCache, .npm, .android]),
             mutator: FakeTrashMutator(trash: trash.root),
             logStore: DevCleanupLog(url: trash.root.appendingPathComponent("log.json")),
-            runningApps: { ["com.anthropic.claudefordesktop"] },
+            runningApps: { ["com.anthropic.claudefordesktop"] }, buildRunning: { false },
             requestAccess: { _ in false }
         )
         await dev.scan()
@@ -377,6 +403,82 @@ struct SnapshotTests {
 
     @Test("使用说明")
     func gettingStarted() {
-        render(GettingStartedView(), name: "help", width: 580, height: 900)
+        render(GettingStartedView(), name: "help", width: 580, height: 1_200)
     }
+
+    @Test("应用内目录选择窗口：未授权与已授权两种状态")
+    func organizeFolderPicker() throws {
+        let home = try TestDirectory(name: "snapshot-picker-\(UUID().uuidString)")
+        defer { home.cleanup() }
+        for folder in ["Downloads", "Desktop", "Documents", "Projects", "Pictures", "Movies"] {
+            try FileManager.default.createDirectory(
+                at: home.root.appendingPathComponent(folder, isDirectory: true),
+                withIntermediateDirectories: true
+            )
+        }
+        let needsHomePicker = OrganizeFolderPickerModel(
+            homeAccess: NeverHomeDevRootAccess(),
+            currentGrantPath: nil,
+            requestHome: { false },
+            authorizeFolder: { _ in false },
+            isBusy: { false },
+            consentText: { _ in "Tidy Mac 只读取顶层文件；移动任何文件前都会先问你。" }
+        )
+        render(OrganizeFolderPickerView(picker: needsHomePicker), name: "organize-picker-needs-home", width: OrganizeFolderPickerView.preferredWidth)
+
+        let choosingPicker = OrganizeFolderPickerModel(
+            homeAccess: FakeHomeAccess(home: home.root),
+            currentGrantPath: home.root.resolvingSymlinksInPath().appendingPathComponent("Downloads").path,
+            requestHome: { false },
+            authorizeFolder: { _ in true },
+            isBusy: { false },
+            consentText: { _ in "Tidy Mac 只读取顶层文件；移动任何文件前都会先问你。" }
+        )
+        render(OrganizeFolderPickerView(picker: choosingPicker), name: "organize-picker-choosing", width: OrganizeFolderPickerView.preferredWidth)
+    }
+
+    @Test("清理与文件去向的新状态快照：未授权选择按钮、概览未授权临时文件")
+    func newCleanupStateSnapshots() throws {
+        let home = try TestDirectory(name: "snapshot-new-states-\(UUID().uuidString)")
+        defer { home.cleanup() }
+        let store = try TestDirectory(name: "snapshot-new-states-store-\(UUID().uuidString)")
+        defer { store.cleanup() }
+        let model = makeModel(.default)
+        let dev = DevCleanupModel(
+            access: FakeDevRootAccess(home: home.root, granted: []),
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("dev.json")),
+            runningApps: { [] }, buildRunning: { false },
+            requestAccess: { _ in false }, requestHome: { false }
+        )
+        let tempFiles = TempFilesModel(
+            access: GrantingTempAccessEmpty(),
+            requestAccess: { _ in false },
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("temp.json"))
+        )
+        let overview = CleanupOverviewModel(
+            dev: dev,
+            tempFiles: tempFiles,
+            scanDownloads: { _ in },
+            store: SpaceBreakdownStore(url: store.url("space.json")),
+            defaults: UserDefaults(suiteName: "TidyMacTests.snap.\(UUID().uuidString)")!,
+            now: { Date(timeIntervalSince1970: 1_800_000_000) },
+            readCapacity: { DiskCapacity(total: 994_600_000_000, available: 227_600_000_000, purgeable: 0) },
+            isSystemBusy: { false }
+        )
+        render(CleanupWindow(initialScope: .downloads).environment(model).environment(overview).environment(dev),
+               name: "cleanup-downloads-no-grant", width: 700, height: 540)
+        render(WhereaboutsWindow().environment(model),
+               name: "whereabouts-no-grant", width: 640, height: 560)
+        render(CleanupWindow(initialScope: .overview).environment(model).environment(overview).environment(dev),
+               name: "cleanup-overview-temp-unauthorized", width: 760, height: 740)
+        render(MenuBarPanel().environment(model).environment(dev).environment(overview),
+               name: "panel-with-overview", width: 360)
+    }
+}
+
+private struct GrantingTempAccessEmpty: TempRootAccessing {
+    func grantedRoots() -> Set<TempRoot> { [] }
+    func begin(_ root: TempRoot) -> (url: URL, end: @Sendable () -> Void)? { nil }
 }

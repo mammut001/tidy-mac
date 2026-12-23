@@ -9,7 +9,8 @@ import AppKit
 struct WhereaboutsWindow: View {
     @Environment(AppModel.self) private var model
     @State private var replayToken = UUID()
-    @State private var expandedFolders: Set<String> = []
+    /// 每个文件夹当前展开到第几行。几千个文件的文件夹一次全建出来会卡住窗口，按页展开。
+    @State private var expansionLimits: [String: Int] = [:]
     @State private var missingNotice: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -26,11 +27,14 @@ struct WhereaboutsWindow: View {
                     verticalPadding: 4
                 )
                 if model.grant == nil {
-                    ContentUnavailableView(
-                        "还没有选择目录",
-                        systemImage: "folder.badge.questionmark",
-                        description: Text("选择一个目录后，这里会告诉你每个文件被放到了哪。")
-                    )
+                    ContentUnavailableView {
+                        Label(String(localized: "还没有选择目录"), systemImage: "folder.badge.questionmark")
+                    } description: {
+                        Text("选择一个目录后，这里会告诉你每个文件被放到了哪。")
+                    } actions: {
+                        Button(String(localized: "选择目录")) { DirectoryPicker.present(for: model) }
+                            .buttonStyle(.borderedProminent)
+                    }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 60)
                 } else {
@@ -62,6 +66,11 @@ struct WhereaboutsWindow: View {
 
     // MARK: 刚刚
 
+    /// 纯计算，标成 `nonisolated` 让测试可以在非主线程调用。
+    nonisolated static func isTrashBatch(_ batch: MoveBatch) -> Bool {
+        batch.moves.first?.action == .trash
+    }
+
     @ViewBuilder private var recentSection: some View {
         if let batch = model.lastMoveBatch {
             SectionCard(
@@ -71,7 +80,9 @@ struct WhereaboutsWindow: View {
                 tint: TidyPalette.amber
             ) {
                 MoveFlightView(batch: batch)
-                    .id(replayToken)
+                    // 换了一批文件要当成新视图：否则上一批的落地计数和动画状态会留着，
+                    // 标题说 8 个文件、徽标还是上一批的 1。
+                    .id(MoveFlightBehavior.identity(batchID: batch.id, replayToken: replayToken))
                     .frame(height: 100)
                 HStack {
                     Button {
@@ -81,7 +92,11 @@ struct WhereaboutsWindow: View {
                             .symbolEffect(.bounce, value: replayToken)
                     }
                     Spacer()
-                    Button("在 Finder 中显示这些文件") { reveal(batch.moves.compactMap(\.toRelativePath)) }
+                    if Self.isTrashBatch(batch) {
+                        Button(String(localized: "打开废纸篓")) { CleanupOverviewView.openTrash() }
+                    } else {
+                        Button("在 Finder 中显示这些文件") { reveal(batch.moves.compactMap(\.toRelativePath)) }
+                    }
                 }
                 .controlSize(.small)
             }
@@ -92,6 +107,8 @@ struct WhereaboutsWindow: View {
 
     private var mapSection: some View {
         let folders = model.destinationFolders
+        // 每个文件行的悬停说明都要用到根目录名：只取一次，别让每一行都去查 FileManager。
+        let rootName = model.rootDisplayName
         return SectionCard(
             title: String(localized: "现在在哪"),
             subtitle: folders.isEmpty
@@ -106,7 +123,7 @@ struct WhereaboutsWindow: View {
                     HStack(spacing: 8) {
                         Image(systemName: "tray.and.arrow.down.fill")
                             .foregroundStyle(.tint)
-                        Text(model.rootDisplayName)
+                        Text(rootName)
                             .font(.callout.weight(.semibold))
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -122,7 +139,7 @@ struct WhereaboutsWindow: View {
                 .help("在 Finder 中打开")
 
                 ForEach(Array(folders.enumerated()), id: \.element.id) { index, folder in
-                    folderBranch(folder, index: index, isLast: index == folders.count - 1)
+                    folderBranch(folder, index: index, isLast: index == folders.count - 1, rootName: rootName)
                         .transition(TidyMotion.row(reduceMotion: reduceMotion))
                 }
             }
@@ -130,9 +147,9 @@ struct WhereaboutsWindow: View {
         }
     }
 
-    private func folderBranch(_ folder: DestinationFolder, index: Int, isLast: Bool) -> some View {
-        let expanded = expandedFolders.contains(folder.id)
-        let visible = expanded ? folder.files : Array(folder.files.prefix(3))
+    private func folderBranch(_ folder: DestinationFolder, index: Int, isLast: Bool, rootName: String) -> some View {
+        let limit = expansionLimits[folder.id] ?? WhereaboutsExpansion.collapsedCount
+        let visible = Array(folder.files.prefix(limit))
         return HStack(alignment: .top, spacing: 0) {
             TreeConnector(isLast: isLast, index: index)
                 .frame(width: 22)
@@ -158,6 +175,7 @@ struct WhereaboutsWindow: View {
                         .buttonStyle(.borderless)
                         .font(.caption)
                 }
+                // 文件多的文件夹按页展开：几千行一次性建出来会把窗口卡住。
                 ForEach(visible) { file in
                     Button {
                         reveal([file.currentRelativePath])
@@ -186,17 +204,27 @@ struct WhereaboutsWindow: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("原来在 \(model.rootDisplayName)/\(file.originalRelativePath)，现在在 \(model.rootDisplayName)/\(file.currentRelativePath)")
+                    .help("原来在 \(rootName)/\(file.originalRelativePath)，现在在 \(rootName)/\(file.currentRelativePath)")
                     .transition(TidyMotion.row(reduceMotion: reduceMotion))
                 }
-                if folder.files.count > 3 {
-                    Button(expanded ? String(localized: "收起", comment: "button: collapse list") : String(localized: "还有 \(folder.files.count - 3) 个…")) {
-                        withAnimation(TidyMotion.animation(reduceMotion: reduceMotion)) {
-                            if expanded { expandedFolders.remove(folder.id) } else { expandedFolders.insert(folder.id) }
+                if folder.files.count > WhereaboutsExpansion.collapsedCount {
+                    if WhereaboutsExpansion.hasMore(current: limit, folderFileCount: folder.files.count) {
+                        Button(String(localized: "还有 \(folder.files.count - limit) 个…")) {
+                            withAnimation(TidyMotion.animation(reduceMotion: reduceMotion)) {
+                                expansionLimits[folder.id] = WhereaboutsExpansion.nextLimit(current: limit, folderFileCount: folder.files.count)
+                            }
                         }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                    } else {
+                        Button(String(localized: "收起", comment: "button: collapse list")) {
+                            withAnimation(TidyMotion.animation(reduceMotion: reduceMotion)) {
+                                expansionLimits[folder.id] = WhereaboutsExpansion.collapsedCount
+                            }
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
                     }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
                 }
             }
             .padding(.vertical, 6)
@@ -233,11 +261,7 @@ struct WhereaboutsWindow: View {
                     Spacer(minLength: 6)
                     Breadcrumb(parts: [model.rootDisplayName, item.kind.directoryName])
                         .frame(maxWidth: 200, alignment: .trailing)
-                    Text(item.eta.map { MenuBarPanel.dueText($0) } ?? String(localized: "下次整理", comment: "ETA placeholder: at the next sort run"))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .frame(width: 78, alignment: .trailing)
+                    Self.etaLabel(item.eta.map { MenuBarPanel.dueText($0) } ?? String(localized: "下次整理", comment: "ETA placeholder: at the next sort run"))
                 }
                 .transition(TidyMotion.row(reduceMotion: reduceMotion))
             }
@@ -248,6 +272,16 @@ struct WhereaboutsWindow: View {
             }
         }
         .tidyAnimation(value: upcoming.prefix(12).map(\.id))
+    }
+
+    static func etaLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(minWidth: 78, alignment: .trailing)
     }
 
     // MARK: 以后
@@ -306,6 +340,7 @@ struct WhereaboutsWindow: View {
             missingNotice = String(localized: "文件已经不在 Tidy Mac 放的位置了，可能被你移走、改名或删除了。已打开\(model.rootDisplayName)。")
             NSWorkspace.shared.activateFileViewerSelecting([rootURL])
         } else {
+            missingNotice = nil
             NSWorkspace.shared.activateFileViewerSelecting(urls)
         }
     }
@@ -314,6 +349,27 @@ struct WhereaboutsWindow: View {
         guard let rootURL else { return }
         let url = rootURL.appendingPathComponent(relativeFolder, isDirectory: true)
         NSWorkspace.shared.open(FileManager.default.fileExists(atPath: url.path) ? url : rootURL)
+    }
+}
+
+/// 「现在在哪」里每个文件夹展开多少行。
+///
+/// 以前点「还有 N 个…」会把整批文件一次性建出来：几千行加上每行的格式化与
+/// 目录名查询都在主线程，窗口会明显卡住。现在按页展开，每页固定一小段。
+enum WhereaboutsExpansion {
+    /// 收起时显示几行。
+    static let collapsedCount = 3
+    /// 点一次「还有 N 个…」多显示几行。
+    static let pageSize = 200
+
+    /// 再点一次「还有 N 个…」之后应该显示到第几行（不超过文件总数）。
+    static func nextLimit(current: Int, folderFileCount: Int) -> Int {
+        min(max(current, collapsedCount) + pageSize, max(folderFileCount, collapsedCount))
+    }
+
+    /// 是否还有没显示的文件。
+    static func hasMore(current: Int, folderFileCount: Int) -> Bool {
+        current < folderFileCount
     }
 }
 

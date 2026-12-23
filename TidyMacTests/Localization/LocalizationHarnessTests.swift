@@ -229,7 +229,320 @@ struct LocalizationHarnessTests {
         #expect(problems.isEmpty, "\(language) 术语不一致 \(problems.count) 处：\n\(problems.prefix(40).joined(separator: "\n"))")
     }
 
+    @Test("只含「清理」不含「整理」的条目，日语不用「整理」，韩语不用「정리」")
+    func cleanupIsDistinctFromSortInJaAndKo() throws {
+        let allowList: Set<String> = []
+        var problems: [String] = []
+        for entry in try Self.loadCatalog().entries where Self.needsTranslation(entry) {
+            guard entry.key.contains("清理"), !entry.key.contains("整理"), !allowList.contains(entry.key) else { continue }
+            if let ja = Self.values(of: entry, language: "ja") {
+                for value in ja.values where value.contains("整理") {
+                    problems.append("ja 清理不应译作「整理」：\(entry.key) → \(value)")
+                }
+            }
+            if let ko = Self.values(of: entry, language: "ko") {
+                for value in ko.values where value.contains("정리") {
+                    problems.append("ko 清理不应译作「정리」：\(entry.key) → \(value)")
+                }
+            }
+        }
+        #expect(problems.isEmpty, "「清理」与「整理」混用 \(problems.count) 处：\n\(problems.prefix(60).joined(separator: "\n"))")
+    }
+
+    // MARK: 措辞：会误导人的译文
+
+    /// 一条条目的全部译文（带单复数变体时逐个返回）。
+    static func allValues(_ entry: Entry, _ language: String) -> [String] {
+        Self.values(of: entry, language: language)?.values ?? []
+    }
+
+    /// 含这些词的条目说的是删除／清理，不该再用「整理」的说法。
+    static let cleanupWording: [String] = ["清理", "清掉", "清干净", "不能清", "没清"]
+
+    @Test("说的是删除／清理的条目，日语不用「整理」，韩语不用「정리」")
+    func cleanupWordingNeverReusesSortTerms() throws {
+        var problems: [String] = []
+        for entry in try Self.loadCatalog().entries where Self.needsTranslation(entry) {
+            guard !entry.key.contains("整理"),
+                  Self.cleanupWording.contains(where: { entry.key.contains($0) }) else { continue }
+            for value in Self.allValues(entry, "ja") where value.contains("整理") {
+                problems.append("ja 删除／清理不应译作「整理」：\(entry.key) → \(value)")
+            }
+            for value in Self.allValues(entry, "ko") where value.contains("정리") {
+                problems.append("ko 删除／清理不应译作「정리」：\(entry.key) → \(value)")
+            }
+        }
+        #expect(problems.isEmpty, "删除／清理与整理混用 \(problems.count) 处：\n\(problems.prefix(60).joined(separator: "\n"))")
+    }
+
+    @Test("法语说「放回原处」时要讲清放回哪里")
+    func frenchRestoreSaysWhereTo() throws {
+        var problems: [String] = []
+        for entry in try Self.loadCatalog().entries where entry.key.contains("放回原处") {
+            // 指 Finder 菜单命令「Remettre」的条目照原样写命令名，不在此列。
+            for value in Self.allValues(entry, "fr")
+            where !value.contains("Finder") && !value.contains("en place") && !value.contains("à leur place") {
+                problems.append("\(entry.key) → \(value)")
+            }
+        }
+        #expect(problems.isEmpty, "法语的恢复说法没说清放回哪里，共 \(problems.count) 处：\n\(problems.prefix(40).joined(separator: "\n"))")
+    }
+
+    @Test("「不能选」的行要说明不能选，不能只说可能正在使用")
+    func notSelectableRowsSaySo() throws {
+        var problems: [String] = []
+        for entry in try Self.loadCatalog().entries
+        where Self.needsTranslation(entry) && entry.key.contains("不能选") {
+            for value in Self.allValues(entry, "en") where !value.localizedCaseInsensitiveContains("select") {
+                problems.append("en 少了「不能选」：\(entry.key) → \(value)")
+            }
+            for value in Self.allValues(entry, "fr") where !value.localizedCaseInsensitiveContains("sélectionn") {
+                problems.append("fr 少了「不能选」：\(entry.key) → \(value)")
+            }
+            for value in Self.allValues(entry, "hi")
+            where !value.contains("चुन") && !value.contains("चयन") {
+                problems.append("hi 少了「不能选」：\(entry.key) → \(value)")
+            }
+        }
+        #expect(problems.isEmpty, "这些行没说清为什么不能勾选，共 \(problems.count) 处：\n\(problems.prefix(40).joined(separator: "\n"))")
+    }
+
+    @Test("英语里没有「Move to Trash can be put back」这种破碎句")
+    func englishTrashSentencesAreGrammatical() throws {
+        let broken = ["Move to Trash can be put back", "Moving to the Trash can be put back"]
+        var problems: [String] = []
+        for entry in try Self.loadCatalog().entries where Self.needsTranslation(entry) {
+            for value in Self.allValues(entry, "en") where broken.contains(where: { value.contains($0) }) {
+                problems.append("\(entry.key) → \(value)")
+            }
+        }
+        #expect(problems.isEmpty, "英语废纸篓说明不成句，共 \(problems.count) 处：\n\(problems.prefix(40).joined(separator: "\n"))")
+    }
+
+    @Test("帮助里的清理说明和页面名要和界面上的叫法一致，且不指向不存在的菜单栏")
+    func helpUsesRealMenuAndPageNames() throws {
+        let entries = try Self.loadCatalog().entries
+        let helpKey = "整理只移动文件；删除只发生在「清理」窗口。可通过菜单栏面板「清理…」、⌘4 或主窗口侧栏打开。"
+            + "打开页面不会默认勾选任何项，删什么都由你决定；移到废纸篓不会立即释放磁盘空间，清空废纸篓后才会腾出空间。"
+            + "各页面分别处理：概览（显示磁盘占用、可腾出空间和最大的几项；可以用「清理建议项…」把各页的建议项一次移到废纸篓，动手前先让你确认）；下载目录（重复副本、安装包、压缩包等，移到废纸篓）；"
+            + "开发者空间（目录表里写明的缓存和更新包，移到废纸篓或直接删除）；模拟器（缓存和日志直接删除，抹掉内容或删除设备在终端运行确认后的脚本）；"
+            + "项目构建产物（依赖和编译输出，移到废纸篓或直接删除，Rust target 也可精简）；AI 会话（本机对话记录，移到废纸篓）；"
+            + "Git 工作树（已合并且无改动的工作树，在终端运行确认后的脚本）；临时文件（/tmp 和系统临时文件夹里的陈旧文件，移到废纸篓或直接删除）。"
+            + "涉及终端的操作都会先请你确认，且无法撤销。"
+        let entry = try #require(entries.first { $0.key == helpKey }, "帮助里的清理说明找不到")
+        let obsoleteMenuPath: [String: String] = [
+            "en": "Sort › Clean Up…", "fr": "Ranger › Nettoyer…", "ja": "整理 › クリーンアップ…",
+            "ko": "정리 › 청소…", "hi": "व्यवस्थित करें › सफ़ाई…",
+        ]
+        var problems: [String] = []
+        for (language, forbidden) in obsoleteMenuPath {
+            for value in Self.allValues(entry, language) {
+                if !value.contains("⌘4") {
+                    problems.append("\(language) 缺少快捷键 ⌘4 → \(value)")
+                }
+                if value.contains(forbidden) {
+                    problems.append("\(language) 不应再写不存在的菜单路径「\(forbidden)」→ \(value)")
+                }
+            }
+        }
+        // 帮助里列出的页面名要和侧栏一致。
+        for needle in ["Overview (", "Downloads (", "Developer space (", "Simulator (",
+                       "Project Build Output (", "AI Sessions (", "Git Worktrees (", "Temporary Files ("] {
+            for value in Self.allValues(entry, "en") where !value.contains(needle) {
+                problems.append("en 页面名对不上「\(needle)」→ \(value)")
+            }
+        }
+        for value in Self.allValues(entry, "hi") where !value.contains("सारांश (") {
+            problems.append("hi 概览应译作「सारांश (」→ \(value)")
+        }
+        // 韩语要分清「移动」和「删除」，并说明删什么由用户决定。
+        for value in Self.allValues(entry, "ko") where !value.contains("무엇을 삭제할지는 직접 결정합니다") {
+            problems.append("ko 少了「删什么由你决定」→ \(value)")
+        }
+        #expect(problems.isEmpty, "帮助里的菜单／页面名和界面对不上，共 \(problems.count) 处：\n\(problems.prefix(40).joined(separator: "\n"))")
+    }
+
+    @Test("帮助「清理」一节里引用的按钮名和各语言的实际按钮译文一字不差")
+    func helpQuotesActualButtonTitles() throws {
+        let entries = try Self.loadCatalog().entries
+        let helpKey = "整理只移动文件；删除只发生在「清理」窗口。可通过菜单栏面板「清理…」、⌘4 或主窗口侧栏打开。"
+            + "打开页面不会默认勾选任何项，删什么都由你决定；移到废纸篓不会立即释放磁盘空间，清空废纸篓后才会腾出空间。"
+            + "各页面分别处理：概览（显示磁盘占用、可腾出空间和最大的几项；可以用「清理建议项…」把各页的建议项一次移到废纸篓，动手前先让你确认）；下载目录（重复副本、安装包、压缩包等，移到废纸篓）；"
+            + "开发者空间（目录表里写明的缓存和更新包，移到废纸篓或直接删除）；模拟器（缓存和日志直接删除，抹掉内容或删除设备在终端运行确认后的脚本）；"
+            + "项目构建产物（依赖和编译输出，移到废纸篓或直接删除，Rust target 也可精简）；AI 会话（本机对话记录，移到废纸篓）；"
+            + "Git 工作树（已合并且无改动的工作树，在终端运行确认后的脚本）；临时文件（/tmp 和系统临时文件夹里的陈旧文件，移到废纸篓或直接删除）。"
+            + "涉及终端的操作都会先请你确认，且无法撤销。"
+        let helpEntry = try #require(entries.first { $0.key == helpKey }, "帮助里的清理说明找不到")
+        let buttonKeys = ["清理…", "清理建议项…"]
+        var problems: [String] = []
+        for buttonKey in buttonKeys {
+            let buttonEntry = try #require(entries.first { $0.key == buttonKey }, "按钮条目「\(buttonKey)」找不到")
+            for language in ["zh-Hans"] + Self.targetLanguages {
+                let buttonTitles = Self.allValues(buttonEntry, language)
+                let helpTexts = Self.allValues(helpEntry, language)
+                guard !buttonTitles.isEmpty, !helpTexts.isEmpty else {
+                    problems.append("\(language) 缺少「\(buttonKey)」或帮助文案译文")
+                    continue
+                }
+                for buttonTitle in buttonTitles {
+                    for helpText in helpTexts where !helpText.contains(buttonTitle) {
+                        problems.append("\(language) 帮助里未包含按钮「\(buttonKey)」的译文「\(buttonTitle)」")
+                    }
+                }
+            }
+        }
+        #expect(problems.isEmpty, "帮助里引用的按钮名与实际按钮不一致，共 \(problems.count) 处：\n\(problems.joined(separator: "\n"))")
+    }
+
+    @Test("永久删除按钮在英、法、印地语里写明是永久删除")
+    func permanentDeleteButtonSaysPermanently() throws {
+        let entries = try Self.loadCatalog().entries
+        let entry = try #require(entries.first { $0.key == "直接删除，马上腾出空间" })
+        let expectations: [String: String] = ["en": "Permanently", "fr": "définitivement", "hi": "स्थायी"]
+        var problems: [String] = []
+        for (language, needle) in expectations {
+            for value in Self.allValues(entry, language) where !value.localizedCaseInsensitiveContains(needle) {
+                problems.append("\(language) 少了「永久」：\(value)")
+            }
+        }
+        #expect(problems.isEmpty, "永久删除按钮没写明不可撤销：\n\(problems.joined(separator: "\n"))")
+    }
+
+    @Test("说明「直接删除不能恢复」的条目，英、法译文都要保留这句")
+    func permanentDeletionWarnsItCannotBeUndone() throws {
+        let frenchRecovery = ["irréversible", "irrécupérable", "ne peut pas être récupéré", "sans récupération"]
+        var problems: [String] = []
+        for entry in try Self.loadCatalog().entries
+        where Self.needsTranslation(entry) && entry.key.contains("直接删除不能恢复") {
+            for value in Self.allValues(entry, "en")
+            where !value.localizedCaseInsensitiveContains("cannot") && !value.localizedCaseInsensitiveContains("can't") {
+                problems.append("en 少了「不能恢复」：\(entry.key) → \(value)")
+            }
+            for value in Self.allValues(entry, "fr")
+            where !frenchRecovery.contains(where: { value.localizedCaseInsensitiveContains($0) }) {
+                problems.append("fr 少了「不能恢复」：\(entry.key) → \(value)")
+            }
+        }
+        #expect(problems.isEmpty, "直接删除的不可撤销说明丢了，共 \(problems.count) 处：\n\(problems.prefix(40).joined(separator: "\n"))")
+    }
+
+    @Test("整理的核对结果保存失败时，英语和印地语不说成「清理」")
+    func sortCheckSaveFailureDoesNotSayCleanup() throws {
+        let entries = try Self.loadCatalog().entries
+        let entry = try #require(entries.first {
+            $0.key.hasPrefix("上次整理的核对结果未能保存")
+        })
+        var problems: [String] = []
+        for value in Self.allValues(entry, "en")
+        where value.localizedCaseInsensitiveContains("cleanup") || value.localizedCaseInsensitiveContains("clean up") {
+            problems.append("en 说成了清理：\(value)")
+        }
+        for value in Self.allValues(entry, "hi") where value.contains("सफ़ाई") || value.contains("क्लीनअप") {
+            problems.append("hi 说成了清理：\(value)")
+        }
+        #expect(problems.isEmpty, "整理的结果被说成清理：\n\(problems.joined(separator: "\n"))")
+    }
+
+    @Test("归档类别菜单的提示用菜单上的名字")
+    func categoryHintMatchesMenuLabel() throws {
+        let entries = try Self.loadCatalog().entries
+        let entry = try #require(entries.first { $0.key == "其中 %lld 项还没选归档类别，请用「归档类别」菜单选择" })
+        let expectations: [String: String] = [
+            "en": "Archive category", "fr": "Catégorie de classement", "ja": "振り分け先",
+            "ko": "보관 카테고리", "hi": "संग्रह श्रेणी",
+        ]
+        var problems: [String] = []
+        for (language, needle) in expectations {
+            for value in Self.allValues(entry, language) where !value.contains(needle) {
+                problems.append("\(language) 菜单名对不上「\(needle)」→ \(value)")
+            }
+        }
+        #expect(problems.isEmpty, "归档类别菜单的提示对不上菜单标签：\n\(problems.joined(separator: "\n"))")
+    }
+
+    @Test("菜单栏大标题的数字标签不限定下载目录")
+    func menuBarHeadlineIsFolderNeutral() throws {
+        let entries = try Self.loadCatalog().entries
+        let entry = try #require(entries.first { $0.key == "个下载项可以检查" })
+        var problems: [String] = []
+        for value in Self.allValues(entry, "en") where value.localizedCaseInsensitiveContains("download") {
+            problems.append("en 点名了下载：\(value)")
+        }
+        for value in Self.allValues(entry, "fr") where value.localizedCaseInsensitiveContains("téléchargement") {
+            problems.append("fr 点名了下载：\(value)")
+        }
+        #expect(problems.isEmpty, "菜单栏大标题不该限定成下载目录（用户可以选别的目录）：\n\(problems.joined(separator: "\n"))")
+    }
+
+    @Test("文件太多没法全部检查时，不把它说成「先去清理」")
+    func tooManyFilesAdviceIsNotAnInstructionToClean() throws {
+        let entries = try Self.loadCatalog().entries
+        let entry = try #require(entries.first { $0.key.hasPrefix("文件太多，没能全部检查") })
+        var problems: [String] = []
+        for value in Self.allValues(entry, "en") where value.localizedCaseInsensitiveContains("then clean it up") {
+            problems.append("en 还是让用户去清理：\(value)")
+        }
+        for value in Self.allValues(entry, "fr") where value.localizedCaseInsensitiveContains("puis nettoyez") {
+            problems.append("fr 还是让用户去清理：\(value)")
+        }
+        #expect(problems.isEmpty, "没能确认是否在用，却让人直接清理：\n\(problems.joined(separator: "\n"))")
+    }
+
+    @Test("「整理窗口」在五种语言里叫法和别的文案一致")
+    func sortingWindowHasOneName() throws {
+        let names: [String: String] = [
+            "en": "sorting window", "fr": "fenêtre de tri", "ja": "整理ウインドウ",
+            "ko": "정리 창", "hi": "व्यवस्थित करने वाली विंडो",
+        ]
+        var problems: [String] = []
+        for entry in try Self.loadCatalog().entries
+        where Self.needsTranslation(entry) && entry.key.contains("整理窗口") {
+            for (language, needle) in names {
+                for value in Self.allValues(entry, language) where !value.localizedCaseInsensitiveContains(needle) {
+                    problems.append("\(language) 没叫「\(needle)」：\(entry.key) → \(value)")
+                }
+            }
+        }
+        #expect(problems.isEmpty, "「整理窗口」的叫法不一致，共 \(problems.count) 处：\n\(problems.prefix(40).joined(separator: "\n"))")
+    }
+
+    @Test("「关闭」按钮和「已关闭」状态在日语、印地语里用不同的词")
+    func closeButtonIsNotTheOffStatus() throws {
+        let entries = try Self.loadCatalog().entries
+        let close = try #require(entries.first { $0.key == "关闭" })
+        let off = try #require(entries.first { $0.key == "已关闭" })
+        #expect(Self.allValues(close, "ja") == ["閉じる"], "日语「关闭」按钮应译作「閉じる」：\(Self.allValues(close, "ja"))")
+        #expect(Self.allValues(close, "hi") == ["बंद करें"], "印地语「关闭」按钮应译作「बंद करें」：\(Self.allValues(close, "hi"))")
+        for language in ["ja", "hi"] {
+            let closeValues = Set(Self.allValues(close, language))
+            let offValues = Set(Self.allValues(off, language))
+            #expect(closeValues.isDisjoint(with: offValues), "\(language) 的「关闭」按钮和「已关闭」状态撞词：\(closeValues) / \(offValues)")
+        }
+    }
+
+    @Test("设置里的「运行」分区在日语、韩语里不写成执行命令")
+    func runSectionIsNotAnExecuteCommand() throws {
+        let entries = try Self.loadCatalog().entries
+        let entry = try #require(entries.first { $0.key == "运行" })
+        #expect(Self.allValues(entry, "ja") == ["動作"], "日语「运行」分区应译作「動作」：\(Self.allValues(entry, "ja"))")
+        #expect(Self.allValues(entry, "ko") == ["작동"], "韩语「运行」分区应译作「작동」：\(Self.allValues(entry, "ko"))")
+    }
+
     // MARK: 规矩 4：不留死条目
+
+    @Test("字符串目录不含过时的「测试目录」或「试用构建」文案")
+    func catalogHasNoPrototypeTestFolderWording() throws {
+        let allowedTrialKeys: Set<String> = [
+            "这是本机构建的试用版，没有带发布签名公钥，应用内更新未启用。",
+        ]
+        let offenders = try Self.loadCatalog().entries.map(\.key).filter { key in
+            // 注意「测试用」里也包含连续两字「试用」，须排除模拟器测试副本和 Playwright 文案。
+            let hasTrialWording = key.replacingOccurrences(of: "测试用", with: "").contains("试用")
+            return key.contains("测试目录") || key.contains("试用构建")
+                || (hasTrialWording && !allowedTrialKeys.contains(key))
+        }
+        #expect(offenders.isEmpty, "字符串目录里残留过时原型措辞：\n\(offenders.joined(separator: "\n"))")
+    }
 
     @Test("目录里没有源码已经不用的条目")
     func catalogHasNoStaleEntries() throws {
@@ -237,6 +550,25 @@ struct LocalizationHarnessTests {
             .filter { $0.extractionState == "stale" }
             .map(\.key)
         #expect(stale.isEmpty, "这些条目源码里已经不用了，请从目录删掉（scripts/l10n-sync.sh --prune）：\n\(stale.joined(separator: "\n"))")
+    }
+
+    @Test("清理与自动整理文案不无条件承诺都能找回或恢复")
+    func restoreClaimsAreConditional() throws {
+        let targets = [
+            "TidyMac/Features/Cleanup/CleanupWindow.swift",
+            "TidyMac/App/TidyMacApp.swift",
+        ]
+        let literals = try Self.hanLiterals().filter { item in
+            let text = item.literal.text
+            return targets.contains { item.literal.file.hasSuffix($0) } && text.contains("「整理记录」")
+        }
+        #expect(literals.count == 3, "应命中清理页头、清理确认框和自动整理开启确认框三条文案，实际 \(literals.count) 条")
+        for item in literals {
+            let text = item.literal.text
+            #expect(!text.contains("都能"), "不能承诺「都能」：\(item.literal.file):\(item.literal.line) \(text)")
+            #expect(!text.contains("找回"), "应改为有条件的移回／恢复说法：\(item.literal.file):\(item.literal.line) \(text)")
+            #expect(text.contains("废纸篓"), "应说明与废纸篓相关的恢复前提：\(item.literal.file):\(item.literal.line) \(text)")
+        }
     }
 
     // MARK: 系统会选中哪种语言

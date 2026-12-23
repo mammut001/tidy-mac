@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 @testable import TidyMac
@@ -69,22 +70,27 @@ final class FlakyMutator: FileSystemMutating, @unchecked Sendable {
     var failAfterMove = false
     /// 每次移动前的延迟，用于测试"执行中停止"。
     var delayPerMove: TimeInterval = 0
+    /// 每次移动前的可选同步回调（收到从 1 开始的移动序号），用于确定性卡住或通知「第 N 次移动已开始」。
+    var beforeMove: (@Sendable (Int) -> Void)?
     var moveCount = 0
 
     func moveWithoutOverwrite(from: URL, to: URL) throws {
-        if delayPerMove > 0 {
-            Thread.sleep(forTimeInterval: delayPerMove)
+        let (current, hook, delay, failAt, failAfter) = lock.withLock {
+            moveCount += 1
+            return (moveCount, beforeMove, delayPerMove, failAtCall, failAfterMove)
         }
-        lock.withLock { moveCount += 1 }
-        let current = lock.withLock { moveCount }
+        hook?(current)
+        if delay > 0 {
+            Thread.sleep(forTimeInterval: delay)
+        }
 
-        if let failAtCall, current == failAtCall {
+        if let failAt, current == failAt {
             throw FileSystemMutationError.operationRejected(EIO)
         }
 
         try base.moveWithoutOverwrite(from: from, to: to)
 
-        if failAfterMove {
+        if failAfter {
             throw FileSystemMutationError.operationRejected(EIO)
         }
     }
@@ -108,4 +114,63 @@ func makeGrant(for directory: TestDirectory, clock: any DateProviding = SystemDa
         lastVerifiedAt: clock.now,
         status: .active
     )
+}
+
+/// 等待模型回到空闲；超时直接记失败，避免后续的否定断言「什么都没动」误通过。
+@MainActor
+@discardableResult
+func requireIdle(
+    _ model: AppModel,
+    timeout: TimeInterval = 10,
+    sourceLocation: SourceLocation = #_sourceLocation
+) async -> Bool {
+    let idle = await model.waitUntilIdle(timeout: timeout)
+    if !idle {
+        Issue.record(
+            "模型在 \(timeout) 秒内没有回到空闲状态（scans=\(model.scansStarted)/\(model.scansCompleted) isScanning=\(model.isScanning) isExecuting=\(model.isExecuting)）",
+            sourceLocation: sourceLocation
+        )
+    }
+    return idle
+}
+
+/// 线程安全的简单计数器，供测试回调统计调用次数。
+final class TestCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage = 0
+
+    @discardableResult
+    func increment() -> Int {
+        lock.withLock {
+            storage += 1
+            return storage
+        }
+    }
+
+    var value: Int {
+        lock.withLock { storage }
+    }
+}
+
+/// 当前进程的物理内存占用（字节），读取失败返回 nil。
+func currentPhysFootprintBytes() -> Int64? {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) { pointer in
+        pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { rebound in
+            task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), rebound, &count)
+        }
+    }
+    guard result == KERN_SUCCESS else { return nil }
+    return Int64(info.phys_footprint)
+}
+
+/// 创建稀疏文件（不真正写入整块数据），便于快速测试大文件读取路径。
+func makeSparseFile(at url: URL, size: Int64) throws {
+    let fd = open(url.path, O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, 0o600)
+    guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    defer { close(fd) }
+    guard ftruncate(fd, off_t(size)) == 0 else {
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
 }

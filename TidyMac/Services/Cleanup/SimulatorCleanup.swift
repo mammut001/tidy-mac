@@ -17,11 +17,23 @@ import Foundation
 // 4. 测试副本（~/Library/Developer/XCTestDevices）是 Xcode 跑测试时自动复制的，下次跑测试会重新创建：
 //    用 `xcrun simctl --set testing delete all` 一次删掉；有副本不是关着的（测试正在跑）就不删。
 // 5. UDID 只接受标准格式，脚本里不会出现任何别的字符串。
-// 6. 每台设备的大小分三块：缓存和日志（data/Library/Caches、data/var/db/diagnostics）、
-//    App 数据（data/Containers）、系统资源（其余，例如墙纸缓存、MobileAsset）。
+// 6. 每台设备的大小分六块：缓存和日志（data/Library/Caches、data/var/db/diagnostics）、
+//    App 数据（data/Containers）、壁纸数据（data/Library/Application Support/PRBPosterExtensionDataStore）、
+//    已下载的系统资源（data/private/var/MobileAsset）、
+//    照片和视频（data/Media：导入模拟器的照片库，重建不了，只有抹掉内容能清）、
+//    系统资源（其余；不确定能不能清，Tidy Mac 不碰）。
+//    照片和视频永远不是建议项，Tidy Mac 也不直接删它。
 // 7. 「清掉缓存和日志」由 Tidy Mac 自己（个人文件夹授权）直接删除那两个文件夹里的东西，App 和数据保留；
 //    只清关着的设备（device.plist 的 state 是 1），并且「模拟器」App（com.apple.iphonesimulator）没在运行；
 //    删之前逐台再核对这两条；不跟随符号链接；每个文件夹记一条清理记录（直接删除，不能恢复）。
+// 7b. 「重置壁纸数据」是另一个单独的、按设备的操作，永远不是建议项、不进「清掉缓存和日志」：
+//    只清空 PRBPosterExtensionDataStore 里的东西（文件夹本身留着），守卫和规则 7 完全一样（关着、
+//    「模拟器」App 没在运行、逐台再核对、不跟随符号链接、每个文件夹记一条直接删除的记录）。
+//    墙纸会恢复成默认，下次开机重新生成；App 数据和照片不动。data/Media（用户放进去的测试照片）Tidy Mac 从不自动清，
+//    只显示大小；要清空用「抹掉内容」。
+// 7c. 「清掉已下载的系统资源」也是单独的、按设备的操作，永远不是建议项、不进「清掉缓存和日志」：
+//    守卫和规则 7 完全一样，直接删除整个 data/private/var/MobileAsset 文件夹（而不只是 AssetsV2/*），
+//    让 persisted、history、locks 和资源保持一致；模拟器下次启动时由 mobileassetd 重新从 Apple 下载（需要 Mac 联网）。
 // 8. 「抹掉内容」交给「终端」里的 `xcrun simctl erase <UDID>`：设备和 UDID 保留，装的 App 和数据清空；
 //    脚本运行前再核对设备是关着的（simctl 显示 Shutdown）。永远不是建议项。
 // 9. 模拟器系统版本装在 /Library/Developer/CoreSimulator，沙盒读不到也跑不了 simctl：
@@ -30,16 +42,27 @@ import Foundation
 //    Tidy Mac 不下载任何东西；删掉的版本要测得在 Xcode 里重新下载。
 // 10. 扫描在 .utility 优先级跑，不跟编译抢磁盘。
 
-/// 一台设备占的地方分成三块（规则 6）。
+/// 一台设备占的地方分成六块（规则 6）。
 struct SimulatorSizeBreakdown: Sendable, Equatable {
     /// data/Library/Caches + data/var/db/diagnostics：可以清掉，模拟器下次启动会重建。
     var cachesAndLogs: Int64
     /// data/Containers：装的 App 和它们的数据。
     var appData: Int64
-    /// 其余：墙纸缓存（PRBPosterExtensionDataStore）、MobileAsset 等系统资源。
+    /// data/Media：添加到这台模拟器里的照片和视频（照片库和缩略图）。不是缓存，重建不了；
+    /// 只有「抹掉内容」能清掉，同时设备里的 App 和数据也一起重置。永远不是建议项，Tidy Mac 不直接删。
+    var mediaLibrary: Int64 = 0
+    /// 其余系统资源。
     var system: Int64
+    /// data/Library/Application Support/PRBPosterExtensionDataStore：渲染过的墙纸纹理，可以用「重置壁纸数据」清掉（规则 7b）。
+    var posterData: Int64 = 0
+    /// data/private/var/MobileAsset：从 Apple 下载的系统资源（语音、词典、语言模型等），可以单独清理（规则 7c）。
+    var mobileAssets: Int64 = 0
 
-    static let empty = SimulatorSizeBreakdown(cachesAndLogs: 0, appData: 0, system: 0)
+    static let empty = SimulatorSizeBreakdown(cachesAndLogs: 0, appData: 0, mediaLibrary: 0, system: 0)
+
+    /// 照片和视频达到这个大小（1 GB）才在界面里提示怎么清。
+    static let mediaHintThreshold: Int64 = 1_000_000_000
+    var showsMediaHint: Bool { mediaLibrary >= Self.mediaHintThreshold }
 }
 
 struct SimulatorDevice: Identifiable, Sendable, Equatable {
@@ -137,7 +160,12 @@ struct SimulatorScanner: Sendable {
     /// device.plist 里「关着」的状态值（0 创建中、1 关着、2 启动中、3 开着、4 关机中）。只有它能清（规则 1、7）。
     static let shutdownState = 1
 
-    var sizer: @Sendable (URL) -> Int64 = DevCacheScanner.allocatedSize
+    /// 量一整个文件夹（测试副本用）。
+    var sizer: FolderSizer = { url, isCancelled in DevCacheScanner.allocatedSize(url, isCancelled: isCancelled) }
+    /// 量一台设备：整台的大小，加上里面几块（`prefixes`，相对设备文件夹）各自的大小，只走一遍磁盘。
+    var deviceSizer: DeviceSizer = { url, prefixes, isCancelled in
+        DevCacheScanner.allocatedSizes(url, prefixes: prefixes, isCancelled: isCancelled)
+    }
 
     // l10n:data-begin
     static let devicesPath = "Library/Developer/CoreSimulator/Devices"
@@ -146,6 +174,12 @@ struct SimulatorScanner: Sendable {
     static let cachePaths = ["data/Library/Caches", "data/var/db/diagnostics"]
     /// 设备里装的 App 和数据。
     static let appDataPath = "data/Containers"
+    /// 设备里的照片和视频（照片库）。只统计大小，不清理（规则 6）。
+    static let mediaLibraryPath = "data/Media"
+    /// 墙纸渲染缓存（规则 7b）。
+    static let posterDataPath = "data/Library/Application Support/PRBPosterExtensionDataStore"
+    /// 从 Apple 下载的系统资源（规则 7c）。
+    static let mobileAssetsPath = "data/private/var/MobileAsset"
     // l10n:data-end
 
     static func isUDID(_ text: String) -> Bool {
@@ -191,18 +225,20 @@ struct SimulatorScanner: Sendable {
         )
     }
 
-    /// 一个设备文件夹里的子文件夹大小；不是真文件夹（不存在、是符号链接）就算 0。
-    private func size(of relative: String, in folder: URL) -> Int64 {
-        let url = folder.appendingPathComponent(relative, isDirectory: true)
-        guard DevCacheScanner.isRealDirectoryPath(url, under: folder) else { return 0 }
-        return sizer(url)
-    }
+    /// 六块大小要量的子文件夹，顺序固定：缓存、日志、App 数据、照片库、壁纸数据、已下载的系统资源（规则 6）。
+    static let breakdownPaths = cachePaths + [appDataPath, mediaLibraryPath, posterDataPath, mobileAssetsPath]
 
-    /// 三块大小（规则 6）。
-    func breakdown(of folder: URL, total: Int64) -> SimulatorSizeBreakdown {
-        let caches = Self.cachePaths.reduce(Int64(0)) { $0 + size(of: $1, in: folder) }
-        let apps = size(of: Self.appDataPath, in: folder)
-        return SimulatorSizeBreakdown(cachesAndLogs: caches, appData: apps, system: max(0, total - caches - apps))
+    /// 量一台设备：整台和六块在同一次遍历里算出来（以前整台一遍、各块各一遍，
+    /// 照片库那样的大头要读两次）。各块不是真文件夹（不存在、是符号链接）就算 0。
+    func measure(_ folder: URL, isCancelled: @Sendable () -> Bool = { false }) -> (total: Int64, breakdown: SimulatorSizeBreakdown) {
+        let (total, parts) = deviceSizer(folder, Self.breakdownPaths, isCancelled)
+        guard parts.count == Self.breakdownPaths.count else { return (total, .empty) }
+        let cacheCount = Self.cachePaths.count
+        let caches = parts.prefix(cacheCount).reduce(0, +)
+        let apps = parts[cacheCount], media = parts[cacheCount + 1], poster = parts[cacheCount + 2], assets = parts[cacheCount + 3]
+        return (total, SimulatorSizeBreakdown(cachesAndLogs: caches, appData: apps, mediaLibrary: media,
+                                              system: max(0, total - caches - apps - media - poster - assets),
+                                              posterData: poster, mobileAssets: assets))
     }
 
     func scan(home: URL, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [SimulatorDevice] {
@@ -211,11 +247,12 @@ struct SimulatorScanner: Sendable {
         let folders = DevCacheScanner.childDirectories(of: base).filter { Self.isUDID($0.lastPathComponent) }
         let box = SimulatorBox(count: folders.count)
         let scanner = self
-        DispatchQueue.concurrentPerform(iterations: folders.count) { index in
+        BoundedParallel.forEach(count: folders.count, maxConcurrent: DiskWalk.maxParallel, isCancelled: isCancelled) { index in
             guard !isCancelled() else { return }
             let folder = folders[index]
-            let total = scanner.sizer(folder)
-            if let device = Self.device(at: folder, size: total, breakdown: scanner.breakdown(of: folder, total: total)) {
+            let (total, breakdown) = scanner.measure(folder, isCancelled: isCancelled)
+            guard !isCancelled() else { return }   // 量到一半被取消：大小是截断的，不记
+            if let device = Self.device(at: folder, size: total, breakdown: breakdown) {
                 box.set(index, device)
             }
         }
@@ -230,9 +267,11 @@ struct SimulatorScanner: Sendable {
         let folders = DevCacheScanner.childDirectories(of: base).filter { Self.isUDID($0.lastPathComponent) }
         let box = SimulatorBox(count: folders.count)
         let sizer = sizer
-        DispatchQueue.concurrentPerform(iterations: folders.count) { index in
+        BoundedParallel.forEach(count: folders.count, maxConcurrent: DiskWalk.maxParallel, isCancelled: isCancelled) { index in
             guard !isCancelled() else { return }
-            if let device = Self.device(at: folders[index], size: sizer(folders[index])) { box.set(index, device) }
+            let size = sizer(folders[index], isCancelled)
+            guard !isCancelled() else { return }   // 量到一半被取消：大小是截断的，不记
+            if let device = Self.device(at: folders[index], size: size) { box.set(index, device) }
         }
         let clones = box.values.compactMap { $0 }
         return SimulatorTestClones(count: clones.count, size: clones.reduce(0) { $0 + $1.size },
@@ -278,6 +317,8 @@ enum SimulatorCacheCleaner {
         case booted
         /// 已经不是一台能清的设备（文件夹没了、成了残留或符号链接）。
         case notEligible
+        /// 有文件删不掉（权限不够、文件被锁定或正在使用）；其余已删掉的不受影响。
+        case removalFailed
     }
 
     struct Result: Sendable {
@@ -301,38 +342,155 @@ enum SimulatorCacheCleaner {
         now: Date = Date(),
         sizer: @Sendable (URL) -> Int64 = DevCacheScanner.allocatedSize
     ) -> Result {
+        clear(udids, paths: SimulatorScanner.cachePaths, home: home, isSimulatorAppRunning: isSimulatorAppRunning,
+              mutator: mutator, now: now, sizer: sizer)
+    }
+
+    /// 重置壁纸数据（规则 7b）：守卫和 `clear` 完全一样，只清空 PRBPosterExtensionDataStore 里的东西。
+    static func resetPosterData(
+        _ udids: [String],
+        home: URL,
+        isSimulatorAppRunning: @Sendable () -> Bool,
+        mutator: any FileSystemMutating,
+        now: Date = Date(),
+        sizer: @Sendable (URL) -> Int64 = DevCacheScanner.allocatedSize
+    ) -> Result {
+        clear(udids, paths: [SimulatorScanner.posterDataPath], home: home, isSimulatorAppRunning: isSimulatorAppRunning,
+              mutator: mutator, now: now, sizer: sizer)
+    }
+
+    /// 清理已下载的系统资源（规则 7c）：守卫和 `clear` 完全一样，直接删除整个 MobileAsset 文件夹，
+    /// 让 persisted、history、locks 和资源保持一致；模拟器下次启动时由 mobileassetd 重新创建。
+    static func clearMobileAssets(
+        _ udids: [String],
+        home: URL,
+        isSimulatorAppRunning: @Sendable () -> Bool,
+        mutator: any FileSystemMutating,
+        now: Date = Date(),
+        sizer: @Sendable (URL) -> Int64 = DevCacheScanner.allocatedSize
+    ) -> Result {
+        clear(udids, paths: [SimulatorScanner.mobileAssetsPath], removeDirectory: true, home: home,
+              isSimulatorAppRunning: isSimulatorAppRunning, mutator: mutator, now: now, sizer: sizer)
+    }
+
+    private static func clear(
+        _ udids: [String],
+        paths: [String],
+        removeDirectory: Bool = false,
+        home: URL,
+        isSimulatorAppRunning: @Sendable () -> Bool,
+        mutator: any FileSystemMutating,
+        now: Date = Date(),
+        sizer: @Sendable (URL) -> Int64 = DevCacheScanner.allocatedSize
+    ) -> Result {
         var result = Result()
         let base = home.appendingPathComponent(SimulatorScanner.devicesPath, isDirectory: true)
         for udid in udids {
             guard SimulatorScanner.isUDID(udid) else { result.skipped.append((udid, .notEligible)); continue }
             let folder = base.appendingPathComponent(udid, isDirectory: true)
-            // 现在再读一遍 device.plist，而不是相信扫描时的结果。
-            guard DevCacheScanner.isRealDirectoryPath(folder, under: home),
-                  let device = SimulatorScanner.device(at: folder, size: 0), !device.isRemnant else {
-                result.skipped.append((udid, .notEligible)); continue
+            func recheckDevice() -> SkipReason? {
+                // 现在再读一遍 device.plist，而不是相信扫描时的结果。
+                guard DevCacheScanner.isRealDirectoryPath(folder, under: home),
+                      let device = SimulatorScanner.device(at: folder, size: 0), !device.isRemnant else {
+                    return .notEligible
+                }
+                guard !device.isBooted else { return .booted }
+                guard !isSimulatorAppRunning() else { return .simulatorAppRunning }
+                return nil
             }
-            guard !device.isBooted else { result.skipped.append((udid, .booted)); continue }
-            guard !isSimulatorAppRunning() else { result.skipped.append((udid, .simulatorAppRunning)); continue }
+            if let reason = recheckDevice() {
+                result.skipped.append((udid, reason)); continue
+            }
             var cleaned = false
-            for relative in SimulatorScanner.cachePaths {
+            var deviceFailed = false
+            for relative in paths {
                 let directory = folder.appendingPathComponent(relative, isDirectory: true)
                 // 每一级都必须是真的文件夹：路径上有符号链接就不碰。
                 guard DevCacheScanner.isRealDirectoryPath(directory, under: home) else { continue }
-                let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+                let names: [String]
+                do {
+                    names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+                } catch {
+                    // 文件夹存在却列不出来：不能悄悄略过，算作失败。
+                    if (try? FileInspection.fileType(at: directory)) != nil { deviceFailed = true }
+                    continue
+                }
                 guard !names.isEmpty else { continue }
                 let before = sizer(directory)
-                for name in names {
-                    // 符号链接只删链接本身（removeItem 不跟随链接）。
-                    try? mutator.removePermanently(directory.appendingPathComponent(name))
+                // sizer 走完之后、真正删除之前，再读一次设备状态和「模拟器」App 是否在运行。
+                if let reason = recheckDevice() {
+                    result.skipped.append((udid, reason))
+                    break
                 }
-                let freed = max(0, before - sizer(directory))
-                cleaned = true
-                result.removed.append(DevCleanupLogEntry(
-                    id: UUID(), at: now,
-                    homeRelativePath: SimulatorScanner.devicesPath + "/" + udid + "/" + relative,
-                    size: freed, trashPath: ""))
+                guard DevCacheScanner.isRealDirectoryPath(directory, under: home) else {
+                    result.skipped.append((udid, .notEligible))
+                    break
+                }
+                if removeDirectory {
+                    // 整目录删除（MobileAsset）：不跟随符号链接，删除后状态和资源一起清空。
+                    var failed = false
+                    do {
+                        try mutator.removePermanently(directory)
+                    } catch {
+                        if (try? FileInspection.fileType(at: directory)) == nil { continue }
+                        failed = true
+                        deviceFailed = true
+                    }
+                    let freed = failed ? max(0, before - sizer(directory)) : before
+                    if failed && freed == 0 { continue }
+                    cleaned = true
+                    result.removed.append(DevCleanupLogEntry(
+                        id: UUID(), at: now,
+                        homeRelativePath: SimulatorScanner.devicesPath + "/" + udid + "/" + relative,
+                        size: freed, trashPath: "", isComplete: failed ? false : nil))
+                    continue
+                }
+                var removedAny = false
+                var failedAny = false
+                var stoppedReason: SkipReason?
+                for name in names {
+                    if let reason = recheckDevice() {
+                        stoppedReason = reason
+                        break
+                    }
+                    let item = directory.appendingPathComponent(name)
+                    // 符号链接只删链接本身（removeItem 不跟随链接）。
+                    do {
+                        try mutator.removePermanently(item)
+                        removedAny = true
+                    } catch {
+                        // 删的时候它已经不在了（别的进程先清掉了）不算失败，也不算我们删的。
+                        if (try? FileInspection.fileType(at: item)) == nil { continue }
+                        failedAny = true
+                    }
+                }
+                if failedAny { deviceFailed = true }
+                // 子文件夹里可能先删了一部分再报错，或中途因设备开机停下：重新量一遍，腾出大于 0 就记并标没删干净。
+                let incomplete = failedAny || stoppedReason != nil
+                let freed: Int64?
+                if failedAny || (stoppedReason != nil && removedAny) {
+                    let delta = max(0, before - sizer(directory))
+                    freed = delta > 0 ? delta : nil
+                } else if removedAny {
+                    // 全删掉了就不用再走一遍文件夹量大小（Caches 可能有好几个 G）。
+                    freed = before
+                } else {
+                    freed = nil
+                }
+                if let freed {
+                    cleaned = true
+                    result.removed.append(DevCleanupLogEntry(
+                        id: UUID(), at: now,
+                        homeRelativePath: SimulatorScanner.devicesPath + "/" + udid + "/" + relative,
+                        size: freed, trashPath: "", isComplete: incomplete ? false : nil))
+                }
+                if let stoppedReason {
+                    result.skipped.append((udid, stoppedReason))
+                    break
+                }
             }
             if cleaned { result.cleanedDevices += 1 }
+            if deviceFailed { result.skipped.append((udid, .removalFailed)) }
         }
         return result
     }

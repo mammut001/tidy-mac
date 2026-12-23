@@ -9,13 +9,54 @@ import UniformTypeIdentifiers
 /// 下面列出每个文件的完整去处，点一下就在 Finder 里选中它。
 ///
 /// 不抢焦点（non-activating panel），九秒后自动收起。
+///
+/// 自动整理把敏感文件送进安全箱时，卡片只写「敏感文件」、不写文件名：
+/// 它会盖在全屏演示或投屏的画面上，把文件名和去处暴露给旁边的人。
+/// 去向提示停留时长（纯逻辑，方便测试）。
+enum MoveToastTiming {
+    static let defaultVisibleSeconds: TimeInterval = 9
+    static let voiceOverVisibleSeconds: TimeInterval = 15
+
+    static func visibleSeconds(voiceOver: Bool) -> TimeInterval {
+        voiceOver ? voiceOverVisibleSeconds : defaultVisibleSeconds
+    }
+}
+
+/// 去向提示里哪些文件名要隐去（纯逻辑，方便测试）。
+enum MoveToastPrivacy {
+    /// 自动整理把文件送进安全箱时，卡片会在别的应用上面自动弹出（可能正在投屏或全屏演示）：
+    /// 这时不显示文件名，只说「敏感文件」。手动确认的批次不动——用户刚亲手选了这些文件。
+    /// 文件图标、去处和「点一下在 Finder 中显示」都保留。
+    static func hidesFileName(origin: PlanOrigin, kind: FileKind?) -> Bool {
+        origin == .autoSort && kind == .safeBox
+    }
+
+    /// 隐去文件名时显示的占位文字。
+    static var hiddenFileNameLabel: String { String(localized: "敏感文件", comment: "move toast: placeholder instead of a Safe Box file's name") }
+}
+
+/// 飞行动画是否直接以结束状态呈现（纯逻辑，方便测试）。
+enum MoveFlightBehavior {
+    static func shouldStartFinished(startsFinished: Bool, reduceMotion: Bool) -> Bool {
+        startsFinished || reduceMotion
+    }
+
+    /// 动画视图的身份：换了一批文件、或用户点了「再演示一次」，都必须是新的视图。
+    ///
+    /// 只用 replayToken 的话，窗口开着时来了新的一批，视图身份不变、`onAppear` 不再执行，
+    /// 卡片标题说 8 个文件，落地徽标却还是上一批的数字。
+    static func identity(batchID: UUID, replayToken: UUID) -> String {
+        "\(batchID.uuidString)-\(replayToken.uuidString)"
+    }
+}
+
 @MainActor
 final class MoveToastPresenter {
     static let shared = MoveToastPresenter()
 
     private var panel: NSPanel?
     private var dismissWork: DispatchWorkItem?
-    private static let visibleSeconds: TimeInterval = 9
+    private var isHovering = false
 
     func show(_ batch: MoveBatch, model: AppModel) {
         show(batch, rootURL: model.accessibleRootURL ?? model.grant.map { URL(fileURLWithPath: $0.displayPath) })
@@ -29,11 +70,15 @@ final class MoveToastPresenter {
             onOpenMap: { [weak self] in
                 self?.dismiss()
                 NotificationCenter.default.post(name: .tidymacOpenWhereabouts, object: nil)
+            },
+            onHoverChanged: { [weak self] hovering in
+                self?.setHovering(hovering)
             }
         )
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = [.preferredContentSize]
 
+        isHovering = false
         let panel = self.panel ?? makePanel()
         panel.contentView = hosting
         let size = hosting.fittingSize
@@ -42,9 +87,18 @@ final class MoveToastPresenter {
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.2
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.2
             panel.animator().alphaValue = 1
         }
+        // 非激活面板不会取得焦点，VoiceOver 读不到视图上的 accessibilityLabel，这里主动播报。
+        NSAccessibility.post(
+            element: NSApplication.shared,
+            notification: .announcementRequested,
+            userInfo: [
+                .announcement: MoveFlightView.accessibilitySummary(for: batch),
+                .priority: NSAccessibilityPriorityLevel.high.rawValue
+            ]
+        )
         scheduleDismiss()
     }
 
@@ -67,14 +121,28 @@ final class MoveToastPresenter {
     func dismiss() {
         dismissWork?.cancel()
         dismissWork = nil
+        isHovering = false
         panel?.orderOut(nil)
+    }
+
+    private func setHovering(_ hovering: Bool) {
+        isHovering = hovering
+        if hovering {
+            dismissWork?.cancel()
+            dismissWork = nil
+        } else if panel?.isVisible == true {
+            scheduleDismiss()
+        }
     }
 
     private func scheduleDismiss() {
         dismissWork?.cancel()
+        dismissWork = nil
+        guard !isHovering else { return }
         let work = DispatchWorkItem { [weak self] in self?.dismiss() }
         dismissWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.visibleSeconds, execute: work)
+        let delay = MoveToastTiming.visibleSeconds(voiceOver: NSWorkspace.shared.isVoiceOverEnabled)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func makePanel() -> NSPanel {
@@ -110,6 +178,8 @@ struct MoveToastView: View {
     let rootURL: URL?
     var onClose: () -> Void = {}
     var onOpenMap: () -> Void = {}
+    /// 鼠标悬停时暂停自动收起，避免「点一下在 Finder 中显示」时卡片突然消失。
+    var onHoverChanged: (Bool) -> Void = { _ in }
     /// 截图／预览用：直接画动画结束后的样子。
     var startsFinished = false
 
@@ -137,7 +207,7 @@ struct MoveToastView: View {
 
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(batch.moves.prefix(Self.listLimit)) { move in
-                    MoveRow(move: move, rootName: batch.rootName) { reveal([move]) }
+                    MoveRow(move: move, origin: batch.origin, rootName: batch.rootName) { reveal([move]) }
                 }
                 if batch.moves.count > Self.listLimit {
                     Text("还有 \(batch.moves.count - Self.listLimit) 个…")
@@ -163,25 +233,42 @@ struct MoveToastView: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(.separator.opacity(0.6), lineWidth: 0.5)
         )
+        .onHover(perform: onHoverChanged)
+    }
+
+    enum RevealTarget: Equatable {
+        case files([URL])
+        case trash
+        case root(URL)
+    }
+
+    /// 纯计算（文件在不在由注入的 `exists` 回答），标成 `nonisolated` 让测试可以在非主线程调用。
+    nonisolated static func revealTarget(
+        moves: [MoveEvent],
+        rootURL: URL,
+        exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    ) -> RevealTarget {
+        let urls = moves.compactMap { move -> URL? in
+            guard let path = move.toRelativePath else { return nil }
+            let url = rootURL.appendingPathComponent(path)
+            return exists(url.path) ? url : nil
+        }
+        if urls.isEmpty {
+            // 移到废纸篓的文件不在授权目录里：打开真实的 ~/.Trash，避免沙盒解析到容器内。
+            return moves.contains(where: { $0.action == .trash }) ? .trash : .root(rootURL)
+        }
+        return .files(urls)
     }
 
     private func reveal(_ moves: [MoveEvent]) {
         guard let rootURL else { return }
-        let urls = moves.compactMap { move -> URL? in
-            guard let path = move.toRelativePath else { return nil }
-            let url = rootURL.appendingPathComponent(path)
-            return FileManager.default.fileExists(atPath: url.path) ? url : nil
-        }
-        if urls.isEmpty {
-            // 移到废纸篓的文件不在授权目录里：打开废纸篓。
-            if moves.contains(where: { $0.action == .trash }),
-               let trash = FileManager.default.urls(for: .trashDirectory, in: .userDomainMask).first {
-                NSWorkspace.shared.open(trash)
-            } else {
-                NSWorkspace.shared.activateFileViewerSelecting([rootURL])
-            }
-        } else {
+        switch Self.revealTarget(moves: moves, rootURL: rootURL) {
+        case .files(let urls):
             NSWorkspace.shared.activateFileViewerSelecting(urls)
+        case .trash:
+            CleanupOverviewView.openTrash()
+        case .root(let url):
+            NSWorkspace.shared.activateFileViewerSelecting([url])
         }
     }
 }
@@ -189,8 +276,14 @@ struct MoveToastView: View {
 /// 一行：文件图标 + 名字，下一行是完整去处「下载 › 文档 › 名字」。
 private struct MoveRow: View {
     let move: MoveEvent
+    let origin: PlanOrigin
     let rootName: String
     let onReveal: () -> Void
+
+    /// 自动整理把敏感文件送进安全箱时，不显示文件名。
+    private var hidesFileName: Bool {
+        MoveToastPrivacy.hidesFileName(origin: origin, kind: move.kind)
+    }
 
     var body: some View {
         Button(action: onReveal) {
@@ -199,7 +292,7 @@ private struct MoveRow: View {
                     .resizable()
                     .frame(width: 22, height: 22)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(move.displayName)
+                    Text(hidesFileName ? MoveToastPrivacy.hiddenFileNameLabel : move.displayName)
                         .font(.caption)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -254,8 +347,13 @@ struct MoveFlightView: View {
     private static let destinationLimit = 3
     private static let flyerLimit = 6
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var launched = false
     @State private var landedCounts: [String: Int] = [:]
+
+    private var shouldStartFinished: Bool {
+        MoveFlightBehavior.shouldStartFinished(startsFinished: startsFinished, reduceMotion: reduceMotion)
+    }
 
     private var destinations: [(label: String, symbol: String, count: Int)] {
         Array(batch.destinations.prefix(Self.destinationLimit))
@@ -310,26 +408,36 @@ struct MoveFlightView: View {
                             control: control(from: source, to: targets[targetIndex])
                         ))
                         .animation(
-                            .easeInOut(duration: 0.75).delay(0.25 + Double(index) * 0.28),
+                            shouldStartFinished ? nil : .easeInOut(duration: 0.75).delay(0.25 + Double(index) * 0.28),
                             value: launched
                         )
                 }
             }
         }
         .onAppear(perform: start)
+        .onChange(of: reduceMotion) { _, enabled in
+            if enabled {
+                launched = true
+                landedCounts = Dictionary(uniqueKeysWithValues: destinations.map { ($0.label, $0.count) })
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilitySummary)
     }
 
-    private var accessibilitySummary: String {
+    static func accessibilitySummary(for batch: MoveBatch) -> String {
         let parts = batch.destinations
             .map { String(localized: "\($0.count) 个到\($0.label)", comment: "one destination in the move summary: count, folder") }
             .joined(separator: String(localized: "，", comment: "list separator in move summary"))
         return String(localized: "从\(batch.rootName)移出：\(parts)", comment: "move summary: source folder, list of destinations")
     }
 
+    private var accessibilitySummary: String {
+        Self.accessibilitySummary(for: batch)
+    }
+
     private func start() {
-        if startsFinished {
+        if shouldStartFinished {
             launched = true
             landedCounts = Dictionary(uniqueKeysWithValues: destinations.map { ($0.label, $0.count) })
             return

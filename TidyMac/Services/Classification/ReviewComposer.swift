@@ -12,6 +12,8 @@ struct ReviewItem: Identifiable, Hashable, Sendable {
     var suppression: DecisionKind?
     /// 是否被标记为"不自动整理"（恢复过或从分类目录拿回，不影响手动归档）。
     var isNoAutoSort: Bool = false
+    /// 当前版本是否有已到期的「这次保留」或「稍后提醒」（自动整理会继续等用户决定）。
+    var hasExpiredKeepOrSnooze: Bool = false
 
     var id: UUID { file.id }
 
@@ -48,10 +50,13 @@ struct ReviewComposer: Sendable {
     }
 
     /// 某个文件当前是否应被抑制。
+    ///
+    /// 按文件身份筛决策而不是记录 ID：在 Finder 里改名后扫描会给文件一条新记录（新 ID），
+    /// 但仍是同一个文件，「这次保留」「稍后提醒」不该因此失效。
     func suppression(for file: FileRecord, decisions: [UserDecision]) -> DecisionKind? {
         suppression(
             for: file,
-            fileDecisions: decisions.filter { $0.fileID == file.id },
+            fileDecisions: decisions.filter { $0.fileVersion.identity == file.version.identity },
             ignoredIdentities: Self.ignoredIdentities(in: decisions)
         )
     }
@@ -67,6 +72,11 @@ struct ReviewComposer: Sendable {
     /// 所有「不自动整理」决定覆盖的文件身份（恢复过或从分类目录拿回来的文件）。
     static func noAutoSortIdentities(in decisions: [UserDecision]) -> Set<FileIdentity> {
         Set(decisions.lazy.filter { $0.kind == .noAutoSort }.map(\.fileVersion.identity))
+    }
+
+    /// 选中的文件里还没确定归档类别（既没有建议类别也没有手动指定）的数量。
+    static func uncategorizedCount(selected: [ReviewItem], overrides: [UUID: String]) -> Int {
+        selected.count { overrides[$0.id] == nil && $0.suggestion.kind.categoryID == nil }
     }
 
     /// 已按文件筛好决策的版本。`compose` 先按文件分组一次，避免对每个文件都扫一遍全部决策。
@@ -116,7 +126,9 @@ struct ReviewComposer: Sendable {
         for suggestion in suggestions where suggestion.status == .active {
             suggestionsByFile[suggestion.fileID, default: []].append(suggestion)
         }
-        let decisionsByFile = Dictionary(grouping: decisions, by: \.fileID)
+        // 按文件身份分组：改名会换一条记录 ID，但保留／稍后仍应跟着这个文件。
+        // 版本是否仍一致由下面的 `matches` 复核。
+        let decisionsByIdentity = Dictionary(grouping: decisions, by: \.fileVersion.identity)
         let ignored = Self.ignoredIdentities(in: decisions)
         let noAutoSort = Self.noAutoSortIdentities(in: decisions)
 
@@ -128,6 +140,14 @@ struct ReviewComposer: Sendable {
                     $0.fileVersion.matches(file.version)
                 }) else { return nil }
 
+                let fileDecisions = decisionsByIdentity[file.version.identity] ?? []
+                let now = clock.now
+                let hasExpired = fileDecisions.contains { decision in
+                    guard decision.kind == .keep || decision.kind == .snooze else { return false }
+                    guard decision.fileVersion.matches(file.version) else { return false }
+                    return !decision.isActive(at: now)
+                }
+
                 return ReviewItem(
                     file: file,
                     suggestion: suggestion,
@@ -135,10 +155,11 @@ struct ReviewComposer: Sendable {
                     overriddenCategoryID: nil,
                     suppression: suppression(
                         for: file,
-                        fileDecisions: decisionsByFile[file.id] ?? [],
+                        fileDecisions: fileDecisions,
                         ignoredIdentities: ignored
                     ),
-                    isNoAutoSort: noAutoSort.contains(file.version.identity)
+                    isNoAutoSort: noAutoSort.contains(file.version.identity),
+                    hasExpiredKeepOrSnooze: hasExpired
                 )
             }
             .sorted { lhs, rhs in

@@ -102,6 +102,103 @@ struct MenuBarActivityTests {
         #expect(MenuBarActivity.recent(from: []).isEmpty)
     }
 
+    @Test("之后被恢复放回原位的文件不再算作「最近整理」")
+    func hidesArchiveRecordsThatWereRestored() {
+        let restoredArchiveID = UUID()
+        let archive = makeRecord(name: "report.pdf", kind: .documents, at: 3)
+        let restoredArchive = OperationRecord(
+            id: restoredArchiveID,
+            planID: UUID(),
+            itemID: UUID(),
+            fileID: UUID(),
+            grantID: UUID(),
+            action: .archive,
+            originalRelativePath: "报告.pdf",
+            originalDisplayName: "报告.pdf",
+            resultingRelativePath: "文档/报告.pdf",
+            resultingTrashPath: nil,
+            versionBefore: archive.versionBefore,
+            versionAfter: nil,
+            categoryID: FileKind.documents.categoryID,
+            status: .succeeded,
+            issue: nil,
+            recordedAt: now.addingTimeInterval(2)
+        )
+        // 恢复成功后，原归档记录仍然存在（恢复只是追加一条记录）。
+        let restore = OperationRecord(
+            planID: UUID(),
+            itemID: UUID(),
+            fileID: UUID(),
+            grantID: UUID(),
+            action: .restore,
+            originalRelativePath: "文档/报告.pdf",
+            originalDisplayName: "报告.pdf",
+            resultingRelativePath: "报告.pdf",
+            resultingTrashPath: nil,
+            versionBefore: archive.versionBefore,
+            versionAfter: nil,
+            categoryID: nil,
+            status: .succeeded,
+            issue: nil,
+            recordedAt: now.addingTimeInterval(1),
+            restoresRecordID: restoredArchiveID
+        )
+        // 恢复失败（例如原位置已有同名文件）不能把归档行也一起藏起来：文件还在分类文件夹里。
+        let failedRestore = OperationRecord(
+            planID: UUID(),
+            itemID: UUID(),
+            fileID: UUID(),
+            grantID: UUID(),
+            action: .restore,
+            originalRelativePath: "文档/旧.pdf",
+            originalDisplayName: "旧.pdf",
+            resultingRelativePath: nil,
+            resultingTrashPath: nil,
+            versionBefore: archive.versionBefore,
+            versionAfter: nil,
+            categoryID: nil,
+            status: .skipped,
+            issue: nil,
+            recordedAt: now,
+            restoresRecordID: archive.id
+        )
+
+        let rows = MenuBarActivity.recent(from: [restore, restoredArchive, failedRestore, archive])
+        #expect(rows.map(\.displayName) == ["report.pdf"])
+        #expect(rows.first?.destinationName == "文档")
+    }
+
+    @Test("最近整理先排除已恢复的条目，再截断到 5 条")
+    func restoredEntriesAreExcludedBeforeTheLimit() {
+        let archives = (1...6).map { index in
+            makeRecord(name: "file-\(index).pdf", kind: .documents, at: TimeInterval(-index))
+        }
+        // 最新的那条已被恢复：不能占掉 5 条里的一个位置，让更早的一条被截掉。
+        let newest = archives[0]
+        let restore = OperationRecord(
+            planID: UUID(),
+            itemID: UUID(),
+            fileID: UUID(),
+            grantID: UUID(),
+            action: .restore,
+            originalRelativePath: newest.originalRelativePath,
+            originalDisplayName: newest.originalDisplayName,
+            resultingRelativePath: newest.originalRelativePath,
+            resultingTrashPath: nil,
+            versionBefore: newest.versionBefore,
+            versionAfter: nil,
+            categoryID: nil,
+            status: .succeeded,
+            issue: nil,
+            recordedAt: now,
+            restoresRecordID: newest.id
+        )
+
+        let rows = MenuBarActivity.recent(from: [restore] + archives)
+        #expect(rows.count == 5)
+        #expect(rows.map(\.displayName) == (2...6).map { "file-\($0).pdf" })
+    }
+
     @Test("类别无法解析时用路径里的目录名兜底")
     func fallsBackToPathDirectory() {
         var record = makeRecord(name: "未知.pdf", kind: nil)
@@ -341,5 +438,425 @@ struct MenuBarActivityTests {
         let fallbackRoot = HistoryReveal.resolveArchiveURL(for: autoRecord, under: directory.root)
         #expect(!fallbackRoot.exactMatch)
         #expect(fallbackRoot.url == directory.root)
+    }
+}
+
+/// 授权成功后可以让后续扫描以「非授权类」错误失败（扫描出错，而不是目录进不去）。
+final class GenericFailureAccess: DirectoryAccessing, @unchecked Sendable {
+    struct Boom: Error {}
+    private let lock = NSLock()
+    private var failing = false
+    var isFailing: Bool {
+        get { lock.withLock { failing } }
+        set { lock.withLock { failing = newValue } }
+    }
+    func beginAccess(grant: DirectoryGrant) throws -> GrantAccess {
+        if isFailing { throw Boom() }
+        return try TemporaryDirectoryAccess().beginAccess(grant: grant)
+    }
+}
+
+/// 菜单栏面板「目录与待办」：目录进不去、记录不可用、扫描失败或被取消时，
+/// 空列表只代表「不知道」，绝不能显示成绿色的「暂时没有需要处理的项目」。
+@Suite("菜单栏面板状态")
+struct MenuBarStatusContentTests {
+    private func grant(_ status: GrantStatus) -> DirectoryGrant {
+        DirectoryGrant(bookmark: Data(), displayPath: "/tmp/Downloads", createdAt: Date(), status: status)
+    }
+
+    private func resolve(
+        _ grant: DirectoryGrant?,
+        storageIssue: String? = nil,
+        issue: AppModel.ScanIssue? = nil,
+        reviewable: Int = 0,
+        hasCompletedScan: Bool = true,
+        isScanning: Bool = false
+    ) -> MenuBarStatusContent {
+        MenuBarStatusContent.resolve(
+            grant: grant,
+            storageIssue: storageIssue,
+            lastScanIssue: issue,
+            reviewable: reviewable,
+            hasCompletedScan: hasCompletedScan,
+            isScanning: isScanning
+        )
+    }
+
+    @Test("一切正常且没有项目：才显示「没有需要处理」")
+    func cleanOnlyWhenEverythingIsFine() {
+        let content = resolve(grant(.active))
+        #expect(content.headline == .clean)
+        #expect(content.notice == nil)
+    }
+
+    @Test("有项目：显示数量，没有提示")
+    func hasItems() {
+        let content = resolve(grant(.active), reviewable: 7)
+        #expect(content.headline == .count(7))
+        #expect(content.notice == nil)
+    }
+
+    @Test("授权过期或被拒绝：不显示「没有需要处理」，也不显示旧数量")
+    func staleOrDeniedGrant() {
+        for status in [GrantStatus.stale, .denied] {
+            for reviewable in [0, 5] {
+                let content = resolve(grant(status), reviewable: reviewable)
+                #expect(content.notice == .grantUnavailable)
+                #expect(content.headline == .unknown)
+            }
+        }
+    }
+
+    @Test("记录不可用：空列表显示为无法确认，并带原因")
+    func storageIssueIsNotClean() {
+        let content = resolve(grant(.active), storageIssue: "无法保存整理记录")
+        #expect(content.notice == .storageIssue("无法保存整理记录"))
+        #expect(content.headline == .unknown)
+        #expect(resolve(grant(.active), storageIssue: "x", reviewable: 3).headline == .count(3))
+    }
+
+    @Test("扫描失败：空列表显示为无法确认")
+    func scanFailureIsNotClean() {
+        let content = resolve(grant(.active), issue: .failed)
+        #expect(content.notice == .scanFailed)
+        #expect(content.headline == .unknown)
+        // 已有的项目仍然列出，但同时提示结果可能过时。
+        let withItems = resolve(grant(.active), issue: .failed, reviewable: 2)
+        #expect(withItems.notice == .scanFailed)
+        #expect(withItems.headline == .count(2))
+    }
+
+    @Test("扫描被取消：空列表显示为无法确认")
+    func cancelledScanIsNotClean() {
+        let content = resolve(grant(.active), issue: .cancelled)
+        #expect(content.notice == .scanCancelled)
+        #expect(content.headline == .unknown)
+    }
+
+    @Test("记录不可用优先于扫描问题")
+    func storageIssueWinsOverScanIssue() {
+        #expect(resolve(grant(.active), storageIssue: "坏了", issue: .failed).notice == .storageIssue("坏了"))
+    }
+
+    @Test("没有授权：不给出「没有需要处理」")
+    func noGrant() {
+        #expect(resolve(nil).headline == .unknown)
+    }
+
+    @Test("还没完成过扫描：空列表是「还没查过」，不是「没有问题」")
+    func notScannedYetIsNotClean() {
+        let content = resolve(grant(.active), hasCompletedScan: false)
+        #expect(content.notice == .notScannedYet)
+        #expect(content.headline == .unknown)
+        // 正在扫描时不说「还没查过」，扫描中另有提示。
+        let scanning = resolve(grant(.active), hasCompletedScan: false, isScanning: true)
+        #expect(scanning.notice == nil)
+        // 已经有条目时不必再提醒「还没查过」：数量本身不是「一切正常」的结论。
+        let withItems = resolve(grant(.active), reviewable: 3, hasCompletedScan: false)
+        #expect(withItems.notice == nil)
+        #expect(withItems.headline == .count(3))
+        // 扫描完成过就照常。
+        #expect(resolve(grant(.active), hasCompletedScan: true).headline == .clean)
+    }
+
+    @Test("扫描失败或记录不可用优先于「还没查过」")
+    func strongerNoticesWinOverNotScannedYet() {
+        #expect(resolve(grant(.active), issue: .failed, hasCompletedScan: false).notice == .scanFailed)
+        #expect(resolve(grant(.active), storageIssue: "坏了", hasCompletedScan: false).notice == .storageIssue("坏了"))
+    }
+}
+
+/// 扫描没有正常完成时，模型要记下来，菜单栏面板才能据此不报「一切正常」。
+@MainActor
+@Suite("菜单栏面板：扫描问题记录")
+struct MenuBarScanIssueTests {
+    private func makeModel(access: any DirectoryAccessing) async -> AppModel {
+        var settings = AppSettings.default
+        settings.autoSortEnabled = false
+        let model = AppModel(
+            repository: InMemoryRepository(), access: access, thresholds: .default,
+            classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await model.bootstrap()
+        return model
+    }
+
+    @Test("扫描出错：记为失败并在面板上不显示「没有需要处理」；重新扫描成功后清除")
+    func failedScanIsRecordedAndClearedByNextScan() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let access = GenericFailureAccess()
+        let model = await makeModel(access: access)
+        await model.authorize(url: dir.root)
+        model.startScan()
+        await model.waitUntilIdle()
+        #expect(model.lastScanIssue == nil)
+
+        access.isFailing = true
+        model.startScan()
+        await model.waitUntilIdle()
+        #expect(model.lastScanIssue == .failed)
+        #expect(model.banner?.level == .error)
+        let content = MenuBarStatusContent.from(model)
+        #expect(content.notice == .scanFailed)
+        #expect(content.headline == .unknown)
+
+        access.isFailing = false
+        model.startScan()
+        await model.waitUntilIdle()
+        #expect(model.lastScanIssue == nil)
+        #expect(MenuBarStatusContent.from(model).headline == .clean)
+    }
+
+    @Test("用户取消扫描：记为取消；换授权后清除")
+    func cancelledScanIsRecorded() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let other = try TestDirectory(); defer { other.cleanup() }
+        let model = await makeModel(access: TemporaryDirectoryAccess())
+        await model.authorize(url: dir.root)
+        model.startScan()
+        if model.isScanning {
+            model.cancelScan()
+            #expect(model.lastScanIssue == .cancelled)
+            #expect(MenuBarStatusContent.from(model).headline == .unknown)
+        }
+        await model.waitUntilIdle()
+
+        // 没有在扫描时点取消不算。
+        let issueBefore = model.lastScanIssue
+        model.cancelScan()
+        #expect(model.lastScanIssue == issueBefore)
+
+        await model.authorize(url: other.root)
+        #expect(model.lastScanIssue == nil)
+    }
+}
+
+/// 整理窗口的空状态：和菜单栏面板同一条规矩，只有确认无误才显示绿色对勾。
+@Suite("整理窗口空状态")
+struct ReviewEmptyStateTests {
+    private func grant(_ status: GrantStatus) -> DirectoryGrant {
+        DirectoryGrant(bookmark: Data(), displayPath: "/tmp/Downloads", createdAt: Date(), status: status)
+    }
+
+    private func resolve(
+        _ grant: DirectoryGrant?,
+        storageIssue: String? = nil,
+        issue: AppModel.ScanIssue? = nil,
+        hasCompletedScan: Bool = true,
+        isScanning: Bool = false
+    ) -> ReviewEmptyState {
+        ReviewEmptyState.resolve(
+            grant: grant,
+            storageIssue: storageIssue,
+            lastScanIssue: issue,
+            hasCompletedScan: hasCompletedScan,
+            isScanning: isScanning
+        )
+    }
+
+    @Test("没有目录：提示先选目录")
+    func noGrant() {
+        #expect(resolve(nil) == .noGrant)
+    }
+
+    @Test("授权过期或被拒绝：不是「没有需要处理」")
+    func staleOrDeniedGrant() {
+        for status in [GrantStatus.stale, .denied] {
+            #expect(resolve(grant(status)) == .grantUnavailable)
+            // 即使上一次扫描有别的结果，授权问题优先。
+            #expect(resolve(grant(status), issue: .cancelled) == .grantUnavailable)
+        }
+    }
+
+    @Test("扫描被取消：无法确认")
+    func cancelledScan() {
+        #expect(resolve(grant(.active), issue: .cancelled) == .unconfirmed(.scanCancelled))
+    }
+
+    @Test("扫描失败：无法确认")
+    func failedScan() {
+        #expect(resolve(grant(.active), issue: .failed) == .unconfirmed(.scanFailed))
+    }
+
+    @Test("记录不可用：无法确认")
+    func storageIssue() {
+        #expect(resolve(grant(.active), storageIssue: "无法保存") == .unconfirmed(.storageIssue("无法保存")))
+    }
+
+    @Test("一切正常：才是真正的「没有需要处理」")
+    func clean() {
+        #expect(resolve(grant(.active)) == .clean)
+    }
+
+    @Test("还没完成过扫描：整理窗口也不显示「暂时没有需要处理的项目」")
+    func notScannedYetIsNotClean() {
+        #expect(resolve(grant(.active), hasCompletedScan: false) == .unconfirmed(.notScannedYet))
+        // 扫描进行中不重复提示。
+        #expect(resolve(grant(.active), hasCompletedScan: false, isScanning: true) == .clean)
+    }
+
+    @Test("只读模式下：空状态不显示「重新检查」，工具栏与快捷键扫描也禁用")
+    @MainActor func readOnlyModeDisablesRecheck() async throws {
+        #expect(!ReviewEmptyState.unconfirmed(.storageIssue("只读")).showsRecheckButton)
+        #expect(!ReviewEmptyState.noGrant.showsRecheckButton)
+        #expect(!ReviewEmptyState.grantUnavailable.showsRecheckButton)
+        #expect(!ReviewEmptyState.clean.showsRecheckButton)
+        #expect(ReviewEmptyState.unconfirmed(.scanFailed).showsRecheckButton)
+        #expect(ReviewEmptyState.unconfirmed(.scanCancelled).showsRecheckButton)
+        #expect(ReviewEmptyState.unconfirmed(.notScannedYet).showsRecheckButton)
+
+        let directory = try TestDirectory(name: "readonly-scan-btn-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        let readOnlyModel = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            storageIssue: "状态文件由新版本写入，只能查看",
+            automaticallyBootstrap: false
+        )
+        await readOnlyModel.authorize(url: directory.root)
+        #expect(!readOnlyModel.canStartScan)
+
+        let writableModel = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await writableModel.authorize(url: directory.root)
+        #expect(writableModel.canStartScan)
+    }
+
+    @Test("菜单栏底部「重新扫描」使用 userInitiated 与 canStartScan，与其余扫描入口一致")
+    func menuBarFooterRescanUsesCanStartScanAndUserInitiated() throws {
+        let source = try String(
+            contentsOf: LocalizationHarnessTests.repoRoot.appendingPathComponent("TidyMac/Features/MenuBar/MenuBarPanel.swift"),
+            encoding: .utf8
+        )
+        let footerStart = try #require(source.range(of: "private var footer: some View"))
+        let footerBlock = String(source[footerStart.lowerBound...])
+        #expect(footerBlock.contains("model.startScan(userInitiated: true)"))
+        #expect(footerBlock.contains(".disabled(!model.canStartScan)"))
+        #expect(!footerBlock.contains("model.startScan()"))
+    }
+}
+
+/// 暂停时选中目录：扫描根本没开始，面板和整理窗口都不能说「没有需要处理的项目」。
+@MainActor
+@Suite("暂停时授权目录")
+struct PausedAuthorizationTests {
+    private func makeModel(settings: AppSettings) async -> AppModel {
+        let model = AppModel(
+            repository: InMemoryRepository(), access: TemporaryDirectoryAccess(),
+            classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await model.bootstrap()
+        return model
+    }
+
+    @Test("维护暂停时选目录：面板与整理窗口都提示还没检查过，恢复后扫描并给出正常结论")
+    func authorizingWhilePausedIsNotClean() async throws {
+        let directory = try TestDirectory(name: "paused-auth-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("report.pdf")
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = false
+        settings.isPaused = true
+        let model = await makeModel(settings: settings)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await model.waitUntilIdle()
+
+        // 扫描被暂停挡住：没有任何条目，也没有扫描问题记录。
+        #expect(!model.isScanning)
+        #expect(model.reviewItems.isEmpty)
+        #expect(model.lastScanIssue == nil)
+
+        let panel = MenuBarStatusContent.from(model)
+        #expect(panel.notice == .notScannedYet)
+        #expect(panel.headline == .unknown)
+        #expect(ReviewEmptyState.from(model) == .unconfirmed(.notScannedYet))
+
+        // 恢复后真的扫一次，才可以说「没有需要处理」。
+        await model.setPaused(false)
+        await requireIdle(model)
+        #expect(model.reviewItems.map(\.file.displayName) == ["report.pdf"])
+        #expect(MenuBarStatusContent.from(model).headline == .count(1))
+    }
+
+    @Test("第一次扫描被暂停打断：结果同样只能算「还没查过」")
+    func pausingDuringFirstScanIsNotClean() async throws {
+        let directory = try TestDirectory(name: "paused-midscan-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("report.pdf")
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = false
+        // 扫描停在稳定观察这一步，保证暂停发生在扫描中途，而不是扫描已经结束之后。
+        let gate = FirstScanGate()
+        defer { gate.release() }
+        let model = AppModel(
+            repository: InMemoryRepository(), access: TemporaryDirectoryAccess(),
+            classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false,
+            scanWait: { _ in gate.waitIfFirst() }
+        )
+        await model.bootstrap()
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await awaitCondition("扫描进入稳定观察") { gate.entered.isSet }
+
+        await model.setPaused(true)
+        gate.release()
+        await model.waitUntilIdle()
+
+        // abortScan 有意不记「被取消」，所以这里既没有条目，也没有任何结论。
+        #expect(model.reviewItems.isEmpty)
+        #expect(model.lastCompletedScanGrantID != model.grant?.id)
+        #expect(MenuBarStatusContent.from(model).notice == .notScannedYet)
+        #expect(ReviewEmptyState.from(model) == .unconfirmed(.notScannedYet))
+    }
+}
+
+/// 让第一次扫描停在稳定观察上，用于确定性地「在扫描中途」暂停。
+private final class FirstScanGate: @unchecked Sendable {
+    let entered = StopFlag()
+    private let lock = NSLock()
+    private let semaphore = DispatchSemaphore(value: 0)
+    private var released = false
+
+    func waitIfFirst() {
+        let alreadyReleased = lock.withLock { released }
+        entered.set()
+        guard !alreadyReleased else { return }
+        _ = semaphore.wait(timeout: .now() + 10)
+    }
+
+    func release() {
+        let shouldSignal = lock.withLock { () -> Bool in
+            guard !released else { return false }
+            released = true
+            return true
+        }
+        if shouldSignal { semaphore.signal() }
     }
 }

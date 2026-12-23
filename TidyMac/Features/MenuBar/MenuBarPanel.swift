@@ -10,6 +10,8 @@ struct MenuBarPanel: View {
     @Environment(AppModel.self) private var model
     /// 开发者空间清理（菜单栏面板里合计「可以放心腾出」）。测试里可以不提供。
     @Environment(DevCleanupModel.self) private var devCleanup: DevCleanupModel?
+    /// 清理概览（与概览页共用「可以放心腾出」口径）。测试里可以不提供。
+    @Environment(CleanupOverviewModel.self) private var overview: CleanupOverviewModel?
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var updates = UpdateController.shared
@@ -19,7 +21,7 @@ struct MenuBarPanel: View {
     private static let recentLimit = MenuBarActivity.limit
 
     /// 滚动区最高多少：加上头部和页脚后整个面板不超过 520 pt（见 MenuBarPanelLayoutTests）。
-    private static let scrollMaxHeight: CGFloat = 410
+    private static let scrollMaxHeight: CGFloat = 400
     /// 滚动区按内容高度伸缩，内容少时不留一大片空白，内容多时到上限为止、其余滚动。
     /// 固定 350 pt 时「最近整理」标题正好被页脚切掉半行。初始值沿用旧高度，第一次布局后更新。
     @State private var scrollContentHeight: CGFloat = 350
@@ -31,6 +33,7 @@ struct MenuBarPanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     updateReminder
+                    problemBanner
                     Group {
                         if model.grant == nil {
                             needsAuthorization
@@ -47,6 +50,8 @@ struct MenuBarPanel: View {
                 }
                 .tidyAnimation(value: phase)
                 .tidyAnimation(value: updates.pendingUpdateVersion)
+                .tidyAnimation(value: updates.stagedUpdateVersion)
+                .tidyAnimation(value: model.banner)
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { scrollContentHeight = $0 }
             }
             .frame(height: min(scrollContentHeight, Self.scrollMaxHeight))
@@ -111,6 +116,17 @@ struct MenuBarPanel: View {
         .padding(.vertical, 13)
     }
 
+    // MARK: 错误提示
+
+    /// 扫描失败、授权失效等错误只写进 `model.banner`；整理窗口里有横幅，面板里以前没有，
+    /// 用户看不到出了什么错。提示性（info）的横幅不放进面板，保持面板简洁。
+    @ViewBuilder private var problemBanner: some View {
+        if let banner = model.banner, banner.level != .info {
+            BannerView(banner: banner) { model.banner = nil }
+            Divider()
+        }
+    }
+
     // MARK: 更新提醒
 
     /// 定时检查发现的更新：菜单栏应用里 Sparkle 的窗口会被压在别的 app 后面，
@@ -168,6 +184,31 @@ struct MenuBarPanel: View {
             Divider()
                 .transition(.opacity)
         }
+        if let staged = updates.stagedUpdateVersion {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down.circle.fill")
+                Text("Tidy Mac \(staged) 已下载")
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Button("现在更新") {
+                    dismiss()
+                    updates.installStagedUpdate()
+                }
+                .buttonStyle(.borderless)
+                .fontWeight(.semibold)
+            }
+            .font(.caption)
+            .foregroundStyle(.tint)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(TidyPalette.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
+            Divider()
+                .transition(.opacity)
+        }
     }
 
     // MARK: 未授权
@@ -178,7 +219,7 @@ struct MenuBarPanel: View {
                 .font(.title3.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("只检查顶层文件。手动整理先由你确认；自动整理需要另外开启，开启前会先预览。")
+            Text("授权一次个人文件夹，里面的目录以后可以直接在应用里选，清理页也共用这份授权；也可只选一个目录。手动整理先由你确认，自动整理需要另外开启。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -236,28 +277,39 @@ struct MenuBarPanel: View {
                 }
             }
 
-            if model.grant?.status != .active {
-                permissionWarning
+            let content = MenuBarStatusContent.from(model)
+            let overview = model.overview
+            if let notice = content.notice {
+                statusNotice(notice)
             }
 
-            let overview = model.overview
-            if overview.reviewable > 0 {
+            switch content.headline {
+            case let .count(count):
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(overview.reviewable)")
+                    Text("\(count)")
                         .font(.system(size: 32, weight: .bold, design: .rounded))
                         .foregroundStyle(TidyPalette.textPrimary)
                         .monospacedDigit()
-                        .tidyNumeric(overview.reviewable)
+                        .tidyNumeric(count)
                     Text("个下载项可以检查")
                         .font(.callout)
                         .foregroundStyle(TidyPalette.textTertiary)
                 }
-            } else {
+            case .clean:
                 Label("暂时没有需要处理的项目", systemImage: "checkmark.circle")
                     .symbolEffect(.bounce, value: model.records.first?.id)
                     .font(.callout.weight(.medium))
                     .foregroundStyle(TidyPalette.accent)
                     .padding(.vertical, 6)
+            case .unknown:
+                // 授权失效、还没检查过时，上面的提示已经说清楚了，不再重复。
+                if content.notice != .grantUnavailable, content.notice != .notScannedYet {
+                    Label("无法确认有没有需要处理的项目", systemImage: "questionmark.circle")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 6)
+                }
             }
 
             Button {
@@ -284,6 +336,60 @@ struct MenuBarPanel: View {
         .padding(.vertical, 14)
     }
 
+    @ViewBuilder private func statusNotice(_ notice: MenuBarStatusContent.Notice) -> some View {
+        switch notice {
+        case .grantUnavailable:
+            permissionWarning
+        case let .storageIssue(text):
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        case .scanFailed:
+            recheckNotice(String(localized: "上次检查没有完成，结果可能不是最新的。"))
+        case .scanCancelled:
+            recheckNotice(String(localized: "上次检查被取消了，结果可能不完整。"))
+        case .notScannedYet:
+            notScannedNotice
+        }
+    }
+
+    /// 授权时维护是暂停的：目录还没查过，空列表不代表「没问题」。
+    private var notScannedNotice: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("这次打开后还没有检查过这个目录。")
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            if model.settings.isPaused {
+                Button("恢复并检查") {
+                    Task { await model.setPaused(false) }
+                }
+                .controlSize(.small)
+            } else {
+                Button("重新检查") {
+                    model.startScan(userInitiated: true)
+                }
+                .controlSize(.small)
+                .disabled(!model.canStartScan)
+            }
+        }
+    }
+
+    private func recheckNotice(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("重新检查") {
+                model.startScan(userInitiated: true)
+            }
+            .controlSize(.small)
+            .disabled(!model.canStartScan)
+        }
+    }
+
     private var permissionWarning: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("无法访问该目录。")
@@ -291,7 +397,7 @@ struct MenuBarPanel: View {
                 .foregroundStyle(.orange)
             Button("重新授权") {
                 dismiss()
-                DirectoryPicker.present(for: model)
+                DirectoryPicker.reauthorize(for: model)
             }
             .controlSize(.small)
         }
@@ -462,6 +568,31 @@ struct MenuBarPanel: View {
         return LocalizedText.sentences(sentences)
     }
 
+    /// 「可以放心腾出」一行的悬停说明：开发缓存等可以直接删除，不能只说「移到废纸篓」。
+    static var devSafeHelp: String {
+        String(localized: "下载目录里重复的副本、已装好的安装包，以及可以重新生成的开发缓存、项目构建产物、模拟器测试副本和临时文件。动手前都会先确认；下载目录的文件只移到废纸篓，开发缓存等也可以选择直接删除（直接删除不能恢复）。")
+    }
+
+    /// 面板里非下载目录的「可以放心腾出」大小（有 overview 时与概览页同口径）。
+    static func nonDownloadsSafeTotal(overview: CleanupOverviewModel?, devCleanup: DevCleanupModel?) -> Int64 {
+        if let overview {
+            return overview.reclaimableSummary(downloads: ReclaimableSummary()).safe
+        }
+        return devCleanup?.report.reclaimable.safe ?? 0
+    }
+
+    /// 面板「可以放心腾出」行的合计大小（与概览页 `.safe` 完全一致）。
+    static func safeReclaimableTotal(
+        overview: CleanupOverviewModel?,
+        devCleanup: DevCleanupModel?,
+        downloads: CleanupReport
+    ) -> Int64 {
+        if let overview {
+            return overview.reclaimableSummary(downloads: downloads.reclaimable).safe
+        }
+        return (devCleanup?.report.reclaimable.safe ?? 0) + downloads.reclaimable.safe
+    }
+
     /// 到点时间：今天只写时刻；不是今天要带上日期，否则 6 小时、24 小时的等待
     /// 看起来像「已经过点了」（例如现在 23:00，显示「最早 08:00 到点」）。
     static func dueText(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
@@ -487,9 +618,9 @@ struct MenuBarPanel: View {
 
     /// 有理由充分、默认会勾选的可清理文件时，显示一行入口。
     @ViewBuilder private var cleanupHint: some View {
-        let devSafe = devCleanup?.report.reclaimable.safe ?? 0
-        if devSafe > 0 {
-            let total = devSafe + (model.cleanupSummary?.size ?? 0)
+        let nonDownloadsSafe = Self.nonDownloadsSafeTotal(overview: overview, devCleanup: devCleanup)
+        if nonDownloadsSafe > 0 {
+            let total = Self.safeReclaimableTotal(overview: overview, devCleanup: devCleanup, downloads: model.cleanupReport)
             Button {
                 MainWindowRouter.shared.showCleanup()
                 openWindow(id: WindowID.review)
@@ -508,7 +639,7 @@ struct MenuBarPanel: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(TidyActivityButtonStyle())
-            .help("下载目录里重复的副本、已装好的安装包，以及开发工具和 App 会自己重建的缓存。确认后才移到废纸篓。")
+            .help(Self.devSafeHelp)
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
             .transition(TidyMotion.slideIn(reduceMotion: reduceMotion))
@@ -647,7 +778,6 @@ struct MenuBarPanel: View {
                 Button("查看记录") { openHistoryWindow() }
                     .buttonStyle(.borderless)
                     .font(.caption)
-                    .disabled(model.records.isEmpty)
 
                 Text("·")
                     .font(.caption)
@@ -681,13 +811,13 @@ struct MenuBarPanel: View {
 
             HStack {
                 Button {
-                    model.startScan()
+                    model.startScan(userInitiated: true)
                 } label: {
                     Label("重新扫描", systemImage: "arrow.clockwise")
                         .font(.caption)
                 }
                 .buttonStyle(.borderless)
-                .disabled(model.grant == nil || model.isScanning || model.isExecuting || model.settings.isPaused)
+                .disabled(!model.canStartScan)
 
                 Spacer()
 
@@ -717,6 +847,8 @@ struct MenuBarPanel: View {
     // MARK: 动作
 
     private func openReviewWindow() {
+        // 主窗口可能还停在「清理」的某一页：只说 openWindow 会让它原地不动。
+        MainWindowRouter.shared.showReview()
         openWindow(id: WindowID.review)
         NSApp.activate(ignoringOtherApps: true)
     }
