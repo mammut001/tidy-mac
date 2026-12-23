@@ -457,11 +457,16 @@ enum LargestItems {
     static func temp(_ items: [TempItem]) -> [LargestItem] {
         items.filter { !$0.isGitWorktree }.map { item in
             LargestItem(scope: .tempFiles, itemID: item.id,
-                        name: item.isClaudeSession ? String(localized: "Claude Code 会话临时目录 \(item.name)")
-                            : item.kind == .compilerModuleCache ? String(localized: "编译器模块缓存 \(item.name)") : item.name,
+                        name: tempName(item),
                         path: item.displayPath, size: item.size,
                         status: !item.isSelectable ? .inUse : item.isPreselected ? .suggested : .needsReview)
         }
+    }
+
+    /// 临时文件在界面上叫什么（Claude Code 会话目录和编译器模块缓存要说明白，不然只看到一串哈希）。
+    static func tempName(_ item: TempItem) -> String {
+        item.isClaudeSession ? String(localized: "Claude Code 会话临时目录 \(item.name)")
+            : item.kind == .compilerModuleCache ? String(localized: "编译器模块缓存 \(item.name)") : item.name
     }
 
     /// `rootPath`：下载目录的真实路径（用来显示 ~ 路径）。
@@ -474,7 +479,256 @@ enum LargestItems {
     }
 }
 
+// MARK: 一次清掉所有建议项
+
+/// 一个来源的清理结果：移走几项、多大、几项没动，以及这一来源是不是整个没能开始。
+struct ReclaimSourceOutcome: Sendable, Equatable {
+    var moved: Int = 0
+    var size: Int64 = 0
+    var skipped: Int = 0
+    /// 这一来源整个没能开始（正在检查、授权失效、清单已经变化…）：其余来源照常。
+    var failed = false
+
+    static let failure = ReclaimSourceOutcome(failed: true)
+}
+
+/// 「清理建议项」窗口的状态：确认清单 → 依次调用各页现有的清理函数 → 结果。
+///
+/// 规矩：
+/// 1. 清单只含各页规则里的建议项（`isPreselected`，与「可以放心腾出」同一口径）；
+///    AI 会话、Git 工作树、模拟器测试副本从不包含（后两者要在终端里处理）。
+/// 2. 确认时用的是打开窗口时的那份清单：确认后新出现的项不加进来，也不会被清掉。
+/// 3. 删除一律复用各页现有的清理函数：删除前核对、清理记录、清理中拦住退出都照旧，这里不另写一套。
+/// 4. 各来源依次进行；一个来源失败不影响其他来源；点了「停止」就不再开始后面的来源，
+///    正在处理的那个来源按它自己的取消方式停下。
+@MainActor
+@Observable
+final class ReclaimBatchModel: Identifiable {
+    /// 清单的来源，顺序就是界面上从上到下的顺序。
+    enum Source: String, CaseIterable, Identifiable, Sendable {
+        case developer, buildArtifacts, tempFiles, downloads
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .developer: String(localized: "开发者空间")
+            case .buildArtifacts: String(localized: "项目构建产物")
+            case .tempFiles: String(localized: "临时文件")
+            case .downloads: String(localized: "下载目录")
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .developer: "hammer"
+            case .buildArtifacts: "shippingbox"
+            case .tempFiles: "clock.arrow.circlepath"
+            case .downloads: "arrow.down.circle"
+            }
+        }
+    }
+
+    /// 清单里的一项（名字、路径、大小都取扫描时的结果）。
+    struct Item: Identifiable, Equatable, Sendable {
+        let id: String
+        let name: String
+        let path: String
+        let size: Int64
+    }
+
+    /// 一个来源的一组建议项。
+    struct Group: Identifiable, Equatable, Sendable {
+        let source: Source
+        let items: [Item]
+
+        var id: String { source.rawValue }
+        var size: Int64 { items.reduce(0) { $0 + $1.size } }
+    }
+
+    enum Phase: Equatable, Sendable {
+        /// 让你勾选、确认。
+        case reviewing
+        /// 正在依次处理各来源。
+        case running
+        /// 处理完了，显示结果。
+        case finished
+    }
+
+    struct Result: Equatable, Sendable {
+        var moved = 0
+        var size: Int64 = 0
+        var skipped = 0
+        var bySource: [Source: ReclaimSourceOutcome] = [:]
+        /// 整个没能清理的来源。
+        var failedSources: [Source] = []
+        /// 中途点了「停止」：后面的来源没有开始。
+        var stopped = false
+    }
+
+    /// 清一个来源：`ids` 是确认时的清单，`stop` 是「停止」按钮的取消信号。
+    typealias Runner = @MainActor (_ source: Source, _ ids: Set<String>, _ stop: StopFlag) async -> ReclaimSourceOutcome
+
+    nonisolated let id = UUID()
+    /// 打开窗口时的清单（之后不再重读，新出现的项不会加进来）。
+    private(set) var groups: [Group]
+    private(set) var selected: Set<Source>
+    private(set) var phase: Phase = .reviewing
+    /// 正在处理哪一个来源（界面显示「正在处理：…」）。
+    private(set) var currentSource: Source?
+    private(set) var result: Result?
+    private(set) var stopRequested = false
+
+    @ObservationIgnored private let run: Runner
+    @ObservationIgnored private let didFinish: @MainActor () -> Void
+    @ObservationIgnored private let stopFlag = StopFlag()
+
+    init(groups: [Group], run: @escaping Runner, didFinish: @escaping @MainActor () -> Void = {}) {
+        self.groups = groups
+        self.run = run
+        self.didFinish = didFinish
+        // 打开时全勾上：用户是点了「清理建议项」才来的。
+        selected = Set(groups.map(\.source))
+    }
+
+    func isSelected(_ source: Source) -> Bool { selected.contains(source) }
+
+    func setSelected(_ source: Source, _ isOn: Bool) {
+        if isOn { selected.insert(source) } else { selected.remove(source) }
+    }
+
+    var selectedGroups: [Group] { groups.filter { selected.contains($0.source) } }
+    var selectedCount: Int { selectedGroups.reduce(0) { $0 + $1.items.count } }
+    var selectedSize: Int64 { selectedGroups.reduce(0) { $0 + $1.size } }
+
+    /// 依次清理勾上的来源。
+    func start() async {
+        guard phase == .reviewing else { return }
+        phase = .running
+        var summary = Result()
+        for group in groups where selected.contains(group.source) {
+            // 停止之后不再开始后面的来源；正在跑的那个来源由它自己的取消方式停下。
+            guard !stopRequested else { break }
+            currentSource = group.source
+            let outcome = await run(group.source, Set(group.items.map(\.id)), stopFlag)
+            summary.bySource[group.source] = outcome
+            summary.moved += outcome.moved
+            summary.size += outcome.size
+            summary.skipped += outcome.skipped
+            if outcome.failed { summary.failedSources.append(group.source) }
+        }
+        summary.stopped = stopRequested
+        currentSource = nil
+        result = summary
+        phase = .finished
+        didFinish()
+    }
+
+    /// 点「停止」：当前来源按它自己的取消方式停下，后面的来源不再开始。
+    func stop() {
+        guard phase == .running else { return }
+        stopRequested = true
+        stopFlag.set()
+    }
+}
+
+/// 从各页已经查过的数据里挑出建议项（不读磁盘），与「可以放心腾出」同一口径。
+enum ReclaimSuggestions {
+    static func groups(dev: DevCleanupReport, artifacts: [ProjectArtifact], temp: [TempItem],
+                       downloads: CleanupReport?, downloadsRoot: String?) -> [ReclaimBatchModel.Group] {
+        var groups: [ReclaimBatchModel.Group] = []
+        // 开发者空间：规则说可以放心清理、对应 App 也没在运行的那些。
+        groups.append(.init(source: .developer, items: sorted(dev.candidates
+            .filter { $0.isPreselected && $0.blockedBy == nil }
+            .map { candidate in
+                ReclaimBatchModel.Item(id: candidate.id, name: DeveloperCleanupView.title(for: candidate),
+                                       path: "~/" + candidate.homeRelativePath, size: candidate.size)
+            })))
+        // 项目构建产物：两周没构建过、项目也没有动静的。
+        groups.append(.init(source: .buildArtifacts, items: sorted(artifacts
+            .filter { $0.isPreselected && $0.isSelectable }
+            .map { item in
+                ReclaimBatchModel.Item(id: item.id, name: item.projectName + " › " + item.relativePath,
+                                       path: ProjectArtifact.tildePath(item.path), size: item.size)
+            })))
+        // 临时文件：够旧、里面没有工作树的。
+        groups.append(.init(source: .tempFiles, items: sorted(temp
+            .filter { $0.isPreselected && $0.isSelectable }
+            .map { item in
+                ReclaimBatchModel.Item(id: item.id, name: LargestItems.tempName(item), path: item.displayPath, size: item.size)
+            })))
+        // 下载目录：与那一页的「全选建议项」同一套 ID（原件也在列表里的副本不算）。
+        if let downloads {
+            let ids = downloads.preselectedIDs
+            groups.append(.init(source: .downloads, items: sorted(downloads.candidates
+                .filter { ids.contains($0.id) }
+                .map { candidate in
+                    let path = downloadsRoot.map { ProjectArtifact.tildePath($0 + "/" + candidate.relativePath) }
+                        ?? candidate.relativePath
+                    return ReclaimBatchModel.Item(id: candidate.id, name: candidate.displayName, path: path, size: candidate.size)
+                })))
+        }
+        return groups.filter { !$0.items.isEmpty }
+    }
+
+    private static func sorted(_ items: [ReclaimBatchModel.Item]) -> [ReclaimBatchModel.Item] {
+        items.sorted { $0.size > $1.size }
+    }
+}
+
+extension ReclaimBatchModel {
+    /// 真正的清理：一律调用各页现有的清理函数（它们会再核对、写记录、清理中拦住退出）。
+    static func make(overview: CleanupOverviewModel, app: AppModel) -> ReclaimBatchModel {
+        let groups = overview.reclaimSuggestions(downloads: app.grant == nil ? nil : app.cleanupReport,
+                                                 downloadsRoot: app.grant?.displayPath)
+        return ReclaimBatchModel(groups: groups, run: { source, ids, stop in
+            switch source {
+            case .developer:
+                let isCancelled: @Sendable () -> Bool = { stop.isSet }
+                guard await overview.dev.trash(ids: ids, isCancelled: isCancelled),
+                      let last = overview.dev.lastResult else { return .failure }
+                return ReclaimSourceOutcome(moved: last.moved, size: last.freed, skipped: last.skipped)
+            case .buildArtifacts:
+                guard let artifacts = overview.artifacts else { return .failure }
+                let isCancelled: @Sendable () -> Bool = { stop.isSet }
+                guard await artifacts.remove(ids: ids, isCancelled: isCancelled),
+                      let last = artifacts.lastResult else { return .failure }
+                return ReclaimSourceOutcome(moved: last.removed, size: last.freed, skipped: last.skipped)
+            case .tempFiles:
+                guard let tempFiles = overview.tempFiles else { return .failure }
+                let isCancelled: @Sendable () -> Bool = { stop.isSet }
+                guard await tempFiles.trash(ids: ids, isCancelled: isCancelled),
+                      let last = tempFiles.lastResult else { return .failure }
+                return ReclaimSourceOutcome(moved: last.moved, size: last.freed, skipped: last.skipped)
+            case .downloads:
+                // 下载目录走它自己的确认、核对、执行器流程；「停止」交给执行器的链式停止标志。
+                guard app.grant?.status == .active else { return .failure }
+                do {
+                    let confirmation = try app.prepareCleanup(ids: ids)
+                    let (plan, dropped) = try await app.makeCleanupPlan(confirmation)
+                    guard let outcome = await app.execute(plan, chainStop: stop) else { return .failure }
+                    let succeeded = outcome.plan.items.filter { $0.status == .succeeded }
+                    return ReclaimSourceOutcome(moved: succeeded.count,
+                                                size: succeeded.reduce(0) { $0 + $1.expectedVersion.size },
+                                                skipped: outcome.plan.skippedCount + outcome.plan.failedCount + dropped.count)
+                } catch {
+                    return .failure
+                }
+            }
+        }, didFinish: {
+            // 概览里的「已移到废纸篓、还没清空」要跟着更新。
+            overview.refreshPendingTrash()
+        })
+    }
+}
+
 extension CleanupOverviewModel {
+    /// 「清理建议项」窗口里的清单：各页的建议项，按来源分组（没有建议项的来源不出现）。
+    func reclaimSuggestions(downloads: CleanupReport?, downloadsRoot: String?) -> [ReclaimBatchModel.Group] {
+        ReclaimSuggestions.groups(dev: dev.report, artifacts: artifacts?.items ?? [], temp: tempFiles?.items ?? [],
+                                  downloads: downloads, downloadsRoot: downloadsRoot)
+    }
+
     /// 「最大的几项」（规则 6）：各页已经查过的单项，从大到小。下载目录的结果在 AppModel 里，由界面传进来。
     func largestItems(downloads: CleanupReport?, downloadsRoot: String?, limit: Int = LargestItems.limit) -> [LargestItem] {
         let scannedSimulators = simulators.flatMap { $0.scannedAt == .distantPast ? nil : $0 }

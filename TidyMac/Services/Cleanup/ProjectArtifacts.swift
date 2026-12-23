@@ -351,7 +351,8 @@ struct ProjectArtifactScanner: Sendable {
     /// Rust 的 target 动的时候拿住 cargo 的锁，动完就放。
     /// `onItem` 在每一项移走（或删除）之后立刻调用，用来马上写进清理记录：整批要几分钟，中途退出或崩溃时已经动过的不会没有记录。
     func remove(_ items: [ProjectArtifact], home: URL, now: Date, mutator: any FileSystemMutating,
-                permanently: Bool = false, onItem: (@Sendable (ProjectArtifactRemoval) -> Void)? = nil)
+                permanently: Bool = false, isCancelled: @Sendable () -> Bool = { false },
+                onItem: (@Sendable (ProjectArtifactRemoval) -> Void)? = nil)
         -> (removed: [ProjectArtifactRemoval], skipped: Int, skippedReasons: [ProjectArtifactSkipReason: Int]) {
         var removed: [ProjectArtifactRemoval] = []
         func record(_ removal: ProjectArtifactRemoval) {
@@ -382,6 +383,8 @@ struct ProjectArtifactScanner: Sendable {
         // 每个项目动过之后的活动时间：我们自己删东西会改动项目顶层文件夹的修改时间，不能当成别人在用。
         var ownActivity: [String: Date] = [:]
         for item in items {
+            // 用户点了「停止」：手上这一项已经处理完，后面的不再开始（已经动过的照常记录）。
+            if isCancelled() { break }
             let url = URL(fileURLWithPath: item.path, isDirectory: true)
             guard item.isSelectable, Self.stillMatches(item, url, home: home) else { skip(); continue }
             let projectURL = URL(fileURLWithPath: item.project, isDirectory: true)

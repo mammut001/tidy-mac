@@ -148,8 +148,10 @@ final class TempFilesModel {
 
     /// 把勾选的项移到废纸篓，或直接删除。
     /// 返回是否真的处理了这一批：正在检查时什么都不做、返回 false（界面要说明，并保留勾选）。
+    /// `isCancelled`：概览里一次清掉所有建议项时点「停止」，处理完手上这一项就停下。
     @discardableResult
-    func trash(ids: Set<String>, permanently: Bool = false) async -> Bool {
+    func trash(ids: Set<String>, permanently: Bool = false,
+               isCancelled: @escaping @Sendable () -> Bool = { false }) async -> Bool {
         guard !ids.isEmpty, !isCleaning, !isScanning else { return false }
         isCleaning = true
         let selected = items.filter { ids.contains($0.id) && $0.isSelectable }
@@ -171,7 +173,8 @@ final class TempFilesModel {
         let result = await runDetached(priority: DevCleanupModel.deletionPriority(permanently: permanently)) {
             defer { logBatcher.flushPending() }
             return scanner.trash(selected, roots: roots, now: Date(), mutator: mutator, permanently: permanently,
-                                 onItem: { removal in logBatcher.append(entry(removal)) })
+                                 onItem: { removal in logBatcher.append(entry(removal)) },
+                                 isCancelled: isCancelled)
         }
         session.end()
         let saved = logBatcher.finish()

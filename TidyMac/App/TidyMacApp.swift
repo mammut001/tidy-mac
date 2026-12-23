@@ -346,8 +346,8 @@ enum InitialWindowPolicy {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
-    static var launchedAsLoginItem = false
-    static var launchedAfterAutoUpdate = false
+    @MainActor static var launchedAsLoginItem = false
+    @MainActor static var launchedAfterAutoUpdate = false
 
     static var isProbe: Bool {
         #if DEV_TOOLS
