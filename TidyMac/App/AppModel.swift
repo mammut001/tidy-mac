@@ -43,6 +43,11 @@ final class AppModel {
     private(set) var reviewItems: [ReviewItem] = []
     private(set) var lastScan: ScanSummary = .empty(at: Date())
     private(set) var records: [OperationRecord] = []
+    /// 所有授权目录下「移到废纸篓／从废纸篓恢复」的记录，不过滤当前目录。
+    ///
+    /// 概览的「已移到废纸篓、还没清空」按记录里废纸篓的绝对位置估算：换过目录、或移除授权之后，
+    /// 那些文件还在废纸篓里占着空间，不能跟着当前目录的记录一起消失（也不随移除授权清空）。
+    private(set) var trashEstimateRecords: [OperationRecord] = []
     private(set) var restoreCandidates: [RestoreCandidate] = []
     private(set) var hasRetiredGrants = false
     /// 最近一次读取仓储时的所有授权行（含已移除的旧行），供同步的 `autoSortConsentSurvives`
@@ -1472,6 +1477,11 @@ final class AppModel {
             restoreCandidates = []
         }
         records = visibleRecords
+        // 废纸篓估算要用所有目录的记录（换目录、移除授权后，旧目录移进废纸篓的文件还在那里占空间）。
+        // 保留「从废纸篓恢复」的记录：恢复过的文件要据此从估算里排除。
+        trashEstimateRecords = snapshot.records.filter {
+            $0.action == .trash || $0.action == .restoreFromTrash
+        }
         let directoryPaths = Dictionary(snapshot.grants.map { ($0.id, $0.displayPath) }, uniquingKeysWith: { first, _ in first })
         let shouldIncludeExecuting = includeExecuting ?? !isExecuting
         pendingOperationEntries = snapshot.plans

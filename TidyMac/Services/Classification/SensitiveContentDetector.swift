@@ -187,15 +187,22 @@ enum SensitiveContentDetector {
         ["cas", "letter"], ["employment", "letter"],
     ]
     // l10n:data-begin
+    // 韩语的「비자」不能按子串收进来：它也出现在「준비자료」（准备材料）、「정비자료」、「설비자재」这类普通词里，
+    // 按子串匹配会把「면접준비자료.pdf」这类普通文档搬进安全箱。韩语改用 `isKoreanVisaHit` 单独判断。
     private static let immigrationSubstrings: [String] = [
         "签证", "出入境", "行程单", "学签", "工签", "在职证明", "录取通知",
-        "簽證", "ビザ", "비자",
+        "簽證", "ビザ",
     ]
     // 仅在签证／出入境匹配前移除，避免误伤同时又保留文件名别处的真实命中。
     private static let immigrationFalseFriends: [String] = [
         "ビザンツ", "ビザンチン", "ビザカード",
         "소비자", "비자금", "비자발", "비자카드",
         "財務簽證", "稅務簽證", "會計師簽證",
+    ]
+    /// 韩语「비자」（签证）能安全采信的复合词：前面的字是韩语音节，按子串判断也不会误伤。
+    private static let koreanVisaCompounds: [String] = [
+        "취업비자", "학생비자", "관광비자", "유학비자", "방문비자",
+        "결혼비자", "미국비자", "중국비자", "일본비자",
     ]
     // l10n:data-end
 
@@ -315,7 +322,8 @@ enum SensitiveContentDetector {
                 add(.identityDocument, 5)
             }
             let immigrationName = Self.removingSubstrings(immigrationFalseFriends, from: lowerName)
-            if hit(words, immigrationName, tokens: immigrationTokens, phrases: immigrationPhrases, substrings: immigrationSubstrings) {
+            if hit(words, immigrationName, tokens: immigrationTokens, phrases: immigrationPhrases, substrings: immigrationSubstrings)
+                || isKoreanVisaHit(immigrationName) {
                 add(.visaOrImmigration, 5)
             }
             if hit(words, lowerName, tokens: financialTokens, phrases: financialPhrases, substrings: financialSubstrings) {
@@ -449,6 +457,25 @@ enum SensitiveContentDetector {
             result = result.replacingOccurrences(of: substring, with: "")
         }
         return result
+    }
+
+    /// 韩语「비자」（签证）是否真的命中。
+    ///
+    /// 「비자」是两个字，按子串匹配会命中「준비자료」「정비자료」「설비자재」这类普通词（준비+자료、정비+자료、설비+자재），
+    /// 把普通文档搬进安全箱。只有两种情况算：前面是词首或非韩语音节（`비자.pdf`、`미국 비자.pdf`），
+    /// 或者是明确的复合词（`학생비자`、`취업비자`）。假朋友（비자금、비자발、비자카드）已在调用前移除。
+    private static func isKoreanVisaHit(_ name: String) -> Bool {
+        if koreanVisaCompounds.contains(where: { name.contains($0) }) { return true }
+        let keyword = "비자"
+        var searchStart = name.startIndex
+        while let range = name.range(of: keyword, range: searchStart..<name.endIndex) {
+            if range.lowerBound == name.startIndex { return true }
+            let previous = name[name.index(before: range.lowerBound)]
+            // 韩语音节（U+AC00…U+D7A3）紧挨在「비자」前面时，它是一个更长词的一部分，不算。
+            if !((0xAC00...0xD7A3).contains(previous.unicodeScalars.first?.value ?? 0)) { return true }
+            searchStart = range.upperBound
+        }
+        return false
     }
 
     private static func hit(

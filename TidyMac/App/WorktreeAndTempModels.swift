@@ -73,6 +73,9 @@ final class TempFilesModel {
     private(set) var log: [DevCleanupLogEntry] = []
 
     @ObservationIgnored private let access: any TempRootAccessing
+    /// 个人文件夹的授权：找 git 工作树时要看「源仓库还在不在」（`.git` 文件指向 `~/…` 里的仓库），
+    /// 沙盒里没有个人文件夹会话就列不出来，会被当成活工作树而永远不能选（见 `TempScanner.searchGitWorktree`）。
+    @ObservationIgnored private let homeAccess: (any DevRootAccessing)?
     @ObservationIgnored private let requestAccess: @MainActor (TempRoot) -> Bool
     @ObservationIgnored private let mutator: any FileSystemMutating
     @ObservationIgnored private let scanner: TempScanner
@@ -81,12 +84,14 @@ final class TempFilesModel {
 
     init(
         access: any TempRootAccessing = BookmarkTempRootAccess(),
+        homeAccess: (any DevRootAccessing)? = nil,
         requestAccess: @escaping @MainActor (TempRoot) -> Bool = { BookmarkTempRootAccess.request($0) },
         mutator: any FileSystemMutating = POSIXFileSystemMutator(),
         scanner: TempScanner = TempScanner(),
         logStore: DevCleanupLog = .tempFiles
     ) {
         self.access = access
+        self.homeAccess = homeAccess
         self.requestAccess = requestAccess
         self.mutator = mutator
         self.scanner = scanner
@@ -95,6 +100,15 @@ final class TempFilesModel {
         log = logStore.load()
         CleanupActivity.register(self) { $0.isCleaning }
     }
+
+    /// 有个人文件夹授权时，扫描和清理期间一直持有这次会话：找工作树时要能列出 `~` 里的源仓库。
+    /// 没授权时返回 nil，`searchGitWorktree` 会保守地当作活工作树（不丢数据，只是清不掉）。
+    private func beginHome() -> (url: URL, end: @Sendable () -> Void)? {
+        homeAccess?.beginHome()
+    }
+
+    /// 现在能不能读到个人文件夹（找工作树时要看源仓库还在不在）。
+    var hasHomeAccess: Bool { homeAccess?.hasHomeAccess ?? false }
 
     var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
     var preselectedIDs: Set<String> { Set(items.filter(\.isPreselected).map(\.id)) }
@@ -131,8 +145,13 @@ final class TempFilesModel {
         grantedRoots = access.grantedRoots()
         let session = beginAll()
         guard !session.roots.isEmpty else { session.end(); return }
+        // 找工作树要看源仓库还在不在（`.git` 文件指向 `~/…`）：整个扫描期间持有个人文件夹会话。
+        let home = beginHome()
         isScanning = true
-        defer { isScanning = false }
+        defer {
+            isScanning = false
+            home?.end()
+        }
         let roots = session.roots
         let scanner = scanner
         let found = await runCancellable(priority: priority) { isCancelled in
@@ -155,6 +174,8 @@ final class TempFilesModel {
         let selected = items.filter { ids.contains($0.id) && $0.isSelectable }
         let session = beginAll()
         let roots = session.roots
+        // 动之前会再查一遍工作树（`searchGitWorktree`），同样要看源仓库还在不在。
+        let home = beginHome()
         let scanner = scanner
         let mutator = mutator
         // 直接删除是重 I/O，按 .utility 跑；移到废纸篓只是改名，保持 .userInitiated。
@@ -174,6 +195,8 @@ final class TempFilesModel {
                                  onItem: { removal in logBatcher.append(entry(removal)) })
         }
         session.end()
+        // 动完了（含中途取消）再放开个人文件夹会话：`scan()` 会自己再开一次。
+        home?.end()
         let saved = logBatcher.finish()
         if !result.moved.isEmpty {
             logSaveFailed = !saved
