@@ -756,7 +756,6 @@ struct MenuBarPanel: View {
                 Button("查看记录") { openHistoryWindow() }
                     .buttonStyle(.borderless)
                     .font(.caption)
-                    .disabled(model.records.isEmpty)
 
                 Text("·")
                     .font(.caption)

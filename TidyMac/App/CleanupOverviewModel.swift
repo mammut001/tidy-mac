@@ -53,6 +53,8 @@ final class CleanupOverviewModel {
     @ObservationIgnored private var generation = 0
     /// 这次启动以来检查过没有：各页的检查结果不存盘。
     @ObservationIgnored private var hasCheckedThisLaunch = false
+    /// 正在跑的那次检查开始时有没有个人文件夹授权。
+    @ObservationIgnored private var runningCheckHadHomeAccess = false
 
     init(
         dev: DevCleanupModel,
@@ -100,7 +102,7 @@ final class CleanupOverviewModel {
         // 必须重新检查（而且只认请求之后才开始的扫描），否则概览会一直缺这几页，底部却显示刚检查过。
         let authorizationChanged = hasCheckedThisLaunch && dev.hasHomeAccess && !lastCheckHadHomeAccess
         if !hasCheckedThisLaunch || now().timeIntervalSince(lastCheckedAt) >= Self.freshness || authorizationChanged {
-            await check(requireFresh: authorizationChanged)
+            await check(requireFresh: authorizationChanged && !runningCheckHadHomeAccess)
         } else if needsBreakdown {
             measureBreakdown()
         }
@@ -127,10 +129,12 @@ final class CleanupOverviewModel {
         guard await checkGate.acquire(requireFresh: requireFresh) else { return }
         // 这次检查开始时有没有个人文件夹授权：检查完成时记下来，之后授权了就靠它决定要不要重新检查。
         let hadHomeAccess = dev.hasHomeAccess
+        runningCheckHadHomeAccess = hadHomeAccess
         var discarded = true
         isChecking = true
         defer {
             isChecking = false
+            runningCheckHadHomeAccess = false
             checkGate.finish(discarded: discarded)
         }
         // 任何一次检查都算数：之前因为忙而推迟的定时检查不用再提示。
@@ -138,7 +142,7 @@ final class CleanupOverviewModel {
         capacity = readCapacity()
         // 每一步之间查一次取消：被取消后不要再去开下一个整盘扫描（比如 AI 会话的大文件解析）。
         guard !Task.isCancelled else { return }
-        await dev.scan(priority: priority)
+        await dev.scan(priority: priority, requireFresh: requireFresh)
         guard !Task.isCancelled else { return }
         await scanDownloads(priority)
         guard !Task.isCancelled else { return }
@@ -214,7 +218,7 @@ final class CleanupOverviewModel {
 
     /// 一次授权个人文件夹，然后马上检查。授权之前开始的检查看不到新位置，必须扫一次之后才开始的结果。
     func grantHome() async {
-        guard await dev.grantHome() else { return }
+        guard dev.requestHomeGrantOnly() else { return }
         await check(remeasure: true, requireFresh: true)
     }
 
@@ -312,6 +316,8 @@ struct LargestItem: Identifiable, Equatable, Sendable {
     let path: String
     let size: Int64
     let status: Status
+    /// 已经算在别的页（例如「项目构建产物」）里、这里扣掉的大小。
+    var excludedSize: Int64 = 0
 }
 
 /// 从各页已经查过的数据里挑出最大的几项（不读磁盘）。
@@ -378,9 +384,11 @@ enum LargestItems {
         return worktrees.filter { !$0.isMissing && !$0.isHollow && !$0.isOutsideHome }.compactMap { worktree in
             let size = sizes[worktree.id] ?? worktree.size
             guard size > 0 else { return nil }
+            let excluded = max(0, worktree.size - size)
             return LargestItem(scope: .worktrees, itemID: worktree.id, name: worktree.repositoryName + " › " + worktree.displayName,
                                path: ProjectArtifact.tildePath(worktree.path), size: size,
-                               status: worktree.isLocked || worktree.isRecent(now: now) ? .inUse : .terminal)
+                               status: worktree.isLocked || worktree.isRecent(now: now) ? .inUse : .terminal,
+                               excludedSize: excluded)
         }
     }
 

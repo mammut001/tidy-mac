@@ -126,7 +126,7 @@ struct WorktreesView: View {
         VStack(spacing: 0) {
             if !overview.dev.hasHomeAccess {
                 HomeAccessPrompt()
-            } else if model.isScanning && model.worktrees.isEmpty {
+            } else if model.worktrees.isEmpty && (model.isScanning || model.scannedAt == .distantPast) {
                 ScanningPlaceholder(text: String(localized: "正在找仓库里登记的工作树…"))
             } else if model.worktrees.isEmpty, let unreadable = UnreadableFoldersNotice.text(model.unreadableFolders) {
                 // 规则 3：有文件夹没权限读，不能说「没有找到工作树」。
@@ -223,7 +223,7 @@ struct WorktreesView: View {
             .padding(.vertical, 12)
             .background(.bar)
         }
-        .task { if overview.dev.hasHomeAccess, model.scannedAt == .distantPast { await model.scan() } }
+        .task(id: overview.dev.hasHomeAccess) { if overview.dev.hasHomeAccess, model.scannedAt == .distantPast { await model.scan() } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             // 确认框开着时重查会让里面的数量和大小在眼皮底下变：等关掉再说（这一次机会留着）。
             guard !confirming, rescanState.consume() else { return }

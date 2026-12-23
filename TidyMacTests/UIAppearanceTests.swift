@@ -86,6 +86,39 @@ struct UIAppearanceTests {
         #expect(!helpBlock.contains("测试目录"))
     }
 
+    @Test("工作树和模拟器页在授权后尚未扫描完成前显示扫描占位，并随授权变化重新触发扫描")
+    func worktreesAndSimulatorsWaitForInitialScanAfterGrant() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let worktrees = try String(contentsOf: root.appendingPathComponent("TidyMac/Features/Cleanup/WorktreesAndTempViews.swift"), encoding: .utf8)
+        let worktreesStart = try #require(worktrees.range(of: "struct WorktreesView: View"))
+        let worktreesEnd = try #require(worktrees.range(of: "struct TempFilesView: View", range: worktreesStart.upperBound..<worktrees.endIndex))
+        let worktreesBlock = String(worktrees[worktreesStart.lowerBound..<worktreesEnd.lowerBound])
+        #expect(worktreesBlock.contains("model.worktrees.isEmpty && (model.isScanning || model.scannedAt == .distantPast)"))
+        #expect(worktreesBlock.contains(".task(id: overview.dev.hasHomeAccess)"))
+
+        let simulators = try String(contentsOf: root.appendingPathComponent("TidyMac/Features/Cleanup/SimulatorsView.swift"), encoding: .utf8)
+        #expect(simulators.contains("devices.isEmpty && clones.count == 0 && (model.isScanning || model.scannedAt == .distantPast)"))
+        #expect(simulators.contains(".task(id: overview.dev.hasHomeAccess)"))
+    }
+
+    @Test("菜单栏面板的「查看记录」按钮不因当前目录无记录而禁用，避免挡住待核对记录入口")
+    func menuBarHistoryButtonRemainsEnabled() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let panel = try String(contentsOf: root.appendingPathComponent("TidyMac/Features/MenuBar/MenuBarPanel.swift"), encoding: .utf8)
+        let start = try #require(panel.range(of: #"Button("查看记录")"#))
+        let end = try #require(panel.range(of: #"Text("·")"#, range: start.upperBound..<panel.endIndex))
+        let buttonBlock = String(panel[start.lowerBound..<end.lowerBound])
+        #expect(!buttonBlock.contains(".disabled(model.records.isEmpty)"))
+    }
+
+    @Test("概览「最大的几项」说明文字明确指出不含 AI 会话并引导查看「AI 会话记录」")
+    func largestItemsCaptionMentionsAISessionsOmission() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("TidyMac/Features/Cleanup/CleanupOverviewView.swift"), encoding: .utf8)
+        #expect(source.contains("AI 会话不列在这里"))
+        #expect(source.contains("AI 会话记录"))
+    }
+
     @Test("清理窗口在最小尺寸内可以布局")
     func cleanupFits() {
         let overview = makeTestOverview(home: FileManager.default.temporaryDirectory, homeAccess: false)
