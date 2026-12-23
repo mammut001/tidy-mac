@@ -2401,6 +2401,38 @@ struct HomeAccessOrganizeTests {
         let activeGrants = (await baseRepo.snapshot().grants).filter { $0.status == .active }
         #expect(activeGrants.isEmpty)
     }
+
+    @Test("移除目录授权时写入失败：本会话停用目录，但提示保存失败且不虚报成功")
+    func removeGrantWriteFailureShowsErrorBanner() async throws {
+        let (home, _) = try makeHomeTree()
+        defer { home.cleanup() }
+        let downloads = home.url("Downloads").resolvingSymlinksInPath()
+        let baseRepo = InMemoryRepository()
+        let gatedRepo = GatedGrantRepository(base: baseRepo)
+        let watcher = ManualDirectoryWatcher()
+        let model = AppModel(
+            repository: gatedRepo,
+            access: TemporaryDirectoryAccess(),
+            homeAccess: CountingHomeAccess(home: home.root, hasAccess: true),
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: watcher,
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+        await model.authorizeInsideHome(url: downloads)
+        #expect(model.grant != nil)
+
+        gatedRepo.failNextUpsert = true
+        await model.removeGrant()
+
+        #expect(model.grant == nil)
+        #expect(!watcher.isRunning)
+        #expect(model.banner?.level == .error)
+        #expect(model.banner?.text.contains("没能保存移除状态") == true)
+        let activeGrants = (await baseRepo.snapshot().grants).filter { $0.status == .active }
+        #expect(activeGrants.count == 1)
+    }
 }
 
 /// 模拟过期书签：指定的旧授权（书签与 `lastVerifiedAt` 都相同）每次打开都失败，

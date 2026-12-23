@@ -207,6 +207,8 @@ final class AppModel {
     /// 而自动整理一次可能执行好几个计划（每个类别一批）；只靠执行器的标志，
     /// 用户按「停止」「暂停」「关闭自动整理」「移除授权」后，后面几批还会照常移动文件。
     private let autoSortStop = StopFlag()
+    /// 手动批量恢复的停止信号（每个文件是一个独立计划，需要跨计划保持停止状态）。
+    private let batchRestoreStop = StopFlag()
     /// 当前正在运行的执行来源（自动整理／手动确认批次）。
     /// 关闭自动整理或暂停维护只应停掉自动整理，不能顺带中止用户明确确认过的手动归档或清理。
     private enum ExecutionOrigin {
@@ -515,6 +517,7 @@ final class AppModel {
             rescanRequested = false
             // 旧目录上可能还有整理在跑：先让整条自动整理链路或当前批次停下，再换授权。
             requestAutoSortStop()
+            batchRestoreStop.set()
             executor.stopFlag.set()
             if isExecuting || inFlightAutoSortChains > 0 {
                 await waitForExecutionToFinish()
@@ -606,6 +609,7 @@ final class AppModel {
             // 同一个文件夹重新授权则保留：那还是同一批文件。
             if previousGrantID != newGrant.id {
                 lastMoveBatch = nil
+                lastMoveBatchPlanIDs.removeAll()
                 lastAutoSortSummary = nil
                 // 新目录的失败记忆与卷结论不沿用旧目录的。
                 failedAutoSortVersions.removeAll()
@@ -718,6 +722,7 @@ final class AppModel {
         resetAutoSortConsent()
         // 在途的整理先停下：以前移除授权后，剩下的类别批次或重评估照样在移动文件。
         requestAutoSortStop()
+        batchRestoreStop.set()
         executor.stopFlag.set()
         if isExecuting || inFlightAutoSortChains > 0 {
             await waitForExecutionToFinish()
@@ -730,11 +735,16 @@ final class AppModel {
         //
         // 作废而不是删除：保留路径与 ID（清掉书签，之后无法再访问），同一目录再次添加时沿用原 ID，
         // 用户的「始终忽略」和整理记录才接得上。以前直接删除，重新添加后这些全部失效。
+        var saveFailed = false
         for known in await repository.snapshot().grants where known.status != .removed {
             var retired = known
             retired.status = .removed
             retired.bookmark = Data()
-            try? await repository.upsertGrant(retired)
+            do {
+                try await repository.upsertGrant(retired)
+            } catch {
+                saveFailed = true
+            }
         }
         self.grant = nil
         // 兜底：避免恢复路径或其他异步入口在置空前重新启动目录监视。
@@ -749,12 +759,20 @@ final class AppModel {
         restoreCandidates = []
         // 「刚刚搬去了哪」和「上次整理了几个」都属于刚被移除的那个目录，留着会指向不存在的位置。
         lastMoveBatch = nil
+        lastMoveBatchPlanIDs.removeAll()
         lastAutoSortSummary = nil
         failedAutoSortVersions.removeAll()
         failedReclassifyVersions.removeAll()
         unsupportedVolumeGrantID = nil
         unavailableGrantBannerID = nil
-        banner = Banner(level: .info, text: String(localized: "已移除目录授权。文件没有移动或删除；整理记录已保留，重新选择同一目录后会再显示。"))
+        if saveFailed {
+            banner = Banner(
+                level: .error,
+                text: String(localized: "已暂时停用这个目录，但没能保存移除状态。重新打开 Tidy Mac 后可能会再次授权，届时请再移除一次。")
+            )
+        } else {
+            banner = Banner(level: .info, text: String(localized: "已移除目录授权。文件没有移动或删除；整理记录已保留，重新选择同一目录后会再显示。"))
+        }
     }
 
     // MARK: 扫描
@@ -1392,7 +1410,7 @@ final class AppModel {
 
     // MARK: 刷新
 
-    func refreshFromRepository() async {
+    func refreshFromRepository(includeExecuting: Bool? = nil) async {
         var snapshot = await repository.snapshot()
         if let grant, let updated = snapshot.grants.first(where: { $0.id == grant.id }) {
             self.grant = updated
@@ -1437,22 +1455,31 @@ final class AppModel {
         }
         records = visibleRecords
         let directoryPaths = Dictionary(snapshot.grants.map { ($0.id, $0.displayPath) }, uniquingKeysWith: { first, _ in first })
+        let shouldIncludeExecuting = includeExecuting ?? !isExecuting
         pendingOperationEntries = snapshot.plans
-            .filter { $0.pendingReconciliationCount > 0 }
+            .filter { plan in
+                plan.pendingReconciliationCount > 0
+                    || (shouldIncludeExecuting && plan.items.contains { $0.status == .executing })
+            }
             .sorted { $0.createdAt > $1.createdAt }
             .flatMap { plan in
-                plan.items.filter { $0.status == .needsReconciliation }.map { item in
-                    PendingOperationEntry(
-                        id: .init(planID: plan.id, itemID: item.id),
-                        grantID: plan.grantID,
-                        action: plan.action,
-                        origin: plan.origin,
-                        directoryPath: directoryPaths[plan.grantID],
-                        sourcePath: item.sourceRelativePath,
-                        targetPath: item.actualRelativePath ?? item.actualTrashPath ?? item.targetRelativePath,
-                        issue: item.issue
-                    )
-                }
+                plan.items
+                    .filter { item in
+                        item.status == .needsReconciliation
+                            || (shouldIncludeExecuting && item.status == .executing)
+                    }
+                    .map { item in
+                        PendingOperationEntry(
+                            id: .init(planID: plan.id, itemID: item.id),
+                            grantID: plan.grantID,
+                            action: plan.action,
+                            origin: plan.origin,
+                            directoryPath: directoryPaths[plan.grantID],
+                            sourcePath: item.sourceRelativePath,
+                            targetPath: item.actualRelativePath ?? item.actualTrashPath ?? item.targetRelativePath,
+                            issue: item.issue
+                        )
+                    }
             }
 
         guard let currentGrant, !visibleRecords.isEmpty else { return }
@@ -1663,25 +1690,35 @@ final class AppModel {
     }
 
     /// 用户在确认对话框中明确批准后调用。
-    func execute(_ plan: OperationPlan) async -> ExecutionOutcome? {
+    func execute(
+        _ plan: OperationPlan,
+        suppressPostActions: Bool = false,
+        chainStop: StopFlag? = nil
+    ) async -> ExecutionOutcome? {
         guard storageIssue == nil else {
-            banner = Banner(level: .error, text: storageIssue ?? String(localized: "无法保存记录，暂不能执行文件操作。"))
+            if !suppressPostActions {
+                banner = Banner(level: .error, text: storageIssue ?? String(localized: "无法保存记录，暂不能执行文件操作。"))
+            }
             return nil
         }
         guard let grant, grant.id == plan.grantID, grant.status == .active,
               !grantTransitionInProgress else {
-            // 授权失效（外接盘拔掉、权限被收回）不是「文件变了」：要让用户去重新授权，
-            // 否则再选一次还是同样的结果。
-            if self.grant?.id == plan.grantID, let status = self.grant?.status, status != .active {
-                banner = Banner(level: .warning, text: String(localized: "无法访问该目录，请重新授权后再整理。"))
-            } else {
-                banner = Banner(level: .warning, text: String(localized: "文件状态已变化，请重新选择。"))
+            if !suppressPostActions {
+                // 授权失效（外接盘拔掉、权限被收回）不是「文件变了」：要让用户去重新授权，
+                // 否则再选一次还是同样的结果。
+                if self.grant?.id == plan.grantID, let status = self.grant?.status, status != .active {
+                    banner = Banner(level: .warning, text: String(localized: "无法访问该目录，请重新授权后再整理。"))
+                } else {
+                    banner = Banner(level: .warning, text: String(localized: "文件状态已变化，请重新选择。"))
+                }
             }
             return nil
         }
         guard !isExecuting, !isUpdatingHistory else {
-            // 以前这里静默返回，用户点了按钮却没有任何反应。
-            banner = Banner(level: .info, text: String(localized: "正在整理文件，请等这一批完成后再操作。"))
+            if !suppressPostActions {
+                // 以前这里静默返回，用户点了按钮却没有任何反应。
+                banner = Banner(level: .info, text: String(localized: "正在整理文件，请等这一批完成后再操作。"))
+            }
             return nil
         }
 
@@ -1696,49 +1733,76 @@ final class AppModel {
             isExecuting = false
             currentExecutionOrigin = nil
             mutationEpoch += 1
-            if plan.action.isRestore || plan.items.contains(where: \.isDirectory) {
-                startScan()
-            } else {
-                runPendingRescanIfNeeded()
+            if !suppressPostActions {
+                if plan.action.isRestore || plan.items.contains(where: \.isDirectory) {
+                    startScan()
+                } else {
+                    runPendingRescanIfNeeded()
+                }
             }
         }
 
+        return await executePreparedPlan(
+            plan,
+            grant: grant,
+            chainStop: chainStop,
+            progressOffset: 0,
+            suppressPostActions: suppressPostActions
+        )
+    }
+
+    /// 在调用方已持有 `isExecuting` 锁时执行单个已确认计划。
+    private func executePreparedPlan(
+        _ plan: OperationPlan,
+        grant: DirectoryGrant,
+        chainStop: StopFlag? = nil,
+        progressOffset: Int = 0,
+        suppressPostActions: Bool = false
+    ) async -> ExecutionOutcome? {
         do {
             let outcome = try await executor.execute(
-                plan: plan, grant: grant, onItemUpdate: executionProgressHandler()
+                plan: plan,
+                grant: grant,
+                chainStop: chainStop,
+                onItemUpdate: executionProgressHandler(offset: progressOffset)
             )
             for item in outcome.plan.items where item.status == .succeeded {
                 markRecentlyMoved(item.sourceRelativePath)
                 if let target = item.targetRelativePath { markRecentlyMoved(target) }
             }
-            await refreshFromRepository()
-            publishMoves(plans: [outcome.plan], origin: plan.origin)
+            if !suppressPostActions {
+                // 执行器已返回，若收尾落盘失败，仓储里仍停在 executing 的条目需要立刻进入待核对列表。
+                await refreshFromRepository(includeExecuting: true)
+                publishMoves(plans: [outcome.plan], origin: plan.origin)
 
-            let succeeded = outcome.plan.succeededCount
-            let skipped = outcome.plan.skippedCount + outcome.plan.failedCount
-            if outcome.abortedByLoggingFailure {
-                showOperationLoggingFailure()
-            } else {
-                let pending = outcome.plan.pendingReconciliationCount
-                let summary: String
-                if skipped > 0 {
-                    summary = Self.partialResultText(action: plan.action, succeeded: succeeded, skipped: skipped)
+                let succeeded = outcome.plan.succeededCount
+                let skipped = outcome.plan.skippedCount + outcome.plan.failedCount
+                if outcome.abortedByLoggingFailure {
+                    showOperationLoggingFailure()
                 } else {
-                    summary = succeeded > 0
-                        ? Self.successResultText(action: plan.action, succeeded: succeeded)
-                        : String(localized: "没有执行任何操作")
+                    let pending = outcome.plan.pendingReconciliationCount
+                    let summary: String
+                    if skipped > 0 {
+                        summary = Self.partialResultText(action: plan.action, succeeded: succeeded, skipped: skipped)
+                    } else {
+                        summary = succeeded > 0
+                            ? Self.successResultText(action: plan.action, succeeded: succeeded)
+                            : String(localized: "没有执行任何操作")
+                    }
+                    let text = pending > 0
+                        ? LocalizedText.sentences([summary, String(localized: "\(pending) 项待核对")])
+                        : summary
+                    banner = Banner(level: skipped > 0 || pending > 0 ? .warning : .info, text: text)
                 }
-                let text = pending > 0
-                    ? LocalizedText.sentences([summary, String(localized: "\(pending) 项待核对")])
-                    : summary
-                banner = Banner(level: skipped > 0 || pending > 0 ? .warning : .info, text: text)
             }
             return outcome
         } catch {
-            banner = Banner(
-                level: .error,
-                text: String(localized: "操作未开始：没能写入执行记录，文件没有任何变化。")
-            )
+            if !suppressPostActions {
+                banner = Banner(
+                    level: .error,
+                    text: String(localized: "操作未开始：没能写入执行记录，文件没有任何变化。")
+                )
+            }
             return nil
         }
     }
@@ -1795,6 +1859,7 @@ final class AppModel {
             || (inFlightAutoSortChains > 0 && currentExecutionOrigin != .manual)
         // 手动批次与自动整理都在这里停：自动整理由好几批组成，只停执行器只会停掉当前这一批。
         requestAutoSortStop()
+        batchRestoreStop.set()
         executor.stopFlag.set()
         if stoppingAutoSort {
             // 用户在自动整理进行中点了停止：关闭当前目录的自动整理，但保留已做过选择的路径记录，
@@ -1823,6 +1888,8 @@ final class AppModel {
 
     /// 最近一次实际搬动了文件的整理（自动或手动确认），驱动「刚刚搬去了哪」的动画提示。
     private(set) var lastMoveBatch: MoveBatch?
+    /// 最近一次整理（归档或移到废纸篓）涉及的计划 ID，供「恢复这一批」跨多计划自动整理精准定位。
+    private(set) var lastMoveBatchPlanIDs: Set<UUID> = []
 
     /// 每次整理搬动了文件之后调用（主线程）。应用用它弹出去向提示；测试宿主里不设置。
     @ObservationIgnored var onMovesCompleted: (@MainActor (MoveBatch) -> Void)?
@@ -1840,6 +1907,12 @@ final class AppModel {
     }
 
     private func publishMoves(plans: [OperationPlan], origin: PlanOrigin) {
+        let organizePlanIDs = Set(plans.lazy.filter {
+            ($0.action == .archive || $0.action == .trash) && $0.succeededCount > 0
+        }.map(\.id))
+        if !organizePlanIDs.isEmpty {
+            lastMoveBatchPlanIDs = organizePlanIDs
+        }
         guard let batch = MoveBatch.from(plans: plans, origin: origin, rootName: rootDisplayName) else { return }
         lastMoveBatch = batch
         onMovesCompleted?(batch)
@@ -2086,7 +2159,7 @@ final class AppModel {
         // 只要这一轮真的执行过计划（哪怕全部失败或跳过），收尾就刷新一次记录列表，
         // 避免失败或跳过记录要等到下一次扫描才可见。
         if !finishedPlans.isEmpty || loggingFailed {
-            await refreshFromRepository()
+            await refreshFromRepository(includeExecuting: loggingFailed)
         }
         if loggingFailed {
             showOperationLoggingFailure()
@@ -2269,7 +2342,7 @@ final class AppModel {
                 moved += outcome.plan.succeededCount
                 if outcome.abortedByLoggingFailure {
                     requestAutoSortStop()
-                    await refreshFromRepository()
+                    await refreshFromRepository(includeExecuting: true)
                     showOperationLoggingFailure()
                     return moved > 0 ? finishedPlans : []
                 }
@@ -3143,6 +3216,346 @@ final class AppModel {
         }
     }
 
+    /// 「整理记录」里最近一批整理的可恢复摘要。
+    struct RestoreBatchSummary: Sendable {
+        let planIDs: Set<UUID>
+        let origin: PlanOrigin
+        let recordedAt: Date
+        let available: [RestoreCandidate]
+        let unavailable: [RestoreCandidate]
+
+        var totalCount: Int { available.count + unavailable.count }
+    }
+
+    /// 批量恢复的结果汇总。
+    struct BatchRestoreResult: Equatable, Sendable {
+        var restoredCount: Int
+        var skippedCount: Int
+        var skippedReasons: [String]
+        var stoppedByUser: Bool
+        var loggingFailed: Bool
+    }
+
+    /// 最近一批归档或移到废纸篓记录对应的恢复摘要；没有可恢复项时返回 nil。
+    var latestRestoreBatch: RestoreBatchSummary? {
+        guard grant != nil else { return nil }
+        let eligibleRecords = records.filter {
+            ($0.action == .archive || $0.action == .trash) && $0.status == .succeeded
+        }
+        guard !eligibleRecords.isEmpty else { return nil }
+
+        let matchedLast = eligibleRecords.filter { lastMoveBatchPlanIDs.contains($0.planID) }
+        let targetPlanIDs: Set<UUID>
+        let batchRecords: [OperationRecord]
+        if !matchedLast.isEmpty {
+            targetPlanIDs = lastMoveBatchPlanIDs
+            batchRecords = matchedLast
+        } else if let newest = eligibleRecords.first {
+            // 重启后没有内存里的批次 ID，退回最新一条归档/废纸篓记录所属的计划。
+            targetPlanIDs = [newest.planID]
+            batchRecords = eligibleRecords.filter { $0.planID == newest.planID }
+        } else {
+            return nil
+        }
+
+        let candidateByID = Dictionary(
+            restoreCandidates.map { ($0.record.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var available: [RestoreCandidate] = []
+        var unavailable: [RestoreCandidate] = []
+        for record in batchRecords {
+            guard let candidate = candidateByID[record.id] else { continue }
+            if candidate.availability.isAvailable {
+                available.append(candidate)
+            } else {
+                unavailable.append(candidate)
+            }
+        }
+        guard !available.isEmpty else { return nil }
+        return RestoreBatchSummary(
+            planIDs: targetPlanIDs,
+            origin: batchRecords[0].origin,
+            recordedAt: batchRecords[0].recordedAt,
+            available: available,
+            unavailable: unavailable
+        )
+    }
+
+    /// 批量恢复一批记录：先一次性保存「不自动整理」决策，再逐条建计划并执行，
+    /// 过程中不逐项重扫、不逐项弹提示，结束后只重扫一次并汇总成一条提示。
+    @discardableResult
+    func restoreBatch(_ candidates: [RestoreCandidate]) async -> BatchRestoreResult {
+        guard !candidates.isEmpty else {
+            return BatchRestoreResult(
+                restoredCount: 0,
+                skippedCount: 0,
+                skippedReasons: [],
+                stoppedByUser: false,
+                loggingFailed: false
+            )
+        }
+        guard storageIssue == nil else {
+            banner = Banner(level: .error, text: storageIssue ?? String(localized: "无法保存记录，暂不能执行文件操作。"))
+            return BatchRestoreResult(
+                restoredCount: 0,
+                skippedCount: candidates.count,
+                skippedReasons: [],
+                stoppedByUser: false,
+                loggingFailed: true
+            )
+        }
+        guard let grant, grant.status == .active, !grantTransitionInProgress else {
+            banner = Banner(level: .warning, text: String(localized: "无法访问该目录，请重新授权后再整理。"))
+            return BatchRestoreResult(
+                restoredCount: 0,
+                skippedCount: candidates.count,
+                skippedReasons: [],
+                stoppedByUser: false,
+                loggingFailed: false
+            )
+        }
+        guard !isExecuting, !isUpdatingHistory else {
+            banner = Banner(level: .info, text: String(localized: "正在整理文件，请等这一批完成后再操作。"))
+            return BatchRestoreResult(
+                restoredCount: 0,
+                skippedCount: candidates.count,
+                skippedReasons: [],
+                stoppedByUser: false,
+                loggingFailed: false
+            )
+        }
+
+        // 先为本批所有非文件夹条目保存「不自动整理」，避免结束后的重扫把刚放回的文件又搬走。
+        let existingHeld = ReviewComposer.noAutoSortIdentities(in: await repository.snapshot().decisions)
+        var plannedHoldIdentities = existingHeld
+        var newlySavedHolds: [UUID: UserDecision] = [:]
+        var decisionsToSave: [UserDecision] = []
+        for candidate in candidates where !candidate.record.isDirectory {
+            let record = candidate.record
+            let hold = UserDecision(
+                fileID: record.fileID,
+                fileVersion: record.versionAfter ?? record.versionBefore,
+                kind: .noAutoSort,
+                expiresAt: nil,
+                createdAt: clock.now
+            )
+            let identity = hold.fileVersion.identity
+            guard plannedHoldIdentities.insert(identity).inserted else { continue }
+            newlySavedHolds[record.id] = hold
+            decisionsToSave.append(hold)
+        }
+        if !decisionsToSave.isEmpty {
+            do {
+                try await repository.saveDecisions(decisionsToSave)
+            } catch {
+                banner = Banner(
+                    level: .error,
+                    text: String(localized: "没能保存保护设置，本次恢复未开始。文件没有任何变化。")
+                )
+                return BatchRestoreResult(
+                    restoredCount: 0,
+                    skippedCount: candidates.count,
+                    skippedReasons: [String(localized: "没能保存保护设置")],
+                    stoppedByUser: false,
+                    loggingFailed: true
+                )
+            }
+        }
+        for candidate in candidates where !candidate.record.isDirectory {
+            let identity = (candidate.record.versionAfter ?? candidate.record.versionBefore).identity
+            allowedAutoSortIdentities.remove(identity)
+        }
+
+        invalidateAnalysis()
+        batchRestoreStop.reset()
+        isExecuting = true
+        currentExecutionOrigin = .manual
+        mutationEpoch += 1
+        executionProgress = (0, candidates.count)
+
+        var restoredCount = 0
+        var skippedCount = 0
+        var skippedReasons: [String] = []
+        var stoppedByUser = false
+        var loggingFailed = false
+        var holdIDsToRollback: [UUID] = []
+
+        defer {
+            isExecuting = false
+            currentExecutionOrigin = nil
+            mutationEpoch += 1
+            if restoredCount > 0 {
+                startScan()
+            } else {
+                runPendingRescanIfNeeded()
+            }
+        }
+
+        for (index, candidate) in candidates.enumerated() {
+            if batchRestoreStop.isSet || Task.isCancelled || grantTransitionInProgress || self.grant?.id != grant.id {
+                stoppedByUser = true
+                for remaining in candidates[index...] {
+                    skippedCount += 1
+                    if let hold = newlySavedHolds[remaining.record.id] {
+                        holdIDsToRollback.append(hold.id)
+                    }
+                }
+                break
+            }
+
+            let plan: OperationPlan
+            do {
+                guard let prepared = try await restoreService.makeRestorePlan(candidate: candidate, grant: grant) else {
+                    throw RestorePlanUnavailable(reason: String(localized: "这项记录当前无法恢复。"))
+                }
+                guard self.grant?.id == grant.id, self.grant?.rootIdentity == grant.rootIdentity,
+                      !grantTransitionInProgress else {
+                    stoppedByUser = true
+                    for remaining in candidates[index...] {
+                        skippedCount += 1
+                        if let hold = newlySavedHolds[remaining.record.id] {
+                            holdIDsToRollback.append(hold.id)
+                        }
+                    }
+                    break
+                }
+                plan = prepared
+            } catch {
+                skippedCount += 1
+                skippedReasons.append(error.localizedDescription)
+                if let hold = newlySavedHolds[candidate.record.id] {
+                    holdIDsToRollback.append(hold.id)
+                }
+                executionProgress = (min(index + 1, candidates.count), candidates.count)
+                continue
+            }
+
+            let outcome = await executePreparedPlan(
+                plan,
+                grant: grant,
+                chainStop: batchRestoreStop,
+                progressOffset: index,
+                suppressPostActions: true
+            )
+            guard let outcome else {
+                skippedCount += 1
+                loggingFailed = true
+                if let hold = newlySavedHolds[candidate.record.id] {
+                    holdIDsToRollback.append(hold.id)
+                }
+                for remaining in candidates[(index + 1)...] {
+                    skippedCount += 1
+                    if let hold = newlySavedHolds[remaining.record.id] {
+                        holdIDsToRollback.append(hold.id)
+                    }
+                }
+                break
+            }
+
+            if outcome.plan.succeededCount > 0 {
+                restoredCount += outcome.plan.succeededCount
+            } else {
+                skippedCount += 1
+                let item = outcome.plan.items.first
+                if item?.issue == .userStopped {
+                    stoppedByUser = true
+                } else if let issue = item?.issue {
+                    skippedReasons.append(issue.localizedDescription)
+                }
+                // 待核对条目可能已经移动过文件，保留「不自动整理」更安全；其余未恢复条目回滚。
+                if item?.status != .needsReconciliation,
+                   let hold = newlySavedHolds[candidate.record.id] {
+                    holdIDsToRollback.append(hold.id)
+                }
+            }
+
+            executionProgress = (min(index + 1, candidates.count), candidates.count)
+
+            if outcome.abortedByLoggingFailure {
+                loggingFailed = true
+                for remaining in candidates[(index + 1)...] {
+                    skippedCount += 1
+                    if let hold = newlySavedHolds[remaining.record.id] {
+                        holdIDsToRollback.append(hold.id)
+                    }
+                }
+                break
+            }
+            if outcome.stoppedByUser || batchRestoreStop.isSet {
+                stoppedByUser = true
+                for remaining in candidates[(index + 1)...] {
+                    skippedCount += 1
+                    if let hold = newlySavedHolds[remaining.record.id] {
+                        holdIDsToRollback.append(hold.id)
+                    }
+                }
+                break
+            }
+        }
+
+        for holdID in holdIDsToRollback {
+            try? await repository.removeDecision(id: holdID)
+        }
+
+        await refreshFromRepository(includeExecuting: loggingFailed)
+
+        let level: Banner.Level = loggingFailed ? .error : (skippedCount > 0 ? .warning : .info)
+        banner = Banner(
+            level: level,
+            text: Self.batchRestoreSummaryText(
+                restored: restoredCount,
+                skipped: skippedCount,
+                reasons: skippedReasons,
+                stoppedByUser: stoppedByUser,
+                loggingFailed: loggingFailed
+            )
+        )
+
+        return BatchRestoreResult(
+            restoredCount: restoredCount,
+            skippedCount: skippedCount,
+            skippedReasons: skippedReasons,
+            stoppedByUser: stoppedByUser,
+            loggingFailed: loggingFailed
+        )
+    }
+
+    private static func batchRestoreSummaryText(
+        restored: Int,
+        skipped: Int,
+        reasons: [String],
+        stoppedByUser: Bool,
+        loggingFailed: Bool
+    ) -> String {
+        var seen: Set<String> = []
+        let uniqueReasons = reasons.filter { seen.insert($0).inserted }
+        let reasonsText = uniqueReasons.prefix(3).formatted(.list(type: .and))
+
+        if loggingFailed {
+            if restored > 0 {
+                return String(localized: "已放回 \(restored) 个文件，\(skipped) 个没放回：记录写入失败，已停止后续操作。部分文件需要核对，请查看记录。")
+            }
+            return String(localized: "没能放回文件：记录写入失败，已停止后续操作。部分文件需要核对，请查看记录。")
+        }
+        if stoppedByUser {
+            if skipped == 0 {
+                return String(localized: "已放回 \(restored) 个文件。")
+            }
+            if restored == 0 {
+                return String(localized: "已停止恢复，\(skipped) 个文件没放回。剩下的可以再点一次继续。")
+            }
+            return String(localized: "已放回 \(restored) 个文件，\(skipped) 个没放回（已停止）。剩下的可以再点一次继续。")
+        }
+        if skipped == 0 {
+            return String(localized: "已放回 \(restored) 个文件。")
+        }
+        if uniqueReasons.isEmpty {
+            return String(localized: "已放回 \(restored) 个文件，\(skipped) 个没放回。")
+        }
+        return String(localized: "已放回 \(restored) 个文件，\(skipped) 个没放回（原因：\(reasonsText)）。")
+    }
+
     // MARK: 偏好
 
     func addPreferenceRule(condition: PreferenceCondition, categoryID: String) async {
@@ -3242,9 +3655,10 @@ final class AppModel {
             isReconcilingHistory = false
             runPendingRescanIfNeeded()
         }
+        let flushed = await executor.flushUnsavedFinalPlans(grantID: grant.id)
         let report = await reconciliation.reconcilePendingWork(grantID: grant.id)
         await refreshFromRepository()
-        if report.writeFailed {
+        if report.writeFailed || !flushed {
             banner = Banner(
                 level: .error,
                 text: String(localized: "上次整理的核对结果未能保存。重新打开 Tidy Mac 后会再次核对。")
@@ -3315,6 +3729,8 @@ final class AppModel {
                 try await repository.saveDecisions(decisionsToSave)
             }
             try await repository.clearOperationHistory()
+            await executor.discardUnsavedFinalPlans()
+            lastMoveBatchPlanIDs.removeAll()
             allowedAutoSortIdentities.removeAll()
             await refreshFromRepository()
             banner = Banner(level: .info, text: String(localized: "已清除操作记录，找回入口也随之移除。"))

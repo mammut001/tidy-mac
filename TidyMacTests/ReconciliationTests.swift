@@ -1307,4 +1307,235 @@ struct ReconciliationTests {
         let record = try #require(await repository.snapshot().records.first)
         #expect(record.categoryID == FileKind.documents.categoryID)
     }
+
+    @MainActor
+    @Test("记账和收尾写计划都失败时：待核对列表显示 executing 条目，重新核对后补记废纸篓记录与书签")
+    func loggingAndFinalPlanFailureStayVisibleAndRecoverTrashRecord() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let name = try directory.writeFile("oops.pdf", contents: "trash-me")
+        let trashRoot = directory.root.appendingPathComponent(".Trash", isDirectory: true)
+        try FileManager.default.createDirectory(at: trashRoot, withIntermediateDirectories: true)
+
+        let baseRepo = InMemoryRepository()
+        let flakyRepo = FlakyLoggingRepository(base: baseRepo)
+        let grant = makeGrant(for: directory)
+        try await baseRepo.upsertGrant(grant)
+
+        var settings = AppSettings.default
+        settings.isPaused = true
+        let model = AppModel(
+            repository: flakyRepo,
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false,
+            mutator: IsolatedTrashMutator(trashDirectory: trashRoot)
+        )
+        await model.bootstrap()
+
+        let version = try FileInspection.version(at: directory.url(name))
+        let plan = OperationPlan(
+            grantID: grant.id,
+            action: .trash,
+            targetCategoryID: nil,
+            items: [OperationItem(fileID: UUID(), sourceRelativePath: name, targetRelativePath: nil, expectedVersion: version)],
+            status: .confirmed,
+            createdAt: Date(),
+            confirmedAt: Date()
+        )
+
+        // 允许 executing 落盘成功，然后同时让记账和收尾 updatePlan 失败（模拟磁盘写满）。
+        flakyRepo.failAppendRecordAndUpdatePlan = true
+        flakyRepo.failUpdatePlanAfterAppendFailure = true
+        let outcome = await model.execute(plan)
+
+        #expect(outcome?.abortedByLoggingFailure == true)
+        #expect(model.banner?.level == .error)
+        #expect(model.pendingOperationEntries.count == 1)
+        #expect(model.canReconcileCurrentDirectory)
+        let storedBefore = try #require(await baseRepo.snapshot().plans.first?.items.first)
+        #expect(storedBefore.status == .executing)
+        #expect(storedBefore.trashBookmark == nil)
+
+        // 释放磁盘空间后点「重新核对当前目录」：先落盘内存中的最终计划，再补记废纸篓记录与书签。
+        flakyRepo.failAppendRecordAndUpdatePlan = false
+        flakyRepo.failUpdatePlanAfterAppendFailure = false
+        await model.retryCurrentDirectoryReconciliation()
+
+        #expect(model.pendingOperationEntries.isEmpty)
+        let rebuilt = try #require(model.records.first)
+        #expect(rebuilt.status == .succeeded)
+        #expect(rebuilt.action == .trash)
+        #expect(rebuilt.resultingTrashPath != nil)
+        #expect(rebuilt.trashBookmark != nil)
+    }
+
+    @MainActor
+    @Test("清除操作记录会丢弃未落盘的最终计划，之后执行新计划不会把旧计划写回")
+    func clearOperationHistoryDiscardsUnsavedFinalPlans() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let first = try directory.writeFile("first.pdf", contents: "one")
+        let second = try directory.writeFile("second.pdf", contents: "two")
+
+        let baseRepo = InMemoryRepository()
+        let flakyRepo = FlakyLoggingRepository(base: baseRepo)
+        let grant = makeGrant(for: directory)
+        try await baseRepo.upsertGrant(grant)
+
+        var settings = AppSettings.default
+        settings.isPaused = true
+        let model = AppModel(
+            repository: flakyRepo,
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await model.bootstrap()
+
+        let planA = OperationPlan(
+            grantID: grant.id,
+            action: .archive,
+            targetCategoryID: FileKind.documents.categoryID,
+            items: [OperationItem(
+                fileID: UUID(),
+                sourceRelativePath: first,
+                targetRelativePath: "\(FileKind.documents.directoryName)/\(first)",
+                expectedVersion: try FileInspection.version(at: directory.url(first))
+            )],
+            status: .confirmed,
+            createdAt: Date(),
+            confirmedAt: Date()
+        )
+        flakyRepo.failAppendRecordAndUpdatePlan = true
+        flakyRepo.failUpdatePlanAfterAppendFailure = true
+        let outcomeA = await model.execute(planA)
+        #expect(outcomeA?.abortedByLoggingFailure == true)
+
+        flakyRepo.failAppendRecordAndUpdatePlan = false
+        flakyRepo.failUpdatePlanAfterAppendFailure = false
+        await model.clearOperationHistory()
+        #expect(await baseRepo.snapshot().plans.isEmpty)
+
+        let planB = OperationPlan(
+            grantID: grant.id,
+            action: .archive,
+            targetCategoryID: FileKind.documents.categoryID,
+            items: [OperationItem(
+                fileID: UUID(),
+                sourceRelativePath: second,
+                targetRelativePath: "\(FileKind.documents.directoryName)/\(second)",
+                expectedVersion: try FileInspection.version(at: directory.url(second))
+            )],
+            status: .confirmed,
+            createdAt: Date(),
+            confirmedAt: Date()
+        )
+        _ = await model.execute(planB)
+
+        let planIDs = await baseRepo.snapshot().plans.map(\.id)
+        #expect(planIDs == [planB.id])
+    }
+}
+
+/// 将「移到废纸篓」限制在测试临时目录下的 `.Trash` 子目录中，不碰真实 `~/.Trash`。
+private struct IsolatedTrashMutator: FileSystemMutating {
+    let trashDirectory: URL
+    private let base = POSIXFileSystemMutator()
+
+    func moveWithoutOverwrite(from: URL, to: URL) throws {
+        try base.moveWithoutOverwrite(from: from, to: to)
+    }
+
+    func moveToTrash(_ url: URL) throws -> URL {
+        let dest = trashDirectory.appendingPathComponent(url.lastPathComponent)
+        try base.moveWithoutOverwrite(from: url, to: dest)
+        return dest
+    }
+
+    func createDirectory(at url: URL) throws {
+        try base.createDirectory(at: url)
+    }
+}
+
+/// 可模拟「记账与收尾 updatePlan 同时失败」的仓储包装。
+private final class FlakyLoggingRepository: Repository, @unchecked Sendable {
+    private let base: InMemoryRepository
+    private let lock = NSLock()
+    private var _failAppendRecordAndUpdatePlan = false
+    private var _failUpdatePlanAfterAppendFailure = false
+    private var appendDidFail = false
+
+    init(base: InMemoryRepository) { self.base = base }
+
+    var failAppendRecordAndUpdatePlan: Bool {
+        get { lock.withLock { _failAppendRecordAndUpdatePlan } }
+        set { lock.withLock { _failAppendRecordAndUpdatePlan = newValue; if !newValue { appendDidFail = false } } }
+    }
+
+    var failUpdatePlanAfterAppendFailure: Bool {
+        get { lock.withLock { _failUpdatePlanAfterAppendFailure } }
+        set { lock.withLock { _failUpdatePlanAfterAppendFailure = newValue } }
+    }
+
+    func snapshot() async -> RepositorySnapshot { await base.snapshot() }
+    func upsertGrant(_ grant: DirectoryGrant) async throws { try await base.upsertGrant(grant) }
+    func removeGrant(id: UUID) async throws { try await base.removeGrant(id: id) }
+    func applyScanResult(grantID: UUID, discovered: [FileRecord], vanishedFileIDs: [UUID]) async throws {
+        try await base.applyScanResult(grantID: grantID, discovered: discovered, vanishedFileIDs: vanishedFileIDs)
+    }
+    func saveSuggestions(_ suggestions: [Suggestion]) async throws { try await base.saveSuggestions(suggestions) }
+    func updateSuggestionStatus(ids: [UUID], status: SuggestionStatus) async throws {
+        try await base.updateSuggestionStatus(ids: ids, status: status)
+    }
+    func saveEnhancedSuggestion(_ suggestion: Suggestion, expectedBaseSuggestionID: UUID, expectedFileVersion: FileVersion) async throws -> Bool {
+        try await base.saveEnhancedSuggestion(suggestion, expectedBaseSuggestionID: expectedBaseSuggestionID, expectedFileVersion: expectedFileVersion)
+    }
+    func saveDecision(_ decision: UserDecision) async throws { try await base.saveDecision(decision) }
+    func saveDecisions(_ decisions: [UserDecision]) async throws { try await base.saveDecisions(decisions) }
+    func removeDecisions(forFileID fileID: UUID) async throws { try await base.removeDecisions(forFileID: fileID) }
+    func removeDecision(id: UUID) async throws { try await base.removeDecision(id: id) }
+    func removeIgnoreDecisions(fileID: UUID, identity: FileIdentity) async throws {
+        try await base.removeIgnoreDecisions(fileID: fileID, identity: identity)
+    }
+    func removeDecisions(kind: DecisionKind, fileID: UUID, identity: FileIdentity) async throws {
+        try await base.removeDecisions(kind: kind, fileID: fileID, identity: identity)
+    }
+    func savePlan(_ plan: OperationPlan) async throws { try await base.savePlan(plan) }
+    func updatePlan(_ plan: OperationPlan) async throws {
+        let shouldFail = lock.withLock { _failUpdatePlanAfterAppendFailure && appendDidFail }
+        if shouldFail { throw PersistenceError.writeFailed }
+        try await base.updatePlan(plan)
+    }
+    func appendRecord(_ record: OperationRecord) async throws { try await base.appendRecord(record) }
+    func appendRecordAndUpdatePlan(_ record: OperationRecord, plan: OperationPlan) async throws {
+        let shouldFail = lock.withLock {
+            guard _failAppendRecordAndUpdatePlan else { return false }
+            appendDidFail = true
+            return true
+        }
+        if shouldFail { throw PersistenceError.writeFailed }
+        try await base.appendRecordAndUpdatePlan(record, plan: plan)
+    }
+    func updateRecord(_ record: OperationRecord) async throws { try await base.updateRecord(record) }
+    func savePreferenceRule(_ rule: PreferenceRule) async throws { try await base.savePreferenceRule(rule) }
+    func deletePreferenceRule(id: UUID) async throws { try await base.deletePreferenceRule(id: id) }
+    func remapDeviceID(grantID: UUID, from oldDeviceID: UInt64, to newDeviceID: UInt64) async throws -> Bool {
+        try await base.remapDeviceID(grantID: grantID, from: oldDeviceID, to: newDeviceID)
+    }
+    func clearOperationHistory() async throws { try await base.clearOperationHistory() }
+    func clearSuggestionCache() async throws { try await base.clearSuggestionCache() }
+    func resetAll() async throws { try await base.resetAll() }
 }
