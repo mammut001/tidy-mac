@@ -367,7 +367,8 @@ struct CleanupOverviewView: View {
         let note: String?
     }
 
-    static func tempFilesRowDisplay(grantedRoots: Set<TempRoot>?, summary: ReclaimableSummary) -> TempFilesRowDisplay? {
+    /// 纯计算（只看传进来的参数），测试在非主线程调用它也不会踩到隔离断言。
+    nonisolated static func tempFilesRowDisplay(grantedRoots: Set<TempRoot>?, summary: ReclaimableSummary) -> TempFilesRowDisplay? {
         guard let grantedRoots else {
             return summary.total > 0 || summary.inUse > 0
                 ? TempFilesRowDisplay(size: summary.total, inUse: summary.inUse, note: nil)

@@ -631,7 +631,8 @@ struct DeveloperCleanupView: View {
         }
     }
 
-    static func detail(for candidate: DevCandidate) -> String {
+    /// 纯计算，标成 `nonisolated` 让测试可以在非主线程调用。
+    nonisolated static func detail(for candidate: DevCandidate) -> String {
         if candidate.isPlaywrightInUse {
             if let project = candidate.label, !project.isEmpty {
                 return String(localized: "仍被项目 \(project) 使用：保留")

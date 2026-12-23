@@ -327,9 +327,16 @@ enum InitialWindowPolicy {
     }
 
     /// 检查启动 Apple Event 是否来自登录项启动。
+    ///
+    /// 系统两种写法都用过：早期的把 `keyAELaunchedAsLogInItem` 当关键字塞一个布尔参数，
+    /// 现在常见的是把它作为 `kAEOpenApplication` 事件里 `keyAEPropData` 参数的枚举值。任一种成立就算。
     static func isLoginItemLaunchEvent(_ event: NSAppleEventDescriptor?) -> Bool {
         guard let event, event.eventID == AEEventID(kAEOpenApplication) else { return false }
-        return event.paramDescriptor(forKeyword: AEKeyword(keyAELaunchedAsLogInItem))?.booleanValue == true
+        let loginItemCode = AEKeyword(keyAELaunchedAsLogInItem)
+        if event.paramDescriptor(forKeyword: AEKeyword(keyAELaunchedAsLogInItem))?.booleanValue == true {
+            return true
+        }
+        return event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == loginItemCode
     }
 
     /// 自动更新（非用户手动点击）开始安装时写一次性标记。
@@ -346,8 +353,9 @@ enum InitialWindowPolicy {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
-    static var launchedAsLoginItem = false
-    static var launchedAfterAutoUpdate = false
+    /// 只在 `applicationDidFinishLaunching` 里写、在菜单栏标签出现时读，都在主线程。
+    @MainActor static var launchedAsLoginItem = false
+    @MainActor static var launchedAfterAutoUpdate = false
 
     static var isProbe: Bool {
         #if DEV_TOOLS

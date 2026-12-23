@@ -242,7 +242,8 @@ struct MoveToastView: View {
         case root(URL)
     }
 
-    static func revealTarget(
+    /// 纯计算（文件在不在由注入的 `exists` 回答），标成 `nonisolated` 让测试可以在非主线程调用。
+    nonisolated static func revealTarget(
         moves: [MoveEvent],
         rootURL: URL,
         exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }

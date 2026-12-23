@@ -395,7 +395,17 @@ struct CleanupWindow: View {
     // MARK: 底部
 
     private var actionBar: some View {
-        HStack(spacing: 10) {
+        // 禁用条件与测试共用同一份判断，避免界面另写一遍、测试测不到真实按钮。
+        let disabled = Self.actionBarButtonsDisabled(
+            grantStatus: model.grant?.status,
+            isScanning: model.isScanningCleanup,
+            isCleaning: isCleaning,
+            isExecuting: model.isExecuting,
+            hasSelection: !selection.isEmpty,
+            hasPreselected: !report.preselectedIDs.isEmpty,
+            hasStorageIssue: model.storageIssue != nil
+        )
+        return HStack(spacing: 10) {
             if let issue = model.storageIssue {
                 Label(issue, systemImage: "externaldrive.badge.exclamationmark")
                     .font(.caption)
@@ -419,14 +429,14 @@ struct CleanupWindow: View {
             }
             Spacer()
             Button(String(localized: "全选建议项")) { selection = report.preselectedIDs }
-                .disabled(model.isScanningCleanup || isBusyCleaning || report.preselectedIDs.isEmpty)
+                .disabled(disabled.selectSuggested)
             Button(String(localized: "重新检查")) { Task { await rescan() } }
-                .disabled(model.grant?.status != .active || model.isScanningCleanup || isBusyCleaning)
+                .disabled(disabled.rescan)
             Button(String(localized: "移到废纸篓…")) {
                 prepareCleanup()
             }
                 .buttonStyle(.borderedProminent)
-                .disabled(selection.isEmpty || model.isScanningCleanup || isBusyCleaning || model.storageIssue != nil)
+                .disabled(disabled.trash)
         }
         .controlSize(.regular)
         .padding(.horizontal, 20)
@@ -500,7 +510,8 @@ struct CleanupWindow: View {
     }
 
     /// 下载目录清理完成后的结果文案：带上大小，并写明清空废纸篓后才腾出空间。
-    static func trashResultText(for outcome: ExecutionOutcome) -> String? {
+    /// 纯计算，标成 `nonisolated` 让测试可以在非主线程调用。
+    nonisolated static func trashResultText(for outcome: ExecutionOutcome) -> String? {
         guard outcome.plan.action == .trash, !outcome.abortedByLoggingFailure else { return nil }
         let succeededItems = outcome.plan.items.filter { $0.status == .succeeded }
         let succeeded = succeededItems.count

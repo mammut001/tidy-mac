@@ -66,7 +66,8 @@ struct WhereaboutsWindow: View {
 
     // MARK: 刚刚
 
-    static func isTrashBatch(_ batch: MoveBatch) -> Bool {
+    /// 纯计算，标成 `nonisolated` 让测试可以在非主线程调用。
+    nonisolated static func isTrashBatch(_ batch: MoveBatch) -> Bool {
         batch.moves.first?.action == .trash
     }
 
