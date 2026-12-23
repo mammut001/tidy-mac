@@ -110,7 +110,10 @@ struct SettingsWindow: View {
         }
         .frame(minWidth: 760, idealWidth: 760, minHeight: 600, idealHeight: 600)
         .tidyAppearance()
-        .task { await model.refreshClassifierAvailability() }
+        .task {
+            await model.refreshClassifierAvailability()
+            await model.refreshNotificationPermission()
+        }
     }
 
     // MARK: 通用
@@ -272,6 +275,23 @@ struct SettingsWindow: View {
                 Text("最多每周一次，只在出现新的可操作建议时提醒。通知不含文件名。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if model.settings.notificationsEnabled && model.notificationsDeniedBySystem {
+                    Label {
+                        Text("系统未允许通知，可在系统设置中开启")
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Button("打开系统设置…") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .controlSize(.small)
+                }
             }
 
             Section("时间设置") {

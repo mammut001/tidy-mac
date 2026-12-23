@@ -1354,7 +1354,8 @@ struct AppModelHardeningTests {
         model.startScan()
         await requireIdle(model)
 
-        // 情况一：第一次预览卡在 mediaStems 时新增文件并完成第二次预览，释放第一次后不得覆盖新结果。
+        // 情况一：第一次开启前预览卡在 mediaStems 时，新增文件并完成第二次开启前预览，释放第一次后不得覆盖新结果。
+        // （例行刷新现在不会顶掉进行中的开启前预览，改由第二次开启前预览接替。）
         blocker.blockNext(1)
         let staleTask = Task { await model.refreshAutoSortPreview(forEnableDecision: true) }
         try await awaitCondition("第一次预览进入等待") { gate.waiterCount == 1 }
@@ -1362,6 +1363,7 @@ struct AppModelHardeningTests {
         try directory.writeFile("b.pdf", daysAgo: 30)
         model.startScan()
         await requireIdle(model)
+        await model.refreshAutoSortPreview(forEnableDecision: true)
         #expect(model.autoSortPreview.movableNowCount == 2)
 
         gate.release()
@@ -1378,6 +1380,84 @@ struct AppModelHardeningTests {
         gate.release()
         await revokedTask.value
         #expect(model.autoSortPreview == .empty, "移除授权后的过期预览不能写回")
+    }
+
+    @Test("开启自动整理前的预览计算期间，例行刷新不能顶掉它，换目录或移除授权仍会作废")
+    func enableDecisionPreviewSurvivesRoutineRefresh() async throws {
+        let dirA = try TestDirectory(name: "preview-enable-a-\(UUID().uuidString)")
+        let dirB = try TestDirectory(name: "preview-enable-b-\(UUID().uuidString)")
+        defer {
+            dirA.cleanup()
+            dirB.cleanup()
+        }
+        try FileManager.default.createDirectory(at: dirA.url("文档"), withIntermediateDirectories: true)
+        try dirA.writeFile("文档/firefox-passwords-temporary.csv", contents: "url,username,password", daysAgo: 30)
+
+        let gate = CoalesceWindow()
+        final class BlockFlag: @unchecked Sendable {
+            private let lock = NSLock()
+            private var remaining = 0
+            func blockNext(_ count: Int = 1) { lock.withLock { remaining = count } }
+            func shouldBlock() -> Bool {
+                lock.withLock {
+                    guard remaining > 0 else { return false }
+                    remaining -= 1
+                    return true
+                }
+            }
+        }
+        let blocker = BlockFlag()
+        let live = FiledArchiveReader.live()
+        let reader = FiledArchiveReader(
+            mediaStems: live.mediaStems,
+            hasMisplacedSensitiveName: live.hasMisplacedSensitiveName,
+            collect: { root, records in
+                if blocker.shouldBlock() {
+                    let semaphore = DispatchSemaphore(value: 0)
+                    Task {
+                        await gate.waitForRelease()
+                        semaphore.signal()
+                    }
+                    semaphore.wait()
+                }
+                return live.collect(root, records)
+            }
+        )
+        let model = makeModel(settings: settings(enabled: false, decided: false), archiveReader: reader)
+        await model.authorize(url: dirA.root)
+        model.startScan()
+        await requireIdle(model)
+
+        // 开启前预览卡在分类目录枚举期间，触发例行刷新：例行刷新直接跳过，不增加代次、不丢掉 reclassifiedCount。
+        blocker.blockNext(1)
+        let enableTask = Task { await model.prepareAutoSortPreview() }
+        try await awaitCondition("开启前预览进入 collect 等待") { gate.waiterCount == 1 }
+
+        await model.refreshAutoSortPreview()
+        gate.release()
+        let readiness = await enableTask.value
+        #expect(readiness == .ready)
+        #expect(model.autoSortPreview.reclassifiedCount == 1, "例行刷新不能顶掉开启前预览的待纠正数量")
+
+        // 计算期间切换目录：旧目录的开启前预览必须作废。
+        blocker.blockNext(1)
+        let switchedTask = Task { await model.refreshAutoSortPreview(forEnableDecision: true) }
+        try await awaitCondition("换目录前的开启前预览进入等待") { gate.waiterCount == 2 }
+        await model.authorize(url: dirB.root)
+        #expect(model.autoSortPreview == .empty)
+        gate.release()
+        await switchedTask.value
+        #expect(model.autoSortPreview == .empty, "换目录后的旧开启前预览不能写回")
+
+        // 计算期间移除授权：同样必须作废。
+        blocker.blockNext(1)
+        let removedTask = Task { await model.refreshAutoSortPreview(forEnableDecision: true) }
+        try await awaitCondition("移除授权前的开启前预览进入等待") { gate.waiterCount == 3 }
+        await model.removeGrant()
+        #expect(model.autoSortPreview == .empty)
+        gate.release()
+        await removedTask.value
+        #expect(model.autoSortPreview == .empty, "移除授权后的旧开启前预览不能写回")
     }
 
     @Test("整理走之后再下载同名文件：加后缀归位，两份都在（以前永远卡在顶层）")

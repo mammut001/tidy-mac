@@ -8,6 +8,8 @@ import UserNotifications
 protocol NotificationDelivering: Sendable {
     /// 请求授权。返回 nil 表示成功。
     func requestAuthorization() async -> String?
+    /// 只读查询系统是否明确拒绝了通知权限（不弹授权框）。
+    func isDenied() async -> Bool
     /// 发送摘要。返回是否成功交给系统通知中心（失败时不消耗本周额度）。
     func deliverDigest(count: Int) async -> Bool
 }
@@ -21,6 +23,11 @@ struct SystemNotificationDeliverer: NotificationDelivering {
         } catch {
             return String(localized: "无法请求通知权限：\(error.localizedDescription)")
         }
+    }
+
+    func isDenied() async -> Bool {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        return settings.authorizationStatus == .denied
     }
 
     func deliverDigest(count: Int) async -> Bool {
@@ -46,6 +53,7 @@ struct SystemNotificationDeliverer: NotificationDelivering {
 /// 隔离环境与演示用：不请求权限、不发通知。
 struct SilentNotifications: NotificationDelivering {
     func requestAuthorization() async -> String? { "流程验证不请求通知权限" } // l10n:data — probe/isolated-run only
+    func isDenied() async -> Bool { false }
     func deliverDigest(count: Int) async -> Bool { false }
 }
 
@@ -53,11 +61,24 @@ struct SilentNotifications: NotificationDelivering {
 final class FakeNotificationDeliverer: NotificationDelivering, @unchecked Sendable {
     private let lock = NSLock()
     private(set) var deliveredCounts: [Int] = []
+    private(set) var requestAuthorizationCallCount = 0
+    private(set) var isDeniedCallCount = 0
     var authorizationFailure: String?
+    var denied = false
     var shouldFailDelivery = false
 
     func requestAuthorization() async -> String? {
-        authorizationFailure
+        lock.withLock {
+            requestAuthorizationCallCount += 1
+            return authorizationFailure
+        }
+    }
+
+    func isDenied() async -> Bool {
+        lock.withLock {
+            isDeniedCallCount += 1
+            return denied
+        }
     }
 
     func deliverDigest(count: Int) async -> Bool {

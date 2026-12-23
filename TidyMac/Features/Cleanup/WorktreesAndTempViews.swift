@@ -176,7 +176,7 @@ struct WorktreesView: View {
                     }
                     Section {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("删除时在「终端」里由 git 逐个核对：没有未提交的改动、已经进了主分支（包括 squash 合并），才会移除工作树并删除分支；不满足的会跳过并说明原因。")
+                            Text("删除时在「终端」里由 git 逐个核对：没有未提交的改动、已经进了主分支（包括 squash 合并），才会移除工作树并删除分支；除非勾选下面的选项，否则没合并的会跳过并说明原因。")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -201,7 +201,7 @@ struct WorktreesView: View {
             }
             Divider()
             HStack(spacing: 10) {
-                Text(Self.selectionSummary(effective))
+                Text(Self.selectionSummary(effective, includePushed: includePushed))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -210,7 +210,7 @@ struct WorktreesView: View {
                     selection.formUnion(Self.bulkSelectableIDs(selectable))
                 }
                 .buttonStyle(.borderless)
-                .help(String(localized: "只是勾上一天内没改动过的（在个人文件夹外、读不到最近改动的不勾）；清理时 git 还会逐个核对，没合并、有改动或没推送的会跳过。"))
+                .help(Self.bulkSelectHelp(includePushed: includePushed))
                 Button(String(localized: "重新检查")) { Task { await model.scan() } }
                     .disabled(model.isScanning || !overview.dev.hasHomeAccess)
                 Button(String(localized: "在终端中清理…")) { confirming = true }
@@ -317,11 +317,21 @@ struct WorktreesView: View {
         return inUse + "\n\n" + hollow
     }
 
-    static func selectionSummary(_ effective: [Worktree]) -> String {
+    static func bulkSelectHelp(includePushed: Bool) -> String {
+        if includePushed {
+            return String(localized: "只是勾上一天内没改动过的（在个人文件夹外、读不到最近改动的不勾）；清理时 git 还会逐个核对，有改动或有没推送的提交的会跳过。")
+        }
+        return String(localized: "只是勾上一天内没改动过的（在个人文件夹外、读不到最近改动的不勾）；清理时 git 还会逐个核对，没合并、有改动或没推送的会跳过。")
+    }
+
+    static func selectionSummary(_ effective: [Worktree], includePushed: Bool) -> String {
         guard !effective.isEmpty else { return String(localized: "未选择工作树") }
         let unknownCount = effective.filter { $0.isOutsideHome && !$0.isMissing }.count
         let knownSize = effective.filter { !$0.isOutsideHome }.reduce(Int64(0)) { $0 + $1.size }
         if unknownCount == 0 {
+            if includePushed {
+                return String(localized: "已选择 \(effective.count) 个 · 最多 \(FileInspection.formatBytes(knownSize))（git 核对后才清理，有改动或有没推送的提交的会跳过）")
+            }
             return String(localized: "已选择 \(effective.count) 个 · 最多 \(FileInspection.formatBytes(knownSize))（git 核对后才清理，没合并或有改动的会跳过）")
         }
         if unknownCount == effective.count {
