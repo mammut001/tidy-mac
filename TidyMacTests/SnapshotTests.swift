@@ -408,7 +408,7 @@ struct SnapshotTests {
             isBusy: { false },
             consentText: { _ in "Tidy Mac 只读取顶层文件；移动任何文件前都会先问你。" }
         )
-        render(OrganizeFolderPickerView(picker: needsHomePicker), name: "organize-picker-needs-home", width: 460)
+        render(OrganizeFolderPickerView(picker: needsHomePicker), name: "organize-picker-needs-home", width: OrganizeFolderPickerView.preferredWidth)
 
         let choosingPicker = OrganizeFolderPickerModel(
             homeAccess: FakeHomeAccess(home: home.root),
@@ -418,6 +418,6 @@ struct SnapshotTests {
             isBusy: { false },
             consentText: { _ in "Tidy Mac 只读取顶层文件；移动任何文件前都会先问你。" }
         )
-        render(OrganizeFolderPickerView(picker: choosingPicker), name: "organize-picker-choosing", width: 460)
+        render(OrganizeFolderPickerView(picker: choosingPicker), name: "organize-picker-choosing", width: OrganizeFolderPickerView.preferredWidth)
     }
 }

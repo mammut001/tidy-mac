@@ -998,11 +998,60 @@ struct DevCleanupRecheckTests {
     }
 
     @MainActor
-    @Test("移除个人文件夹授权：删掉书签、清缓存并刷新状态，清理进行中不允许")
+    @Test("移除个人文件夹授权：连同逐个位置的旧书签一起删掉，清理进行中不允许")
     func revokeHomeClearsBookmarkAndCache() async throws {
         let home = try TestDirectory(name: "home-revoke-\(UUID().uuidString)")
         defer { home.cleanup() }
         let suite = "TidyMacTests.home.revoke.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let resolved = home.root.resolvingSymlinksInPath()
+        let libraryURL = resolved.appendingPathComponent(DevRoot.library.homeRelativePath, isDirectory: true)
+        try FileManager.default.createDirectory(at: libraryURL, withIntermediateDirectories: true)
+        let data = try resolved.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        )
+        let libraryData = try libraryURL.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        )
+        defaults.set(data, forKey: BookmarkDevRootAccess.homeDefaultsKey)
+        defaults.set([DevRoot.library.rawValue: libraryData], forKey: BookmarkDevRootAccess.defaultsKey)
+
+        let access = BookmarkDevRootAccess(defaults: defaults, home: resolved)
+        let model = DevCleanupModel(
+            access: access,
+            logStore: DevCleanupLog(url: home.url("log.json")),
+            runningApps: { [] },
+            buildRunning: { false },
+            requestAccess: { _ in false },
+            requestHome: { false },
+            revokeHome: { BookmarkDevRootAccess.revokeHome(defaults: defaults) }
+        )
+
+        #expect(model.hasHomeAccess)
+        #expect(model.grantedRoots == Set(DevRoot.allCases))
+        #expect(access.begin(.library) != nil)
+        #expect(model.revokeHome())
+        #expect(!model.hasHomeAccess)
+        #expect(model.grantedRoots.isEmpty)
+        #expect(access.begin(.library) == nil)
+        #expect(defaults.data(forKey: BookmarkDevRootAccess.homeDefaultsKey) == nil)
+        #expect(defaults.dictionary(forKey: BookmarkDevRootAccess.defaultsKey) == nil)
+    }
+
+    @MainActor
+    @Test("其他清理正在进行时，不允许移除个人文件夹授权")
+    func revokeHomeBlockedWhenAnyCleanupIsBusy() async throws {
+        final class DummyCleanup {
+            var isCleaning = true
+        }
+        let home = try TestDirectory(name: "home-revoke-busy-\(UUID().uuidString)")
+        defer { home.cleanup() }
+        let suite = "TidyMacTests.home.revoke.busy.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let resolved = home.root.resolvingSymlinksInPath()
@@ -1023,12 +1072,17 @@ struct DevCleanupRecheckTests {
             requestHome: { false },
             revokeHome: { BookmarkDevRootAccess.revokeHome(defaults: defaults) }
         )
+        let otherCleanup = DummyCleanup()
+        CleanupActivity.register(otherCleanup) { $0.isCleaning }
+        defer { otherCleanup.isCleaning = false }
 
+        #expect(CleanupActivity.isBusy)
+        #expect(!model.revokeHome())
         #expect(model.hasHomeAccess)
-        #expect(model.grantedRoots == Set(DevRoot.allCases))
+        #expect(defaults.data(forKey: BookmarkDevRootAccess.homeDefaultsKey) != nil)
+
+        otherCleanup.isCleaning = false
         #expect(model.revokeHome())
         #expect(!model.hasHomeAccess)
-        #expect(model.grantedRoots.isEmpty)
-        #expect(defaults.data(forKey: BookmarkDevRootAccess.homeDefaultsKey) == nil)
     }
 }

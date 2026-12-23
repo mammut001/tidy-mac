@@ -212,6 +212,8 @@ final class AppModel {
     private var inFlightAutoSortChains = 0
     /// 正在切换或移除目录授权：在此期间禁止自动整理与重评估继续或启动新批次。
     private var grantTransitionInProgress = false
+    /// 等待当前授权切换或恢复结束的调用者（按先来先服务直接移交锁，避免轮询和插队）。
+    private var grantTransitionWaiters: [CheckedContinuation<Void, Never>] = []
     /// 上次尝试恢复失效授权的时间（定时检查里节流用）。
     private var lastAccessRetryAt: Date?
     /// 本次运行里自动整理失败过的（身份, 版本）：版本变了或重新打开应用才再试。
@@ -233,6 +235,34 @@ final class AppModel {
     private var volumeIdentityMismatch = false
     /// 卷身份换算失败提示条的 ID：用户点「重新检查」换算成功后，只清掉这一条错误提示。
     private var volumeIdentityMismatchBannerID: UUID?
+    /// 「无法访问该目录…」提示条的 ID：恢复或重新激活成功后，只清掉这一条提示。
+    private var unavailableGrantBannerID: UUID?
+
+    private func acquireGrantTransition() async {
+        if grantTransitionInProgress {
+            await withCheckedContinuation { continuation in
+                grantTransitionWaiters.append(continuation)
+            }
+        }
+        // 被唤醒时上一任持有者已把锁直接移交给我们。
+        grantTransitionInProgress = true
+    }
+
+    private func releaseGrantTransition() {
+        if let next = grantTransitionWaiters.first {
+            grantTransitionWaiters.removeFirst()
+            next.resume()
+        } else {
+            grantTransitionInProgress = false
+        }
+    }
+
+    private func clearUnavailableGrantBanner() {
+        if let unavailableID = unavailableGrantBannerID, banner?.id == unavailableID {
+            banner = nil
+        }
+        unavailableGrantBannerID = nil
+    }
 
     /// 上一次扫描看到的顶层文件夹（不含分类文件夹）。自动整理只处理顶层文件，
     /// 这些文件夹会一直留着；界面据此如实告诉用户，另存网页的配套文件夹也据此识别。
@@ -440,8 +470,9 @@ final class AppModel {
     @discardableResult
     func authorize(url: URL) async -> Bool {
         guard !isUpdatingHistory else { return false }
-        grantTransitionInProgress = true
-        defer { grantTransitionInProgress = false }
+        await acquireGrantTransition()
+        defer { releaseGrantTransition() }
+        guard !isUpdatingHistory else { return false }
         return await performAuthorize(url: url)
     }
 
@@ -451,7 +482,7 @@ final class AppModel {
     /// 不会改动现有授权，由调用方退回系统选择窗口。
     @discardableResult
     func authorizeInsideHome(url: URL) async -> Bool {
-        guard !isUpdatingHistory, !grantTransitionInProgress else { return false }
+        guard !isUpdatingHistory else { return false }
         guard let homeSession = homeAccess.beginHome() else { return false }
         defer { homeSession.end() }
         guard let validated = OrganizeFolderRules.validatedFolderInsideHome(url, home: homeSession.url) else {
@@ -460,10 +491,15 @@ final class AppModel {
         return await authorize(url: validated)
     }
 
-    private func performAuthorize(url: URL) async -> Bool {
+    private func performAuthorize(
+        url: URL,
+        onOwnScanAbort: ((_ beforeAbort: Int, _ afterAbort: Int) -> Void)? = nil
+    ) async -> Bool {
         let previousGrantID = grant?.id
         do {
+            let generationBeforeAbort = scanGeneration
             abortScan()
+            onOwnScanAbort?(generationBeforeAbort, scanGeneration)
             rescanRequested = false
             // 旧目录上可能还有整理在跑：先让整条自动整理链路或当前批次停下，再换授权。
             requestAutoSortStop()
@@ -549,6 +585,7 @@ final class AppModel {
             // 新授权、新书签：重新按现在的磁盘核对卷身份。
             volumeIdentityMismatch = false
             volumeIdentityMismatchBannerID = nil
+            unavailableGrantBannerID = nil
             lastCompletedScanGrantID = nil
             autoSortPreview = .empty
             topLevelFolders = []
@@ -651,9 +688,10 @@ final class AppModel {
     }
 
     func removeGrant() async {
-        guard grant != nil, !isUpdatingHistory, !grantTransitionInProgress else { return }
-        grantTransitionInProgress = true
-        defer { grantTransitionInProgress = false }
+        guard !isUpdatingHistory else { return }
+        await acquireGrantTransition()
+        defer { releaseGrantTransition() }
+        guard !isUpdatingHistory, grant != nil else { return }
         abortScan()
         rescanRequested = false
         invalidateAnalysis()
@@ -696,6 +734,7 @@ final class AppModel {
         failedAutoSortVersions.removeAll()
         failedReclassifyVersions.removeAll()
         unsupportedVolumeGrantID = nil
+        unavailableGrantBannerID = nil
         banner = Banner(level: .info, text: String(localized: "已移除目录授权。文件没有移动或删除；整理记录已保留，重新选择同一目录后会再显示。"))
     }
 
@@ -836,9 +875,24 @@ final class AppModel {
             } catch let error as DirectoryAccessError {
                 guard generation == self.scanGeneration else { return }
                 self.isScanning = false
-                if allowHomeRecovery, await self.recoverGrantFromHome() {
-                    guard self.grant?.status == .active, !self.settings.isPaused, !self.isScanning else { return }
-                    self.startScan(userInitiated: userInitiated, allowHomeRecovery: false)
+                if allowHomeRecovery {
+                    var expectedGeneration = generation
+                    let recovered = await self.performRecoverGrantFromHome { beforeAbort, afterAbort in
+                        // 改名分支里的 performAuthorize 会自己调用 abortScan；只有这次自增不算外部取消。
+                        if beforeAbort == expectedGeneration {
+                            expectedGeneration = afterAbort
+                        }
+                    }
+                    if recovered {
+                        guard self.grant?.status == .active, !self.settings.isPaused, !self.isScanning else { return }
+                        await self.startMaintenance()
+                        self.startScan(userInitiated: userInitiated, allowHomeRecovery: false)
+                        return
+                    }
+                    guard self.scanGeneration == expectedGeneration,
+                          self.grant?.id == grant.id,
+                          self.grant?.status != .removed else { return }
+                    await self.markGrantUnavailable(error)
                     return
                 }
                 guard generation == self.scanGeneration else { return }
@@ -1011,6 +1065,7 @@ final class AppModel {
         grant.status = .active
         grant.lastVerifiedAt = Date()
         self.grant = grant
+        clearUnavailableGrantBanner()
         let repository = self.repository
         Task { try? await repository.upsertGrant(grant) }
         return true
@@ -1023,6 +1078,12 @@ final class AppModel {
     /// - 已移除、没记过身份、身份对不上、在 ~ 外面或排除位置、新书签打不开、存盘失败：一律不恢复。
     @discardableResult
     func recoverGrantFromHome() async -> Bool {
+        await performRecoverGrantFromHome()
+    }
+
+    private func performRecoverGrantFromHome(
+        onOwnScanAbort: ((_ beforeAbort: Int, _ afterAbort: Int) -> Void)? = nil
+    ) async -> Bool {
         guard storageIssue == nil,
               let currentGrant = grant,
               currentGrant.status != .removed,
@@ -1034,7 +1095,7 @@ final class AppModel {
         else { return false }
 
         grantTransitionInProgress = true
-        defer { grantTransitionInProgress = false }
+        defer { releaseGrantTransition() }
 
         guard let homeSession = homeAccess.beginHome() else { return false }
         defer { homeSession.end() }
@@ -1091,6 +1152,26 @@ final class AppModel {
                 return false
             }
             probeAccess.end()
+            // 设备号变过时先把记录和决定的旧设备号换算掉，避免「始终忽略」「不自动整理」失效。
+            var didRemapDeviceID = false
+            if let stored = currentGrant.rootIdentity, let current = fresh.rootIdentity,
+               let remap = VolumeIdentity.remap(
+                   stored: stored,
+                   storedVolume: currentGrant.volumeUUID,
+                   current: current,
+                   currentVolume: fresh.volumeUUID
+               ) {
+                do {
+                    _ = try await repository.remapDeviceID(
+                        grantID: currentGrant.id,
+                        from: remap.from,
+                        to: remap.to
+                    )
+                    didRemapDeviceID = true
+                } catch {
+                    return false
+                }
+            }
             do {
                 try await repository.upsertGrant(recovered)
             } catch {
@@ -1102,10 +1183,14 @@ final class AppModel {
             self.grant = recovered
             uiAccess?.end()
             uiAccess = nil
+            clearUnavailableGrantBanner()
+            if didRemapDeviceID {
+                await refreshFromRepository()
+            }
             return true
         }
 
-        let succeeded = await performAuthorize(url: matchedURL)
+        let succeeded = await performAuthorize(url: matchedURL, onOwnScanAbort: onOwnScanAbort)
         if succeeded {
             banner = Banner(
                 level: .info,
@@ -1240,10 +1325,12 @@ final class AppModel {
         try? await repository.upsertGrant(grant)
         self.grant = grant
 
-        banner = Banner(
+        let warningBanner = Banner(
             level: .warning,
             text: String(localized: "无法访问该目录，请重新授权后再整理。")
         )
+        unavailableGrantBannerID = warningBanner.id
+        banner = warningBanner
     }
 
     // MARK: 刷新

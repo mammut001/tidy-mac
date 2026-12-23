@@ -217,7 +217,7 @@ struct MenuBarPanel: View {
                 .font(.title3.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("授权一次个人文件夹，之后整理和清理都不用再选；也可只选一个目录。手动整理先由你确认，自动整理需要另外开启。")
+            Text("授权一次个人文件夹，里面的目录以后可以直接在应用里选，清理页也共用这份授权；也可只选一个目录。手动整理先由你确认，自动整理需要另外开启。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

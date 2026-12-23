@@ -132,6 +132,47 @@ struct UIAppearanceTests {
         #expect(size.height <= 600)
     }
 
+    @Test("目录选择窗口在两种状态下都能在宽度内完整布局")
+    func organizeFolderPickerFits() throws {
+        let home = try TestDirectory(name: "ui-picker-\(UUID().uuidString)")
+        defer { home.cleanup() }
+        for folder in ["Downloads", "Desktop", "Documents", "Projects"] {
+            try FileManager.default.createDirectory(
+                at: home.root.appendingPathComponent(folder, isDirectory: true),
+                withIntermediateDirectories: true
+            )
+        }
+        let width = OrganizeFolderPickerView.preferredWidth
+
+        let needsHomePicker = OrganizeFolderPickerModel(
+            homeAccess: NeverHomeDevRootAccess(),
+            currentGrantPath: nil,
+            requestHome: { false },
+            authorizeFolder: { _ in false },
+            isBusy: { false },
+            consentText: { _ in "Tidy Mac 只读取顶层文件；移动任何文件前都会先问你。" }
+        )
+        let needsHomeSize = measure(
+            OrganizeFolderPickerView(picker: needsHomePicker),
+            size: CGSize(width: width, height: 280)
+        )
+        #expect(needsHomeSize.width <= width, "未授权状态底部按钮或内容溢出：\(needsHomeSize)")
+
+        let choosingPicker = OrganizeFolderPickerModel(
+            homeAccess: FakeHomeAccess(home: home.root),
+            currentGrantPath: home.root.resolvingSymlinksInPath().appendingPathComponent("Downloads").path,
+            requestHome: { false },
+            authorizeFolder: { _ in true },
+            isBusy: { false },
+            consentText: { _ in "Tidy Mac 只读取顶层文件；移动任何文件前都会先问你。" }
+        )
+        let choosingSize = measure(
+            OrganizeFolderPickerView(picker: choosingPicker),
+            size: CGSize(width: width, height: 520)
+        )
+        #expect(choosingSize.width <= width, "选目录状态底部按钮或内容溢出：\(choosingSize)")
+    }
+
     @Test("设置三个页面均可在最小尺寸内布局", arguments: SettingsWindow.Tab.allCases)
     func settingsFits(tab: SettingsWindow.Tab) {
         let size = measure(

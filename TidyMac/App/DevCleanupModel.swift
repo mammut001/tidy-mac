@@ -76,10 +76,10 @@ final class DevCleanupModel {
         return true
     }
 
-    /// 移除个人文件夹的授权（清理进行中不允许）。
+    /// 移除个人文件夹的授权（任何一种清理进行中都不允许）。
     @discardableResult
     func revokeHome() -> Bool {
-        guard !isCleaning else { return false }
+        guard !isCleaning, !CleanupActivity.isBusy else { return false }
         revokeHomeAction()
         refreshGrants()
         return true

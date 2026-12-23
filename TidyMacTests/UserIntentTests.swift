@@ -1830,9 +1830,26 @@ struct HomeAccessOrganizeTests {
         // 正忙时拒绝确认并说明原因。
         busy = true
         #expect(!(await picker.confirmSelection()))
-        #expect(picker.errorMessage != nil)
+        #expect(picker.errorMessage == "正在整理文件，请完成后再选择目录。")
         #expect(closedCount == 0)
+        picker.chooseWithSystemPanel()
+        #expect(picker.errorMessage == "正在整理文件，请完成后再选择目录。")
+        #expect(closedCount == 0)
+        #expect(fallbackReason == nil)
         busy = false
+
+        // 刷新：~ 仍有效且已选目录仍在时保留选中项；目录消失或移除 ~ 时清掉。
+        picker.refresh()
+        #expect(picker.phase == .choosingFolder)
+        #expect(picker.selectedURL == downloads.url)
+        homeAccess.setAccess(false)
+        picker.refresh()
+        #expect(picker.phase == .needsHomeAccess)
+        #expect(picker.selectedURL == nil)
+        homeAccess.setAccess(true)
+        picker.refresh()
+        #expect(picker.phase == .choosingFolder)
+        picker.selectedURL = downloads.url
 
         // 授权成功：关窗口并触发扫描回调。
         #expect(await picker.confirmSelection())
@@ -1846,4 +1863,411 @@ struct HomeAccessOrganizeTests {
         #expect(fallbackReason != nil)
         #expect(homeAccess.beginCount == homeAccess.endCount)
     }
+
+    // MARK: 审查修复回归测试
+
+    @Test("自动恢复：路径没变但设备号变了时，记录和决定的设备号都换成新的，受保护的文件不会被自动整理")
+    func recoverGrantSamePathRemapsDeviceID() async throws {
+        let (home, _) = try makeHomeTree()
+        defer { home.cleanup() }
+        let downloads = home.url("Downloads").resolvingSymlinksInPath()
+        try Data("keep".utf8).write(to: downloads.appendingPathComponent("keep.pdf"))
+        try Data("move".utf8).write(to: downloads.appendingPathComponent("move.pdf"))
+        let oldDate = Date().addingTimeInterval(-30 * 86_400)
+        for name in ["keep.pdf", "move.pdf"] {
+            try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: downloads.appendingPathComponent(name).path)
+        }
+
+        let homeAccess = CountingHomeAccess(home: home.root, hasAccess: true)
+        let repository = InMemoryRepository()
+        let model = AppModel(
+            repository: repository,
+            access: TemporaryDirectoryAccess(),
+            homeAccess: homeAccess,
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+        await model.authorizeInsideHome(url: downloads)
+        model.startScan()
+        await model.waitUntilIdle()
+
+        let keepItem = try #require(model.reviewItems.first { $0.file.displayName == "keep.pdf" })
+        await model.applyDecision(.noAutoSort, to: keepItem)
+        let moveItem = try #require(model.reviewItems.first { $0.file.displayName == "move.pdf" })
+        let movePlan = try model.makePlan(action: .archive, selectedIDs: [moveItem.id], categoryOverrides: [moveItem.id: FileKind.documents.categoryID])
+        _ = await model.execute(movePlan)
+        await model.chooseAutoSort(true)
+        await model.waitUntilIdle()
+
+        let original = try #require(model.grant)
+        let realIdentity = try #require(original.rootIdentity)
+        let fakeOldDeviceID = realIdentity.deviceID ^ 0x5555
+
+        // 模拟重启后挂载设备号变了：把仓储里的授权、文件、决定和记录都改成旧设备号，并标为 stale。
+        _ = try await repository.remapDeviceID(grantID: original.id, from: realIdentity.deviceID, to: fakeOldDeviceID)
+        var stale = try #require(await repository.snapshot().grants.first { $0.id == original.id })
+        stale.status = .stale
+        try await repository.upsertGrant(stale)
+        await model.refreshFromRepository()
+
+        // 换算失败时返回 false 且不修改内存里的授权。
+        repository.failWrites = true
+        #expect(!(await model.recoverGrantFromHome()))
+        #expect(model.grant?.status == .stale)
+        #expect(model.grant?.rootIdentity?.deviceID == fakeOldDeviceID)
+        repository.failWrites = false
+
+        // 恢复成功：记录与决定的设备号都换成真实设备号，内存中已刷新。
+        #expect(await model.recoverGrantFromHome())
+        #expect(model.grant?.status == .active)
+        #expect(model.grant?.rootIdentity?.deviceID == realIdentity.deviceID)
+        let snap = await repository.snapshot()
+        let keepDecision = try #require(snap.decisions.first { $0.fileID == keepItem.file.id && $0.kind == .noAutoSort })
+        #expect(keepDecision.fileVersion.identity.deviceID == realIdentity.deviceID)
+        #expect(!model.records.isEmpty)
+        #expect(model.records.allSatisfy { $0.versionBefore.identity.deviceID == realIdentity.deviceID })
+        #expect(model.reviewItems.first { $0.file.displayName == "keep.pdf" }?.isNoAutoSort == true)
+
+        // 再扫描并自动整理：受「不自动整理」保护的 keep.pdf 必须留在顶层。
+        model.startScan()
+        await model.waitUntilIdle()
+        #expect(FileManager.default.fileExists(atPath: downloads.appendingPathComponent("keep.pdf").path))
+        #expect(!FileManager.default.fileExists(atPath: downloads.appendingPathComponent("文档/keep.pdf").path))
+    }
+
+    @Test("恢复成功后重新开始监视目录：扫描失败恢复和定时重试后，目录事件都会触发扫描")
+    func recoveryRestartsDirectoryWatcher() async throws {
+        let (home, _) = try makeHomeTree()
+        defer { home.cleanup() }
+        let downloads = home.url("Downloads").resolvingSymlinksInPath()
+        let clock = MutableDateProvider(Date(timeIntervalSince1970: 1_800_000_000))
+        let homeAccess = CountingHomeAccess(home: home.root, hasAccess: true)
+        let repository = InMemoryRepository()
+        let watcher = ManualDirectoryWatcher()
+        let access = OneShotScanFailThenRecoverAccess()
+        let model = AppModel(
+            repository: repository,
+            access: access,
+            homeAccess: homeAccess,
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: watcher,
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            clock: clock,
+            automaticallyBootstrap: false
+        )
+        await model.authorizeInsideHome(url: downloads)
+        await model.bootstrap()
+        await model.waitUntilIdle()
+
+        // 入口 1：扫描失败时自动恢复，恢复后监视器必须重新启动。
+        watcher.stop()
+        #expect(!watcher.isRunning)
+        let startsBeforeScanRecovery = watcher.startCount
+        access.failNextScan = true
+        model.startScan()
+        await model.waitUntilIdle()
+        #expect(model.grant?.status == .active)
+        #expect(watcher.isRunning)
+        #expect(watcher.startCount > startsBeforeScanRecovery)
+
+        // 发出目录事件，确认新监视器确实能触发扫描。
+        let completedBeforeEvent1 = model.scansCompleted
+        watcher.emit(WatchEvent(requiresFullRescan: true, isOwnArchiveChange: false, changedPaths: ["new.pdf"]))
+        try await awaitCondition("扫描失败恢复后的目录事件触发扫描") {
+            await model.scansCompleted > completedBeforeEvent1
+        }
+        await model.waitUntilIdle()
+
+        // 入口 2：定时重试（retryAccessIfNeeded）恢复后，监视器同样要重新启动。
+        var stale = try #require(model.grant)
+        stale.status = .stale
+        stale.bookmark = Data()
+        try await repository.upsertGrant(stale)
+        await model.refreshFromRepository()
+        watcher.stop()
+        #expect(!watcher.isRunning)
+        let startsBeforeRetry = watcher.startCount
+        await model.retryAccessIfNeeded()
+        await model.waitUntilIdle()
+        #expect(model.grant?.status == .active)
+        #expect(watcher.isRunning)
+        #expect(watcher.startCount > startsBeforeRetry)
+
+        let completedBeforeEvent2 = model.scansCompleted
+        watcher.emit(WatchEvent(requiresFullRescan: true, isOwnArchiveChange: false, changedPaths: ["another.pdf"]))
+        try await awaitCondition("定时重试恢复后的目录事件触发扫描") {
+            await model.scansCompleted > completedBeforeEvent2
+        }
+        await model.waitUntilIdle()
+    }
+
+    @Test("恢复或重新激活成功后只清掉「无法访问该目录」提示，不误清其他提示")
+    func recoveryClearsOnlyUnavailableGrantBanner() async throws {
+        let (home, _) = try makeHomeTree()
+        defer { home.cleanup() }
+        let downloads = home.url("Downloads").resolvingSymlinksInPath()
+        let homeAccess = CountingHomeAccess(home: home.root, hasAccess: false)
+        let repository = InMemoryRepository()
+        let access = SwitchableStaleAccess()
+        let model = AppModel(
+            repository: repository,
+            access: access,
+            homeAccess: homeAccess,
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+        await model.authorize(url: downloads)
+
+        // 先让扫描失败产生「无法访问该目录」提示。
+        access.isStale = true
+        model.startScan()
+        await model.waitUntilIdle()
+        #expect(model.grant?.status == .stale)
+        #expect(model.banner?.text == "无法访问该目录，请重新授权后再整理。")
+
+        // 通过 ~ 恢复成功后，这条提示被清掉。
+        access.isStale = false
+        homeAccess.setAccess(true)
+        #expect(await model.recoverGrantFromHome())
+        #expect(model.banner == nil)
+
+        // 再产生一次不可用提示，但之后被其他提示替换：恢复后不能清掉别人的提示。
+        access.isStale = true
+        model.startScan()
+        await model.waitUntilIdle()
+        model.banner = AppModel.Banner(level: .error, text: "其他错误提示")
+        access.isStale = false
+        homeAccess.setAccess(true)
+        #expect(await model.recoverGrantFromHome())
+        #expect(model.banner?.text == "其他错误提示")
+
+        // reactivateGrantIfAccessible() 成功时同样只清掉不可用提示。
+        homeAccess.setAccess(false)
+        access.isStale = true
+        model.startScan()
+        await model.waitUntilIdle()
+        #expect(model.banner?.text == "无法访问该目录，请重新授权后再整理。")
+        access.isStale = false
+        await model.retryAccessIfNeeded()
+        #expect(model.grant?.status == .active)
+        #expect(model.banner == nil)
+    }
+
+    @Test("扫描失败走改名恢复但重新授权失败时，仍把授权标为不可用；外部取消扫描时不误标")
+    func renamedRecoveryFailureMarksGrantUnavailableUnlessCancelled() async throws {
+        let (home, _) = try makeHomeTree()
+        defer { home.cleanup() }
+        let downloads = home.url("Downloads").resolvingSymlinksInPath()
+        let renamed = home.url("DownloadsRenamed").resolvingSymlinksInPath()
+        let homeAccess = CountingHomeAccess(home: home.root, hasAccess: true)
+        let baseRepo = InMemoryRepository()
+        let gatedRepo = GatedGrantRepository(base: baseRepo)
+        let access = SwitchableStaleAccess()
+        let model = AppModel(
+            repository: gatedRepo,
+            access: access,
+            homeAccess: homeAccess,
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+        await model.authorizeInsideHome(url: downloads)
+        // 改名但保留原书签：扫描会失败并进入改名恢复分支。
+        try FileManager.default.moveItem(at: downloads, to: renamed)
+
+        // 1. 改名分支里的 performAuthorize 失败（upsertGrant 抛出）：授权仍应标为 stale。
+        access.isStale = true
+        gatedRepo.failNextUpsert = true
+        model.startScan()
+        await model.waitUntilIdle()
+        #expect(model.grant?.status == .stale)
+        #expect(model.banner?.text == "无法访问该目录，请重新授权后再整理。")
+
+        // 恢复为 active 再测「用户在此期间取消扫描」。
+        var activeGrant = try #require(model.grant)
+        activeGrant.status = .active
+        try await baseRepo.upsertGrant(activeGrant)
+        await model.refreshFromRepository()
+
+        // 2. 改名分支正在等待 upsertGrant 时用户取消扫描，然后 upsertGrant 失败：不应误标 stale。
+        gatedRepo.pauseNextUpsert = true
+        gatedRepo.failNextUpsert = true
+        model.startScan()
+        try await awaitCondition("等待进入改名恢复的 upsertGrant") { gatedRepo.upsertEntered }
+        model.cancelScan()
+        gatedRepo.releaseUpsert()
+        await model.waitUntilIdle()
+        #expect(model.grant?.status == .active)
+    }
+
+    @Test("恢复进行到一半时移除授权：会等恢复结束后再移除，最终没有活动授权")
+    func removeGrantWaitsForInFlightRecovery() async throws {
+        let (home, _) = try makeHomeTree()
+        defer { home.cleanup() }
+        let downloads = home.url("Downloads").resolvingSymlinksInPath()
+        let homeAccess = CountingHomeAccess(home: home.root, hasAccess: true)
+        let baseRepo = InMemoryRepository()
+        let gatedRepo = GatedGrantRepository(base: baseRepo)
+        let model = AppModel(
+            repository: gatedRepo,
+            access: TemporaryDirectoryAccess(),
+            homeAccess: homeAccess,
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+        await model.authorizeInsideHome(url: downloads)
+        var stale = try #require(model.grant)
+        stale.status = .stale
+        try await baseRepo.upsertGrant(stale)
+        await model.refreshFromRepository()
+
+        gatedRepo.pauseNextUpsert = true
+        let recoverTask = Task { await model.recoverGrantFromHome() }
+        try await awaitCondition("等待恢复进入 upsertGrant") { gatedRepo.upsertEntered }
+
+        let removeTask = Task { await model.removeGrant() }
+        // 给 removeTask 机会挂到等待队列上（一旦它完成说明没有等待）。
+        await Task.yield()
+        gatedRepo.releaseUpsert()
+
+        let recovered = await recoverTask.value
+        await removeTask.value
+        #expect(recovered)
+        #expect(model.grant == nil)
+        let activeGrants = (await baseRepo.snapshot().grants).filter { $0.status == .active }
+        #expect(activeGrants.isEmpty)
+    }
+}
+
+/// 只让下一次扫描失败一次，随后的恢复试开和重试扫描都成功。
+private final class OneShotScanFailThenRecoverAccess: DirectoryAccessing, @unchecked Sendable {
+    private let lock = NSLock()
+    var failNextScan: Bool {
+        get { lock.withLock { _failNextScan } }
+        set { lock.withLock { _failNextScan = newValue } }
+    }
+    private var _failNextScan = false
+
+    func beginAccess(grant: DirectoryGrant) throws -> GrantAccess {
+        let shouldFail = lock.withLock { () -> Bool in
+            if _failNextScan {
+                _failNextScan = false
+                return true
+            }
+            return false
+        }
+        if shouldFail { throw DirectoryAccessError.bookmarkStale }
+        return try TemporaryDirectoryAccess().beginAccess(grant: grant)
+    }
+}
+
+/// 可在 `upsertGrant` 处暂停并控制失败的仓储包装，用来确定性地测试授权切换并发。
+private final class GatedGrantRepository: Repository, @unchecked Sendable {
+    private let base: InMemoryRepository
+    private let lock = NSLock()
+    private var _pauseNextUpsert = false
+    private var _failNextUpsert = false
+    private var _upsertEntered = false
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    init(base: InMemoryRepository) {
+        self.base = base
+    }
+
+    var pauseNextUpsert: Bool {
+        get { lock.withLock { _pauseNextUpsert } }
+        set {
+            lock.withLock {
+                _pauseNextUpsert = newValue
+                if newValue { _upsertEntered = false }
+            }
+        }
+    }
+
+    var failNextUpsert: Bool {
+        get { lock.withLock { _failNextUpsert } }
+        set { lock.withLock { _failNextUpsert = newValue } }
+    }
+
+    var upsertEntered: Bool { lock.withLock { _upsertEntered } }
+
+    func releaseUpsert() {
+        let cont = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+            let current = continuation
+            continuation = nil
+            return current
+        }
+        cont?.resume()
+    }
+
+    func snapshot() async -> RepositorySnapshot { await base.snapshot() }
+
+    func upsertGrant(_ grant: DirectoryGrant) async throws {
+        let shouldPause = lock.withLock { () -> Bool in
+            guard _pauseNextUpsert else { return false }
+            _pauseNextUpsert = false
+            _upsertEntered = true
+            return true
+        }
+        if shouldPause {
+            await withCheckedContinuation { cont in
+                lock.withLock { continuation = cont }
+            }
+        }
+        let shouldFail = lock.withLock { () -> Bool in
+            guard _failNextUpsert else { return false }
+            _failNextUpsert = false
+            return true
+        }
+        if shouldFail {
+            throw PersistenceError.writeFailed
+        }
+        try await base.upsertGrant(grant)
+    }
+
+    func removeGrant(id: UUID) async throws { try await base.removeGrant(id: id) }
+    func applyScanResult(grantID: UUID, discovered: [FileRecord], vanishedFileIDs: [UUID]) async throws {
+        try await base.applyScanResult(grantID: grantID, discovered: discovered, vanishedFileIDs: vanishedFileIDs)
+    }
+    func saveSuggestions(_ suggestions: [Suggestion]) async throws { try await base.saveSuggestions(suggestions) }
+    func updateSuggestionStatus(ids: [UUID], status: SuggestionStatus) async throws {
+        try await base.updateSuggestionStatus(ids: ids, status: status)
+    }
+    func saveEnhancedSuggestion(_ suggestion: Suggestion, expectedBaseSuggestionID: UUID, expectedFileVersion: FileVersion) async throws -> Bool {
+        try await base.saveEnhancedSuggestion(suggestion, expectedBaseSuggestionID: expectedBaseSuggestionID, expectedFileVersion: expectedFileVersion)
+    }
+    func saveDecision(_ decision: UserDecision) async throws { try await base.saveDecision(decision) }
+    func saveDecisions(_ decisions: [UserDecision]) async throws { try await base.saveDecisions(decisions) }
+    func removeDecisions(forFileID fileID: UUID) async throws { try await base.removeDecisions(forFileID: fileID) }
+    func removeDecision(id: UUID) async throws { try await base.removeDecision(id: id) }
+    func removeIgnoreDecisions(fileID: UUID, identity: FileIdentity) async throws {
+        try await base.removeIgnoreDecisions(fileID: fileID, identity: identity)
+    }
+    func removeDecisions(kind: DecisionKind, fileID: UUID, identity: FileIdentity) async throws {
+        try await base.removeDecisions(kind: kind, fileID: fileID, identity: identity)
+    }
+    func savePlan(_ plan: OperationPlan) async throws { try await base.savePlan(plan) }
+    func updatePlan(_ plan: OperationPlan) async throws { try await base.updatePlan(plan) }
+    func appendRecord(_ record: OperationRecord) async throws { try await base.appendRecord(record) }
+    func updateRecord(_ record: OperationRecord) async throws { try await base.updateRecord(record) }
+    func savePreferenceRule(_ rule: PreferenceRule) async throws { try await base.savePreferenceRule(rule) }
+    func deletePreferenceRule(id: UUID) async throws { try await base.deletePreferenceRule(id: id) }
+    func remapDeviceID(grantID: UUID, from oldDeviceID: UInt64, to newDeviceID: UInt64) async throws -> Bool {
+        try await base.remapDeviceID(grantID: grantID, from: oldDeviceID, to: newDeviceID)
+    }
+    func clearOperationHistory() async throws { try await base.clearOperationHistory() }
+    func clearSuggestionCache() async throws { try await base.clearSuggestionCache() }
+    func resetAll() async throws { try await base.resetAll() }
 }

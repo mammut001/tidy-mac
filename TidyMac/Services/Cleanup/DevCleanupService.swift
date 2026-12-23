@@ -177,7 +177,7 @@ struct BookmarkDevRootAccess: DevRootAccessing, @unchecked Sendable {
     static func requestHome() -> Bool {
         guard let data = presentFolderPanel(
             expected: realHome,
-            promptMessage: String(localized: "选择你的个人文件夹（\(realHome.lastPathComponent)）并点「授权」。只授权这一次：Tidy Mac 用它分析空间、找出可以清理的缓存，移动任何东西前都会让你确认。")
+            promptMessage: String(localized: "选择你的个人文件夹（\(realHome.lastPathComponent)）并点「授权」。Tidy Mac 用它来选择或恢复整理目录、分析空间、找出可以清理的缓存；清理前都会让你确认，自动整理只在你开启过的目录里运行。")
         ) else { return false }
         UserDefaults.standard.set(data, forKey: homeDefaultsKey)
         return true
@@ -256,6 +256,7 @@ struct BookmarkDevRootAccess: DevRootAccessing, @unchecked Sendable {
 
     static func revokeHome(defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: homeDefaultsKey)
+        defaults.removeObject(forKey: defaultsKey)
     }
 
     /// 用户选了别的文件夹：说明选错了，并说清该选哪个，而不是把面板一关什么都不说。

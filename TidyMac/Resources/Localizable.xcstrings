@@ -6773,42 +6773,42 @@
         }
       }
     },
-    "Tidy Mac 在沙盒里运行，只能读你选过的文件夹。选一次你的个人文件夹，就能看到空间都在哪、找出所有可以清理的缓存，以后不用再选。只读取和计算大小，移动任何东西前都会让你确认。": {
+    "Tidy Mac 在沙盒里运行，只能读你选过的文件夹。授权个人文件夹后，可以看到空间都在哪、找出个人文件夹里可以清理的缓存，也能直接选择其中的整理目录；清理前都会让你确认，自动整理只在你开启过的目录里运行。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tidy Mac runs in a sandbox and can only read folders you've chosen. Choose your home folder once to see where your space goes and find every cache that can be cleaned, without choosing again later. It only reads and measures sizes, and asks before moving anything."
+            "value": "Tidy Mac runs in a sandbox and can only read folders you select. After you grant your home folder, it can show where your space is used, find caches inside your home folder that you can clean up, and let you pick sorting folders inside it directly. Cleanup always asks for confirmation, and auto-sort only runs in folders where you turned it on."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tidy Mac s'exécute dans un bac à sable et ne peut lire que les dossiers que vous avez choisis. Choisissez une fois votre dossier personnel pour voir où va l'espace et trouver tous les caches nettoyables, sans avoir à le refaire. Il ne fait que lire et mesurer les tailles, et vous demande avant de déplacer quoi que ce soit."
+            "value": "Tidy Mac fonctionne dans un bac à sable et ne lit que les dossiers que vous sélectionnez. Une fois votre dossier personnel autorisé, il montre où l'espace est utilisé, trouve les caches à nettoyer dans votre dossier personnel et permet d'y choisir directement des dossiers à ranger. Le nettoyage demande toujours confirmation, et le tri automatique ne s'exécute que dans les dossiers où vous l'avez activé."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tidy Mac सैंडबॉक्स में चलता है और सिर्फ़ वही फ़ोल्डर पढ़ सकता है जो आपने चुने हैं। अपना होम फ़ोल्डर एक बार चुनें, तो देख पाएँगे कि जगह कहाँ जा रही है और साफ़ किए जा सकने वाले सभी कैश मिल जाएँगे; बाद में दोबारा चुनना नहीं पड़ेगा। यह सिर्फ़ पढ़ता है और साइज़ गिनता है, और कुछ भी हटाने से पहले आपसे पूछता है।"
+            "value": "Tidy Mac सैंडबॉक्स में चलता है और केवल आपके चुने हुए फ़ोल्डर पढ़ सकता है। होम फ़ोल्डर की अनुमति देने के बाद यह दिखा सकता है कि जगह कहाँ उपयोग हो रही है, होम फ़ोल्डर में साफ़ किए जा सकने वाले कैश खोज सकता है, और इसके अंदर के सॉर्टिंग फ़ोल्डर सीधे चुनने देता है। सफ़ाई से पहले हमेशा आपसे पुष्टि माँगी जाएगी, और ऑटो-सॉर्ट केवल उन्हीं फ़ोल्डरों में चलता है जहाँ आपने इसे चालू किया है।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tidy Mac はサンドボックスで動作し、選択したフォルダしか読めません。ホームフォルダを一度選ぶだけで、容量の使い道を確認し、クリーンアップできるキャッシュをすべて見つけられます。あとで選び直す必要はありません。読み取ってサイズを計算するだけで、何かを移動する前には必ず確認します。"
+            "value": "Tidy Mac はサンドボックスで動作し、選択したフォルダのみを読み取ります。ホームフォルダを許可すると、容量の使用状況の表示、ホームフォルダ内でクリーンアップできるキャッシュの検出、中の整理フォルダの直接選択ができるようになります。クリーンアップ前には必ず確認を求め、自動整理はオンにしたフォルダでのみ動作します。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tidy Mac은 샌드박스에서 실행되어 선택한 폴더만 읽을 수 있습니다. 홈 폴더를 한 번만 선택하면 공간이 어디에 쓰이는지 보고 청소할 수 있는 모든 캐시를 찾을 수 있으며, 다시 선택할 필요가 없습니다. 읽고 크기만 계산하며, 무엇이든 옮기기 전에 확인을 받습니다."
+            "value": "Tidy Mac은 샌드박스에서 실행되며 선택한 폴더만 읽을 수 있습니다. 홈 폴더를 허용하면 공간 사용 현황을 확인하고, 홈 폴더 안에서 청소할 수 있는 캐시를 찾고, 안의 정리 폴더를 바로 선택할 수 있습니다. 청소 전에는 항상 확인을 받으며, 자동 정리는 직접 켠 폴더에서만 실행됩니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tidy Mac 在沙盒里运行，只能读你选过的文件夹。选一次你的个人文件夹，就能看到空间都在哪、找出所有可以清理的缓存，以后不用再选。只读取和计算大小，移动任何东西前都会让你确认。"
+            "value": "Tidy Mac 在沙盒里运行，只能读你选过的文件夹。授权个人文件夹后，可以看到空间都在哪、找出个人文件夹里可以清理的缓存，也能直接选择其中的整理目录；清理前都会让你确认，自动整理只在你开启过的目录里运行。"
           }
         }
       }
@@ -17187,6 +17187,46 @@
         }
       }
     },
+    "只检查所选文件夹的顶层文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only top-level files in the selected folder are checked."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seuls les fichiers de premier niveau du dossier choisi sont vérifiés."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "केवल चुने गए फ़ोल्डर के शीर्ष स्तर की फ़ाइलें जाँची जाती हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択したフォルダの直下にあるファイルのみを確認します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 폴더의 최상위 파일만 확인합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只检查所选文件夹的顶层文件。"
+          }
+        }
+      }
+    },
     "只清选中设备里的缓存和日志，设备、装的 App 和数据都保留": {
       "localizations": {
         "en": {
@@ -26865,42 +26905,42 @@
         }
       }
     },
-    "扫描、监视和自动整理都会停止（下次授权时会重新询问）；如果正在执行整理，会先停下。你的文件不会被移动或删除。整理记录和恢复入口会先隐藏，但不会丢失；重新选择同一个目录后会再次显示。如果授权过个人文件夹，应用仍然能访问它，可以在下面单独移除。": {
+    "扫描、监视和自动整理都会停止（下次授权时会重新询问）；如果正在执行整理，会先停下。你的文件不会被移动或删除。整理记录和恢复入口会先隐藏，但不会丢失；重新选择同一个目录后会再次显示。这个目录如果在个人文件夹里，应用仍然能访问；可以在下面移除个人文件夹的授权。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scanning, monitoring, and auto-sort will stop (you’ll be asked again next time you grant access); any sorting in progress will stop first. Your files won’t be moved or deleted. History and restore options will be hidden without being lost and will reappear if you select the same folder again. If you granted home folder access, the app can still reach it—you can remove it separately below."
+            "value": "Scanning, watching, and auto-sort will stop (you will be asked again next time you grant access); any sorting in progress will stop first. Your files will not be moved or deleted. History and restore actions will be hidden but not lost, and will reappear when you choose the same folder again. If this folder is inside your home folder, the app can still access it; you can remove home folder access below."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "L'analyse, la surveillance et le rangement automatique s'arrêteront (la question vous sera reposée lors de la prochaine autorisation) ; tout rangement en cours s'arrêtera d'abord. Vos fichiers ne seront ni déplacés ni supprimés. L'historique et la restauration seront masqués sans être perdus, et réapparaîtront si vous sélectionnez à nouveau le même dossier. Si vous avez autorisé le dossier personnel, l'app peut toujours y accéder ; vous pouvez le retirer séparément ci-dessous."
+            "value": "L'analyse, la surveillance et le tri automatique s'arrêteront (la question vous sera reposée lors de la prochaine autorisation) ; tout rangement en cours s'arrêtera d'abord. Vos fichiers ne seront ni déplacés ni supprimés. L'historique et la restauration seront masqués sans être perdus, et réapparaîtront si vous sélectionnez à nouveau le même dossier. Si ce dossier se trouve dans votre dossier personnel, l'app peut toujours y accéder ; vous pouvez retirer l'autorisation du dossier personnel ci-dessous."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "स्कैन, निगरानी और ऑटो-सॉर्ट रुक जाएँगे (अगली बार अनुमति देते समय फिर से पूछा जाएगा); यदि कोई सॉर्टिंग चल रही है तो वह पहले रुकेगी। आपकी फ़ाइलें न हिलाई जाएँगी और न हटाई जाएँगी। इतिहास और रीस्टोर विकल्प छिप जाएँगे लेकिन खोएँगे नहीं, और वही फ़ोल्डर दोबारा चुनने पर फिर दिखेंगे। यदि आपने होम फ़ोल्डर की अनुमति दी है, तो ऐप अब भी उसे एक्सेस कर सकता है—आप इसे नीचे अलग से हटा सकते हैं।"
+            "value": "स्कैनिंग, निगरानी और ऑटो-सॉर्ट रुक जाएँगे (अगली बार अनुमति देने पर फिर पूछा जाएगा); चल रही सॉर्टिंग पहले रुक जाएगी। आपकी फ़ाइलें हिलाई या हटाई नहीं जाएँगी। इतिहास और रीस्टोर विकल्प छिप जाएँगे पर खोएँगे नहीं; वही फ़ोल्डर दोबारा चुनने पर वे फिर दिखेंगे। यदि यह फ़ोल्डर आपके होम फ़ोल्डर के अंदर है, तो ऐप तब भी इसे एक्सेस कर सकता है; आप नीचे होम फ़ोल्डर की अनुमति हटा सकते हैं।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "スキャン、監視、自動整理が停止します（次回の許可時に改めて確認します）。実行中の整理があれば先に停止します。ファイルが移動または削除されることはありません。履歴と復元項目は一時的に非表示になりますが失われず、同じフォルダを選び直すと再び表示されます。ホームフォルダを許可している場合、アプリは引き続きアクセスできます。下の項目から個別に削除できます。"
+            "value": "スキャン、監視、自動整理が停止します（次回の許可時に改めて確認します）。実行中の整理があれば先に停止します。ファイルが移動または削除されることはありません。整理履歴と復元項目は一時的に非表示になりますが失われず、同じフォルダを選び直すと再び表示されます。このフォルダがホームフォルダ内にある場合、アプリは引き続きアクセスできます。下の項目からホームフォルダの許可を削除できます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "스캔, 감시, 자동 정리가 중지됩니다(다음에 권한을 허용할 때 다시 묻습니다). 진행 중인 정리가 있으면 먼저 멈춥니다. 파일은 이동되거나 삭제되지 않습니다. 기록과 복구 항목은 잠시 숨겨지지만 사라지지 않으며, 같은 폴더를 다시 선택하면 다시 나타납니다. 홈 폴더 접근을 허용한 경우 앱이 계속 접근할 수 있으며, 아래에서 별도로 제거할 수 있습니다."
+            "value": "스캔, 감시, 자동 정리가 중지됩니다(다음에 권한을 허용할 때 다시 묻습니다). 진행 중인 정리가 있으면 먼저 멈춥니다. 파일은 이동되거나 삭제되지 않습니다. 정리 기록과 복구 항목은 잠시 숨겨지지만 사라지지 않으며, 같은 폴더를 다시 선택하면 다시 나타납니다. 이 폴더가 홈 폴더 안에 있으면 앱이 계속 접근할 수 있으며, 아래에서 홈 폴더 권한을 제거할 수 있습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "扫描、监视和自动整理都会停止（下次授权时会重新询问）；如果正在执行整理，会先停下。你的文件不会被移动或删除。整理记录和恢复入口会先隐藏，但不会丢失；重新选择同一个目录后会再次显示。如果授权过个人文件夹，应用仍然能访问它，可以在下面单独移除。"
+            "value": "扫描、监视和自动整理都会停止（下次授权时会重新询问）；如果正在执行整理，会先停下。你的文件不会被移动或删除。整理记录和恢复入口会先隐藏，但不会丢失；重新选择同一个目录后会再次显示。这个目录如果在个人文件夹里，应用仍然能访问；可以在下面移除个人文件夹的授权。"
           }
         }
       }
@@ -27957,46 +27997,6 @@
         }
       }
     },
-    "授予个人文件夹访问权后，Tidy Mac 可以在这里直接列出常用目录，空间清理页也能直接使用同一份授权，不用再反复弹窗。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "After granting home folder access, Tidy Mac can list common folders right here and reuse the same access for Cleanup without repeated prompts."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Une fois l'accès au dossier personnel accordé, Tidy Mac peut afficher vos dossiers courants ici et réutiliser cette même autorisation dans Nettoyage sans multiplier les fenêtres."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "होम फ़ोल्डर की अनुमति मिलने के बाद Tidy Mac आम फ़ोल्डर यहीं दिखा सकता है और सफ़ाई पेज भी बार-बार पूछे बिना यही अनुमति इस्तेमाल कर सकता है।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ホームフォルダへのアクセスを許可すると、よく使うフォルダをここに一覧表示でき、クリーンアップでも同じ許可をそのまま使えるため、何度も許可ダイアログが出ません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "홈 폴더 접근을 허용하면 자주 쓰는 폴더가 여기에 바로 표시되며, 청소 화면에서도 같은 권한을 그대로 사용해 반복해서 묻지 않습니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "授予个人文件夹访问权后，Tidy Mac 可以在这里直接列出常用目录，空间清理页也能直接使用同一份授权，不用再反复弹窗。"
-          }
-        }
-      }
-    },
     "授权": {
       "localizations": {
         "en": {
@@ -28077,126 +28077,6 @@
         }
       }
     },
-    "授权一次个人文件夹，之后整理和清理都不用再选": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Grant your home folder once for both sorting and cleanup"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Autorisez votre dossier personnel une seule fois pour le rangement et le nettoyage"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "होम फ़ोल्डर को एक बार अनुमति दें, फिर सॉर्टिंग और सफ़ाई दोनों में दोबारा चुनने की ज़रूरत नहीं होगी"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ホームフォルダを一度許可すれば、整理でもクリーンアップでも再選択は不要です"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "홈 폴더를 한 번만 허용하면 정리와 청소 모두 다시 선택할 필요가 없습니다"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "授权一次个人文件夹，之后整理和清理都不用再选"
-          }
-        }
-      }
-    },
-    "授权一次个人文件夹，之后整理和清理都不用再选；也可只选一个目录。手动整理先由你确认，自动整理需要另外开启。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Grant your home folder once for sorting and cleanup, or pick just one folder. Manual sorting asks first; auto-sort is turned on separately."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Autorisez votre dossier personnel une fois pour ranger et nettoyer, ou choisissez un seul dossier. Le rangement manuel demande confirmation ; le rangement automatique s'active séparément."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "सॉर्टिंग और सफ़ाई के लिए होम फ़ोल्डर को एक बार अनुमति दें, या केवल एक फ़ोल्डर चुनें। मैनुअल सॉर्टिंग पहले आपसे पूछती है; ऑटो-सॉर्ट अलग से चालू होता है।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ホームフォルダを一度許可すれば整理とクリーンアップの両方に使えます。1 つのフォルダだけ選ぶこともできます。手動整理は先に確認し、自動整理は別途オンにします。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "홈 폴더를 한 번만 허용하면 정리와 청소에 모두 사용할 수 있으며, 폴더 하나만 선택할 수도 있습니다. 수동 정리는 먼저 확인하고, 자동 정리는 별도로 켭니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "授权一次个人文件夹，之后整理和清理都不用再选；也可只选一个目录。手动整理先由你确认，自动整理需要另外开启。"
-          }
-        }
-      }
-    },
-    "授权一次个人文件夹，之后整理选目录和空间清理都不用再逐个选。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Grant your home folder once so you don’t have to pick folders separately for sorting and cleanup."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Autorisez votre dossier personnel une seule fois pour éviter de choisir les dossiers séparément pour ranger et nettoyer."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "होम फ़ोल्डर को एक बार अनुमति दें ताकि सॉर्टिंग और सफ़ाई के लिए फ़ोल्डर अलग-अलग न चुनने पड़ें।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ホームフォルダを一度許可すれば、整理フォルダの選択やクリーンアップで個別に選び直す必要がありません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "홈 폴더를 한 번만 허용하면 정리할 폴더 선택과 공간 청소에서 일일이 다시 선택하지 않아도 됩니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "授权一次个人文件夹，之后整理选目录和空间清理都不用再逐个选。"
-          }
-        }
-      }
-    },
     "授权一次个人文件夹，直接在应用里选目录；也可以只选一个目录。只检查顶层文件，手动整理前会先问你，自动整理需要另外开启。": {
       "localizations": {
         "en": {
@@ -28208,7 +28088,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Autorisez votre dossier personnel une fois pour choisir un dossier directement dans l'app, ou choisissez-en un seul. Seuls les fichiers de premier niveau sont vérifiés. Le rangement manuel demande confirmation ; le rangement automatique s'active séparément."
+            "value": "Autorisez votre dossier personnel une fois pour choisir un dossier directement dans l'app, ou choisissez-en un seul. Seuls les fichiers de premier niveau sont vérifiés. Le rangement manuel demande confirmation ; le tri automatique s'active séparément."
           }
         },
         "hi": {
@@ -28233,6 +28113,126 @@
           "stringUnit": {
             "state": "translated",
             "value": "授权一次个人文件夹，直接在应用里选目录；也可以只选一个目录。只检查顶层文件，手动整理前会先问你，自动整理需要另外开启。"
+          }
+        }
+      }
+    },
+    "授权一次个人文件夹，里面的目录以后可以直接在应用里选，清理页也共用这份授权。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grant your home folder once to pick folders inside it directly in the app later. Cleanup shares this access."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez votre dossier personnel une fois pour choisir ses dossiers directement dans l'app ensuite. Nettoyage partage cette autorisation."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "होम फ़ोल्डर को एक बार अनुमति दें, फिर इसके अंदर के फ़ोल्डर बाद में सीधे ऐप में चुन सकेंगे; सफ़ाई पेज भी यही अनुमति साझा करता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームフォルダを一度許可すれば、中のフォルダを後からアプリ内で直接選べ、クリーンアップでもこの許可を共用します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 폴더를 한 번만 허용하면 안의 폴더를 나중에 앱에서 바로 선택할 수 있으며, 청소 화면에서도 이 권한을 함께 사용합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权一次个人文件夹，里面的目录以后可以直接在应用里选，清理页也共用这份授权。"
+          }
+        }
+      }
+    },
+    "授权一次个人文件夹，里面的目录以后可以直接在应用里选，清理页也共用这份授权；也可只选一个目录。手动整理先由你确认，自动整理需要另外开启。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grant your home folder once to pick folders inside it directly in the app later; Cleanup shares this access. You can also choose a single folder. Manual sorting asks for confirmation, and auto-sort is turned on separately."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez votre dossier personnel une fois pour choisir ses dossiers directement dans l'app ensuite ; Nettoyage partage cette autorisation. Vous pouvez aussi choisir un seul dossier. Le rangement manuel demande confirmation, et le tri automatique s'active séparément."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "होम फ़ोल्डर को एक बार अनुमति दें, फिर इसके अंदर के फ़ोल्डर बाद में सीधे ऐप में चुन सकेंगे; सफ़ाई पेज भी यही अनुमति साझा करता है। आप केवल एक फ़ोल्डर भी चुन सकते हैं। मैनुअल सॉर्टिंग पहले पुष्टि माँगती है, और ऑटो-सॉर्ट अलग से चालू होता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームフォルダを一度許可すれば、中のフォルダを後からアプリ内で直接選べ、クリーンアップでもこの許可を共用します。1 つのフォルダだけを選ぶこともできます。手動整理では確認を求め、自動整理は別途オンにします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 폴더를 한 번만 허용하면 안의 폴더를 나중에 앱에서 바로 선택할 수 있으며, 청소 화면에서도 이 권한을 함께 사용합니다. 폴더 하나만 선택할 수도 있습니다. 수동 정리는 먼저 확인을 받으며, 자동 정리는 별도로 켭니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权一次个人文件夹，里面的目录以后可以直接在应用里选，清理页也共用这份授权；也可只选一个目录。手动整理先由你确认，自动整理需要另外开启。"
+          }
+        }
+      }
+    },
+    "授权一次个人文件夹，里面的目录以后可以直接在这里选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grant your home folder once to pick folders inside it right here later"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez votre dossier personnel une fois pour choisir ses dossiers ici ensuite"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "होम फ़ोल्डर को एक बार अनुमति दें, फिर इसके अंदर के फ़ोल्डर बाद में सीधे यहीं चुन सकेंगे"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームフォルダを一度許可すれば、中のフォルダを後からここで直接選べます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 폴더를 한 번만 허용하면 안의 폴더를 나중에 여기에서 바로 선택할 수 있습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权一次个人文件夹，里面的目录以后可以直接在这里选"
           }
         }
       }
@@ -28313,6 +28313,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "授权个人文件夹…"
+          }
+        }
+      }
+    },
+    "授权个人文件夹后，Tidy Mac 可以在这里直接列出里面的常用目录，清理页也共用这份授权。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After you grant your home folder, Tidy Mac can list common folders inside it right here, and Cleanup shares this access."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une fois le dossier personnel autorisé, Tidy Mac peut afficher ses dossiers courants ici, et Nettoyage partage cette autorisation."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "होम फ़ोल्डर की अनुमति देने के बाद Tidy Mac उसके अंदर के आम फ़ोल्डर यहीं दिखा सकता है, और सफ़ाई पेज भी यही अनुमति साझा करता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームフォルダを許可すると、中のよく使うフォルダをここに一覧表示でき、クリーンアップでもこの許可を共用します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 폴더를 허용하면 안의 자주 쓰는 폴더를 여기에서 바로 표시하고, 청소 화면에서도 이 권한을 함께 사용합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权个人文件夹后，Tidy Mac 可以在这里直接列出里面的常用目录，清理页也共用这份授权。"
           }
         }
       }
@@ -29787,7 +29827,7 @@
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "सॉर्ट किया जाने वाला फ़ोल्डर बदल दिया गया या स्थानांतरित हो गया था, अब यही उपयोग में है: %@"
+            "value": "सॉर्ट किए जाने वाले फ़ोल्डर का नाम बदला गया या उसे स्थानांतरित किया गया था; इसका उपयोग जारी है: %@"
           }
         },
         "ja": {
@@ -36925,46 +36965,6 @@
         }
       }
     },
-    "正在扫描或执行整理，请完成后再选择目录。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A scan or sort is in progress. Wait for it to finish before choosing a folder."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Une analyse ou un rangement est en cours. Attendez la fin avant de choisir un dossier."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "स्कैन या सॉर्टिंग चल रही है। फ़ोल्डर चुनने से पहले इसके पूरा होने की प्रतीक्षा करें।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スキャンまたは整理を実行中です。終わってからフォルダを選択してください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "스캔 또는 정리가 진행 중입니다. 완료된 후 폴더를 선택해 주세요."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在扫描或执行整理，请完成后再选择目录。"
-          }
-        }
-      }
-    },
     "正在扫描，已发现 %lld 个文件": {
       "localizations": {
         "en": {
@@ -37083,6 +37083,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在找仓库里登记的工作树…"
+          }
+        }
+      }
+    },
+    "正在整理文件，请完成后再选择目录。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sorting is in progress. Choose a folder after it finishes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un rangement est en cours. Choisissez un dossier une fois terminé."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ाइलें सॉर्ट हो रही हैं। यह पूरा होने के बाद फ़ोल्डर चुनें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理を実行中です。終わってからフォルダを選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리가 진행 중입니다. 끝난 뒤에 폴더를 선택하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在整理文件，请完成后再选择目录。"
           }
         }
       }
@@ -37523,6 +37563,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在运行的 App：它们的缓存现在不能清理"
+          }
+        }
+      }
+    },
+    "正在进行清理，请完成后再移除个人文件夹授权。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleanup is in progress. Remove home folder access after it finishes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un nettoyage est en cours. Retirez l'accès au dossier personnel une fois terminé."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सफ़ाई चल रही है। यह पूरी होने के बाद होम फ़ोल्डर की अनुमति हटाएँ।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリーンアップを実行中です。終わってからホームフォルダの許可を削除してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "청소가 진행 중입니다. 끝난 뒤에 홈 폴더 권한을 제거하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在进行清理，请完成后再移除个人文件夹授权。"
           }
         }
       }
@@ -51508,42 +51588,42 @@
         }
       }
     },
-    "选择你的个人文件夹（%@）并点「授权」。只授权这一次：Tidy Mac 用它分析空间、找出可以清理的缓存，移动任何东西前都会让你确认。": {
+    "选择你的个人文件夹（%@）并点「授权」。Tidy Mac 用它来选择或恢复整理目录、分析空间、找出可以清理的缓存；清理前都会让你确认，自动整理只在你开启过的目录里运行。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose your home folder (%@) and click Authorize. You only do this once: Tidy Mac uses it to analyze space and find caches that can be cleaned, and asks before moving anything."
+            "value": "Select your home folder (%@) and click Authorize. Tidy Mac uses it to choose or restore sorting folders, analyze disk space, and find caches you can clean up. Cleanup always asks for confirmation, and auto-sort only runs in folders where you turned it on."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisissez votre dossier personnel (%@) et cliquez sur Autoriser. Une seule fois suffit : Tidy Mac s'en sert pour analyser l'espace et trouver les caches nettoyables, et vous demande avant de déplacer quoi que ce soit."
+            "value": "Sélectionnez votre dossier personnel (%@) et cliquez sur Autoriser. Tidy Mac l'utilise pour choisir ou restaurer des dossiers à ranger, analyser l'espace et trouver les caches à nettoyer. Le nettoyage demande toujours confirmation, et le tri automatique ne s'exécute que dans les dossiers où vous l'avez activé."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "अपना होम फ़ोल्डर (%@) चुनें और 'अनुमति दें' पर क्लिक करें। यह सिर्फ़ एक बार करना है: Tidy Mac इससे जगह का विश्लेषण करता है और साफ़ किए जा सकने वाले कैश ढूँढता है, और कुछ भी हटाने से पहले आपसे पूछता है।"
+            "value": "अपना होम फ़ोल्डर (%@) चुनें और “अनुमति दें” पर क्लिक करें। Tidy Mac इसका उपयोग सॉर्टिंग फ़ोल्डर चुनने या रीस्टोर करने, स्टोरेज का विश्लेषण करने और साफ़ किए जा सकने वाले कैश खोजने के लिए करता है। सफ़ाई से पहले हमेशा आपसे पुष्टि माँगी जाएगी, और ऑटो-सॉर्ट केवल उन्हीं फ़ोल्डरों में चलता है जहाँ आपने इसे चालू किया है।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ホームフォルダ（%@）を選んで「許可」をクリックしてください。許可は一度だけです。Tidy Mac はこれを使って容量を分析し、クリーンアップできるキャッシュを見つけます。何かを移動する前には必ず確認します。"
+            "value": "ホームフォルダ（%@）を選択して「許可」をクリックしてください。Tidy Mac は整理フォルダの選択や復元、容量の分析、クリーンアップできるキャッシュの検出に使用します。クリーンアップ前には必ず確認を求め、自動整理はオンにしたフォルダでのみ動作します。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "홈 폴더(%@)를 선택하고 ‘허용’을 클릭하세요. 한 번만 하면 됩니다. Tidy Mac은 이를 사용해 공간을 분석하고 청소할 수 있는 캐시를 찾으며, 무엇이든 옮기기 전에 확인을 받습니다."
+            "value": "홈 폴더(%@)를 선택하고 '허용'을 클릭하세요. Tidy Mac은 정리할 폴더를 선택하거나 복원하고, 저장 공간을 분석하며, 청소할 수 있는 캐시를 찾는 데 사용합니다. 청소 전에는 항상 확인을 받으며, 자동 정리는 직접 켠 폴더에서만 실행됩니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选择你的个人文件夹（%@）并点「授权」。只授权这一次：Tidy Mac 用它分析空间、找出可以清理的缓存，移动任何东西前都会让你确认。"
+            "value": "选择你的个人文件夹（%@）并点「授权」。Tidy Mac 用它来选择或恢复整理目录、分析空间、找出可以清理的缓存；清理前都会让你确认，自动整理只在你开启过的目录里运行。"
           }
         }
       }
@@ -53802,46 +53882,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "马上会移入「%@」"
-          }
-        }
-      }
-    },
-    "默认不选中任何项，选中后可直接确认并扫描。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nothing is selected by default. Select a folder to confirm and scan."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rien n'est sélectionné par défaut. Choisissez un dossier pour confirmer et analyser."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "डिफ़ॉल्ट रूप से कुछ भी चुना नहीं गया है। पुष्टि करने और स्कैन करने के लिए कोई फ़ोल्डर चुनें।"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "既定では何も選択されていません。選択するとそのまま確認してスキャンできます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "기본적으로 아무 항목도 선택되지 않습니다. 폴더를 선택해 확인하고 스캔하세요."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "默认不选中任何项，选中后可直接确认并扫描。"
           }
         }
       }

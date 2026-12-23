@@ -243,14 +243,11 @@ struct TidyMacApp: App {
         -> (dev: DevCleanupModel, overview: CleanupOverviewModel, sessions: AgentSessionsModel,
             worktrees: WorktreesModel, tempFiles: TempFilesModel) {
         let dev = DevCleanupModel(access: access)
-        // 清理页授权个人文件夹后：若当前整理目录处于失效状态，自动尝试用 ~ 授权恢复。
+        // 清理页授权个人文件夹后：若当前整理目录处于失效状态，自动尝试用 ~ 授权恢复并重新监视。
         dev.onHomeGranted = { [weak model] in
-            guard let model, let grant = model.grant,
-                  grant.status == .stale || grant.status == .denied else { return }
+            guard let model else { return }
             Task { @MainActor in
-                if await model.recoverGrantFromHome() {
-                    model.startScan(allowHomeRecovery: false)
-                }
+                await model.retryAccessIfNeeded()
             }
         }
         // 目录选择窗口共用清理页的个人文件夹授权入口：授权一成功窗口就继续，扫描在后台做。
@@ -422,21 +419,33 @@ enum DirectoryPicker {
 
     private static var activePanel: NSOpenPanel?
     private static var activeWindow: NSWindow?
+    private static var activePicker: OrganizeFolderPickerModel?
     private static var activeWindowDelegate: PickerWindowDelegate?
 
     private final class PickerWindowDelegate: NSObject, NSWindowDelegate {
-        let onClose: @MainActor () -> Void
-        init(onClose: @escaping @MainActor () -> Void) {
+        let onBecomeKey: @MainActor (NSWindow) -> Void
+        let onClose: @MainActor (NSWindow) -> Void
+        init(
+            onBecomeKey: @escaping @MainActor (NSWindow) -> Void,
+            onClose: @escaping @MainActor (NSWindow) -> Void
+        ) {
+            self.onBecomeKey = onBecomeKey
             self.onClose = onClose
         }
+        func windowDidBecomeKey(_ notification: Notification) {
+            guard let window = notification.object as? NSWindow else { return }
+            MainActor.assumeIsolated { onBecomeKey(window) }
+        }
         func windowWillClose(_ notification: Notification) {
-            Task { @MainActor in onClose() }
+            guard let window = notification.object as? NSWindow else { return }
+            MainActor.assumeIsolated { onClose(window) }
         }
     }
 
     private static func closeActiveWindow() {
         let window = activeWindow
         activeWindow = nil
+        activePicker = nil
         activeWindowDelegate = nil
         window?.delegate = nil
         window?.close()
@@ -445,6 +454,9 @@ enum DirectoryPicker {
     /// 打开应用内的目录选择窗口；同时只开一个，再次调用就把它带到前面。
     static func present(for model: AppModel) {
         if let existing = activeWindow {
+            if activePicker?.isProcessing != true {
+                activePicker?.refresh()
+            }
             NSApp.activate(ignoringOtherApps: true)
             existing.makeKeyAndOrderFront(nil)
             existing.orderFrontRegardless()
@@ -456,14 +468,14 @@ enum DirectoryPicker {
             existing.orderFrontRegardless()
             return
         }
-        guard !model.isExecuting, !model.isScanning else { return }
+        guard !model.isExecuting else { return }
 
         let picker = OrganizeFolderPickerModel(
             homeAccess: model.homeAccess,
             currentGrantPath: model.grant?.displayPath,
             requestHome: { model.requestHomeAccess?() ?? false },
             authorizeFolder: { url in await model.authorizeInsideHome(url: url) },
-            isBusy: { model.isExecuting || model.isScanning },
+            isBusy: { model.isExecuting },
             consentText: { url in consentStatement(for: url, model: model) },
             onAuthorized: { model.startScan() },
             onFallbackToSystemPanel: { reason in
@@ -485,15 +497,25 @@ enum DirectoryPicker {
         window.title = String(localized: "选择整理目录")
         window.styleMask = [.titled, .closable]
         window.isFloatingPanel = false
+        window.hidesOnDeactivate = false
         window.level = .normal
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
-        let delegate = PickerWindowDelegate {
-            activeWindow = nil
-            activeWindowDelegate = nil
-        }
+        let delegate = PickerWindowDelegate(
+            onBecomeKey: { keyWindow in
+                guard activeWindow === keyWindow, activePicker?.isProcessing != true else { return }
+                activePicker?.refresh()
+            },
+            onClose: { closedWindow in
+                guard activeWindow === closedWindow else { return }
+                activeWindow = nil
+                activePicker = nil
+                activeWindowDelegate = nil
+            }
+        )
         window.delegate = delegate
         activeWindow = window
+        activePicker = picker
         activeWindowDelegate = delegate
         window.center()
         NSApp.activate(ignoringOtherApps: true)
@@ -506,6 +528,7 @@ enum DirectoryPicker {
         guard !model.isExecuting, !model.isScanning else { return }
         Task { @MainActor in
             if await model.recoverGrantFromHome() {
+                await model.startMaintenance()
                 model.startScan(userInitiated: true, allowHomeRecovery: false)
             } else {
                 present(for: model)
@@ -521,7 +544,7 @@ enum DirectoryPicker {
             existing.orderFrontRegardless()
             return
         }
-        guard !model.isExecuting, !model.isScanning else { return }
+        guard !model.isExecuting else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false

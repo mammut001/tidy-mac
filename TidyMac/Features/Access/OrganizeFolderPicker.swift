@@ -221,12 +221,12 @@ final class OrganizeFolderPickerModel {
         }
     }
 
-    /// 确认选择并授权：先核对没有在扫描或执行，再走个人文件夹内授权；失败时说明原因并退回系统选择窗口。
+    /// 确认选择并授权：先核对没有在移动文件，再走个人文件夹内授权；失败时说明原因并退回系统选择窗口。
     @discardableResult
     func confirmSelection() async -> Bool {
         guard !isProcessing, let url = selectedURL else { return false }
         guard !isBusy() else {
-            errorMessage = String(localized: "正在扫描或执行整理，请完成后再选择目录。")
+            errorMessage = String(localized: "正在整理文件，请完成后再选择目录。")
             return false
         }
         isProcessing = true
@@ -247,6 +247,10 @@ final class OrganizeFolderPickerModel {
 
     func chooseWithSystemPanel() {
         guard !isProcessing else { return }
+        guard !isBusy() else {
+            errorMessage = String(localized: "正在整理文件，请完成后再选择目录。")
+            return
+        }
         onClose()
         onFallbackToSystemPanel(nil)
     }
@@ -285,11 +289,13 @@ struct OrganizeFolderPickerView: View {
             Divider()
             footer
         }
-        .frame(width: 460)
+        .frame(width: Self.preferredWidth)
         .frame(minHeight: picker.phase == .needsHomeAccess ? 230 : 380,
                maxHeight: picker.phase == .needsHomeAccess ? 280 : 520)
         .tidyAppearance()
     }
+
+    static let preferredWidth: CGFloat = 560
 
     private var header: some View {
         HStack(spacing: 12) {
@@ -300,8 +306,8 @@ struct OrganizeFolderPickerView: View {
                     .foregroundStyle(TidyPalette.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Text(picker.phase == .needsHomeAccess
-                     ? String(localized: "授权一次个人文件夹，之后整理和清理都不用再选")
-                     : String(localized: "默认不选中任何项，选中后可直接确认并扫描。"))
+                     ? String(localized: "授权一次个人文件夹，里面的目录以后可以直接在这里选")
+                     : String(localized: "只检查所选文件夹的顶层文件。"))
                     .font(.caption)
                     .foregroundStyle(TidyPalette.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -314,7 +320,7 @@ struct OrganizeFolderPickerView: View {
 
     private var needsHomeContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("授予个人文件夹访问权后，Tidy Mac 可以在这里直接列出常用目录，空间清理页也能直接使用同一份授权，不用再反复弹窗。")
+            Text("授权个人文件夹后，Tidy Mac 可以在这里直接列出里面的常用目录，清理页也共用这份授权。")
                 .font(.callout)
                 .foregroundStyle(TidyPalette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -402,16 +408,22 @@ struct OrganizeFolderPickerView: View {
                 Button("只选一个文件夹…") {
                     picker.chooseWithSystemPanel()
                 }
+                .lineLimit(1)
+                .fixedSize()
                 .disabled(picker.isProcessing)
                 Spacer(minLength: 8)
                 Button("取消") {
                     picker.cancel()
                 }
+                .lineLimit(1)
+                .fixedSize()
                 .keyboardShortcut(.cancelAction)
                 .disabled(picker.isProcessing)
                 Button("授权个人文件夹…") {
                     Task { await picker.grantHome() }
                 }
+                .lineLimit(1)
+                .fixedSize()
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(picker.isProcessing)
@@ -419,16 +431,22 @@ struct OrganizeFolderPickerView: View {
                 Button("其他文件夹…") {
                     picker.chooseWithSystemPanel()
                 }
+                .lineLimit(1)
+                .fixedSize()
                 .disabled(picker.isProcessing)
                 Spacer(minLength: 8)
                 Button("取消") {
                     picker.cancel()
                 }
+                .lineLimit(1)
+                .fixedSize()
                 .keyboardShortcut(.cancelAction)
                 .disabled(picker.isProcessing)
                 Button("选择并扫描") {
                     Task { await picker.confirmSelection() }
                 }
+                .lineLimit(1)
+                .fixedSize()
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!picker.canConfirm)

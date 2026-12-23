@@ -226,14 +226,14 @@ struct SettingsWindow: View {
                     Button("移除个人文件夹授权…", role: .destructive) {
                         showingRevokeHomeConfirmation = true
                     }
-                    .disabled(devCleanup.isCleaning)
+                    .disabled(devCleanup.isCleaning || CleanupActivity.isBusy)
                 } else {
                     LabeledContent("个人文件夹") {
                         Button("授权个人文件夹…") {
                             Task { await devCleanup.grantHome() }
                         }
                     }
-                    Text("授权一次个人文件夹，之后整理选目录和空间清理都不用再逐个选。")
+                    Text("授权一次个人文件夹，里面的目录以后可以直接在应用里选，清理页也共用这份授权。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -294,7 +294,7 @@ struct SettingsWindow: View {
             Button("取消", role: .cancel) {}
         } message: {
             if devCleanup.hasHomeAccess {
-                Text("扫描、监视和自动整理都会停止（下次授权时会重新询问）；如果正在执行整理，会先停下。你的文件不会被移动或删除。整理记录和恢复入口会先隐藏，但不会丢失；重新选择同一个目录后会再次显示。如果授权过个人文件夹，应用仍然能访问它，可以在下面单独移除。")
+                Text("扫描、监视和自动整理都会停止（下次授权时会重新询问）；如果正在执行整理，会先停下。你的文件不会被移动或删除。整理记录和恢复入口会先隐藏，但不会丢失；重新选择同一个目录后会再次显示。这个目录如果在个人文件夹里，应用仍然能访问；可以在下面移除个人文件夹的授权。")
             } else {
                 Text("扫描、监视和自动整理都会停止（下次授权时会重新询问）；如果正在执行整理，会先停下。你的文件不会被移动或删除。整理记录和恢复入口会先隐藏，但不会丢失；重新选择同一个目录后会再次显示。")
             }
@@ -305,7 +305,12 @@ struct SettingsWindow: View {
             titleVisibility: .visible
         ) {
             Button("移除授权", role: .destructive) {
-                devCleanup.revokeHome()
+                if !devCleanup.revokeHome() {
+                    model.banner = AppModel.Banner(
+                        level: .warning,
+                        text: String(localized: "正在进行清理，请完成后再移除个人文件夹授权。")
+                    )
+                }
             }
             Button("取消", role: .cancel) {}
         } message: {
