@@ -499,5 +499,53 @@ struct AutoUpdatePolicyTests {
         controller.setStagedUpdateForTesting(version: "0.9.1", install: { installed += 1 })
         controller.installStagedUpdate()
         #expect(installed == 1)
+
+        // 若退出被拒绝，安装闭包仍保留，再次点「现在更新」仍会调用；clearStagedUpdate 后才失效。
+        controller.installStagedUpdate()
+        #expect(installed == 2)
+        controller.clearStagedUpdate()
+        controller.installStagedUpdate()
+        #expect(installed == 2)
+    }
+
+    @Test("提醒模式下找到新版本：清除之前的「上次检查失败」并记录成功时间")
+    @MainActor func validUpdateFoundClearsStaleFailure() {
+        let controller = UpdateController.shared
+        let foundAt = Date(timeIntervalSince1970: 1_800_001_234)
+        controller.handleCycleOutcome(isBenign: false, errorMessage: "offline")
+        #expect(controller.health.lastFailure != nil)
+
+        controller.recordValidUpdateFound(at: foundAt)
+        #expect(controller.health.lastFailure == nil)
+        #expect(controller.health.lastSuccessfulCheck == foundAt)
+        #expect(controller.health.consecutiveFailures == 0)
+    }
+
+    @Test("设置里的自动检查说明：关闭自动检查时不再声称每 6 小时检查")
+    func autoCheckDescriptionReflectsToggleState() {
+        let offWithDownloadOn = UpdateFormatting.autoCheckDescription(
+            checksAutomatically: false,
+            downloadsAutomatically: true
+        )
+        let offWithDownloadOff = UpdateFormatting.autoCheckDescription(
+            checksAutomatically: false,
+            downloadsAutomatically: false
+        )
+        let reminderMode = UpdateFormatting.autoCheckDescription(
+            checksAutomatically: true,
+            downloadsAutomatically: false
+        )
+        let autoMode = UpdateFormatting.autoCheckDescription(
+            checksAutomatically: true,
+            downloadsAutomatically: true
+        )
+        #expect(!offWithDownloadOn.contains("每 6 小时"))
+        #expect(offWithDownloadOn.contains("自动检查已关闭"))
+        #expect(!offWithDownloadOff.contains("每 6 小时"))
+        #expect(offWithDownloadOff.contains("自动检查已关闭"))
+        #expect(reminderMode.contains("每 6 小时"))
+        #expect(reminderMode.contains("只有你点「更新」"))
+        #expect(autoMode.contains("每 6 小时"))
+        #expect(autoMode.contains("后台下载"))
     }
 }

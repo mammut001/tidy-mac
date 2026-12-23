@@ -119,6 +119,10 @@ struct TidyMacApp: App {
                     MainWindowRouter.shared.showReview()
                     openWindowFromNotification()
                 }
+                .onReceive(NotificationCenter.default.publisher(for: .tidymacReopenMainWindow)) { _ in
+                    // 重新打开应用只把主窗口带到前面，留在原来的页（不丢清理页上的勾选）。
+                    openWindowFromNotification()
+                }
                 .onReceive(NotificationCenter.default.publisher(for: .tidymacOpenCleanup)) { _ in
                     openCleanup()
                 }
@@ -161,9 +165,9 @@ struct TidyMacApp: App {
                 Button("选择整理目录…") { DirectoryPicker.present(for: model) }
                     .keyboardShortcut("o", modifiers: .command)
                     .disabled(model.isExecuting || model.isScanning)
-                Button("重新扫描") { model.startScan() }
+                Button("重新扫描") { model.startScan(userInitiated: true) }
                     .keyboardShortcut("r", modifiers: .command)
-                    .disabled(model.grant == nil || model.isScanning || model.isExecuting || model.settings.isPaused)
+                    .disabled(!model.canStartScan)
             }
             CommandGroup(after: .appSettings) {
                 Button("设置…") { openWindow(id: WindowID.settings) }
@@ -262,6 +266,7 @@ struct TidyMacApp: App {
 
 extension Notification.Name {
     static let tidymacOpenReviewWindow = Notification.Name("TidyMac.openReviewWindow")
+    static let tidymacReopenMainWindow = Notification.Name("TidyMac.reopenMainWindow")
     static let tidymacOpenCleanup = Notification.Name("TidyMac.openCleanup")
     static let tidymacAppBecameActive = Notification.Name("TidyMac.appBecameActive")
 }
@@ -339,7 +344,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        NotificationCenter.default.post(name: .tidymacOpenReviewWindow, object: nil)
+        // 重新打开应用只把主窗口带到前面，留在原来的页；切回整理建议留给 ⌘1、「查看整理建议」和通知点击。
+        NotificationCenter.default.post(name: .tidymacReopenMainWindow, object: nil)
         return true
     }
 

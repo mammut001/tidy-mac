@@ -281,6 +281,14 @@ enum ReviewEmptyState: Equatable {
     /// 确认没有需要处理的项目。
     case clean
 
+    /// 当前空状态是否提供「重新检查」按钮。只读模式下 `startScan()` 直接返回，不放死按钮。
+    var showsRecheckButton: Bool {
+        switch self {
+        case .unconfirmed(.scanFailed), .unconfirmed(.scanCancelled), .unconfirmed(.notScannedYet): true
+        case .noGrant, .grantUnavailable, .unconfirmed(.grantUnavailable), .unconfirmed(.storageIssue), .clean: false
+        }
+    }
+
     static func resolve(
         grant: DirectoryGrant?,
         storageIssue: String?,

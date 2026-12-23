@@ -697,6 +697,48 @@ struct ReviewEmptyStateTests {
         // 扫描进行中不重复提示。
         #expect(resolve(grant(.active), hasCompletedScan: false, isScanning: true) == .clean)
     }
+
+    @Test("只读模式下：空状态不显示「重新检查」，工具栏与快捷键扫描也禁用")
+    @MainActor func readOnlyModeDisablesRecheck() async throws {
+        #expect(!ReviewEmptyState.unconfirmed(.storageIssue("只读")).showsRecheckButton)
+        #expect(!ReviewEmptyState.noGrant.showsRecheckButton)
+        #expect(!ReviewEmptyState.grantUnavailable.showsRecheckButton)
+        #expect(!ReviewEmptyState.clean.showsRecheckButton)
+        #expect(ReviewEmptyState.unconfirmed(.scanFailed).showsRecheckButton)
+        #expect(ReviewEmptyState.unconfirmed(.scanCancelled).showsRecheckButton)
+        #expect(ReviewEmptyState.unconfirmed(.notScannedYet).showsRecheckButton)
+
+        let directory = try TestDirectory(name: "readonly-scan-btn-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        let readOnlyModel = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            storageIssue: "状态文件由新版本写入，只能查看",
+            automaticallyBootstrap: false
+        )
+        await readOnlyModel.authorize(url: directory.root)
+        #expect(!readOnlyModel.canStartScan)
+
+        let writableModel = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await writableModel.authorize(url: directory.root)
+        #expect(writableModel.canStartScan)
+    }
 }
 
 /// 暂停时选中目录：扫描根本没开始，面板和整理窗口都不能说「没有需要处理的项目」。

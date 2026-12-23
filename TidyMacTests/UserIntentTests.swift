@@ -1253,4 +1253,172 @@ struct UserIntentTests {
         #expect(!model.autoSortConsentSurvives(for: directory.root))
         #expect(DirectoryPicker.consentStatement(for: directory.root, model: model).contains("都会先问你"))
     }
+
+    @Test("缺少卷 UUID 的旧授权：另一块盘复用设备号且路径不同时不认领；同路径或书签指向新路径才认领")
+    func legacyGrantWithoutVolumeUUIDDoesNotHijackOtherDisk() async throws {
+        let directory = try TestDirectory(name: "legacy-disk-b-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        let currentIdentity = try #require(try FileInspection.version(at: directory.root).identity)
+        let currentVolume = FileInspection.volumeUUID(at: directory.root)
+        let legacyID = UUID()
+        let legacy = DirectoryGrant(
+            id: legacyID,
+            bookmark: Data(),
+            displayPath: "/Volumes/DiskA",
+            rootIdentity: currentIdentity,
+            createdAt: Date().addingTimeInterval(-86_400),
+            lastVerifiedAt: Date().addingTimeInterval(-86_400),
+            status: .removed,
+            volumeUUID: nil
+        )
+        let fresh = DirectoryGrant(
+            bookmark: Data(),
+            displayPath: directory.root.path,
+            rootIdentity: currentIdentity,
+            createdAt: Date(),
+            lastVerifiedAt: Date(),
+            status: .active,
+            volumeUUID: currentVolume
+        )
+
+        // 另一路径、无卷 UUID、空书签：即使 inode 与设备号相同，也不能算同一个目录。
+        #expect(!AppModel.sameFolder(legacy, as: fresh))
+        // 同路径时仍算同一个目录（保留旧版无 UUID 授权）。
+        var samePathLegacy = legacy
+        samePathLegacy.displayPath = directory.root.path
+        #expect(AppModel.sameFolder(samePathLegacy, as: fresh))
+
+        // authorize 也不会把 DiskA 的旧授权 ID 和历史挪到新目录上。
+        let repository = InMemoryRepository()
+        try await repository.upsertGrant(legacy)
+        let model = makeModel(settings: .default, repository: repository)
+        await model.authorize(url: directory.root)
+        #expect(model.grant?.id != legacyID)
+        #expect(model.grant?.displayPath == directory.root.path)
+
+        // 旧授权书签非空且能解析到改名后的新路径：仍认作同一个目录。
+        let renamed = directory.root.deletingLastPathComponent()
+            .appendingPathComponent("TidyMacTests-legacy-renamed-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: renamed) }
+        if let bookmark = try? directory.root.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        ) {
+            try FileManager.default.moveItem(at: directory.root, to: renamed)
+            let renamedFresh = DirectoryGrant(
+                bookmark: Data(),
+                displayPath: renamed.path,
+                rootIdentity: try #require(try FileInspection.version(at: renamed).identity),
+                createdAt: Date(),
+                lastVerifiedAt: Date(),
+                status: .active,
+                volumeUUID: FileInspection.volumeUUID(at: renamed)
+            )
+            let legacyWithBookmark = DirectoryGrant(
+                id: UUID(),
+                bookmark: bookmark,
+                displayPath: directory.root.path,
+                rootIdentity: currentIdentity,
+                createdAt: Date().addingTimeInterval(-86_400),
+                lastVerifiedAt: Date().addingTimeInterval(-86_400),
+                status: .active,
+                volumeUUID: nil
+            )
+            #expect(AppModel.sameFolder(legacyWithBookmark, as: renamedFresh))
+        }
+    }
+
+    @Test("同一路径留有旧的已移除授权行：重新授权当前目录不会误清自动整理同意")
+    func stalePathRowDoesNotClearAutoSortConsent() async throws {
+        let directory = try TestDirectory(name: "stale-row-\(UUID().uuidString)")
+        let other = try TestDirectory(name: "stale-row-other-\(UUID().uuidString)")
+        defer { directory.cleanup(); other.cleanup() }
+        let currentIdentity = try #require(try FileInspection.version(at: directory.root).identity)
+        let otherIdentity = try #require(try FileInspection.version(at: other.root).identity)
+        let volume = FileInspection.volumeUUID(at: directory.root)
+
+        var stored = settings(enabled: true)
+        stored.autoSortConsentPath = directory.root.path
+        let currentGrantID = UUID()
+        let repository = InMemoryRepository()
+        // 旧行：同一路径上曾经授权过的另一个文件夹。
+        try await repository.upsertGrant(DirectoryGrant(
+            id: UUID(),
+            bookmark: Data(),
+            displayPath: directory.root.path,
+            rootIdentity: otherIdentity,
+            createdAt: Date().addingTimeInterval(-172_800),
+            lastVerifiedAt: Date().addingTimeInterval(-172_800),
+            status: .removed,
+            volumeUUID: volume
+        ))
+        // 当前行：现在正在使用的这个文件夹。
+        try await repository.upsertGrant(DirectoryGrant(
+            id: currentGrantID,
+            bookmark: Data(),
+            displayPath: directory.root.path,
+            rootIdentity: currentIdentity,
+            createdAt: Date().addingTimeInterval(-86_400),
+            lastVerifiedAt: Date().addingTimeInterval(-3_600),
+            status: .active,
+            volumeUUID: volume
+        ))
+        let model = makeModel(settings: stored, repository: repository)
+        await model.bootstrap()
+        await model.waitUntilIdle()
+
+        // 确认框与 authorize 结论一致：同意仍保留。
+        #expect(model.grant?.id == currentGrantID)
+        #expect(model.autoSortConsentSurvives(for: directory.root))
+        await model.authorize(url: directory.root)
+        #expect(model.grant?.id == currentGrantID)
+        #expect(model.isAutoSortActive)
+        #expect(model.settings.autoSortConsentPath == directory.root.path)
+    }
+
+    @Test("卷设备号换算失败后：不再显示一切正常；自动扫描不重试不弹窗，手动重新检查会重试")
+    func volumeMismatchShowsUnknownAndManualScanRetries() async throws {
+        let directory = try TestDirectory(name: "mismatch-unknown-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        let repository = InMemoryRepository()
+        let model = makeModel(settings: .default, repository: repository)
+        await model.authorize(url: directory.root)
+        await scan(model)
+        #expect(MenuBarStatusContent.from(model).headline == .clean)
+
+        // 模拟外接盘重新挂载后设备号变化，且此时保存失败。
+        var grant = try #require(model.grant)
+        let realIdentity = try #require(try FileInspection.version(at: directory.root).identity)
+        grant.rootIdentity = FileIdentity(deviceID: realIdentity.deviceID + 7, fileID: realIdentity.fileID)
+        try await repository.upsertGrant(grant)
+        repository.failWrites = true
+        await model.refreshFromRepository()
+        #expect(model.banner?.level == .error)
+
+        // 自动扫描：记为失败（不再显示 .clean），也不重复弹提示。
+        model.banner = nil
+        model.startScan()
+        await model.waitUntilIdle()
+        #expect(model.banner == nil)
+        #expect(model.lastScanIssue == .failed)
+        #expect(MenuBarStatusContent.from(model).notice == .scanFailed)
+        #expect(MenuBarStatusContent.from(model).headline == .unknown)
+        #expect(ReviewEmptyState.from(model) == .unconfirmed(.scanFailed))
+
+        // 手动重新检查且仍写失败：会再试一次并重新提示，且仍保持未知状态。
+        model.startScan(userInitiated: true)
+        await model.waitUntilIdle()
+        #expect(model.banner?.level == .error)
+        #expect(model.lastScanIssue == .failed)
+        #expect(MenuBarStatusContent.from(model).headline == .unknown)
+
+        // 存储恢复后用户点重新检查：换算成功并恢复正常扫描。
+        repository.failWrites = false
+        model.startScan(userInitiated: true)
+        await requireIdle(model)
+        #expect(model.lastScanIssue == nil)
+        #expect(MenuBarStatusContent.from(model).headline == .clean)
+        #expect(model.grant?.rootIdentity == realIdentity)
+    }
 }

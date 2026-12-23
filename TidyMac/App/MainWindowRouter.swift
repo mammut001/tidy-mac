@@ -20,7 +20,7 @@ final class MainWindowRouter {
         cleanupRequest = scope
     }
 
-    /// 切回「整理建议」页（菜单栏「查看整理建议」、⌘1、重新打开应用）。
+    /// 切回「整理建议」页（菜单栏「查看整理建议」、⌘1、通知点击）。
     func showReview() {
         cleanupRequest = nil
         reviewRequest += 1

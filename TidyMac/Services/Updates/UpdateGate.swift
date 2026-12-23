@@ -111,6 +111,16 @@ enum UpdateFormatting {
             ? String(localized: "Tidy Mac \(version) 已下载，关闭窗口后会在空闲时安装。")
             : String(localized: "Tidy Mac \(version) 已下载，退出 Tidy Mac 时安装；也可以点菜单栏面板里的「现在更新」马上安装。")
     }
+
+    /// 设置里「自动检查更新」下方的说明。关掉自动检查后不会再按 6 小时检查，不能再那样写。
+    static func autoCheckDescription(checksAutomatically: Bool, downloadsAutomatically: Bool) -> String {
+        guard checksAutomatically else {
+            return String(localized: "自动检查已关闭；只有点「立即检查更新…」才会检查。")
+        }
+        return downloadsAutomatically
+            ? String(localized: "每 6 小时检查一次。新版本在后台下载，等 Tidy Mac 空闲（没有在整理文件、没有打开的窗口）时安装并重新打开。")
+            : String(localized: "每 6 小时检查一次。发现新版本时，菜单栏面板顶部会出现一行提示；只有你点「更新」才会安装。")
+    }
 }
 
 /// 自动更新什么时候真正安装。

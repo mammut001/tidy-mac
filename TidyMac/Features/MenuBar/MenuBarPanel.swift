@@ -355,7 +355,7 @@ struct MenuBarPanel: View {
     /// 授权时维护是暂停的：目录还没查过，空列表不代表「没问题」。
     private var notScannedNotice: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("这个目录还没有检查过。")
+            Text("这次打开后还没有检查过这个目录。")
                 .font(.caption)
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
@@ -366,10 +366,10 @@ struct MenuBarPanel: View {
                 .controlSize(.small)
             } else {
                 Button("重新检查") {
-                    model.startScan()
+                    model.startScan(userInitiated: true)
                 }
                 .controlSize(.small)
-                .disabled(model.isScanning || model.isExecuting)
+                .disabled(!model.canStartScan)
             }
         }
     }
@@ -381,10 +381,10 @@ struct MenuBarPanel: View {
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
             Button("重新检查") {
-                model.startScan()
+                model.startScan(userInitiated: true)
             }
             .controlSize(.small)
-            .disabled(model.settings.isPaused || model.isScanning || model.isExecuting)
+            .disabled(!model.canStartScan)
         }
     }
 

@@ -206,6 +206,12 @@ final class UpdateController: NSObject, ObservableObject {
         }
     }
 
+    /// 测试和代理共用：找到了有效新版本（提醒模式与自动下载模式都会走到这里）。
+    func recordValidUpdateFound(at date: Date = Date()) {
+        didRecordAbortInCurrentCycle = false
+        health.recordSuccess(at: date)
+    }
+
     /// 供测试或触发器模拟 Sparkle 的暂存回调。
     func setStagedUpdateForTesting(version: String?, install: (() -> Void)?) {
         stagedUpdateVersion = version
@@ -236,10 +242,12 @@ final class UpdateController: NSObject, ObservableObject {
                 autoInstall: automaticallyDownloadsUpdates
             )
         guard canInstall else { return false }
-        immediateInstall = nil
+        // 若退出被取消（例如刚确认了清理，或确认框挡住了退出），immediateInstall 必须保留：
+        // 只在 clearStagedUpdate() 里清掉。同时清掉 userRequestedInstall，避免定时重试在窗口开着时反复要求退出。
         userRequestedInstall = false
         install()   // Sparkle 退出本应用、替换、再重新打开
-        return true
+        // 若退出被取消、闭包仍在，继续保留 60 秒定时器，等空闲且无可见窗口时再自动试。
+        return immediateInstall == nil
     }
 
     var formattedCurrentVersion: String {
@@ -299,6 +307,15 @@ extension UpdateController: SPUUpdaterDelegate {
         )
     }
 
+    /// 找到了新版本（提醒模式和自动下载模式都会走到这里）：这次检查本身已经成功，
+    /// 否则提醒模式下「上次检查失败」会一直留到用户处理更新。
+    /// 如果随后的下载或安装失败，didAbortWithError 会再记下新的失败。
+    nonisolated func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        MainActor.assumeIsolated {
+            recordValidUpdateFound()
+        }
+    }
+
     /// 自动下载好的更新要在退出时安装：我们接手，空闲时就装（见 `UpdateInstallPolicy`）。
     nonisolated func updater(
         _ updater: SPUUpdater,
@@ -306,7 +323,7 @@ extension UpdateController: SPUUpdaterDelegate {
         immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
     ) -> Bool {
         let version = item.displayVersionString
-        // Sparkle 在主线程回调；这个闭包只会在主线程上被调用一次。
+        // Sparkle 在主线程回调；若退出被取消，这个闭包可能会被再次调用，只在 clearStagedUpdate() 里清掉。
         nonisolated(unsafe) let install = immediateInstallHandler
         MainActor.assumeIsolated {
             didRecordAbortInCurrentCycle = false

@@ -572,7 +572,7 @@ struct ReviewWindow: View {
             case .unconfirmed(.scanCancelled):
                 Text("上次检查被取消了，结果可能不完整。")
             case .unconfirmed(.notScannedYet):
-                Text(model.settings.isPaused ? String(localized: "持续维护已暂停，所以还没有检查过这个目录。恢复后会重新扫描。") : String(localized: "这个目录还没有检查过。"))
+                Text(model.settings.isPaused ? String(localized: "持续维护已暂停，这次打开后还没有检查过这个目录。恢复后会重新扫描。") : String(localized: "这次打开后还没有检查过这个目录。"))
             default:
                 EmptyView()
             }
@@ -584,9 +584,9 @@ struct ReviewWindow: View {
                 // 暂停时「重新检查」按不动：这里必须给出恢复入口，否则用户没有下一步。
                 Button("恢复并检查") { Task { await model.setPaused(false) } }
                     .buttonStyle(.borderedProminent)
-            } else {
-                Button("重新检查") { model.startScan() }
-                    .disabled(model.settings.isPaused || model.isScanning || model.isExecuting)
+            } else if state.showsRecheckButton {
+                Button("重新检查") { model.startScan(userInitiated: true) }
+                    .disabled(!model.canStartScan)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1140,13 +1140,13 @@ struct ReviewWindow: View {
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
             Button {
-                model.startScan()
+                model.startScan(userInitiated: true)
             } label: {
                 Label("扫描", systemImage: "arrow.clockwise")
                     .foregroundStyle(TidyPalette.accent)
             }
             .tint(TidyPalette.accent)
-            .disabled(model.isScanning || model.isExecuting || model.settings.isPaused || model.grant == nil)
+            .disabled(!model.canStartScan)
         }
 
         ToolbarItem(placement: .primaryAction) {
