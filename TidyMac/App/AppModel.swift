@@ -1047,7 +1047,7 @@ final class AppModel {
         ) else { return true }
 
         do {
-            try await repository.remapDeviceID(
+            _ = try await repository.remapDeviceID(
                 grantID: grant.id,
                 from: remap.from,
                 to: remap.to
