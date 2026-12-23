@@ -108,8 +108,26 @@ struct UIAppearanceTests {
         #expect(helpBlock.contains(#"section("清理""#))
         #expect(helpBlock.contains("废纸篓"))
         #expect(helpBlock.contains("终端"))
+        #expect(helpBlock.contains("清理建议项…"))
+        #expect(!helpBlock.contains("概览（只读"))
         #expect(!helpBlock.contains("本机试用构建"))
         #expect(!helpBlock.contains("测试目录"))
+    }
+
+    @Test("概览副标题说明检查只读、建议项确认后才移到废纸篓，且 DiskBar 可用色与可腾出色区分")
+    func overviewSubtitleAndDiskBarColors() {
+        let subtitle = CleanupWindow.subtitle(for: .overview)
+        #expect(subtitle.contains("检查只读"))
+        #expect(subtitle.contains("确认"))
+        #expect(subtitle.contains("废纸篓"))
+        #expect(!subtitle.contains("只读不动"))
+
+        #expect(DiskBar.availableColor != DiskBar.reclaimableColor)
+        #expect(DiskBar.availableColor != .green)
+        let bar = DiskBar(capacity: DiskCapacity(total: 1000, available: 400, purgeable: 0), reclaimable: 200)
+        let sizeLight = measure(bar.preferredColorScheme(.light), size: CGSize(width: 300, height: 14))
+        let sizeDark = measure(bar.preferredColorScheme(.dark), size: CGSize(width: 300, height: 14))
+        #expect(sizeLight.height > 0 && sizeDark.height > 0)
     }
 
     @Test("工作树和模拟器页在授权后尚未扫描完成前显示扫描占位，并随授权变化重新触发扫描")

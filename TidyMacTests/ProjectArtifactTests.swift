@@ -414,6 +414,76 @@ struct ProjectArtifactTests {
         #expect(!model.logSaveFailed, "这一批全部写成功后失败提示必须消失")
         #expect(model.log.count == 1)
     }
+
+    @Test("嵌套仓库：构建产物只列一次、归属最内层仓库，仅内层活跃时不算建议项")
+    func nestedCloneListedOnceUnderInnerRepo() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let outer = try makeProject(home.root, "mono")
+        let inner = outer.appendingPathComponent("sub", isDirectory: true)
+        for file in [".git/index", ".git/HEAD", ".git/logs/HEAD", "package.json"] { try touch(inner, file) }
+        try make(inner, "node_modules", daysAgo: 30)
+        calm(outer)
+        calm(inner)
+
+        // 两层都安静时：只出一行，归属给 sub，是建议项。
+        let quiet = quietScanner().scan(home: home.root, now: Self.now)
+        #expect(quiet.count == 1)
+        #expect(quiet.first?.project == inner.path)
+        #expect(quiet.first?.relativePath == "node_modules")
+        #expect(quiet.first?.isPreselected == true)
+
+        // 只有内层仓库今天有动静：仍只出一行，归属 sub，且不能被外层带成建议项。
+        try "x".write(to: inner.appendingPathComponent(".git/index"), atomically: true, encoding: .utf8)
+        let active = quietScanner().scan(home: home.root, now: Self.now)
+        #expect(active.count == 1)
+        #expect(active.first?.project == inner.path)
+        #expect(active.first?.isProjectActive == true)
+        #expect(active.first?.isPreselected == false)
+    }
+
+    @Test("仓库内的非隐藏工作树：构建产物只列一次、归属工作树，仅工作树活跃时不算建议项")
+    func inRepoWorktreeListedOnceUnderWorktree() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let outer = try makeProject(home.root, "mono")
+        let worktree = outer.appendingPathComponent("worktrees/feat", isDirectory: true)
+        try touch(worktree, "package.json")
+        try make(worktree, "node_modules", daysAgo: 30)
+        let admin = outer.appendingPathComponent(".git/worktrees/feat", isDirectory: true)
+        for file in ["gitdir", "HEAD", "index", "logs/HEAD"] { try touch(admin, file) }
+        try (worktree.path + "/.git\n").write(to: admin.appendingPathComponent("gitdir"), atomically: true, encoding: .utf8)
+        try "gitdir: \(admin.path)\n".write(to: worktree.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
+        calm(outer)
+        calm(worktree, gitDir: admin)
+
+        // 只有工作树今天有动静：只出一行，归属 feat，不算建议项。
+        try "x".write(to: admin.appendingPathComponent("index"), atomically: true, encoding: .utf8)
+        let found = quietScanner().scan(home: home.root, now: Self.now)
+        #expect(found.count == 1)
+        #expect(found.first?.project == worktree.path)
+        #expect(found.first?.projectName == "feat")
+        #expect(found.first?.isProjectActive == true)
+        #expect(found.first?.isPreselected == false)
+    }
+
+    @Test("子模块（只有 .git 文件、不是独立项目）：它的构建产物仍归在外层仓库名下列出一次")
+    func submoduleArtifactRemainsListedUnderOuterRepo() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let outer = try makeProject(home.root, "mono")
+        let submod = outer.appendingPathComponent("submod", isDirectory: true)
+        try touch(submod, "package.json")
+        try make(submod, "node_modules", daysAgo: 30)
+        let gitModules = outer.appendingPathComponent(".git/modules/submod", isDirectory: true)
+        for file in ["HEAD", "index", "logs/HEAD"] { try touch(gitModules, file) }
+        try "gitdir: ../.git/modules/submod\n".write(to: submod.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
+        calm(outer)
+        calm(submod, gitDir: gitModules)
+
+        let found = quietScanner().scan(home: home.root, now: Self.now)
+        #expect(found.count == 1)
+        #expect(found.first?.project == outer.path)
+        #expect(found.first?.relativePath == "submod/node_modules")
+        #expect(found.first?.isPreselected == true)
+    }
 }
 
 // MARK: - Rust target：编译锁、能不能选、精简

@@ -88,9 +88,11 @@ final class ProjectArtifactsModel {
     /// 删除勾选的构建产物。
     /// 返回是否真的处理了这一批：正在检查时什么都不做、返回 false（界面要说明，并保留勾选）。
     /// `isCancelled`：概览里一次清掉所有建议项时点「停止」，处理完手上这一项就停下。
+    /// `rescan`：批量清理传 false，移动全部结束后再统一在后台重扫，避免停止和后续来源干等。
     @discardableResult
     func remove(ids: Set<String>, permanently: Bool = false,
-                isCancelled: @escaping @Sendable () -> Bool = { false }) async -> Bool {
+                isCancelled: @escaping @Sendable () -> Bool = { false },
+                rescan: Bool = true) async -> Bool {
         guard !ids.isEmpty, !isCleaning, !isScanning, let home = access.beginHome() else { return false }
         isCleaning = true
         let selected = items.filter { ids.contains($0.id) && $0.isSelectable }
@@ -125,7 +127,7 @@ final class ProjectArtifactsModel {
         lastSkipReasons = result.skippedReasons
         lastTrim = nil
         isCleaning = false
-        await scan()
+        if rescan { await scan() }
         return true
     }
 

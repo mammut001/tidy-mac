@@ -1454,8 +1454,332 @@ struct ReclaimBatchTests {
         await model.start()
         #expect(recorder.calls.map(\.source) == [.developer])
         #expect(model.result?.stopped == true)
+        #expect(model.result?.hasUnstartedSources == true)
+        #expect(model.result?.notStarted == 3)
         #expect(model.result?.moved == 2)
         #expect(model.phase == .finished)
+    }
+
+    @Test("最后一个来源全部处理完后才点停止：不算已停止，也不提示有来源未开始")
+    func stopAfterLastSourceFinishedIsNotStopped() async {
+        let recorder = Recorder()
+        recorder.outcomes[.downloads] = ReclaimSourceOutcome(moved: 1, size: 20, skipped: 0, notStarted: 0)
+        let single: [ReclaimBatchModel.Group] = [.init(source: .downloads, items: [item("x1", size: 20)])]
+        let model = ReclaimBatchModel(groups: single, run: recorder.runner)
+        recorder.onCall = { _ in model.stop() }
+        await model.start()
+        #expect(model.result?.stopped == false)
+        #expect(model.result?.hasUnstartedSources == false)
+        #expect(model.result?.notStarted == 0)
+        #expect(model.result?.moved == 1)
+    }
+
+    @Test("停止时结果文案准确写出未处理项数，且只在真有未开始来源时提到后面的来源")
+    func stoppedMessageReflectsActualState() {
+        let currentOnly = ReclaimBatchModel.Result(moved: 100, size: 1000, skipped: 0, notStarted: 700,
+                                                   stopped: true, hasUnstartedSources: false)
+        let text1 = ReclaimBatchResultView.stoppedMessage(currentOnly)
+        #expect(text1.contains("700"))
+        #expect(!text1.contains("后面没开始的来源"))
+
+        let withLater = ReclaimBatchModel.Result(moved: 2, size: 150, skipped: 0, notStarted: 3,
+                                                 stopped: true, hasUnstartedSources: true)
+        let text2 = ReclaimBatchResultView.stoppedMessage(withLater)
+        #expect(text2.contains("3"))
+        #expect(text2.contains("后面没开始的来源"))
+    }
+
+    @Test("批量清理运行时登记到 CleanupActivity，结束前视为正在清理")
+    func reclaimBatchRegistersCleanupActivity() async {
+        let entered = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        let model = ReclaimBatchModel(groups: [.init(source: .developer, items: [item("d1", size: 10)])],
+                                      run: { _, _, _ in
+            entered.continuation.yield()
+            for await _ in release.stream { break }
+            return ReclaimSourceOutcome(moved: 1, size: 10)
+        })
+        let task = Task { await model.start() }
+        for await _ in entered.stream { break }
+        #expect(model.phase == .running)
+        #expect(CleanupActivity.isBusy)
+        release.continuation.yield()
+        release.continuation.finish()
+        await task.value
+        #expect(model.phase == .finished)
+    }
+
+    @Test("概览底部文字：第一次检查进行中显示「正在检查…」，没在检查才显示「还没有检查过」")
+    func lastCheckedTextShowsCheckingOnFirstScan() {
+        #expect(CleanupOverviewView.lastCheckedText(lastCheckedAt: .distantPast, isChecking: true,
+                                                    scheduledCheckDeferred: false) == "正在检查…")
+        #expect(CleanupOverviewView.lastCheckedText(lastCheckedAt: .distantPast, isChecking: false,
+                                                    scheduledCheckDeferred: false) == "还没有检查过")
+    }
+
+    @Test("三个清理模型的 rescan: false 在移动后不立刻触发重扫")
+    func cleanWithRescanFalseSkipsTrailingScan() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let fm = FileManager.default
+
+        // 1. DevCleanupModel
+        let derived = home.url("Library/Developer/Xcode/DerivedData/Old-abc")
+        try fm.createDirectory(at: derived, withIntermediateDirectories: true)
+        try Data(count: 100).write(to: derived.appendingPathComponent("a"))
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-30 * 86_400)], ofItemAtPath: derived.path)
+        let devScans = CallCounter()
+        var devScanner = DevCacheScanner()
+        devScanner.sizer = { _, _ in
+            devScans.count += 1
+            return 100
+        }
+        let dev = DevCleanupModel(
+            access: FakeDevRootAccess(home: home.root, granted: Set(DevRoot.allCases)),
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("dev-log.json")),
+            runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false }, scanner: devScanner
+        )
+        await dev.scan()
+        let devScansBefore = devScans.count
+        #expect(await dev.trash(ids: Set(dev.report.candidates.map(\.id)), rescan: false))
+        #expect(devScans.count == devScansBefore)
+
+        // 2. ProjectArtifactsModel
+        let repo = home.url("Documents/GitHub/app")
+        try fm.createDirectory(at: repo.appendingPathComponent(".git/worktrees"), withIntermediateDirectories: true)
+        try "x".write(to: repo.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
+        let nm = repo.appendingPathComponent("node_modules")
+        try fm.createDirectory(at: nm, withIntermediateDirectories: true)
+        try Data(count: 100).write(to: nm.appendingPathComponent("a"))
+        let oldDate = Date().addingTimeInterval(-40 * 86_400)
+        for p in [nm.appendingPathComponent("a"), nm, repo.appendingPathComponent("package.json"),
+                  repo.appendingPathComponent(".git"), repo] {
+            try fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: p.path)
+        }
+        let artScans = CallCounter()
+        var artScanner = ProjectArtifactScanner()
+        artScanner.repositories = { _ in
+            artScans.count += 1
+            return [repo]
+        }
+        artScanner.cargoLocks = { _ in nil }
+        artScanner.buildRunning = { false }
+        artScanner.runningProcessUsage = { [] }
+        let artifacts = ProjectArtifactsModel(
+            access: FakeHomeAccess(home: home.root), scanner: artScanner,
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("art-log.json"))
+        )
+        await artifacts.scan()
+        let artScansBefore = artScans.count
+        #expect(await artifacts.remove(ids: Set(artifacts.items.map(\.id)), rescan: false))
+        #expect(artScans.count == artScansBefore)
+
+        // 3. TempFilesModel
+        let tempRoot = try TestDirectory(); defer { tempRoot.cleanup() }
+        let oldTemp = tempRoot.url("stale.tmp")
+        try Data(count: 100).write(to: oldTemp)
+        try fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: oldTemp.path)
+        let tempScans = CallCounter()
+        var tempScanner = TempScanner()
+        tempScanner.sizer = { _, _ in
+            tempScans.count += 1
+            return 100
+        }
+        tempScanner.compilerRunning = { false }
+        tempScanner.runningProcessUsage = { [] }
+        let tempModel = TempFilesModel(
+            access: CleanupCancellationTests.FakeTempAccess(shared: tempRoot.root),
+            homeAccess: nil, requestAccess: { _ in false },
+            mutator: FakeTrashMutator(trash: store.root),
+            scanner: tempScanner,
+            logStore: DevCleanupLog(url: store.url("temp-log.json"))
+        )
+        await tempModel.scan()
+        let tempScansBefore = tempScans.count
+        #expect(await tempModel.trash(ids: Set(tempModel.items.map { $0.id }), rescan: false))
+        #expect(tempScans.count == tempScansBefore)
+    }
+
+    @Test("后台重扫按顺序跑完后才解除 isReclaimRescanning，期间按钮保持禁用")
+    func backgroundRescanKeepsReclaimBusyUntilDone() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let gateEntered = AsyncStream<Void>.makeStream()
+        let gateRelease = AsyncStream<Void>.makeStream()
+        let overview = makeTestOverview(home: home.root, homeAccess: true)
+        let app = AppModel(
+            repository: InMemoryRepository(), access: TemporaryDirectoryAccess(),
+            classifier: UnavailableClassifier(), settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(), loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(), automaticallyBootstrap: false
+        )
+        var order: [String] = []
+        overview.startReclaimRescan(sources: [.developer, .downloads]) {
+            order.append("downloads")
+            gateEntered.continuation.yield()
+            for await _ in gateRelease.stream { break }
+        }
+        #expect(overview.isReclaimRescanning == true)
+        #expect(CleanupOverviewView.isReclaimBusy(overview: overview, app: app) == true)
+        for await _ in gateEntered.stream { break }
+        #expect(order == ["downloads"])
+        #expect(overview.isReclaimRescanning == true)
+        #expect(CleanupOverviewView.isReclaimBusy(overview: overview, app: app) == true)
+        gateRelease.continuation.yield()
+        gateRelease.continuation.finish()
+        await overview.waitForReclaimRescan()
+        #expect(overview.isReclaimRescanning == false)
+        #expect(CleanupOverviewView.isReclaimBusy(overview: overview, app: app) == false)
+    }
+
+    @Test("下载目录候选比对：只保留与确认时完全一致的项，同 ID 但内容或理由变了也算跳过")
+    func matchingDownloadsRequiresExactEquality() {
+        let t1 = Date(timeIntervalSince1970: 1_000)
+        let t2 = Date(timeIntervalSince1970: 2_000)
+        let v1 = FileVersion(identity: FileIdentity(deviceID: 1, fileID: 1), size: 100, modifiedAt: t1, statusChangedAt: t1)
+        let v2 = FileVersion(identity: FileIdentity(deviceID: 1, fileID: 2), size: 200, modifiedAt: t2, statusChangedAt: t2)
+        let same = CleanupCandidate(fileID: UUID(), relativePath: "a.dmg", version: v1,
+                                    reason: .installer(installedApp: "A"), isSensitive: false, isPreselected: true)
+        let changed = CleanupCandidate(fileID: UUID(), relativePath: "b.dmg", version: v1,
+                                       reason: .installer(installedApp: "B"), isSensitive: false, isPreselected: true)
+        let changedNow = CleanupCandidate(fileID: changed.fileID, relativePath: "b.dmg", version: v2,
+                                          reason: .installer(installedApp: "B"), isSensitive: false, isPreselected: true)
+        let reasonChanged = CleanupCandidate(fileID: UUID(), relativePath: "c.zip", version: v1,
+                                             reason: .extractedArchive(folder: "c"), isSensitive: false, isPreselected: true)
+        let reasonChangedNow = CleanupCandidate(fileID: reasonChanged.fileID, relativePath: "c.zip", version: v1,
+                                                reason: .largeAndOld, isSensitive: false, isPreselected: false)
+        let removed = CleanupCandidate(fileID: UUID(), relativePath: "d.part", version: v1,
+                                       reason: .incompleteDownload, isSensitive: false, isPreselected: true)
+
+        let result = ReclaimBatchModel.matchingDownloads(
+            confirmed: [same, changed, reasonChanged, removed],
+            current: [same, changedNow, reasonChangedNow]
+        )
+        #expect(result.ids == ["a.dmg"])
+        #expect(result.skipped == 3)
+    }
+
+    @Test("下载目录后台刷新删掉一项后，其余确认过的项照常移到废纸篓；全部消失时算跳过不算失败；完成后后台重扫")
+    func downloadsBatchHandlesRefreshAndRescansAfterward() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let fm = FileManager.default
+        let oldDate = Date().addingTimeInterval(-30 * 86_400)
+        for name in ["keep.part", "gone.part"] {
+            let url = dir.url(name)
+            try Data(name.utf8).write(to: url)
+            try fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: url.path)
+        }
+        let scanCount = CallCounter()
+        let dropGone = CallCounter()
+        let releaseRescan = DispatchSemaphore(value: 0)
+        let scanEntered = AsyncStream<Void>.makeStream()
+        let blockRescan = CallCounter()
+        let runScan: CleanupScanRun = { root, grantID, snapshot, now, _ in
+            scanCount.count += 1
+            if blockRescan.count > 0 {
+                scanEntered.continuation.yield()
+                _ = releaseRescan.wait(timeout: .now() + 10)
+            }
+            let report = CleanupService.scan(root: root, grantID: grantID, snapshot: snapshot, now: now,
+                                             installedAppNames: [], hashCache: nil, isCancelled: { false })
+            if dropGone.count > 0 {
+                return CleanupReport(candidates: report.candidates.filter { $0.relativePath != "gone.part" },
+                                     scannedAt: report.scannedAt)
+            }
+            return report
+        }
+        var settings = AppSettings.default
+        settings.autoSortEnabled = false
+        let app = AppModel(
+            repository: InMemoryRepository(), access: TemporaryDirectoryAccess(),
+            classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false, mutator: FakeTrashMutator(trash: trash.root),
+            cleanupScan: runScan, isSystemBusy: { false }
+        )
+        await app.bootstrap()
+        await app.authorize(url: dir.root)
+        app.startScan()
+        await app.waitUntilIdle()
+        await app.scanForCleanup()
+        #expect(app.cleanupReport.candidates.count == 2)
+
+        let overview = makeTestOverview(home: home.root, homeAccess: true)
+        let batch = ReclaimBatchModel.make(overview: overview, app: app)
+
+        // 模拟后台刷新后少了一个已删文件（gone.part），并让结束后的重扫先卡在 gate 上。
+        dropGone.count = 1
+        await app.scanForCleanup()
+        #expect(app.cleanupReport.candidates.map(\.relativePath) == ["keep.part"])
+        blockRescan.count = 1
+
+        await batch.start()
+        // 结果立即出来，不等后台重扫。
+        #expect(batch.phase == .finished)
+        #expect(batch.result?.moved == 1)
+        #expect(batch.result?.skipped == 1)
+        #expect(batch.result?.failedSources.isEmpty == true)
+        #expect(overview.isReclaimRescanning == true)
+        #expect(!fm.fileExists(atPath: dir.url("keep.part").path))
+
+        // 后台确实发起了下载目录重扫，放行后报告更新。
+        for await _ in scanEntered.stream { break }
+        releaseRescan.signal()
+        await overview.waitForReclaimRescan()
+        #expect(overview.isReclaimRescanning == false)
+        #expect(app.cleanupReport.candidates.isEmpty)
+
+        // 如果确认过的项在刷新后全部消失：返回跳过而不是失败。
+        let staleCandidate = CleanupCandidate(
+            fileID: UUID(), relativePath: "missing.part",
+            version: FileVersion(identity: FileIdentity(deviceID: 1, fileID: 99),
+                                 size: 10, modifiedAt: oldDate, statusChangedAt: oldDate),
+            reason: .incompleteDownload, isSensitive: false, isPreselected: true
+        )
+        let allGone = await ReclaimBatchModel.runDownloads(confirmed: [staleCandidate], app: app, stop: StopFlag())
+        #expect(allGone.failed == false)
+        #expect(allGone.moved == 0)
+        #expect(allGone.skipped == 1)
+    }
+
+    @Test("下载目录核对时遇到停止标记：未处理的项计入 notStarted，不算 skipped")
+    func downloadsUserStoppedCountedAsNotStarted() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let oldDate = Date().addingTimeInterval(-30 * 86_400)
+        for name in ["a.part", "b.part", "c.part"] {
+            let url = dir.url(name)
+            try Data(name.utf8).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: url.path)
+        }
+        var settings = AppSettings.default
+        settings.autoSortEnabled = false
+        let app = AppModel(
+            repository: InMemoryRepository(), access: TemporaryDirectoryAccess(),
+            classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false, mutator: FakeTrashMutator(trash: trash.root),
+            isSystemBusy: { false }
+        )
+        await app.bootstrap()
+        await app.authorize(url: dir.root)
+        app.startScan()
+        await app.waitUntilIdle()
+        await app.scanForCleanup()
+        #expect(app.cleanupReport.candidates.count == 3)
+
+        let stop = StopFlag()
+        stop.set()
+        let outcome = await ReclaimBatchModel.runDownloads(confirmed: app.cleanupReport.candidates, app: app, stop: stop)
+        #expect(outcome.moved == 0)
+        #expect(outcome.skipped == 0)
+        #expect(outcome.notStarted == 3)
+        #expect(outcome.failed == false)
     }
 
     @Test("确认后新出现的项不被清掉：交给清理函数的就是打开窗口时的那份清单")

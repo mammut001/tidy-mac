@@ -289,15 +289,32 @@ struct ProjectArtifactScanner: Sendable {
 
     func scan(home: URL, now: Date, repositories: [URL]? = nil, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [ProjectArtifact] {
         var work: [(project: URL, url: URL, kind: ProjectArtifact.Kind)] = []
-        var activities: [String: Date] = [:]
         for project in projects(home: home, repositories: repositories, isCancelled: isCancelled) where !isCancelled() {
-            let found = artifacts(in: project)
-            // 只有真有构建产物的项目才算活动时间。
-            if found.contains(where: { $0.1 != .rustTarget }) { activities[project.path] = Self.projectActivity(project) }
-            for (url, kind) in found { work.append((project, url, kind)) }
+            for (url, kind) in artifacts(in: project) { work.append((project, url, kind)) }
         }
         guard !isCancelled() else { return [] }
-        let items = work
+        // 嵌套仓库或仓库内的非隐藏工作树：同一个产物可能被外层和内层项目各扫到一次。
+        // 按规范化产物路径只留一份，归属给项目路径最长的（最内层）项目，活动时间、进程占用和显示都以它为准。
+        // 不在 artifacts(in:) 里遇到 .git 就停，否则子模块（只有 .git 文件、不会被当作独立项目）的产物会漏掉。
+        var owned: [String: (project: URL, url: URL, kind: ProjectArtifact.Kind)] = [:]
+        var orderedKeys: [String] = []
+        for entry in work {
+            let key = entry.url.standardizedFileURL.path
+            if let existing = owned[key] {
+                if entry.project.standardizedFileURL.path.count > existing.project.standardizedFileURL.path.count {
+                    owned[key] = entry
+                }
+            } else {
+                owned[key] = entry
+                orderedKeys.append(key)
+            }
+        }
+        let items = orderedKeys.compactMap { owned[$0] }
+        // 只有真有归属于自己的非 Rust 构建产物的项目才算活动时间。
+        var activities: [String: Date] = [:]
+        for item in items where item.kind != .rustTarget && activities[item.project.path] == nil {
+            activities[item.project.path] = Self.projectActivity(item.project)
+        }
         let activityByProject = activities
         // 每一种都要看有没有程序正从里面运行（规则 16）：构建出来的 App、.build/release 里的工具、
         // target/release 里的二进制、`next start` 用的 .next 被运行时都不会改动文件夹，修改时间看不出在用。
