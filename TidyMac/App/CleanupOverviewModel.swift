@@ -41,6 +41,8 @@ final class CleanupOverviewModel {
     @ObservationIgnored let simulators: SimulatorsModel?
     @ObservationIgnored let artifacts: ProjectArtifactsModel?
     @ObservationIgnored private let scanDownloads: @MainActor (TaskPriority) async -> Void
+    @ObservationIgnored private let downloadRecords: @MainActor () -> [OperationRecord]
+    @ObservationIgnored private let homeTrash: URL
     @ObservationIgnored private let analyzer: SpaceAnalyzer
     @ObservationIgnored private let store: SpaceBreakdownStore
     @ObservationIgnored private let defaults: UserDefaults
@@ -65,6 +67,8 @@ final class CleanupOverviewModel {
         simulators: SimulatorsModel? = nil,
         artifacts: ProjectArtifactsModel? = nil,
         scanDownloads: @escaping @MainActor (TaskPriority) async -> Void,
+        downloadRecords: @escaping @MainActor () -> [OperationRecord] = { [] },
+        homeTrash: URL = BookmarkDevRootAccess.realHome.appendingPathComponent(".Trash", isDirectory: true),
         analyzer: SpaceAnalyzer = SpaceAnalyzer(),
         store: SpaceBreakdownStore = .standard,
         defaults: UserDefaults = .standard,
@@ -81,6 +85,8 @@ final class CleanupOverviewModel {
         self.simulators = simulators
         self.artifacts = artifacts
         self.scanDownloads = scanDownloads
+        self.downloadRecords = downloadRecords
+        self.homeTrash = homeTrash
         self.analyzer = analyzer
         self.store = store
         self.defaults = defaults
@@ -194,15 +200,66 @@ final class CleanupOverviewModel {
     /// 磁盘快满了（规则 5）。读不到容量时当作没满。
     var isDiskLow: Bool { capacity?.isLow ?? false }
 
+    // MARK: 可腾出空间汇总
+
+    /// 模拟器页查过之后，模拟器的数字以那一页为准（不再按开发者空间的「建议」算）。
+    var scannedSimulators: SimulatorsModel? {
+        simulators.flatMap { $0.scannedAt == .distantPast ? nil : $0 }
+    }
+
+    var devReclaimable: ReclaimableSummary {
+        var summary = dev.report.reclaimable
+        if scannedSimulators != nil {
+            summary.advisory -= dev.report.notices.filter { $0.owner == .simulator && !$0.isProtected }
+                .reduce(0) { $0 + ($1.size ?? 0) }
+        }
+        return summary
+    }
+
+    // 规则 4：每一页只算现在能选的；正在用的单独记，不算可腾出。
+    /// 测试副本下次跑测试会重新创建：放心删；其余设备要你看一眼；开着的算正在用。
+    var simulatorsSummary: ReclaimableSummary {
+        scannedSimulators.map { ReclaimableSummary.simulators(devices: $0.devices, clones: $0.testClones, kept: $0.kept) } ?? ReclaimableSummary()
+    }
+
+    /// 项目构建产物：两周没构建过的放心删，其余要你看一眼；最近构建过的算正在用。
+    var artifactsSummary: ReclaimableSummary {
+        artifacts.map { ReclaimableSummary.artifacts($0.items) } ?? ReclaimableSummary()
+    }
+
+    var tempSummary: ReclaimableSummary {
+        tempFiles.map { ReclaimableSummary.temp($0.items) } ?? ReclaimableSummary()
+    }
+
+    var worktreesSummary: ReclaimableSummary {
+        worktrees.map { ReclaimableSummary.worktrees($0.worktrees, artifacts: artifacts?.items ?? []) } ?? ReclaimableSummary()
+    }
+
+    /// AI 会话一律要你自己确认，算进「需要你确认」；正在进行的算正在用。
+    var sessionsSummary: ReclaimableSummary {
+        sessions.map { ReclaimableSummary.sessions($0.report.sessions) } ?? ReclaimableSummary()
+    }
+
+    /// 跨页合计的可腾出空间（下载目录的结果在 AppModel 里，由调用方传进来）。
+    func reclaimableSummary(downloads: ReclaimableSummary) -> ReclaimableSummary {
+        devReclaimable + downloads + simulatorsSummary + artifactsSummary + tempSummary
+            + worktreesSummary + sessionsSummary
+    }
+
     // MARK: 废纸篓
 
     /// 按各页的清理记录重新估计还在废纸篓里的（只 lstat 记录里的位置，不列废纸篓）。
     func refreshPendingTrash() {
-        let entries = dev.log + (artifacts?.log ?? []) + (tempFiles?.log ?? [])
-        guard entries.contains(where: { !$0.isPermanent }) else { pendingTrash = .empty; return }
+        let logEntries = dev.log + (artifacts?.log ?? []) + (tempFiles?.log ?? [])
+        var items = logEntries.filter { !$0.isPermanent }.map {
+            TrashEstimateItem(at: $0.at, size: $0.size, trashPath: $0.trashPath)
+        }
+        items += TrashEstimate.items(from: downloadRecords(), homeTrash: homeTrash)
+        items += TrashEstimate.items(from: sessions?.log ?? [])
+        guard !items.isEmpty else { pendingTrash = .empty; return }
         let home = dev.rootAccess.beginHome()
         defer { home?.end() }
-        pendingTrash = TrashEstimate.make(entries: entries, now: now(), probe: probeTrash)
+        pendingTrash = TrashEstimate.make(items: items, now: now(), probe: probeTrash)
     }
 
     // MARK: 去处理

@@ -420,4 +420,49 @@ struct SnapshotTests {
         )
         render(OrganizeFolderPickerView(picker: choosingPicker), name: "organize-picker-choosing", width: OrganizeFolderPickerView.preferredWidth)
     }
+
+    @Test("清理与文件去向的新状态快照：未授权选择按钮、概览未授权临时文件")
+    func newCleanupStateSnapshots() throws {
+        let home = try TestDirectory(name: "snapshot-new-states-\(UUID().uuidString)")
+        defer { home.cleanup() }
+        let store = try TestDirectory(name: "snapshot-new-states-store-\(UUID().uuidString)")
+        defer { store.cleanup() }
+        let model = makeModel(.default)
+        let dev = DevCleanupModel(
+            access: FakeDevRootAccess(home: home.root, granted: []),
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("dev.json")),
+            runningApps: { [] }, buildRunning: { false },
+            requestAccess: { _ in false }, requestHome: { false }
+        )
+        let tempFiles = TempFilesModel(
+            access: GrantingTempAccessEmpty(),
+            requestAccess: { _ in false },
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("temp.json"))
+        )
+        let overview = CleanupOverviewModel(
+            dev: dev,
+            tempFiles: tempFiles,
+            scanDownloads: { _ in },
+            store: SpaceBreakdownStore(url: store.url("space.json")),
+            defaults: UserDefaults(suiteName: "TidyMacTests.snap.\(UUID().uuidString)")!,
+            now: { Date(timeIntervalSince1970: 1_800_000_000) },
+            readCapacity: { DiskCapacity(total: 994_600_000_000, available: 227_600_000_000, purgeable: 0) },
+            isSystemBusy: { false }
+        )
+        render(CleanupWindow(initialScope: .downloads).environment(model).environment(overview).environment(dev),
+               name: "cleanup-downloads-no-grant", width: 700, height: 540)
+        render(WhereaboutsWindow().environment(model),
+               name: "whereabouts-no-grant", width: 640, height: 560)
+        render(CleanupWindow(initialScope: .overview).environment(model).environment(overview).environment(dev),
+               name: "cleanup-overview-temp-unauthorized", width: 760, height: 740)
+        render(MenuBarPanel().environment(model).environment(dev).environment(overview),
+               name: "panel-with-overview", width: 360)
+    }
+}
+
+private struct GrantingTempAccessEmpty: TempRootAccessing {
+    func grantedRoots() -> Set<TempRoot> { [] }
+    func begin(_ root: TempRoot) -> (url: URL, end: @Sendable () -> Void)? { nil }
 }

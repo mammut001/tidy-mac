@@ -108,6 +108,7 @@ struct TidyMacApp: App {
             MenuBarPanel()
                 .environment(model)
                 .environment(devCleanup)
+                .environment(overview)
         } label: {
             let iconState = MenuBarIconState.from(model)
             Image(systemName: iconState.systemImage)
@@ -281,6 +282,7 @@ struct TidyMacApp: App {
             simulators: SimulatorsModel(access: dev.rootAccess),
             artifacts: ProjectArtifactsModel(access: dev.rootAccess),
             scanDownloads: { [weak model] priority in await model?.scanForCleanup(priority: priority) },
+            downloadRecords: { [weak model] in model?.records ?? [] },
             isPaused: { [weak model] in model?.settings.isPaused ?? false }
         )
         return (dev, overview, sessions, worktrees, tempFiles)

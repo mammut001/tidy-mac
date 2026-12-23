@@ -3768,6 +3768,88 @@
         }
       }
     },
+    "%lld 项被跳过或失败。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item was skipped or failed."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld items were skipped or failed."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément a été ignoré ou a échoué."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments ont été ignorés ou ont échoué."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम छोड़ा गया या विफल रहा।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld आइटम छोड़े गए या विफल रहे।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 項目はスキップまたは失敗しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 항목은 건너뛰었거나 실패했습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 项被跳过或失败。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     ".%@ 文件": {
       "comment": "file type: %@ is the extension, e.g. .PDF file",
       "localizations": {
@@ -10147,42 +10229,42 @@
         }
       }
     },
-    "下载目录里重复的副本、已装好的安装包，以及开发工具和 App 会自己重建的缓存。动手前都会先确认；下载目录的文件只移到废纸篓，开发缓存也可以选择直接删除（直接删除不能恢复）。": {
+    "下载目录里重复的副本、已装好的安装包，以及可以重新生成的开发缓存、项目构建产物、模拟器测试副本和临时文件。动手前都会先确认；下载目录的文件只移到废纸篓，开发缓存等也可以选择直接删除（直接删除不能恢复）。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Duplicate copies in Downloads, installers already set up, and caches that developer tools and apps rebuild on their own. You are asked to confirm before anything happens; files in Downloads only go to the Trash, while developer caches can also be deleted right away (deletion cannot be undone)."
+            "value": "Duplicate copies in Downloads, installers already set up, and regenerable developer caches, project build artifacts, simulator test copies, and temp files. You are asked to confirm before anything happens; files in Downloads only go to the Trash, while developer caches and others can also be deleted right away (permanent deletion cannot be undone)."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Doublons dans Téléchargements, installeurs déjà installés et caches que les outils de développement et les apps recréent d’eux-mêmes. Une confirmation vous est demandée avant toute action ; les fichiers de Téléchargements vont seulement à la corbeille, tandis que les caches de développement peuvent aussi être supprimés immédiatement (la suppression est irréversible)."
+            "value": "Doublons dans Téléchargements, installeurs déjà installés, ainsi que les caches de développement, artefacts de build de projet, copies de test de simulateur et fichiers temporaires régénérables. Une confirmation vous est demandée avant toute action ; les fichiers de Téléchargements vont seulement à la Corbeille, tandis que les autres peuvent aussi être supprimés définitivement (irréversible)."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "डाउनलोड में दोहराई गई कॉपियाँ, पहले से इंस्टॉल हो चुके इंस्टॉलर, और वे कैश जिन्हें डेवलपर टूल और ऐप खुद दोबारा बना लेते हैं। कुछ भी करने से पहले पुष्टि माँगी जाती है; डाउनलोड की फ़ाइलें केवल ट्रैश में जाती हैं, जबकि डेवलपर कैश तुरंत भी हटाए जा सकते हैं (हटाया हुआ वापस नहीं आता)."
+            "value": "डाउनलोड में दोहराई गई कॉपियाँ, पहले से इंस्टॉल हो चुके इंस्टॉलर, और फिर से बनने वाले डेवलपर कैश, प्रोजेक्ट बिल्ड आर्टिफैक्ट, सिम्युलेटर टेस्ट कॉपियाँ और अस्थायी फ़ाइलें। कुछ भी करने से पहले पुष्टि माँगी जाती है; डाउनलोड की फ़ाइलें केवल ट्रैश में जाती हैं, जबकि बाकी को तुरंत स्थायी रूप से भी हटाया जा सकता है (स्थायी रूप से हटाया हुआ वापस नहीं आता)।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ダウンロードフォルダ内の重複コピー、インストール済みのインストーラ、開発ツールや App が自動で作り直すキャッシュです。実行前に必ず確認します。ダウンロードフォルダのファイルはゴミ箱に移すだけですが、開発キャッシュはすぐに削除することもできます（削除は元に戻せません）。"
+            "value": "ダウンロードフォルダ内の重複コピー、インストール済みのインストーラ、および再生成できる開発キャッシュ、プロジェクトのビルド成果物、シミュレータのテスト用コピー、一時ファイルです。実行前に必ず確認します。ダウンロードフォルダのファイルはゴミ箱に移すだけですが、開発キャッシュなどはすぐに削除することもできます（削除は元に戻せません）。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "다운로드 폴더의 중복 사본, 이미 설치한 설치 파일, 개발 도구와 앱이 스스로 다시 만드는 캐시입니다. 실행 전에 항상 확인합니다. 다운로드 폴더의 파일은 휴지통으로만 옮기지만, 개발 캐시는 바로 삭제할 수도 있습니다(삭제는 되돌릴 수 없습니다)."
+            "value": "다운로드 폴더의 중복 사본, 이미 설치한 설치 파일, 그리고 다시 생성할 수 있는 개발 캐시, 프로젝트 빌드 산출물, 시뮬레이터 테스트 사본, 임시 파일입니다. 실행 전에 항상 확인합니다. 다운로드 폴더의 파일은 휴지통으로만 옮기지만, 개발 캐시 등은 바로 영구 삭제할 수도 있습니다(삭제는 되돌릴 수 없습니다)."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "下载目录里重复的副本、已装好的安装包，以及开发工具和 App 会自己重建的缓存。动手前都会先确认；下载目录的文件只移到废纸篓，开发缓存也可以选择直接删除（直接删除不能恢复）。"
+            "value": "下载目录里重复的副本、已装好的安装包，以及可以重新生成的开发缓存、项目构建产物、模拟器测试副本和临时文件。动手前都会先确认；下载目录的文件只移到废纸篓，开发缓存等也可以选择直接删除（直接删除不能恢复）。"
           }
         }
       }
@@ -38301,6 +38383,46 @@
         }
       }
     },
+    "正在核对并移动…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifying and moving…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérification et déplacement…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जाँच कर ले जाया जा रहा है…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認して移動しています…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "확인하고 옮기는 중…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在核对并移动…"
+          }
+        }
+      }
+    },
     "正在检查…": {
       "localizations": {
         "en": {
@@ -50592,6 +50714,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "还没有偏好规则"
+          }
+        }
+      }
+    },
+    "还没有授权，未检查": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not granted, not checked"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non autorisé, non vérifié"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अनुमति नहीं दी गई, जाँच नहीं हुई"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未許可・未チェック"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "권한 없음, 미확인"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有授权，未检查"
           }
         }
       }

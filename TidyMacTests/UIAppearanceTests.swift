@@ -494,6 +494,67 @@ struct UIAppearanceTests {
         let wide = measure(WhereaboutsWindow.etaLabel("Tomorrow 8:00 AM"), size: CGSize(width: 400, height: 80))
         #expect(wide.width > 78, "长的按内容展开，不锁死在 78 pt：\(wide)")
     }
+
+    @Test("清理下载目录和文件去向的未授权状态都提供「选择目录」按钮")
+    func noGrantViewsOfferChooseDirectoryButton() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let cleanup = try String(contentsOf: root.appendingPathComponent("TidyMac/Features/Cleanup/CleanupWindow.swift"), encoding: .utf8)
+        let noGrantStart = try #require(cleanup.range(of: "case .noGrant:"))
+        let noGrantEnd = try #require(cleanup.range(of: "case .grantUnavailable:", range: noGrantStart.upperBound..<cleanup.endIndex))
+        let noGrantBlock = String(cleanup[noGrantStart.lowerBound..<noGrantEnd.lowerBound])
+        #expect(noGrantBlock.contains(#"String(localized: "选择目录")"#))
+        #expect(noGrantBlock.contains("DirectoryPicker.present(for: model)"))
+
+        let whereabouts = try String(contentsOf: root.appendingPathComponent("TidyMac/Features/Whereabouts/WhereaboutsWindow.swift"), encoding: .utf8)
+        let wbStart = try #require(whereabouts.range(of: "if model.grant == nil {"))
+        let wbEnd = try #require(whereabouts.range(of: "} else {", range: wbStart.upperBound..<whereabouts.endIndex))
+        let wbBlock = String(whereabouts[wbStart.lowerBound..<wbEnd.lowerBound])
+        #expect(wbBlock.contains(#"String(localized: "选择目录")"#))
+        #expect(wbBlock.contains("DirectoryPicker.present(for: model)"))
+    }
+
+    @Test("新增状态文案在法语和印地语长文本下不撑破布局")
+    func newCopyFitsInFrenchAndHindi() {
+        let progressSamples = ["正在核对并移动…", "Vérification et déplacement…", "जाँच कर ले जाया जा रहा है…"]
+        for sample in progressSamples {
+            let size = measure(
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text(sample).font(.callout).lineLimit(1)
+                },
+                size: CGSize(width: 280, height: 40)
+            )
+            #expect(size.width <= 280, "进度文案在窄栏里溢出：\(sample) \(size)")
+            #expect(size.height <= 28, "进度文案意外换行：\(sample) \(size)")
+        }
+
+        let noteSamples = ["还没有授权，未检查", "Non autorisé, non vérifié", "अनुमति नहीं दी गई, जाँच नहीं हुई"]
+        for sample in noteSamples {
+            let size = measure(
+                HStack(spacing: 10) {
+                    Text("Fichiers temporaires")
+                    Spacer(minLength: 8)
+                    Text(sample).font(.caption).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").font(.caption2)
+                },
+                size: CGSize(width: 560, height: 60)
+            )
+            #expect(size.width <= 560, "临时文件未授权提示在最小窗口宽度下溢出：\(sample) \(size)")
+        }
+    }
+
+    @Test("菜单栏面板注入 overview 后仍在 360×520 pt 以内")
+    func menuBarWithOverviewFits() async throws {
+        let home = try TestDirectory(name: "ui-menu-overview-\(UUID().uuidString)")
+        defer { home.cleanup() }
+        let overview = makeTestOverview(home: home.root, homeAccess: true, artifacts: true)
+        let size = measure(
+            MenuBarPanel().environment(makeModel()).environment(overview.dev).environment(overview),
+            size: CGSize(width: 360, height: 500)
+        )
+        #expect(size.width <= 361)
+        #expect(size.height <= 520)
+    }
 }
 
 /// 整理窗口里几个「看不见的东西不能动手」的纯判断。

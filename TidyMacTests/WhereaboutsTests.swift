@@ -701,4 +701,34 @@ struct AutoUpdatePolicyTests {
         #expect(autoMode.contains("每 6 小时"))
         #expect(autoMode.contains("后台下载"))
     }
+
+    @Test("废纸篓批次在文件去向和提示条里都指向打开废纸篓，而不是说文件丢失")
+    func trashBatchRoutesToOpenTrash() throws {
+        let grantID = UUID()
+        let now = Date(timeIntervalSince1970: 1_900_000_000)
+        let version = FileVersion(identity: FileIdentity(deviceID: 1, fileID: 1), size: 100, modifiedAt: now, statusChangedAt: now)
+        let trashPlan = OperationPlan(
+            grantID: grantID, action: .trash, targetCategoryID: nil,
+            items: [OperationItem(fileID: UUID(), sourceRelativePath: "old.dmg", targetRelativePath: nil,
+                                  expectedVersion: version, status: .succeeded)],
+            createdAt: now
+        )
+        let trashBatch = try #require(MoveBatch.from(plans: [trashPlan], origin: .manual, rootName: "下载"))
+        #expect(WhereaboutsWindow.isTrashBatch(trashBatch))
+
+        let archivePlan = OperationPlan(
+            grantID: grantID, action: .archive, targetCategoryID: FileKind.documents.categoryID,
+            items: [OperationItem(fileID: UUID(), sourceRelativePath: "a.pdf", targetRelativePath: "文档/a.pdf",
+                                  expectedVersion: version, status: .succeeded, actualRelativePath: "文档/a.pdf")],
+            createdAt: now
+        )
+        let archiveBatch = try #require(MoveBatch.from(plans: [archivePlan], origin: .manual, rootName: "下载"))
+        #expect(!WhereaboutsWindow.isTrashBatch(archiveBatch))
+
+        let root = URL(fileURLWithPath: "/Users/demo/Downloads", isDirectory: true)
+        #expect(MoveToastView.revealTarget(moves: trashBatch.moves, rootURL: root, exists: { _ in false }) == .trash)
+        #expect(MoveToastView.revealTarget(moves: archiveBatch.moves, rootURL: root, exists: { _ in true })
+                == .files([root.appendingPathComponent("文档/a.pdf")]))
+        #expect(MoveToastView.revealTarget(moves: archiveBatch.moves, rootURL: root, exists: { _ in false }) == .root(root))
+    }
 }
