@@ -739,6 +739,19 @@ struct ReviewEmptyStateTests {
         await writableModel.authorize(url: directory.root)
         #expect(writableModel.canStartScan)
     }
+
+    @Test("菜单栏底部「重新扫描」使用 userInitiated 与 canStartScan，与其余扫描入口一致")
+    func menuBarFooterRescanUsesCanStartScanAndUserInitiated() throws {
+        let source = try String(
+            contentsOf: LocalizationHarnessTests.repoRoot.appendingPathComponent("TidyMac/Features/MenuBar/MenuBarPanel.swift"),
+            encoding: .utf8
+        )
+        let footerStart = try #require(source.range(of: "private var footer: some View"))
+        let footerBlock = String(source[footerStart.lowerBound...])
+        #expect(footerBlock.contains("model.startScan(userInitiated: true)"))
+        #expect(footerBlock.contains(".disabled(!model.canStartScan)"))
+        #expect(!footerBlock.contains("model.startScan()"))
+    }
 }
 
 /// 暂停时选中目录：扫描根本没开始，面板和整理窗口都不能说「没有需要处理的项目」。

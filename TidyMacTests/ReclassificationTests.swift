@@ -385,4 +385,121 @@ struct ReclassificationIntegrationTests {
         #expect(directory.exists("文档/passwords.csv"))
         #expect(!directory.exists("安全箱/passwords.csv"))
     }
+
+    @Test("同一轮里自动整理和纠正都搬动了文件：合并成一批发布，提示和「刚刚搬去了哪」不丢前一步")
+    func autoSortAndReclassificationPublishSingleCombinedBatch() async throws {
+        let directory = try TestDirectory(name: "combined-batch-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("report.pdf", contents: "new doc", daysAgo: 30)
+        try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
+        try directory.writeFile("文档/firefox-passwords-temporary.csv", contents: "url,username,password", daysAgo: 30)
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+
+        let model = makeModel(in: directory, settings: settings)
+        var publishedBatches: [MoveBatch] = []
+        model.onMovesCompleted = { publishedBatches.append($0) }
+
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await model.waitUntilIdle()
+
+        #expect(directory.exists("文档/report.pdf"))
+        #expect(directory.exists("安全箱/firefox-passwords-temporary.csv"))
+        #expect(publishedBatches.count == 1)
+        let batch = try #require(model.lastMoveBatch)
+        let names = Set(batch.moves.map(\.displayName))
+        #expect(names == ["report.pdf", "firefox-passwords-temporary.csv"])
+    }
+
+    @Test("顶层没有可整理文件时，纠正遇到 ENOTSUP 也停下并提示一次，预览不再报可纠正")
+    func reclassificationStopsOnUnsupportedVolumeWithoutTopLevelFiles() async throws {
+        let directory = try TestDirectory(name: "reclass-notsup-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
+        try directory.writeFile("文档/firefox-passwords-temporary.csv", contents: "url,username,password", daysAgo: 30)
+
+        struct UnsupportedVolumeMutator: FileSystemMutating {
+            let base = POSIXFileSystemMutator()
+            func moveWithoutOverwrite(from: URL, to: URL) throws {
+                throw FileSystemMutationError.operationRejected(ENOTSUP)
+            }
+            func moveToTrash(_ url: URL) throws -> URL { try base.moveToTrash(url) }
+            func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+        }
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+
+        let model = makeModel(in: directory, settings: settings, mutator: UnsupportedVolumeMutator())
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await model.waitUntilIdle()
+
+        #expect(model.records.count == 1)
+        #expect(model.records.first?.issue == .volumeUnsupported)
+        #expect(model.banner?.text.contains("这个磁盘不支持安全的移动方式") == true)
+        #expect(directory.exists("文档/firefox-passwords-temporary.csv"))
+
+        let preview = await model.computeAutoSortPreview(includeReclassification: true)
+        #expect(preview.reclassifiedCount == 0)
+
+        // 再扫一次：不再重试、不再新增失败记录。
+        model.startScan()
+        await model.waitUntilIdle()
+        #expect(model.records.count == 1)
+    }
+
+    @Test("纠正失败后记住版本：顶层整理不会清掉它的失败记忆，下次扫描不重复记失败")
+    func failedReclassificationIsRememberedAcrossScansAndTopLevelSorts() async throws {
+        let directory = try TestDirectory(name: "reclass-retry-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try FileManager.default.createDirectory(at: directory.url("文档"), withIntermediateDirectories: true)
+        try directory.writeFile("文档/firefox-passwords-temporary.csv", contents: "url,username,password", daysAgo: 30)
+
+        final class ReclassFailingMutator: FileSystemMutating, @unchecked Sendable {
+            let base = POSIXFileSystemMutator()
+            private let lock = NSLock()
+            private(set) var blockedAttempts = 0
+            func moveWithoutOverwrite(from: URL, to: URL) throws {
+                if from.lastPathComponent == "firefox-passwords-temporary.csv" {
+                    lock.withLock { blockedAttempts += 1 }
+                    throw FileSystemMutationError.operationRejected(EACCES)
+                }
+                try base.moveWithoutOverwrite(from: from, to: to)
+            }
+            func moveToTrash(_ url: URL) throws -> URL { try base.moveToTrash(url) }
+            func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+        }
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+
+        let mutator = ReclassFailingMutator()
+        let model = makeModel(in: directory, settings: settings, mutator: mutator)
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await model.waitUntilIdle()
+
+        #expect(mutator.blockedAttempts == 1)
+        #expect(model.records.filter { $0.status == .failed }.count == 1)
+        let previewAfterFailure = await model.computeAutoSortPreview(includeReclassification: true)
+        #expect(previewAfterFailure.reclassifiedCount == 0)
+
+        // 在顶层新增一个普通文件并再扫一次：顶层文件正常整理，但失败过的纠正文件不会被顺手清掉记忆而重试。
+        try directory.writeFile("new-doc.pdf", contents: "ok", daysAgo: 30)
+        model.startScan()
+        await model.waitUntilIdle()
+
+        #expect(directory.exists("文档/new-doc.pdf"))
+        #expect(mutator.blockedAttempts == 1)
+        #expect(model.records.filter { $0.status == .failed }.count == 1)
+    }
 }

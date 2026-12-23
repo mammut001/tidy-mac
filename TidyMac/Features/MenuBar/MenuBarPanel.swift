@@ -790,13 +790,13 @@ struct MenuBarPanel: View {
 
             HStack {
                 Button {
-                    model.startScan()
+                    model.startScan(userInitiated: true)
                 } label: {
                     Label("重新扫描", systemImage: "arrow.clockwise")
                         .font(.caption)
                 }
                 .buttonStyle(.borderless)
-                .disabled(model.grant == nil || model.isScanning || model.isExecuting || model.settings.isPaused)
+                .disabled(!model.canStartScan)
 
                 Spacer()
 

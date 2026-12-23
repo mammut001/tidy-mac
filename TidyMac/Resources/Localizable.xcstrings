@@ -33599,7 +33599,7 @@
         }
       }
     },
-    "有 %lld 项没有动：有正在运行的进程从这个文件夹启动。": {
+    "有 %lld 项没有动：有正在运行的程序在用这个文件夹或它所在的项目。": {
       "localizations": {
         "en": {
           "variations": {
@@ -33607,13 +33607,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld item was left untouched: a running process was launched from this folder."
+                  "value": "%lld item was left untouched: a running app is using this folder or its project."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld items were left untouched: a running process was launched from this folder."
+                  "value": "%lld items were left untouched: a running app is using this folder or its project."
                 }
               }
             }
@@ -33625,13 +33625,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld élément n’a pas été touché : un processus en cours a été lancé depuis ce dossier."
+                  "value": "%lld élément n’a pas été touché : un programme en cours d’exécution utilise ce dossier ou son projet."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld éléments n’ont pas été touchés : un processus en cours a été lancé depuis ce dossier."
+                  "value": "%lld éléments n’ont pas été touchés : un programme en cours d’exécution utilise ce dossier ou son projet."
                 }
               }
             }
@@ -33643,13 +33643,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld आइटम को नहीं छुआ गया: कोई चल रहा प्रोसेस इस फ़ोल्डर से शुरू किया गया था।"
+                  "value": "%lld आइटम को नहीं छुआ गया: कोई चल रहा प्रोग्राम इस फ़ोल्डर या इसके प्रोजेक्ट का उपयोग कर रहा है।"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld आइटम को नहीं छुआ गया: कोई चल रहा प्रोसेस इस फ़ोल्डर से शुरू किया गया था।"
+                  "value": "%lld आइटम को नहीं छुआ गया: कोई चल रहा प्रोग्राम इस फ़ोल्डर या इसके प्रोजेक्ट का उपयोग कर रहा है।"
                 }
               }
             }
@@ -33658,13 +33658,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld 項目はそのままにしました。このフォルダから起動したプロセスが実行中です。"
+            "value": "%lld 項目はそのままにしました。このフォルダまたはそのプロジェクトを使用中のプログラムが実行中です。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld개 항목은 그대로 두었습니다. 이 폴더에서 실행된 프로세스가 동작 중입니다."
+            "value": "%lld개 항목은 그대로 두었습니다. 이 폴더 또는 해당 프로젝트를 사용 중인 프로그램이 실행 중입니다."
           }
         },
         "zh-Hans": {
@@ -33673,7 +33673,7 @@
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "有 %lld 项没有动：有正在运行的进程从这个文件夹启动。"
+                  "value": "有 %lld 项没有动：有正在运行的程序在用这个文件夹或它所在的项目。"
                 }
               }
             }
@@ -39008,43 +39008,43 @@
         }
       }
     },
-    "没能更新这个文件夹的位置信息，这次先不整理。你的文件没有被改动。请重启应用再试。": {
+    "没能更新这个文件夹的位置信息，这次先不整理。你的文件没有被改动。请点「重新检查」再试；仍然不行再重启应用。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tidy Mac couldn't update this folder's location information, so it won't sort anything this time. Your files were not changed. Please restart the app and try again."
+            "value": "Tidy Mac couldn't update this folder's location information, so it won't sort anything this time. Your files were not changed. Click Check again to retry, or restart the app if that still doesn't work."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tidy Mac n'a pas pu mettre à jour les informations d'emplacement de ce dossier ; rien ne sera rangé cette fois. Vos fichiers n'ont pas été modifiés. Redémarrez l'app et réessayez."
+            "value": "Tidy Mac n’a pas pu mettre à jour les informations d’emplacement de ce dossier ; rien ne sera rangé cette fois. Vos fichiers n’ont pas été modifiés. Cliquez sur Revérifier pour réessayer, ou redémarrez l’app si cela ne suffit pas."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tidy Mac इस फ़ोल्डर की स्थान जानकारी अपडेट नहीं कर सका, इसलिए इस बार कुछ भी क्रमबद्ध नहीं किया जाएगा। आपकी फ़ाइलें बदली नहीं गई हैं। ऐप को फिर से खोलकर दोबारा कोशिश करें।"
+            "value": "Tidy Mac इस फ़ोल्डर की स्थान जानकारी अपडेट नहीं कर सका, इसलिए इस बार कुछ भी क्रमबद्ध नहीं किया जाएगा। आपकी फ़ाइलें बदली नहीं गई हैं। फिर से कोशिश करने के लिए “फिर से जाँचें” पर क्लिक करें; फिर भी न हो तो ऐप को फिर से शुरू करें।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このフォルダーの位置情報を更新できなかったため、今回は整理しません。ファイルは変更されていません。アプリを再起動してもう一度お試しください。"
+            "value": "このフォルダの位置情報を更新できなかったため、今回は整理しません。ファイルは変更されていません。「再確認」をクリックしてもう一度お試しください。それでも解決しない場合はアプリを再起動してください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 폴더의 위치 정보를 업데이트하지 못해 이번에는 정리하지 않습니다. 파일은 변경되지 않았습니다. 앱을 다시 시작한 뒤 다시 시도하세요."
+            "value": "이 폴더의 위치 정보를 업데이트하지 못해 이번에는 정리하지 않습니다. 파일은 변경되지 않았습니다. '다시 확인'을 클릭해 다시 시도하세요. 그래도 안 되면 앱을 다시 시작하세요."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没能更新这个文件夹的位置信息，这次先不整理。你的文件没有被改动。请重启应用再试。"
+            "value": "没能更新这个文件夹的位置信息，这次先不整理。你的文件没有被改动。请点「重新检查」再试；仍然不行再重启应用。"
           }
         }
       }

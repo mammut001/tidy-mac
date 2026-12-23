@@ -1028,6 +1028,40 @@ struct AppModelFlowTests {
         let stored = await repository.snapshot().decisions
         #expect(stored.filter { $0.kind == .ignore }.count == 5)
     }
+
+    @Test("清除操作记录保护多个手动归档文件时批量保存决策，不逐条重写状态")
+    func clearOperationHistoryBatchesProtectedDecisions() async throws {
+        let directory = try TestDirectory(name: "clear-batch-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        for index in 1...5 {
+            try directory.writeFile("report-\(index).pdf", contents: "manual-\(index)", daysAgo: 30)
+        }
+        let repository = InMemoryRepository()
+        let model = AppModel(
+            repository: repository, access: TemporaryDirectoryAccess(),
+            thresholds: .default, classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(Self.autoSortOff()), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+        let selected = Set(model.reviewItems.map(\.id))
+        #expect(selected.count == 5)
+        let plan = try model.makePlan(action: .archive, selectedIDs: selected)
+        _ = await model.execute(plan)
+        await model.waitUntilIdle()
+        #expect(model.records.count == 5)
+
+        let before = repository.writeCount
+        await model.clearOperationHistory()
+        // 1 次 saveDecisions + 1 次 clearOperationHistory（旧代码会逐条 saveDecision，至少 6 次）。
+        #expect(repository.writeCount - before == 2, "清除操作记录应批量保存保护决策，而不是每个文件重写一次")
+        #expect(model.records.isEmpty)
+        let protected = await repository.snapshot().decisions.filter { $0.kind == .noAutoSort }
+        #expect(protected.count == 5)
+    }
 }
 
 /// 授权还在、但目录已经进不去（外接盘拔掉）：用来验证「请重新授权」这条路径。

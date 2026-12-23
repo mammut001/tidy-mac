@@ -217,6 +217,9 @@ final class AppModel {
     /// （每个目录事件、每次唤醒、至少每 30 分钟）都提交一次、写一条失败记录。
     /// 用户自己点「现在整理」时不受此限制。
     private var failedAutoSortVersions: [FileIdentity: FileVersion] = [:]
+    /// 本次运行里已归档文件纠正失败过的（身份, 版本）：与顶层 `failedAutoSortVersions` 分开存放，
+    /// 避免 `runAutoSort` 按顶层文件清理失败记忆时把这里的记录顺手清掉。
+    private var failedReclassifyVersions: [FileIdentity: FileVersion] = [:]
     /// 这个卷不支持安全的移动方式（RENAME_EXCL 返回 ENOTSUP，例如 exFAT）。
     /// 记下是哪个授权，之后不再自动整理它，也不每个文件记一条失败。
     private var unsupportedVolumeGrantID: UUID?
@@ -225,6 +228,8 @@ final class AppModel {
     /// 卷身份核对没成功（存不进去）：在它解决之前不扫描、不自动整理，
     /// 否则会按旧设备号把每个文件当成「另一个文件」。
     private var volumeIdentityMismatch = false
+    /// 卷身份换算失败提示条的 ID：用户点「重新检查」换算成功后，只清掉这一条错误提示。
+    private var volumeIdentityMismatchBannerID: UUID?
 
     /// 上一次扫描看到的顶层文件夹（不含分类文件夹）。自动整理只处理顶层文件，
     /// 这些文件夹会一直留着；界面据此如实告诉用户，另存网页的配套文件夹也据此识别。
@@ -518,6 +523,7 @@ final class AppModel {
             grant = newGrant
             // 新授权、新书签：重新按现在的磁盘核对卷身份。
             volumeIdentityMismatch = false
+            volumeIdentityMismatchBannerID = nil
             lastCompletedScanGrantID = nil
             autoSortPreview = .empty
             topLevelFolders = []
@@ -529,6 +535,7 @@ final class AppModel {
                 lastAutoSortSummary = nil
                 // 新目录的失败记忆与卷结论不沿用旧目录的。
                 failedAutoSortVersions.removeAll()
+                failedReclassifyVersions.removeAll()
                 unsupportedVolumeGrantID = nil
             }
             // 换目录后旧访问权必须释放，否则会一直占着上一份授权。
@@ -655,6 +662,7 @@ final class AppModel {
         lastMoveBatch = nil
         lastAutoSortSummary = nil
         failedAutoSortVersions.removeAll()
+        failedReclassifyVersions.removeAll()
         unsupportedVolumeGrantID = nil
         banner = Banner(level: .info, text: String(localized: "已移除目录授权。文件没有移动或删除；整理记录已保留，重新选择同一目录后会再显示。"))
     }
@@ -772,12 +780,14 @@ final class AppModel {
                 do {
                     self.inFlightAutoSortChains += 1
                     defer { self.inFlightAutoSortChains -= 1 }
-                    await self.runAutoSortIfNeeded()
+                    var movedPlans = await self.runAutoSortIfNeeded(publish: false)
                     // 再纠正已归档文件里的明确错误（例如旧的密码导出卡在「文档」）。
                     // 顺序放在新文件整理之后：先把新文件归位，再看已有的是否放错。
                     if let currentGrant = self.grant, currentGrant.id == grant.id {
-                        await self.reclassifyFiledFilesIfNeeded(grant: currentGrant)
+                        movedPlans.append(contentsOf: await self.reclassifyFiledFilesIfNeeded(grant: currentGrant))
                     }
+                    // 两步合起来发一次：避免纠正那一批把第一步的提示和「刚刚搬去了哪」盖掉。
+                    self.publishMoves(plans: movedPlans, origin: .autoSort)
                 }
 
                 guard !Task.isCancelled, generation == self.scanGeneration, self.grant?.id == grant.id else { return }
@@ -1045,10 +1055,12 @@ final class AppModel {
         } catch {
             // 换身份没存进去：这一轮不能扫描、不能自动整理，否则会按旧设备号判成「另一个文件」。
             volumeIdentityMismatch = true
-            banner = Banner(
+            let errorBanner = Banner(
                 level: .error,
-                text: String(localized: "没能更新这个文件夹的位置信息，这次先不整理。你的文件没有被改动。请重启应用再试。")
+                text: String(localized: "没能更新这个文件夹的位置信息，这次先不整理。你的文件没有被改动。请点「重新检查」再试；仍然不行再重启应用。")
             )
+            volumeIdentityMismatchBannerID = errorBanner.id
+            banner = errorBanner
             return false
         }
 
@@ -1058,13 +1070,19 @@ final class AppModel {
             try await repository.upsertGrant(grant)
         } catch {
             volumeIdentityMismatch = true
-            banner = Banner(
+            let errorBanner = Banner(
                 level: .error,
-                text: String(localized: "没能更新这个文件夹的位置信息，这次先不整理。你的文件没有被改动。请重启应用再试。")
+                text: String(localized: "没能更新这个文件夹的位置信息，这次先不整理。你的文件没有被改动。请点「重新检查」再试；仍然不行再重启应用。")
             )
+            volumeIdentityMismatchBannerID = errorBanner.id
+            banner = errorBanner
             return false
         }
         volumeIdentityMismatch = false
+        if let mismatchID = volumeIdentityMismatchBannerID, banner?.id == mismatchID {
+            banner = nil
+        }
+        volumeIdentityMismatchBannerID = nil
         self.grant = grant
         return true
     }
@@ -1529,8 +1547,11 @@ final class AppModel {
     ///
     /// 只移动类型明确、已过缓冲期、用户没有表达过意图的文件。
     /// 认不出的留在原地，不猜。
-    private func runAutoSortIfNeeded() async {
-        await runAutoSort(ignoreDelay: false)
+    @discardableResult
+    private func runAutoSortIfNeeded(publish: Bool = true) async -> [OperationPlan] {
+        let plans = await runAutoSort(ignoreDelay: false)
+        if publish { publishMoves(plans: plans, origin: .autoSort) }
+        return plans
     }
 
     /// 菜单栏「立即整理」入口：先做一次完整扫描（确保刚写入或下载中的文件先通过稳定性检查），
@@ -1553,25 +1574,26 @@ final class AppModel {
         do {
             inFlightAutoSortChains += 1
             defer { inFlightAutoSortChains -= 1 }
-            await runAutoSort(ignoreDelay: true)
+            var movedPlans = await runAutoSort(ignoreDelay: true)
             if self.grant?.id == currentGrant.id {
-                await reclassifyFiledFilesIfNeeded(grant: currentGrant)
+                movedPlans.append(contentsOf: await reclassifyFiledFilesIfNeeded(grant: currentGrant))
             }
+            publishMoves(plans: movedPlans, origin: .autoSort)
         }
         guard !grantTransitionInProgress else { return }
         await refreshAutoSortPreview()
         runPendingRescanIfNeeded()
     }
 
-    private func runAutoSort(ignoreDelay: Bool) async {
-        guard !grantTransitionInProgress, isAutoSortActive, !settings.isPaused, let grant, grant.status == .active else { return }
+    private func runAutoSort(ignoreDelay: Bool) async -> [OperationPlan] {
+        guard !grantTransitionInProgress, isAutoSortActive, !settings.isPaused, let grant, grant.status == .active else { return [] }
         // 卷身份没换成功：现在整理会把文件当成新文件，用户说过的「始终忽略」会失效。
-        guard !volumeIdentityMismatch else { return }
+        guard !volumeIdentityMismatch else { return [] }
         // 这个卷不支持不覆盖的原子改名（exFAT 等）：整理一定失败，再试只会每次扫描记一批失败。
         // 用户自己点「现在整理」时照常再试一次（也许换了盘，或用户想再确认一次原因）。
-        guard unsupportedVolumeGrantID != grant.id || ignoreDelay else { return }
+        guard unsupportedVolumeGrantID != grant.id || ignoreDelay else { return [] }
         // 与手动整理走同一道闸：存储不可用时不动文件；有别的整理在进行时不叠加。
-        guard storageIssue == nil, !isExecuting, !isUpdatingHistory else { return }
+        guard storageIssue == nil, !isExecuting, !isUpdatingHistory else { return [] }
 
         // 占用「执行中」状态。以前自动整理不占用：用户可以同时点手动整理，两批操作交错执行，
         // 界面上也完全看不出正在整理。
@@ -1590,7 +1612,7 @@ final class AppModel {
         let files = snapshot.files.filter {
             $0.grantID == grant.id && $0.isPresentAtSource && !$0.isArchived
         }
-        guard !files.isEmpty else { return }
+        guard !files.isEmpty else { return [] }
         let filesByID = Dictionary(files.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         // 失败记忆只留还在原位、版本也没变的文件：版本变了就是另一次机会，文件走了就不必再记。
@@ -1626,7 +1648,7 @@ final class AppModel {
         for decision in decisions where decision.shouldMove {
             groups[decision.kind, default: []].append(decision)
         }
-        guard !groups.isEmpty else { return }
+        guard !groups.isEmpty else { return [] }
 
         var moved = 0
         var loggingFailed = false
@@ -1758,8 +1780,8 @@ final class AppModel {
             showOperationLoggingFailure()
         }
 
-        guard moved > 0 else { return }
-        publishMoves(plans: finishedPlans, origin: .autoSort)
+        guard moved > 0 else { return [] }
+        return finishedPlans
     }
 
     /// 这次扫描在顶层看到的文件里，哪些是本应用归档过、又被用户拿回来的。
@@ -1813,23 +1835,25 @@ final class AppModel {
     ///
     /// 与新增文件的自动整理分开执行：移动已归档文件的风险更高，
     /// 因此这里只处理安全箱纠正，并受同一套开关与暂停状态约束。
-    private func reclassifyFiledFilesIfNeeded(grant: DirectoryGrant) async {
-        guard !grantTransitionInProgress, !autoSortStop.isSet else { return }
+    private func reclassifyFiledFilesIfNeeded(grant: DirectoryGrant) async -> [OperationPlan] {
+        guard !grantTransitionInProgress, !autoSortStop.isSet else { return [] }
         // 卷身份没换成功：按旧设备号认不出用户保护过的文件，这时不动任何文件。
-        guard !volumeIdentityMismatch else { return }
-        guard isAutoSortActive, !settings.isPaused, self.grant?.id == grant.id, grant.status == .active else { return }
-        guard !isExecuting else { return }
+        guard !volumeIdentityMismatch else { return [] }
+        // 这个卷不支持不覆盖的原子改名（exFAT 等）：即使顶层没有待整理文件，也不要每次扫描重试并记失败。
+        guard unsupportedVolumeGrantID != grant.id else { return [] }
+        guard isAutoSortActive, !settings.isPaused, self.grant?.id == grant.id, grant.status == .active else { return [] }
+        guard !isExecuting else { return [] }
 
         // 前置检查：只有分类目录里存在"文件名带敏感特征、且不在安全箱"的文件时
         // 才值得开一次访问会话去枚举。目录枚举要遍历 6 个文件夹，
         // 每轮扫描都做会明显拖慢整体耗时（实测让测试套件时间翻倍）。
         let hasReclassifyCandidate = await quickProbeForMisplacedSensitiveFiles()
-        guard hasReclassifyCandidate else { return }
+        guard hasReclassifyCandidate else { return [] }
 
         // 同样走存储检查并占用执行状态，不与手动整理交错。
         // 注意绝不在这里重置 autoSortStop：前一步自动整理里收到的停止或移除授权，必须一并拦住重评估。
         guard storageIssue == nil, !isExecuting, !isUpdatingHistory, !grantTransitionInProgress, !autoSortStop.isSet,
-              shouldContinueAutoSort(grantID: grant.id) else { return }
+              shouldContinueAutoSort(grantID: grant.id) else { return [] }
         isExecuting = true
         currentExecutionOrigin = .autoSort
         executionProgress = (0, 0)
@@ -1844,7 +1868,7 @@ final class AppModel {
         do {
             grantAccess = try access.beginAccess(grant: grant)
         } catch {
-            return
+            return []
         }
         defer { grantAccess.end() }
 
@@ -1853,7 +1877,16 @@ final class AppModel {
         let records = snapshot.records.filter { $0.grantID == grant.id }
         let reader = archiveReader
         let filed = await runDetached(priority: .utility) { reader.collect(root, records) }
-        guard !filed.isEmpty else { return }
+        guard !filed.isEmpty else { return [] }
+
+        // 失败记忆只留还在分类目录里、版本也没变的文件：版本变了就是另一次机会，文件走了就不必再记。
+        let versionsByIdentity = Dictionary(
+            filed.map { ($0.version.identity, $0.version) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        failedReclassifyVersions = failedReclassifyVersions.filter { identity, version in
+            versionsByIdentity[identity].map(version.matches) ?? false
+        }
 
         // 用户表达过意图的文件（忽略、保留、恢复过、自己挪过位置的、亲手确认过归档的）不再纠正。
         let userPlaced = FiledFileIndex.identitiesUserPlaced(
@@ -1862,6 +1895,7 @@ final class AppModel {
             decisions: snapshot.decisions,
             now: clock.now
         )
+        let suppressed = userPlaced.union(reclassifyHoldIdentities(for: filed))
         // 锁定的文件改名一定失败：不放进计划，别每次扫描都记一条失败。
         let locked = await lockedIdentities(of: filed.map { ($0.relativePath, $0.version.identity) }, root: root)
         var groups: [FileKind: [AutoSortDecision]] = [:]
@@ -1869,12 +1903,12 @@ final class AppModel {
             guard let decision = autoSorter.reclassification(
                 for: item,
                 preferenceRules: snapshot.preferenceRules,
-                suppressedIdentities: userPlaced,
+                suppressedIdentities: suppressed,
                 lockedIdentities: locked
             ) else { continue }
             groups[decision.kind, default: []].append(decision)
         }
-        guard !groups.isEmpty else { return }
+        guard !groups.isEmpty else { return [] }
 
         let total = groups.values.reduce(0) { $0 + $1.count }
         executionProgress = (0, total)
@@ -1918,26 +1952,46 @@ final class AppModel {
                 finishedPlans.append(outcome.plan)
                 for item in outcome.plan.items where item.status == .succeeded {
                     markRecentlyMoved(item.sourceRelativePath)
+                    failedReclassifyVersions.removeValue(forKey: item.expectedVersion.identity)
                 }
                 moved += outcome.plan.succeededCount
                 if outcome.abortedByLoggingFailure {
                     requestAutoSortStop()
                     await refreshFromRepository()
                     showOperationLoggingFailure()
-                    return
+                    return moved > 0 ? finishedPlans : []
+                }
+                // 这个卷不支持安全的移动方式：整轮停在这里，只提示一次，不再每个文件记一条失败。
+                // 绝不退回会覆盖的改名方式。
+                if OperationExecutor.containsUnsupportedVolume(outcome.plan) {
+                    unsupportedVolumeGrantID = grant.id
+                    showUnsupportedVolumeBanner = true
+                    requestAutoSortStop()
+                    break
+                }
+                // 失败的文件记住（身份, 版本）：版本没变就不再每次扫描都重试一遍。
+                for item in outcome.plan.items where item.status == .failed {
+                    failedReclassifyVersions[item.expectedVersion.identity] = item.expectedVersion
                 }
             }
             if autoSortStop.isSet { break }
         }
 
+        if showUnsupportedVolumeBanner {
+            showUnsupportedVolumeBanner = false
+            banner = Banner(
+                level: .warning,
+                text: String(localized: "这个磁盘不支持安全的移动方式，自动整理已停止。你的文件没有被改动。", comment: "Auto-sort stopped because the volume does not support RENAME_EXCL")
+            )
+        }
+
         // 只要这一轮真的执行过计划（哪怕全部失败或跳过），收尾就刷新一次记录列表，
         // 避免纠正失败的记录要等到下一次扫描才可见。
-        guard !finishedPlans.isEmpty else { return }
+        guard !finishedPlans.isEmpty else { return [] }
         await refreshFromRepository()
 
-        guard moved > 0 else { return }
-        // 纠正也是搬动文件：不提示的话，用户会发现文件从刚选好的文件夹里不见了。
-        publishMoves(plans: finishedPlans, origin: .autoSort)
+        guard moved > 0 else { return [] }
+        return finishedPlans
     }
 
     /// 用户切换自动整理。
@@ -1958,8 +2012,11 @@ final class AppModel {
         if enabled {
             inFlightAutoSortChains += 1
             defer { inFlightAutoSortChains -= 1 }
-            await runAutoSortIfNeeded()
-            if let grant { await reclassifyFiledFilesIfNeeded(grant: grant) }
+            var movedPlans = await runAutoSortIfNeeded(publish: false)
+            if let grant {
+                movedPlans.append(contentsOf: await reclassifyFiledFilesIfNeeded(grant: grant))
+            }
+            publishMoves(plans: movedPlans, origin: .autoSort)
         }
         guard !grantTransitionInProgress else { return }
         await refreshAutoSortPreview()
@@ -2124,6 +2181,7 @@ final class AppModel {
     /// 与 `reclassifyFiledFilesIfNeeded` 用同一份输入（枚举、用户意图、锁定、规则），
     /// 只是不执行；预览与执行各算一次，结果应当一致。
     private func reclassificationCandidates(for grant: DirectoryGrant) async -> [AutoSortDecision] {
+        guard unsupportedVolumeGrantID != grant.id else { return [] }
         guard grant.status == .active, let grantAccess = try? access.beginAccess(grant: grant) else { return [] }
         defer { grantAccess.end() }
         let root = grantAccess.rootURL
@@ -2138,12 +2196,13 @@ final class AppModel {
             decisions: snapshot.decisions,
             now: clock.now
         )
+        let suppressed = userPlaced.union(reclassifyHoldIdentities(for: filed))
         let locked = await lockedIdentities(of: filed.map { ($0.relativePath, $0.version.identity) }, root: root)
         return filed.compactMap { item in
             autoSorter.reclassification(
                 for: item,
                 preferenceRules: snapshot.preferenceRules,
-                suppressedIdentities: userPlaced,
+                suppressedIdentities: suppressed,
                 lockedIdentities: locked
             )
         }
@@ -2173,6 +2232,16 @@ final class AppModel {
         return files.reduce(into: Set<FileIdentity>()) { result, file in
             if let failed = failedAutoSortVersions[file.version.identity], failed.matches(file.version) {
                 result.insert(file.version.identity)
+            }
+        }
+    }
+
+    /// 这次运行里纠正失败过、版本还没变的已归档文件身份：暂停自动重试，直到文件变化。
+    private func reclassifyHoldIdentities(for filed: [FiledFile]) -> Set<FileIdentity> {
+        guard !failedReclassifyVersions.isEmpty else { return [] }
+        return filed.reduce(into: Set<FileIdentity>()) { result, item in
+            if let failed = failedReclassifyVersions[item.version.identity], failed.matches(item.version) {
+                result.insert(item.version.identity)
             }
         }
     }
@@ -2873,15 +2942,19 @@ final class AppModel {
                 toProtect.formUnion(restored)
             }
             toProtect.subtract(allowedAutoSortIdentities)
+            var decisionsToSave: [UserDecision] = []
             for identity in toProtect where existingNoAutoSort.insert(identity).inserted {
                 guard let info = knownByIdentity[identity] else { continue }
-                try await repository.saveDecision(UserDecision(
+                decisionsToSave.append(UserDecision(
                     fileID: info.fileID,
                     fileVersion: info.version,
                     kind: .noAutoSort,
                     expiresAt: nil,
                     createdAt: now
                 ))
+            }
+            if !decisionsToSave.isEmpty {
+                try await repository.saveDecisions(decisionsToSave)
             }
             try await repository.clearOperationHistory()
             allowedAutoSortIdentities.removeAll()

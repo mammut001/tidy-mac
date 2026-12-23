@@ -1410,15 +1410,43 @@ struct UserIntentTests {
         model.startScan(userInitiated: true)
         await model.waitUntilIdle()
         #expect(model.banner?.level == .error)
+        #expect(model.banner?.text.contains("重新检查") == true)
         #expect(model.lastScanIssue == .failed)
         #expect(MenuBarStatusContent.from(model).headline == .unknown)
 
-        // 存储恢复后用户点重新检查：换算成功并恢复正常扫描。
+        // 存储恢复后用户点重新检查：换算成功、清掉旧错误提示并恢复正常扫描。
         repository.failWrites = false
         model.startScan(userInitiated: true)
         await requireIdle(model)
+        #expect(model.banner == nil)
         #expect(model.lastScanIssue == nil)
         #expect(MenuBarStatusContent.from(model).headline == .clean)
+        #expect(model.grant?.rootIdentity == realIdentity)
+    }
+
+    @Test("卷设备号重试成功时，不会误清掉后来出现的其他提示条")
+    func volumeMismatchRetryPreservesUnrelatedBanner() async throws {
+        let directory = try TestDirectory(name: "mismatch-banner-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        let repository = InMemoryRepository()
+        let model = makeModel(settings: .default, repository: repository)
+        await model.authorize(url: directory.root)
+        await scan(model)
+
+        var grant = try #require(model.grant)
+        let realIdentity = try #require(try FileInspection.version(at: directory.root).identity)
+        grant.rootIdentity = FileIdentity(deviceID: realIdentity.deviceID + 7, fileID: realIdentity.fileID)
+        try await repository.upsertGrant(grant)
+        repository.failWrites = true
+        await model.refreshFromRepository()
+        #expect(model.banner?.level == .error)
+
+        let unrelated = AppModel.Banner(level: .warning, text: "另一条提示")
+        model.banner = unrelated
+        repository.failWrites = false
+        model.startScan(userInitiated: true)
+        await requireIdle(model)
+        #expect(model.banner?.id == unrelated.id)
         #expect(model.grant?.rootIdentity == realIdentity)
     }
 }

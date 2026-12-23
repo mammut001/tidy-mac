@@ -682,12 +682,13 @@ struct DevCacheScanner: Sendable {
         return false
     }
 
-    /// python、python3.12、node、bun、deno（只认这些名字，`node-gyp` 之类不算）。
+    /// python、Python3.12、node、bun、deno（大小写不敏感，框架版 Python.app 的可执行文件叫 `Python`；`node-gyp` 之类不算）。
     static func isInterpreterName(_ name: String) -> Bool {
+        let lower = name.lowercased()
         for base in interpreterNames {
-            if name == base { return true }
-            guard name.hasPrefix(base) else { continue }
-            let rest = name.dropFirst(base.count)
+            if lower == base { return true }
+            guard lower.hasPrefix(base) else { continue }
+            let rest = lower.dropFirst(base.count)
             if base == "python", !rest.isEmpty, rest.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }) { return true }
         }
         return false
