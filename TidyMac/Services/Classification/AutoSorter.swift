@@ -425,6 +425,11 @@ struct AutoSorter: Sendable {
         if let sensitive = sensitiveOverride(fileName: name) {
             return (.safeBox, sensitive.reason, sensitive.highConfidence, nil)
         }
+        // 文件名提到密码但未满足严格的安全箱规则时（例如带服务名的 `Netflix password.txt`、`QQ密码.txt`），
+        // 不把它静默归进「文档」，留在原地等用户判断。
+        if kind == .documents, SensitiveContentDetector.hasBroadPasswordName(name) {
+            return (.unsorted, nil, false, String(localized: "文件名提到密码，但不确定是不是密码表，留在原地等你判断"))
+        }
         return (kind, nil, false, nil)
     }
 
