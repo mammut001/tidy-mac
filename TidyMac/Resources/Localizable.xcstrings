@@ -14981,6 +14981,46 @@
         }
       }
     },
+    "分卷压缩包，一起留在原地": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Split archive; volumes stay together where they are"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archive découpée ; les volumes restent ensemble en place"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "विभाजित आर्काइव; सभी हिस्से एक साथ अपनी जगह पर रहेंगे"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分割アーカイブのため、一緒にそのままにします"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "분할 압축 파일이라 함께 그대로 둡니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分卷压缩包，一起留在原地"
+          }
+        }
+      }
+    },
     "分支 {branch} 保留没删（改动可能没全进主分支，或者别处还在用它）": {
       "localizations": {
         "en": {
@@ -18681,6 +18721,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "可能含敏感信息"
+          }
+        }
+      }
+    },
+    "可能是加密文件或 PGP 密钥": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "May be an encrypted file or a PGP key"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peut être un fichier chiffré ou une clé PGP"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह एन्क्रिप्ट की गई फ़ाइल या PGP कुंजी हो सकती है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗号化ファイルまたは PGP 鍵の可能性があります"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "암호화 파일 또는 PGP 키일 수 있음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可能是加密文件或 PGP 密钥"
           }
         }
       }
