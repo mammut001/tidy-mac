@@ -5,6 +5,9 @@
     "安全箱": {"en": "Safe Box", "fr": "Coffre-fort", "ja": "セーフボックス", "ko": "보안 보관함", "hi": "सुरक्षित बॉक्स"},
     "废纸篓": {"en": "Trash", "fr": "Corbeille", "ja": "ゴミ箱", "ko": "휴지통", "hi": "ट्रैश"},
     "偏好规则": {"en": "preference rule", "fr": "préférence", "ja": "優先ルール", "ko": "선호 규칙", "hi": "पसंद नियम"},
-    "整理记录": {"en": "history", "fr": "historique", "ja": "整理履歴", "ko": "정리 기록", "hi": "इतिहास"}
+    "整理记录": {"en": "history", "fr": "historique", "ja": "整理履歴", "ko": "정리 기록", "hi": "इतिहास"},
+    "整理窗口": {"en": "sorting window", "fr": "fenêtre de tri", "ja": "整理ウインドウ", "ko": "정리 창", "hi": "व्यवस्थित करने वाली विंडो"},
+    "归档类别": {"en": "archive category", "fr": "catégorie de classement", "ja": "振り分け先", "ko": "보관 카테고리", "hi": "संग्रह श्रेणी"},
+    "概览": {"en": "Overview", "fr": "Aperçu", "ja": "概要", "ko": "개요", "hi": "सारांश"}
   }
 }

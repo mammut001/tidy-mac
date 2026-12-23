@@ -147,19 +147,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ · %@ · Modified %@ · Changed within a day, may be in use"
+            "value": "%@ · %@ · Modified %@ · Changed within a day, may be in use, can't be selected"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ · %@ · Modifié %@ · Modifié depuis moins d’un jour, peut-être utilisé"
+            "value": "%@ · %@ · Modifié %@ · Modifié depuis moins d’un jour, peut-être utilisé, non sélectionnable"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ · %@ · अंतिम बदलाव %@ · एक दिन में बदला गया, उपयोग में हो सकता है"
+            "value": "%@ · %@ · अंतिम बदलाव %@ · एक दिन में बदला गया, उपयोग में हो सकता है, चुना नहीं जा सकता"
           }
         },
         "ja": {
@@ -775,7 +775,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ · 빈 폴더만 남았고 등록은 무효입니다 (등록과 빈 폴더만 정리합니다)"
+            "value": "%@ · 빈 폴더만 남았고 등록은 무효입니다 (등록과 빈 폴더만 삭제합니다)"
           }
         },
         "zh-Hans": {
@@ -1489,13 +1489,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ は使用中のため、今は整理できません"
+            "value": "%@ は使用中のため、今はクリーンアップできません"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 사용 중, 지금은 정리할 수 없음"
+            "value": "%@ 사용 중, 지금은 청소할 수 없음"
           }
         },
         "zh-Hans": {
@@ -7442,7 +7442,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Xcode 시뮬레이터, 테스트 복사본, 시스템 버전입니다. 기기마다 얼마나 차지하고 무엇인지 확인하세요. 캐시와 로그만 정리하거나, 콘텐츠를 지우거나, 기기를 통째로 삭제할 수 있습니다."
+            "value": "Xcode 시뮬레이터, 테스트 복사본, 시스템 버전입니다. 기기마다 얼마나 차지하고 무엇인지 확인하세요. 캐시와 로그만 비우거나, 콘텐츠를 지우거나, 기기를 통째로 삭제할 수 있습니다."
           }
         },
         "zh-Hans": {
@@ -7938,7 +7938,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · Google update package cache. Move to Trash can be put back; permanent deletion cannot be undone, and updates will be re-downloaded next time."
+            "value": "~/%@ · Google update package cache. If moved to the Trash, it can be put back; permanent deletion cannot be undone, and updates will be re-downloaded next time."
           }
         },
         "fr": {
@@ -8058,7 +8058,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · Logs of a simulator that no longer exists. Moving to the Trash can be put back; permanent delete can't be undone, and nothing is lost except old logs"
+            "value": "~/%@ · Logs of a simulator that no longer exists. If moved to the Trash, they can be put back; permanent delete can't be undone, and nothing is lost except old logs"
           }
         },
         "fr": {
@@ -8098,7 +8098,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · Quick-boot snapshot. Moving to the Trash can be put back; permanent delete can't be undone, but it regenerates automatically the next time the emulator quits (the next start is a cold boot, a minute or two slower). Android Studio's “Cold Boot Now” has the same effect"
+            "value": "~/%@ · Quick-boot snapshot. If moved to the Trash, it can be put back; permanent delete can't be undone, but it regenerates automatically the next time the emulator quits (the next start is a cold boot, a minute or two slower). Android Studio's “Cold Boot Now” has the same effect"
           }
         },
         "fr": {
@@ -8218,7 +8218,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · Unfinished update package. Move to Trash can be put back; permanent deletion cannot be undone, and the pending update will be canceled and re-downloaded."
+            "value": "~/%@ · Unfinished update package. If moved to the Trash, it can be put back; permanent deletion cannot be undone, and the pending update will be canceled and re-downloaded."
           }
         },
         "fr": {
@@ -8258,13 +8258,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · Old version or partial download not linked by cursor-agent; move it to the Trash to put it back later, or delete it permanently — cursor-agent update downloads it again"
+            "value": "~/%@ · Old version or partial download not linked by cursor-agent; move it to the Trash to put it back later, or delete it permanently — that can't be undone; cursor-agent update downloads it again"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · Ancienne version ou téléchargement incomplet non lié par cursor-agent ; placez-le dans la Corbeille pour pouvoir le remettre, ou supprimez-le définitivement — cursor-agent update le retélécharge"
+            "value": "~/%@ · Ancienne version ou téléchargement incomplet non lié par cursor-agent ; placez-le dans la Corbeille pour pouvoir le remettre à sa place, ou supprimez-le définitivement — c’est irréversible ; cursor-agent update le retélécharge"
           }
         },
         "hi": {
@@ -8418,7 +8418,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · Equivalent: dart pub cache clean. Move to Trash can be put back; permanent deletion cannot be undone and packages are re-downloaded on the next pub get (requires internet)."
+            "value": "~/%@ · Equivalent: dart pub cache clean. If moved to the Trash, it can be put back; permanent deletion cannot be undone and packages are re-downloaded on the next pub get (requires internet)."
           }
         },
         "fr": {
@@ -8458,7 +8458,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · Equivalent: dotnet nuget locals all --clear. Move to Trash can be put back; permanent deletion cannot be undone and packages are re-downloaded on the next restore (requires internet)."
+            "value": "~/%@ · Equivalent: dotnet nuget locals all --clear. If moved to the Trash, it can be put back; permanent deletion cannot be undone and packages are re-downloaded on the next restore (requires internet)."
           }
         },
         "fr": {
@@ -8498,7 +8498,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "~/%@ · Compiled model cache, rebuilt automatically on next use. Move to Trash can be put back; permanent deletion cannot be undone, but no data is lost."
+            "value": "~/%@ · Compiled model cache, rebuilt automatically on next use. If moved to the Trash, it can be put back; permanent deletion cannot be undone, but no data is lost."
           }
         },
         "fr": {
@@ -9264,7 +9264,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The check results from the previous cleanup couldn’t be saved. Tidy Mac will check again when you reopen it."
+            "value": "The check results from the last sort couldn’t be saved. Tidy Mac will check again when you reopen it."
           }
         },
         "fr": {
@@ -9276,7 +9276,7 @@
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "पिछली सफ़ाई की जाँच का नतीजा सहेजा नहीं जा सका। Tidy Mac फिर खोलने पर दोबारा जाँच होगी।"
+            "value": "पिछली बार व्यवस्थित करते समय की जाँच का नतीजा सहेजा नहीं जा सका। Tidy Mac फिर खोलने पर दोबारा जाँच होगी।"
           }
         },
         "ja": {
@@ -10471,13 +10471,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "downloads to review"
+            "value": "to review"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "téléchargements à vérifier"
+            "value": "à vérifier"
           }
         },
         "hi": {
@@ -11681,7 +11681,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les sessions se gèrent dans la page « Sessions IA » : examinez chacune, puis déplacez-les à la Corbeille après confirmation (vous pouvez les remettre depuis la Corbeille). L’utilisation est d’abord enregistrée."
+            "value": "Les sessions se gèrent dans la page « Sessions IA » : examinez chacune, puis déplacez-les à la Corbeille après confirmation (vous pouvez les remettre en place depuis la Corbeille). L’utilisation est d’abord enregistrée."
           }
         },
         "hi": {
@@ -13254,13 +13254,13 @@
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "बंद"
+            "value": "बंद करें"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "オフ"
+            "value": "閉じる"
           }
         },
         "ko": {
@@ -13571,13 +13571,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld selected item has no archive category yet. Choose one from the Category menu."
+                  "value": "%lld selected item has no archive category yet. Choose one from the Archive category menu."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld selected items have no archive category yet. Choose one from the Category menu."
+                  "value": "%lld selected items have no archive category yet. Choose one from the Archive category menu."
                 }
               }
             }
@@ -13589,13 +13589,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld élément sélectionné n’a pas encore de catégorie. Choisissez-en une dans le menu Catégorie."
+                  "value": "%lld élément sélectionné n’a pas encore de catégorie. Choisissez-en une dans le menu Catégorie de classement."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld éléments sélectionnés n’ont pas encore de catégorie. Choisissez-en une dans le menu Catégorie."
+                  "value": "%lld éléments sélectionnés n’ont pas encore de catégorie. Choisissez-en une dans le menu Catégorie de classement."
                 }
               }
             }
@@ -13622,13 +13622,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "選択した項目のうち %lld 件は分類先が未設定です。「アーカイブ分類」メニューから選んでください。"
+            "value": "選択した項目のうち %lld 件は振り分け先が未設定です。「振り分け先」メニューから選んでください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "선택한 항목 중 %lld개에 보관 분류가 아직 지정되지 않았습니다. 「보관 분류」 메뉴에서 선택하세요."
+            "value": "선택한 항목 중 %lld개에 보관 카테고리가 아직 지정되지 않았습니다. ‘보관 카테고리’ 메뉴에서 선택하세요."
           }
         },
         "zh-Hans": {
@@ -15305,7 +15305,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cochez des fichiers → choisissez une catégorie → confirmez le classement ; vous pouvez conserver les fichiers dont vous n’êtes pas sûr."
+            "value": "Cochez des fichiers → choisissez une catégorie de classement → confirmez le classement ; vous pouvez conserver les fichiers dont vous n’êtes pas sûr."
           }
         },
         "hi": {
@@ -16646,13 +16646,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ほかに %@ が使用中のため、今は整理できません"
+            "value": "ほかに %@ が使用中のため、今はクリーンアップできません"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "그 외 %@ 사용 중, 지금은 정리할 수 없음"
+            "value": "그 외 %@ 사용 중, 지금은 청소할 수 없음"
           }
         },
         "zh-Hans": {
@@ -17056,7 +17056,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "빈 폴더만 남은 항목(빈 껍데기)은 무효 등록과 빈 폴더만 정리합니다. 되돌릴 수 없으며 브랜치는 유지됩니다. 커밋이 어떤 브랜치, 원격, 태그에도 없거나, 폴더에 파일이 남아 있으면 건너뜁니다."
+            "value": "빈 폴더만 남은 항목(빈 껍데기)은 무효 등록과 빈 폴더만 삭제합니다. 되돌릴 수 없으며 브랜치는 유지됩니다. 커밋이 어떤 브랜치, 원격, 태그에도 없거나, 폴더에 파일이 남아 있으면 건너뜁니다."
           }
         },
         "zh-Hans": {
@@ -17256,7 +17256,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "선택한 기기의 캐시와 로그만 정리하며, 기기, 설치된 앱, 데이터는 모두 유지됩니다"
+            "value": "선택한 기기의 캐시와 로그만 비우며, 기기, 설치된 앱, 데이터는 모두 유지됩니다"
           }
         },
         "zh-Hans": {
@@ -22655,7 +22655,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "시뮬레이터 %lld대의 다운로드한 시스템 리소스를 정리해 %@를 확보했습니다."
+            "value": "시뮬레이터 %lld대의 다운로드한 시스템 리소스를 삭제해 %@를 확보했습니다."
           }
         },
         "zh-Hans": {
@@ -22737,7 +22737,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "시뮬레이터 %lld대의 캐시와 로그를 정리해 %@를 확보했습니다."
+            "value": "시뮬레이터 %lld대의 캐시와 로그를 비워 %@를 확보했습니다."
           }
         },
         "zh-Hans": {
@@ -22783,7 +22783,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "존재하지 않는 워크트리 등록을 정리했습니다"
+            "value": "존재하지 않는 워크트리 등록을 삭제했습니다"
           }
         },
         "zh-Hans": {
@@ -22823,7 +22823,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "무효가 된 등록과 빈 폴더를 정리했습니다"
+            "value": "무효가 된 등록과 빈 폴더를 삭제했습니다"
           }
         },
         "zh-Hans": {
@@ -27598,31 +27598,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Press ⌘O to choose a folder to sort. After granting your home folder once, you can pick subfolders right inside the app and Cleanup reuses the same access; you can also choose just one folder. Only top-level regular files are scanned automatically; app bundles, symlinks, and in-progress downloads are skipped. Top-level folders can be handled manually under “Folders” in the review window."
+            "value": "Press ⌘O to choose a folder to sort. After granting your home folder once, you can pick subfolders right inside the app and Cleanup reuses the same access; you can also choose just one folder. Only top-level regular files are scanned automatically; app bundles, symlinks, and in-progress downloads are skipped. Top-level folders can be handled manually under “Folders” in the sorting window."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Appuyez sur ⌘O pour choisir un dossier à ranger. Après avoir autorisé votre dossier personnel une fois, vous pouvez sélectionner un sous-dossier directement dans l'app et Nettoyage réutilise cette autorisation ; vous pouvez aussi choisir un seul dossier. Seuls les fichiers ordinaires de premier niveau sont analysés automatiquement ; les paquets d'app, les liens symboliques et les téléchargements en cours sont ignorés. Les dossiers de premier niveau peuvent être traités manuellement dans la catégorie « Dossiers » de la fenêtre de revue."
+            "value": "Appuyez sur ⌘O pour choisir un dossier à ranger. Après avoir autorisé votre dossier personnel une fois, vous pouvez sélectionner un sous-dossier directement dans l'app et Nettoyage réutilise cette autorisation ; vous pouvez aussi choisir un seul dossier. Seuls les fichiers ordinaires de premier niveau sont analysés automatiquement ; les paquets d'app, les liens symboliques et les téléchargements en cours sont ignorés. Les dossiers de premier niveau peuvent être traités manuellement dans la catégorie « Dossiers » de la fenêtre de tri."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "सॉर्ट करने के लिए फ़ोल्डर चुनने हेतु ⌘O दबाएँ। होम फ़ोल्डर को एक बार अनुमति देने के बाद आप ऐप के अंदर ही उसके फ़ोल्डर चुन सकते हैं और सफ़ाई पेज भी यही अनुमति इस्तेमाल करता है; आप चाहें तो केवल एक फ़ोल्डर भी चुन सकते हैं। केवल शीर्ष स्तर की सामान्य फ़ाइलें अपने आप स्कैन होती हैं; ऐप बंडल, सिम्लिंक और चल रहे डाउनलोड छोड़ दिए जाते हैं। शीर्ष स्तर के फ़ोल्डर समीक्षा विंडो के “फ़ोल्डर” अनुभाग में अलग से मैनुअली संभाले जा सकते हैं।"
+            "value": "सॉर्ट करने के लिए फ़ोल्डर चुनने हेतु ⌘O दबाएँ। होम फ़ोल्डर को एक बार अनुमति देने के बाद आप ऐप के अंदर ही उसके फ़ोल्डर चुन सकते हैं और सफ़ाई पेज भी यही अनुमति इस्तेमाल करता है; आप चाहें तो केवल एक फ़ोल्डर भी चुन सकते हैं। केवल शीर्ष स्तर की सामान्य फ़ाइलें अपने आप स्कैन होती हैं; ऐप बंडल, सिम्लिंक और चल रहे डाउनलोड छोड़ दिए जाते हैं। शीर्ष स्तर के फ़ोल्डर व्यवस्थित करने वाली विंडो के “फ़ोल्डर” अनुभाग में अलग से मैनुअली संभाले जा सकते हैं।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O を押して整理するフォルダを選びます。ホームフォルダを一度許可すればアプリ内でそのままサブフォルダを選べ、クリーンアップでも同じ許可が使えます。1 つのフォルダだけ選ぶこともできます。自動スキャンは最上位の通常ファイルのみで、アプリバンドル、シンボリックリンク、ダウンロード中のファイルはスキップされます。最上位のフォルダはレビューウィンドウの「フォルダ」カテゴリから個別に手動処理できます。"
+            "value": "⌘O を押して整理するフォルダを選びます。ホームフォルダを一度許可すればアプリ内でそのままサブフォルダを選べ、クリーンアップでも同じ許可が使えます。1 つのフォルダだけ選ぶこともできます。自動スキャンは最上位の通常ファイルのみで、アプリバンドル、シンボリックリンク、ダウンロード中のファイルはスキップされます。最上位のフォルダは整理ウインドウの「フォルダ」カテゴリから個別に手動処理できます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌘O를 눌러 정리할 폴더를 선택합니다. 홈 폴더를 한 번만 허용하면 앱 안에서 바로 하위 폴더를 선택할 수 있고 청소 화면에서도 같은 권한을 그대로 사용합니다. 폴더 하나만 선택할 수도 있습니다. 최상위 일반 파일만 자동으로 스캔하며, 앱 번들, 심볼릭 링크, 다운로드 중인 파일은 건너뜁니다. 최상위 폴더는 검토 창의 ‘폴더’ 분류에서 따로 수동 처리할 수 있습니다."
+            "value": "⌘O를 눌러 정리할 폴더를 선택합니다. 홈 폴더를 한 번만 허용하면 앱 안에서 바로 하위 폴더를 선택할 수 있고 청소 화면에서도 같은 권한을 그대로 사용합니다. 폴더 하나만 선택할 수도 있습니다. 최상위 일반 파일만 자동으로 스캔하며, 앱 번들, 심볼릭 링크, 다운로드 중인 파일은 건너뜁니다. 최상위 폴더는 정리 창의 ‘폴더’ 분류에서 따로 수동 처리할 수 있습니다."
           }
         },
         "zh-Hans": {
@@ -29696,31 +29696,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sorting only moves files; deletion happens only in Cleanup. Open it from Cleanup… in the menu bar panel, Organize › Cleanup… (⌘4), or the main window sidebar. Nothing is pre-checked when a page opens, so you decide every item. Moving to Trash does not free disk space until you empty Trash. Pages: Overview (read-only disk usage, reclaimable space, and largest items); Downloads (duplicates, installers, archives, moved to Trash); Developer (cataloged caches and update packages, moved to Trash or deleted directly); Simulators (caches and logs deleted directly; erasing or deleting devices runs a confirmed script in Terminal); Build Artifacts (dependencies and build output, moved to Trash or deleted directly, with Rust target trimming); AI Sessions (local chat logs, moved to Trash); Git Worktrees (merged, clean worktrees removed via a confirmed script in Terminal); Temp Files (old files in /tmp and the system temp folder, moved to Trash or deleted directly). Terminal actions ask for confirmation first and cannot be undone."
+            "value": "Sorting only moves files; deletion happens only in Clean Up. Open it from Clean Up… in the menu bar panel, Sort › Clean Up… (⌘4), or the main window sidebar. Nothing is pre-checked when a page opens, so you decide every item. Moving to the Trash does not free disk space until you empty the Trash. Pages: Overview (read-only disk usage, reclaimable space, and largest items); Downloads (duplicates, installers, archives, moved to the Trash); Developer space (cataloged caches and update packages, moved to the Trash or deleted directly); Simulator (caches and logs deleted directly; erasing or deleting devices runs a confirmed script in Terminal); Project Build Output (dependencies and build output, moved to the Trash or deleted directly, with Rust target trimming); AI Sessions (local chat logs, moved to the Trash); Git Worktrees (merged, clean worktrees removed via a confirmed script in Terminal); Temporary Files (old files in /tmp and the system temp folder, moved to the Trash or deleted directly). Terminal actions ask for confirmation first and cannot be undone."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le tri ne fait que déplacer les fichiers ; la suppression a lieu uniquement dans Nettoyage. Ouvrez-le depuis Nettoyage… dans la barre des menus, Organiser › Nettoyage… (⌘4) ou la barre latérale de la fenêtre principale. Rien n'est précoché à l'ouverture : vous choisissez chaque élément. Placer dans la Corbeille ne libère de l'espace qu'après avoir vidé la Corbeille. Pages : Aperçu (lecture seule : espace utilisé, récupérable et plus gros éléments) ; Téléchargements (doublons, installateurs, archives, vers la Corbeille) ; Espace développeur (caches et paquets de mise à jour répertoriés, vers la Corbeille ou supprimés directement) ; Simulateurs (caches et journaux supprimés directement ; effacer ou supprimer des appareils lance un script confirmé dans Terminal) ; Artefacts de compilation (dépendances et sorties de build, vers la Corbeille ou supprimés directement, avec allègement de target Rust) ; Sessions IA (journaux de discussion locaux, vers la Corbeille) ; Arbres de travail Git (arbres fusionnés et propres retirés via un script confirmé dans Terminal) ; Fichiers temporaires (anciens fichiers dans /tmp et le dossier temporaire système, vers la Corbeille ou supprimés directement). Les actions dans Terminal demandent confirmation et sont irréversibles."
+            "value": "Le tri ne fait que déplacer les fichiers ; la suppression a lieu uniquement dans Nettoyer. Ouvrez-le depuis Nettoyer… dans la barre des menus, Ranger › Nettoyer… (⌘4) ou la barre latérale de la fenêtre principale. Rien n'est précoché à l'ouverture : vous choisissez chaque élément. Placer dans la Corbeille ne libère de l'espace qu'après avoir vidé la Corbeille. Pages : Aperçu (lecture seule : espace utilisé, récupérable et plus gros éléments) ; Téléchargements (doublons, installateurs, archives, vers la Corbeille) ; Espace développeur (caches et paquets de mise à jour répertoriés, vers la Corbeille ou supprimés directement) ; Simulateur (caches et journaux supprimés directement ; effacer ou supprimer des appareils lance un script confirmé dans Terminal) ; Sorties de compilation (dépendances et sorties de build, vers la Corbeille ou supprimés directement, avec allègement de target Rust) ; Sessions IA (journaux de discussion locaux, vers la Corbeille) ; Worktrees Git (worktrees fusionnés et propres retirés via un script confirmé dans Terminal) ; Fichiers temporaires (anciens fichiers dans /tmp et le dossier temporaire système, vers la Corbeille ou supprimés directement). Les actions dans Terminal demandent confirmation et sont irréversibles."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "सॉर्टिंग केवल फ़ाइलें स्थानांतरित करती है; हटाना केवल ‘क्लीनअप’ में होता है। इसे मेनू बार पैनल के ‘क्लीनअप…’, मेनू ‘सॉर्ट करें › क्लीनअप…’ (⌘4), या मुख्य विंडो के साइडबार से खोलें। पेज खुलने पर कुछ भी पहले से चुना हुआ नहीं होता; हर आइटम आप तय करते हैं। ट्रैश में ले जाने से तब तक जगह खाली नहीं होती जब तक आप ट्रैश खाली न करें। पेज: अवलोकन (केवल-पठन: डिस्क उपयोग, खाली की जा सकने वाली जगह और सबसे बड़े आइटम); डाउनलोड (डुप्लिकेट, इंस्टॉलर, आर्काइव — ट्रैश में); डेवलपर स्पेस (सूचीबद्ध कैश और अपडेट पैकेज — ट्रैश में या सीधे हटाना); सिम्युलेटर (कैश और लॉग सीधे हटाना; मिटाना या हटाना पुष्टि के बाद टर्मिनल स्क्रिप्ट चलाकर); बिल्ड आर्टिफैक्ट्स (डिपेंडेंसी और बिल्ड आउटपुट — ट्रैश में या सीधे हटाना, Rust target ट्रिम करने के विकल्प सहित); AI सत्र (स्थानीय चैट लॉग — ट्रैश में); Git वर्कट्री (मर्ज और साफ़ वर्कट्री पुष्टि के बाद टर्मिनल स्क्रिप्ट से); अस्थायी फ़ाइलें (/tmp और सिस्टम टेम्प फ़ोल्डर की पुरानी फ़ाइलें — ट्रैश में या सीधे हटाना)। टर्मिनल कार्रवाइयों से पहले पुष्टि ली जाती है और वे पूर्ववत नहीं की जा सकतीं।"
+            "value": "व्यवस्थित करना केवल फ़ाइलें स्थानांतरित करता है; हटाना केवल ‘सफ़ाई’ में होता है। इसे मेनू बार पैनल के ‘सफ़ाई…’, मेनू ‘व्यवस्थित करें › सफ़ाई…’ (⌘4), या मुख्य विंडो के साइडबार से खोलें। पेज खुलने पर कुछ भी पहले से चुना हुआ नहीं होता; हर आइटम आप तय करते हैं। ट्रैश में ले जाने से तब तक जगह खाली नहीं होती जब तक आप ट्रैश खाली न करें। पेज: सारांश (केवल-पठन: डिस्क उपयोग, खाली की जा सकने वाली जगह और सबसे बड़े आइटम); डाउनलोड (डुप्लिकेट, इंस्टॉलर, आर्काइव — ट्रैश में); डेवलपर स्पेस (सूचीबद्ध कैश और अपडेट पैकेज — ट्रैश में या सीधे हटाना); सिम्युलेटर (कैश और लॉग सीधे हटाना; मिटाना या हटाना पुष्टि के बाद टर्मिनल स्क्रिप्ट चलाकर); प्रोजेक्ट बिल्ड आउटपुट (डिपेंडेंसी और बिल्ड आउटपुट — ट्रैश में या सीधे हटाना, Rust target ट्रिम करने के विकल्प सहित); AI सेशन (स्थानीय चैट लॉग — ट्रैश में); Git वर्कट्री (मर्ज और साफ़ वर्कट्री पुष्टि के बाद टर्मिनल स्क्रिप्ट से); अस्थायी फ़ाइलें (/tmp और सिस्टम टेम्प फ़ोल्डर की पुरानी फ़ाइलें — ट्रैश में या सीधे हटाना)। टर्मिनल कार्रवाइयों से पहले पुष्टि ली जाती है और वे पूर्ववत नहीं की जा सकतीं।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "整理はファイルを移動するだけです。削除は「クリーンアップ」画面でのみ行います。メニューバーパネルの「クリーンアップ…」、メニュー「整理 › クリーンアップ…」（⌘4）、またはメインウィンドウのサイドバーから開けます。ページを開いても何も事前選択されません。ゴミ箱に移動しても、ゴミ箱を空にするまで空き容量は増えません。各ページ：概要（読み取り専用でディスク使用量・空き容量候補・大きな項目を表示）、ダウンロード（重複・インストーラ・アーカイブなどをゴミ箱へ）、開発者領域（カタログ記載のキャッシュと更新パッケージをゴミ箱へ、または直接削除）、シミュレータ（キャッシュとログを直接削除。消去・削除は確認後にターミナルでスクリプトを実行）、ビルド成果物（依存関係やビルド出力をゴミ箱へ、または直接削除。Rust の target はスリム化も可）、AI セッション（ローカルの会話履歴をゴミ箱へ）、Git ワークツリー（マージ済み・変更なしのものを確認後にターミナルでスクリプト実行）、一時ファイル（/tmp やシステム一時フォルダの古いファイルをゴミ箱へ、または直接削除）。ターミナル操作は必ず確認を求め、取り消せません。"
+            "value": "整理はファイルを移動するだけです。削除は「クリーンアップ」画面でのみ行います。メニューバーパネルの「クリーンアップ…」、メニュー「整理 › クリーンアップ…」（⌘4）、またはメインウィンドウのサイドバーから開けます。ページを開いても何も事前選択されません。ゴミ箱に移動しても、ゴミ箱を空にするまで空き容量は増えません。各ページ：概要（読み取り専用でディスク使用量・空き容量候補・大きな項目を表示）、ダウンロード（重複・インストーラ・アーカイブなどをゴミ箱へ）、開発者スペース（カタログ記載のキャッシュと更新パッケージをゴミ箱へ、または直接削除）、シミュレータ（キャッシュとログを直接削除。消去・削除は確認後にターミナルでスクリプトを実行）、プロジェクトのビルド出力（依存関係やビルド出力をゴミ箱へ、または直接削除。Rust の target はスリム化も可）、AI セッション（ローカルの会話履歴をゴミ箱へ）、Git ワークツリー（マージ済み・変更なしのものを確認後にターミナルでスクリプト実行）、一時ファイル（/tmp やシステム一時フォルダの古いファイルをゴミ箱へ、または直接削除）。ターミナル操作は必ず確認を求め、取り消せません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리는 파일만 이동하며 삭제는 ‘정리(클린업)’ 화면에서만 이루어집니다. 메뉴 막대 패널의 ‘정리…’, 메뉴 ‘정리 › 정리…’(⌘4), 또는 기본 창 사이드바에서 열 수 있습니다. 페이지를 열 때 아무 항목도 미리 체크되지 않습니다. 휴지통으로 옮겨도 휴지통을 비우기 전에는 디스크 공간이 확보되지 않습니다. 각 페이지: 개요(읽기 전용으로 디스크 사용량, 확보 가능 공간, 큰 항목 표시), 다운로드(중복, 설치 파일, 압축 파일 등을 휴지통으로), 개발자 공간(목록에 명시된 캐시와 업데이트 패키지를 휴지통으로 또는 직접 삭제), 시뮬레이터(캐시와 로그는 직접 삭제, 지우기·삭제는 확인 후 터미널에서 스크립트 실행), 프로젝트 빌드 산출물(의존성 및 빌드 출력을 휴지통으로 또는 직접 삭제, Rust target 슬림화 가능), AI 세션(로컬 대화 기록을 휴지통으로), Git 워크트리(병합되고 변경 사항 없는 워크트리를 확인 후 터미널에서 스크립트 실행), 임시 파일(/tmp 및 시스템 임시 폴더의 오래된 파일을 휴지통으로 또는 직접 삭제). 터미널 작업은 먼저 확인을 요청하며 되돌릴 수 없습니다."
+            "value": "정리는 파일만 이동하며 삭제는 ‘청소’ 화면에서만 이루어집니다. 메뉴 막대 패널의 ‘청소…’, 메뉴 ‘정리 › 청소…’(⌘4), 또는 기본 창 사이드바에서 열 수 있습니다. 페이지를 열 때 아무 항목도 미리 체크되지 않으며, 무엇을 삭제할지는 직접 결정합니다. 휴지통으로 옮겨도 휴지통을 비우기 전에는 디스크 공간이 확보되지 않습니다. 각 페이지: 개요(읽기 전용으로 디스크 사용량, 확보 가능 공간, 큰 항목 표시), 다운로드(중복, 설치 파일, 압축 파일 등을 휴지통으로), 개발자 공간(목록에 명시된 캐시와 업데이트 패키지를 휴지통으로 또는 직접 삭제), 시뮬레이터(캐시와 로그는 직접 삭제, 지우기·삭제는 확인 후 터미널에서 스크립트 실행), 프로젝트 빌드 산출물(의존성 및 빌드 출력을 휴지통으로 또는 직접 삭제, Rust target 줄이기 가능), AI 세션(로컬 대화 기록을 휴지통으로), Git 워크트리(병합되고 변경 사항 없는 워크트리를 확인 후 터미널에서 스크립트 실행), 임시 파일(/tmp 및 시스템 임시 폴더의 오래된 파일을 휴지통으로 또는 직접 삭제). 터미널 작업은 먼저 확인을 요청하며 되돌릴 수 없습니다."
           }
         },
         "zh-Hans": {
@@ -30456,13 +30456,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Too many files to check them all: make sure it is not needed recently, then clean it up"
+            "value": "Too many files to check them all: make sure you haven’t needed it recently before cleaning it up"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trop de fichiers pour tout vérifier : vérifiez qu'il n'est pas nécessaire récemment, puis nettoyez-le."
+            "value": "Trop de fichiers pour tout vérifier : vérifiez que vous n'en avez pas eu besoin récemment avant de le nettoyer."
           }
         },
         "hi": {
@@ -32800,13 +32800,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "今は整理できません"
+            "value": "今はクリーンアップできません"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "지금은 정리할 수 없음"
+            "value": "지금은 청소할 수 없음"
           }
         },
         "zh-Hans": {
@@ -33326,7 +33326,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "최근 정리한 시뮬레이터 캐시, 로그, 배경화면 데이터, 시스템 리소스(바로 삭제했으므로 복구할 수 없습니다. 시뮬레이터를 다음에 시작할 때 다시 만들어집니다)"
+            "value": "최근 비운 시뮬레이터 캐시, 로그, 배경화면 데이터, 시스템 리소스(바로 삭제했으므로 복구할 수 없습니다. 시뮬레이터를 다음에 시작할 때 다시 만들어집니다)"
           }
         },
         "zh-Hans": {
@@ -33348,7 +33348,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fichiers temporaires récemment nettoyés (ceux mis à la corbeille peuvent y être remis ; ceux supprimés définitivement sont irrécupérables)"
+            "value": "Fichiers temporaires récemment nettoyés (ceux placés dans la Corbeille peuvent être remis à leur place depuis la Corbeille ; ceux supprimés définitivement sont irrécupérables)"
           }
         },
         "hi": {
@@ -33388,7 +33388,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sorties de compilation récemment nettoyées (celles mises à la Corbeille peuvent y être remises ; celles supprimées définitivement ou allégées sont irrécupérables)"
+            "value": "Sorties de compilation récemment nettoyées (celles placées dans la Corbeille peuvent être remises à leur place depuis la Corbeille ; celles supprimées définitivement ou allégées sont irrécupérables)"
           }
         },
         "hi": {
@@ -33428,7 +33428,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Caches récemment nettoyés (ceux mis à la corbeille peuvent y être remis ; ceux supprimés définitivement sont irrécupérables)"
+            "value": "Caches récemment nettoyés (ceux placés dans la Corbeille peuvent être remis à leur place depuis la Corbeille ; ceux supprimés définitivement sont irrécupérables)"
           }
         },
         "hi": {
@@ -33933,7 +33933,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "기기 %lld대가 완전히 정리되지 않았습니다: 일부 파일을 삭제할 수 없습니다(권한이 부족하거나 파일이 사용 중입니다)."
+            "value": "기기 %lld대가 완전히 비워지지 않았습니다: 일부 파일을 삭제할 수 없습니다(권한이 부족하거나 파일이 사용 중입니다)."
           }
         },
         "zh-Hans": {
@@ -34015,7 +34015,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld대는 정리하지 않았습니다: 기기가 켜져 있거나 더 이상 존재하지 않습니다."
+            "value": "%lld대는 비우지 않았습니다: 기기가 켜져 있거나 더 이상 존재하지 않습니다."
           }
         },
         "zh-Hans": {
@@ -34553,7 +34553,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정리하지 않은 기기가 있습니다: ‘Simulator’ 앱이 실행 중입니다. 앱을 종료한 뒤 다시 시도하세요."
+            "value": "비우지 않은 기기가 있습니다: ‘Simulator’ 앱이 실행 중입니다. 앱을 종료한 뒤 다시 시도하세요."
           }
         },
         "zh-Hans": {
@@ -39117,7 +39117,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "다운로드한 시스템 리소스를 정리하지 못했습니다."
+            "value": "다운로드한 시스템 리소스를 삭제하지 못했습니다."
           }
         },
         "zh-Hans": {
@@ -40075,7 +40075,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "캐시와 로그를 정리하지 못했습니다: 기기 %lld대의 파일을 삭제할 수 없습니다(권한이 부족하거나 파일이 사용 중입니다)."
+            "value": "캐시와 로그를 비우지 못했습니다: 기기 %lld대의 파일을 삭제할 수 없습니다(권한이 부족하거나 파일이 사용 중입니다)."
           }
         },
         "zh-Hans": {
@@ -40399,7 +40399,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "시뮬레이터 %lld대의 다운로드한 시스템 리소스를 정리해 약 %@를 확보할까요?"
+            "value": "시뮬레이터 %lld대의 다운로드한 시스템 리소스를 삭제해 약 %@를 확보할까요?"
           }
         },
         "zh-Hans": {
@@ -40481,7 +40481,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "시뮬레이터 %lld대의 캐시와 로그를 정리해 약 %@를 확보할까요?"
+            "value": "시뮬레이터 %lld대의 캐시와 로그를 비워 약 %@를 확보할까요?"
           }
         },
         "zh-Hans": {
@@ -40527,7 +40527,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "다운로드한 시스템 리소스 정리…"
+            "value": "다운로드한 시스템 리소스 삭제…"
           }
         },
         "zh-Hans": {
@@ -40567,7 +40567,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "캐시와 로그 정리…"
+            "value": "캐시와 로그 비우기…"
           }
         },
         "zh-Hans": {
@@ -40607,7 +40607,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "캐시와 로그 정리(앱과 데이터 유지)"
+            "value": "캐시와 로그 비우기(앱과 데이터 유지)"
           }
         },
         "zh-Hans": {
@@ -41155,7 +41155,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vous pouvez remettre les éléments avant de vider la Corbeille ; l'espace n'est libéré qu'après l'avoir vidée."
+            "value": "Vous pouvez remettre les éléments à leur place avant de vider la Corbeille ; l'espace n'est libéré qu'après l'avoir vidée."
           }
         },
         "hi": {
@@ -42839,7 +42839,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La suppression définitive libère l'espace tout de suite et est irréversible ; si vous placez les éléments dans la Corbeille, l'espace n'est libéré qu'après l'avoir vidée, et d'ici là vous pouvez les remettre."
+            "value": "La suppression définitive libère l'espace tout de suite et est irréversible ; si vous placez les éléments dans la Corbeille, l'espace n'est libéré qu'après l'avoir vidée, et d'ici là vous pouvez les remettre à leur place."
           }
         },
         "hi": {
@@ -43033,19 +43033,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Delete Now and Free Space"
+            "value": "Delete Permanently and Free Space Now"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supprimer et libérer l'espace"
+            "value": "Supprimer définitivement et libérer l'espace"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "अभी हटाएँ और जगह खाली करें"
+            "value": "स्थायी रूप से हटाएँ और तुरंत जगह खाली करें"
           }
         },
         "ja": {
@@ -49000,13 +49000,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "実行"
+            "value": "動作"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "실행"
+            "value": "작동"
           }
         },
         "zh-Hans": {
@@ -51240,7 +51240,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les éléments sélectionnés ne peuvent aller qu'à la Corbeille ; la suppression définitive n'est pas proposée. Vous pouvez les remettre avant de vider la Corbeille, et l'espace n'est libéré qu'après l'avoir vidée."
+            "value": "Les éléments sélectionnés ne peuvent aller qu'à la Corbeille ; la suppression définitive n'est pas proposée. Vous pouvez les remettre à leur place avant de vider la Corbeille, et l'espace n'est libéré qu'après l'avoir vidée."
           }
         },
         "hi": {
@@ -52202,7 +52202,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce sont des dépendances et des sorties de compilation, régénérées à la prochaine compilation ou installation des dépendances. Tout est revérifié avant : il doit toujours s'agir d'un vrai dossier, encore reconnu comme sortie de compilation ; un dossier target Rust ne doit pas être en cours de compilation, les autres ne doivent pas avoir été compilés ces 3 derniers jours, et leur projet ne doit pas avoir changé depuis l'analyse. La suppression définitive libère l'espace tout de suite, sans récupération possible ; si vous les mettez à la Corbeille, vous pouvez les remettre tant qu'elle n'est pas vidée, mais l'espace n'est libéré qu'une fois la Corbeille vidée."
+            "value": "Ce sont des dépendances et des sorties de compilation, régénérées à la prochaine compilation ou installation des dépendances. Tout est revérifié avant : il doit toujours s'agir d'un vrai dossier, encore reconnu comme sortie de compilation ; un dossier target Rust ne doit pas être en cours de compilation, les autres ne doivent pas avoir été compilés ces 3 derniers jours, et leur projet ne doit pas avoir changé depuis l'analyse. La suppression définitive libère l'espace tout de suite, sans récupération possible ; si vous les mettez à la Corbeille, vous pouvez les remettre à leur place tant qu'elle n'est pas vidée, mais l'espace n'est libéré qu'une fois la Corbeille vidée."
           }
         },
         "hi": {
@@ -52322,7 +52322,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce sont des fichiers temporaires inchangés récemment (depuis un jour pour les dossiers de session Claude Code, trois jours pour les autres), et chacun est revérifié avant. La suppression définitive libère l'espace tout de suite et est irréversible ; si vous les mettez à la Corbeille, l'espace n'est libéré qu'après l'avoir vidée, et d'ici là vous pouvez les remettre."
+            "value": "Ce sont des fichiers temporaires inchangés récemment (depuis un jour pour les dossiers de session Claude Code, trois jours pour les autres), et chacun est revérifié avant. La suppression définitive libère l'espace tout de suite et est irréversible ; si vous les mettez à la Corbeille, l'espace n'est libéré qu'après l'avoir vidée, et d'ici là vous pouvez les remettre à leur place."
           }
         },
         "hi": {
