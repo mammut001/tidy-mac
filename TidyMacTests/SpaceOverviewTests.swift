@@ -2013,4 +2013,249 @@ struct ReclaimBatchTests {
         await model.start()
         #expect(recorder.calls.count == 4)
     }
+
+    @Test("确认后重新扫描：降级为非建议项的缓存不动、消失的项计入跳过，全部失去建议时也不报失败")
+    func runnerFiltersOutNoLongerSuggestedAndRemovedItems() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let fm = FileManager.default
+        let oldDate = Date().addingTimeInterval(-30 * 86_400)
+
+        let homebrewDir = home.url("Library/Caches/Homebrew")
+        let homebrewFile = homebrewDir.appendingPathComponent("old.tar")
+        let npmDir = home.url(".npm/_cacache")
+        let npmFile = npmDir.appendingPathComponent("old.bin")
+        let derived = home.url("Library/Developer/Xcode/DerivedData/Keep-abc")
+        let derivedFile = derived.appendingPathComponent("a")
+
+        for (dir, file) in [(homebrewDir, homebrewFile), (npmDir, npmFile), (derived, derivedFile)] {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data(count: 100).write(to: file)
+            try fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: file.path)
+            try fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: dir.path)
+        }
+
+        let dev = DevCleanupModel(
+            access: FakeHomeAccess(home: home.root),
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("dev-log.json")),
+            runningApps: { [] }, buildRunning: { false },
+            requestAccess: { _ in false }, requestHome: { false }
+        )
+        let overview = CleanupOverviewModel(
+            dev: dev,
+            scanDownloads: { _ in },
+            store: SpaceBreakdownStore(url: store.url("space.json")),
+            defaults: UserDefaults(suiteName: "TidyMacTests.reclaimFilter.\(UUID().uuidString)")!,
+            readCapacity: { DiskCapacity(total: 100_000_000_000, available: 50_000_000_000, purgeable: 0) },
+            isSystemBusy: { false }
+        )
+        let app = AppModel(
+            repository: InMemoryRepository(), access: TemporaryDirectoryAccess(),
+            classifier: UnavailableClassifier(), settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(), loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(), automaticallyBootstrap: false
+        )
+
+        await dev.scan()
+        let initialIDs = Set(dev.report.candidates.filter { $0.isPreselected && $0.blockedBy == nil }.map(\.id))
+        #expect(initialIDs.count == 3)
+
+        let batch = ReclaimBatchModel.make(overview: overview, app: app)
+
+        // 模拟打开弹窗后：homebrew 缓存刚被使用降级为非建议项，npm 缓存消失，DerivedData 仍为建议项。
+        let now = Date()
+        try fm.setAttributes([.modificationDate: now], ofItemAtPath: homebrewFile.path)
+        try fm.setAttributes([.modificationDate: now], ofItemAtPath: homebrewDir.path)
+        try fm.removeItem(at: npmDir)
+        await dev.scan()
+
+        let demoted = try #require(dev.report.candidates.first { $0.targetID == "homebrew.cache" })
+        #expect(demoted.isPreselected == false)
+        #expect(demoted.blockedBy == nil)
+        #expect(!dev.report.candidates.contains { $0.targetID == "npm.cache" })
+
+        await batch.start()
+        #expect(batch.result?.moved == 1)
+        #expect(batch.result?.skipped == 2)
+        #expect(batch.result?.failedSources.isEmpty == true)
+        #expect(fm.fileExists(atPath: homebrewFile.path))
+        #expect(!fm.fileExists(atPath: derived.path))
+
+        // 全部项在确认后都失去建议或消失：返回跳过而不是失败。
+        let dropAllDir = home.url("Library/Developer/Xcode/DerivedData/DropAll-xyz")
+        let dropAllFile = dropAllDir.appendingPathComponent("a")
+        try fm.createDirectory(at: dropAllDir, withIntermediateDirectories: true)
+        try Data(count: 100).write(to: dropAllFile)
+        try fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: dropAllFile.path)
+        try fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: dropAllDir.path)
+        await dev.scan()
+
+        let batchAllGone = ReclaimBatchModel.make(overview: overview, app: app)
+        try fm.removeItem(at: dropAllDir)
+        await dev.scan()
+        await batchAllGone.start()
+        #expect(batchAllGone.result?.moved == 0)
+        #expect(batchAllGone.result?.skipped == 1)
+        #expect(batchAllGone.result?.failedSources.isEmpty == true)
+    }
+
+    @Test("清理建议项弹窗打开时按钮保持禁用，状态归概览模型持有")
+    func reclaimBatchOnOverviewDisablesButton() {
+        let home = FileManager.default.temporaryDirectory
+        let overview = makeTestOverview(home: home, homeAccess: true)
+        let app = AppModel(
+            repository: InMemoryRepository(), access: TemporaryDirectoryAccess(),
+            classifier: UnavailableClassifier(), settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(), loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(), automaticallyBootstrap: false
+        )
+        #expect(!CleanupOverviewView.isReclaimBusy(overview: overview, app: app))
+        overview.reclaimBatch = ReclaimBatchModel(groups: groups(), run: Recorder().runner)
+        #expect(CleanupOverviewView.isReclaimBusy(overview: overview, app: app))
+        overview.reclaimBatch = nil
+        #expect(!CleanupOverviewView.isReclaimBusy(overview: overview, app: app))
+    }
+
+    @Test("下载目录唯一建议项在确认后被外部删掉：算跳过，不算失败")
+    func downloadsAllVanishedWithoutRescanCountsAsSkipped() async throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let fm = FileManager.default
+        let oldDate = Date().addingTimeInterval(-30 * 86_400)
+        let onlyFile = dir.url("only.part")
+        try Data("part".utf8).write(to: onlyFile)
+        try fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: onlyFile.path)
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = false
+        let app = AppModel(
+            repository: InMemoryRepository(), access: TemporaryDirectoryAccess(),
+            classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false, mutator: FakeTrashMutator(trash: trash.root),
+            isSystemBusy: { false }
+        )
+        await app.bootstrap()
+        await app.authorize(url: dir.root)
+        app.startScan()
+        await app.waitUntilIdle()
+        await app.scanForCleanup()
+        #expect(app.cleanupReport.candidates.count == 1)
+
+        // 不重扫，直接模拟用户在 Finder 里删掉了唯一建议项。
+        try fm.removeItem(at: onlyFile)
+        let outcome = await ReclaimBatchModel.runDownloads(confirmed: app.cleanupReport.candidates, app: app, stop: StopFlag())
+        #expect(outcome.failed == false)
+        #expect(outcome.moved == 0)
+        #expect(outcome.skipped == 1)
+        #expect(outcome.notStarted == 0)
+    }
+
+    @Test("下载目录执行时记录写入失败：标记中断、未开始项计入 notStarted、待核对项不算已移走")
+    func downloadsLoggingFailureReportsPendingAndNotStarted() async throws {
+        final class FailAppendRepository: Repository, @unchecked Sendable {
+            private let base = InMemoryRepository()
+            private let lock = NSLock()
+            private var _failAppend = false
+            var failAppend: Bool {
+                get { lock.withLock { _failAppend } }
+                set { lock.withLock { _failAppend = newValue } }
+            }
+            func snapshot() async -> RepositorySnapshot { await base.snapshot() }
+            func upsertGrant(_ grant: DirectoryGrant) async throws { try await base.upsertGrant(grant) }
+            func removeGrant(id: UUID) async throws { try await base.removeGrant(id: id) }
+            func applyScanResult(grantID: UUID, discovered: [FileRecord], vanishedFileIDs: [UUID]) async throws {
+                try await base.applyScanResult(grantID: grantID, discovered: discovered, vanishedFileIDs: vanishedFileIDs)
+            }
+            func saveSuggestions(_ suggestions: [Suggestion]) async throws { try await base.saveSuggestions(suggestions) }
+            func updateSuggestionStatus(ids: [UUID], status: SuggestionStatus) async throws {
+                try await base.updateSuggestionStatus(ids: ids, status: status)
+            }
+            func saveEnhancedSuggestion(_ suggestion: Suggestion, expectedBaseSuggestionID: UUID, expectedFileVersion: FileVersion) async throws -> Bool {
+                try await base.saveEnhancedSuggestion(suggestion, expectedBaseSuggestionID: expectedBaseSuggestionID, expectedFileVersion: expectedFileVersion)
+            }
+            func saveDecision(_ decision: UserDecision) async throws { try await base.saveDecision(decision) }
+            func saveDecisions(_ decisions: [UserDecision]) async throws { try await base.saveDecisions(decisions) }
+            func removeDecisions(forFileID fileID: UUID) async throws { try await base.removeDecisions(forFileID: fileID) }
+            func removeDecision(id: UUID) async throws { try await base.removeDecision(id: id) }
+            func removeIgnoreDecisions(fileID: UUID, identity: FileIdentity) async throws {
+                try await base.removeIgnoreDecisions(fileID: fileID, identity: identity)
+            }
+            func removeDecisions(kind: DecisionKind, fileID: UUID, identity: FileIdentity) async throws {
+                try await base.removeDecisions(kind: kind, fileID: fileID, identity: identity)
+            }
+            func savePlan(_ plan: OperationPlan) async throws { try await base.savePlan(plan) }
+            func updatePlan(_ plan: OperationPlan) async throws { try await base.updatePlan(plan) }
+            func appendRecord(_ record: OperationRecord) async throws { try await base.appendRecord(record) }
+            func appendRecordAndUpdatePlan(_ record: OperationRecord, plan: OperationPlan) async throws {
+                if failAppend { throw PersistenceError.writeFailed }
+                try await base.appendRecordAndUpdatePlan(record, plan: plan)
+            }
+            func updateRecord(_ record: OperationRecord) async throws { try await base.updateRecord(record) }
+            func savePreferenceRule(_ rule: PreferenceRule) async throws { try await base.savePreferenceRule(rule) }
+            func deletePreferenceRule(id: UUID) async throws { try await base.deletePreferenceRule(id: id) }
+            func remapDeviceID(grantID: UUID, from oldDeviceID: UInt64, to newDeviceID: UInt64) async throws -> Bool {
+                try await base.remapDeviceID(grantID: grantID, from: oldDeviceID, to: newDeviceID)
+            }
+            func clearOperationHistory() async throws { try await base.clearOperationHistory() }
+            func clearSuggestionCache() async throws { try await base.clearSuggestionCache() }
+            func resetAll() async throws { try await base.resetAll() }
+        }
+
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let fm = FileManager.default
+        let oldDate = Date().addingTimeInterval(-30 * 86_400)
+        for name in ["a.part", "b.part"] {
+            let url = dir.url(name)
+            try Data(name.utf8).write(to: url)
+            try fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: url.path)
+        }
+
+        let repo = FailAppendRepository()
+        var settings = AppSettings.default
+        settings.autoSortEnabled = false
+        let app = AppModel(
+            repository: repo, access: TemporaryDirectoryAccess(),
+            classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false, mutator: FakeTrashMutator(trash: trash.root),
+            isSystemBusy: { false }
+        )
+        await app.bootstrap()
+        await app.authorize(url: dir.root)
+        app.startScan()
+        await app.waitUntilIdle()
+        await app.scanForCleanup()
+        #expect(app.cleanupReport.candidates.count == 2)
+
+        repo.failAppend = true
+        let overview = makeTestOverview(home: home.root, homeAccess: false)
+        let batch = ReclaimBatchModel.make(overview: overview, app: app)
+        await batch.start()
+
+        let result = try #require(batch.result)
+        #expect(result.loggingFailed == true)
+        #expect(result.moved == 0)
+        #expect(result.pending == 1)
+        #expect(result.notStarted == 1)
+        #expect(result.skipped == 0)
+        #expect(result.stopped == false)
+        #expect(ReclaimBatchResultView.title(result) == "清理已中断")
+        let withPending = ReclaimBatchResultView.loggingFailureMessage(result)
+        #expect(withPending.contains("1"))
+        #expect(withPending.contains("待核对"))
+        #expect(withPending.contains("整理记录"))
+
+        let noPending = ReclaimBatchModel.Result(moved: 0, size: 0, skipped: 0, notStarted: 2, pending: 0, loggingFailed: true)
+        let noPendingMessage = ReclaimBatchResultView.loggingFailureMessage(noPending)
+        #expect(noPendingMessage.contains("2"))
+        #expect(!noPendingMessage.contains("待核对"))
+        #expect(ReclaimBatchResultView.title(ReclaimBatchModel.Result(stopped: true)) == "已停止")
+        #expect(ReclaimBatchResultView.title(ReclaimBatchModel.Result()) == "清理完成")
+    }
 }

@@ -24,6 +24,8 @@ final class CleanupOverviewModel {
     private(set) var pendingTrash: TrashEstimate = .empty
     /// 概览里点了「去处理」：要打开哪一页、聚焦哪一项。目标页出现时取走一次（`takeFocus(for:)`）。
     private(set) var focus: CleanupFocus?
+    /// 「清理建议项」窗口状态放在概览模型上，切到别的页时进度、停止按钮和结果窗口不会消失。
+    var reclaimBatch: ReclaimBatchModel?
     var schedule: CleanupCheckSchedule {
         didSet { defaults.set(schedule.rawValue, forKey: Self.scheduleKey) }
     }
@@ -572,6 +574,10 @@ struct ReclaimSourceOutcome: Sendable, Equatable {
     var skipped: Int = 0
     /// 用户点了「停止」，这一来源里还没来得及处理的项数。
     var notStarted: Int = 0
+    /// 需要核对的项数（例如操作已执行但记账失败，不能算已移走）。
+    var pending: Int = 0
+    /// 这一来源因清理记录写入失败而中止了后续操作。
+    var loggingFailed = false
     /// 这一来源整个没能开始（正在检查、授权失效、清单已经变化…）：其余来源照常。
     var failed = false
 
@@ -647,6 +653,10 @@ final class ReclaimBatchModel: Identifiable {
         var skipped = 0
         /// 用户点了「停止」，还没来得及处理的项数（包含当前来源剩下的和后面没开始的来源）。
         var notStarted = 0
+        /// 需要核对的项数（例如已执行但记账失败，不算已移走）。
+        var pending = 0
+        /// 至少有一个来源因清理记录写入失败而中止了后续操作。
+        var loggingFailed = false
         var bySource: [Source: ReclaimSourceOutcome] = [:]
         /// 整个没能清理的来源。
         var failedSources: [Source] = []
@@ -720,6 +730,8 @@ final class ReclaimBatchModel: Identifiable {
             summary.size += outcome.size
             summary.skipped += outcome.skipped
             summary.notStarted += outcome.notStarted
+            summary.pending += outcome.pending
+            if outcome.loggingFailed { summary.loggingFailed = true }
             if outcome.failed { summary.failedSources.append(group.source) }
         }
         summary.hasUnstartedSources = unstartedSources
@@ -813,16 +825,27 @@ extension ReclaimBatchModel {
                 guard let outcome = await app.execute(plan, chainStop: stop) else { return .failure }
                 let succeeded = outcome.plan.items.filter { $0.status == .succeeded }
                 let userStopped = outcome.plan.items.filter { $0.status == .skipped && $0.issue == .userStopped }.count
-                let otherSkipped = outcome.plan.items.filter { $0.status == .skipped && $0.issue != .userStopped }.count
+                let abortedNotStarted = outcome.abortedByLoggingFailure
+                    ? outcome.plan.items.filter { $0.status == .skipped && $0.issue == nil }.count
+                    : 0
+                let otherSkipped = outcome.plan.items.filter {
+                    $0.status == .skipped
+                        && $0.issue != .userStopped
+                        && !(outcome.abortedByLoggingFailure && $0.issue == nil)
+                }.count
                 return ReclaimSourceOutcome(
                     moved: succeeded.count,
                     size: succeeded.reduce(0) { $0 + $1.expectedVersion.size },
                     skipped: otherSkipped + outcome.plan.failedCount + dropped.count + match.skipped,
-                    notStarted: userStopped
+                    notStarted: userStopped + abortedNotStarted,
+                    pending: outcome.plan.pendingReconciliationCount,
+                    loggingFailed: outcome.abortedByLoggingFailure
                 )
             } catch AppModel.CleanupPlanError.unavailable {
                 if attempt == 0 { continue }
                 return .failure
+            } catch AppModel.CleanupPlanError.nothingLeftAfterVerification {
+                return ReclaimSourceOutcome(skipped: confirmed.count)
             } catch {
                 return .failure
             }
@@ -845,25 +868,43 @@ extension ReclaimBatchModel {
             ranSources.list.append(source)
             switch source {
             case .developer:
+                let live = ids.intersection(overview.dev.report.candidates
+                    .filter { $0.isPreselected && $0.blockedBy == nil }
+                    .map(\.id))
+                let dropped = ids.count - live.count
+                guard !overview.dev.isScanning, !overview.dev.isCleaning else { return .failure }
+                guard !live.isEmpty else { return ReclaimSourceOutcome(skipped: dropped) }
                 let isCancelled: @Sendable () -> Bool = { stop.isSet }
-                guard await overview.dev.trash(ids: ids, isCancelled: isCancelled, rescan: false),
+                guard await overview.dev.trash(ids: live, isCancelled: isCancelled, rescan: false),
                       let last = overview.dev.lastResult else { return .failure }
-                let notStarted = stop.isSet ? max(0, ids.count - last.moved - last.skipped) : 0
-                return ReclaimSourceOutcome(moved: last.moved, size: last.freed, skipped: last.skipped, notStarted: notStarted)
+                let notStarted = stop.isSet ? max(0, live.count - last.moved - last.skipped) : 0
+                return ReclaimSourceOutcome(moved: last.moved, size: last.freed, skipped: last.skipped + dropped, notStarted: notStarted)
             case .buildArtifacts:
                 guard let artifacts = overview.artifacts else { return .failure }
+                let live = ids.intersection(artifacts.items
+                    .filter { $0.isPreselected && $0.isSelectable }
+                    .map(\.id))
+                let dropped = ids.count - live.count
+                guard !artifacts.isScanning, !artifacts.isCleaning else { return .failure }
+                guard !live.isEmpty else { return ReclaimSourceOutcome(skipped: dropped) }
                 let isCancelled: @Sendable () -> Bool = { stop.isSet }
-                guard await artifacts.remove(ids: ids, isCancelled: isCancelled, rescan: false),
+                guard await artifacts.remove(ids: live, isCancelled: isCancelled, rescan: false),
                       let last = artifacts.lastResult else { return .failure }
-                let notStarted = stop.isSet ? max(0, ids.count - last.removed - last.skipped) : 0
-                return ReclaimSourceOutcome(moved: last.removed, size: last.freed, skipped: last.skipped, notStarted: notStarted)
+                let notStarted = stop.isSet ? max(0, live.count - last.removed - last.skipped) : 0
+                return ReclaimSourceOutcome(moved: last.removed, size: last.freed, skipped: last.skipped + dropped, notStarted: notStarted)
             case .tempFiles:
                 guard let tempFiles = overview.tempFiles else { return .failure }
+                let live = ids.intersection(tempFiles.items
+                    .filter { $0.isPreselected && $0.isSelectable }
+                    .map(\.id))
+                let dropped = ids.count - live.count
+                guard !tempFiles.isScanning, !tempFiles.isCleaning else { return .failure }
+                guard !live.isEmpty else { return ReclaimSourceOutcome(skipped: dropped) }
                 let isCancelled: @Sendable () -> Bool = { stop.isSet }
-                guard await tempFiles.trash(ids: ids, isCancelled: isCancelled, rescan: false),
+                guard await tempFiles.trash(ids: live, isCancelled: isCancelled, rescan: false),
                       let last = tempFiles.lastResult else { return .failure }
-                let notStarted = stop.isSet ? max(0, ids.count - last.moved - last.skipped) : 0
-                return ReclaimSourceOutcome(moved: last.moved, size: last.freed, skipped: last.skipped, notStarted: notStarted)
+                let notStarted = stop.isSet ? max(0, live.count - last.moved - last.skipped) : 0
+                return ReclaimSourceOutcome(moved: last.moved, size: last.freed, skipped: last.skipped + dropped, notStarted: notStarted)
             case .downloads:
                 let confirmed = confirmedDownloads.filter { ids.contains($0.id) }
                 return await runDownloads(confirmed: confirmed, app: app, stop: stop)

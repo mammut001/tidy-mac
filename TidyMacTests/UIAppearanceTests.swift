@@ -179,6 +179,24 @@ struct UIAppearanceTests {
         #expect(block.contains(".lineLimit(1)"))
     }
 
+    @Test("「清理建议项」弹层挂在 ReviewWindow 根部，且未注入概览模型时仍可渲染")
+    func reclaimBatchSheetOwnedByReviewWindow() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let reviewSource = try String(contentsOf: root.appendingPathComponent("TidyMac/Features/Review/ReviewWindow.swift"), encoding: .utf8)
+        let overviewSource = try String(contentsOf: root.appendingPathComponent("TidyMac/Features/Cleanup/CleanupOverviewView.swift"), encoding: .utf8)
+
+        #expect(reviewSource.contains("@Environment(CleanupOverviewModel.self) private var overview: CleanupOverviewModel?"))
+        #expect(reviewSource.contains("overview?.reclaimBatch"))
+        #expect(reviewSource.contains("ReclaimBatchSheet(batch: batch)"))
+        #expect(!overviewSource.contains("@State private var reclaimBatch"))
+        #expect(!overviewSource.contains(".sheet(item: $reclaimBatch)"))
+        #expect(overviewSource.contains("overview.reclaimBatch = ReclaimBatchModel.make(overview: overview, app: model)"))
+
+        let size = measure(ReviewWindow().environment(makeModel()), size: CGSize(width: 960, height: 600))
+        #expect(size.width > 0)
+        #expect(size.height > 0)
+    }
+
     @Test("菜单栏面板的「查看记录」按钮不因当前目录无记录而禁用，避免挡住待核对记录入口")
     func menuBarHistoryButtonRemainsEnabled() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
