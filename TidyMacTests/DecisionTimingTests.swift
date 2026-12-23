@@ -141,6 +141,55 @@ struct DecisionTimingTests {
         #expect(composer.suppression(for: replacedFile, decisions: [decision]) == nil)
     }
 
+    // MARK: 改名
+
+    @Test("改名之后「这次保留」「稍后提醒」仍然有效：决策按文件身份找，版本不变就不失效")
+    func keepAndSnoozeFollowRename() {
+        let clock = MutableDateProvider(start)
+        let composer = ReviewComposer(clock: clock)
+        let grantID = UUID()
+        let version = makeVersion(seed: 77)
+        let original = makeFile(id: UUID(), name: "report.pdf", firstSeenAt: start, version: version)
+        // 在 Finder 里改名：扫描器给了新记录（新 ID），身份与版本不变。
+        let renamed = makeFile(id: UUID(), name: "report-final.pdf", firstSeenAt: start, version: version)
+
+        let keep = UserDecision(
+            fileID: original.id,
+            fileVersion: version,
+            kind: .keep,
+            expiresAt: start.addingTimeInterval(7 * 86_400),
+            createdAt: start
+        )
+        let snooze = UserDecision(
+            fileID: original.id,
+            fileVersion: version,
+            kind: .snooze,
+            expiresAt: start.addingTimeInterval(86_400),
+            createdAt: start
+        )
+
+        #expect(composer.suppression(for: renamed, decisions: [keep]) == .keep)
+        #expect(composer.suppression(for: renamed, decisions: [snooze]) == .snooze)
+
+        // 到期后换成「已到期，等你决定」；文件内容改过则旧决策失效。
+        clock.advance(by: 8 * 86_400)
+        #expect(composer.suppression(for: renamed, decisions: [keep]) == nil)
+        let suggestion = Suggestion(
+            fileID: renamed.id,
+            fileVersion: version,
+            kind: .archive(categoryID: FileKind.documents.categoryID),
+            source: .rule,
+            rationale: "文档",
+            createdAt: start
+        )
+        let items = composer.compose(files: [renamed], suggestions: [suggestion], decisions: [keep], grantID: renamed.grantID)
+        #expect(items.first?.hasExpiredKeepOrSnooze == true, "改名之后到期保护也要认得出是同一个文件")
+
+        var edited = renamed
+        edited.version.size += 10
+        #expect(composer.suppression(for: edited, decisions: [keep]) == nil)
+    }
+
     // MARK: 缓冲期
 
     @Test("新文件 7 天缓冲期从 firstSeenAt 起算")

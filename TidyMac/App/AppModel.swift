@@ -1560,6 +1560,13 @@ final class AppModel {
 
         do {
             try await repository.saveDecisions(decisions)
+            // 用户明确要求「过一会儿再提醒我」：这个文件到期时要能再提醒一次。
+            // 以前它可能出现在更早的摘要里，`notifiedFileIDs` 还记着它，到期后就被当成「旧建议原样不动」而不提醒。
+            // 只把文件从已通知集合里去掉，不动 lastDigestAt：每周最多一次的额度照旧。
+            if kind == .keep || kind == .snooze {
+                let ids = Set(items.map(\.file.id))
+                updateSettings { $0.notifiedFileIDs.subtract(ids) }
+            }
             // 人工决策优先：这些文件的在途模型结果必须作废，
             // 由 RepositoryRules 的条件提交再次兜底。
             for item in items {
@@ -1654,8 +1661,10 @@ final class AppModel {
         guard item.hasExpiredKeepOrSnooze else { return }
         let now = clock.now
         do {
+            // 只按文件身份与版本找：改名之后决策记的还是旧记录 ID，但仍是同一个文件，
+            // 否则按钮会出现，点了却一条都删不掉。
             let expired = await repository.snapshot().decisions.filter { decision in
-                decision.fileID == item.file.id
+                decision.fileVersion.identity == item.file.version.identity
                     && (decision.kind == .keep || decision.kind == .snooze)
                     && decision.fileVersion.matches(item.file.version)
                     && !decision.isActive(at: now)
@@ -1934,6 +1943,10 @@ final class AppModel {
 
     /// 每次整理搬动了文件之后调用（主线程）。应用用它弹出去向提示；测试宿主里不设置。
     @ObservationIgnored var onMovesCompleted: (@MainActor (MoveBatch) -> Void)?
+
+    /// 暂停之后调用（主线程）。应用用它停掉清理概览里已经跑起来的定时检查：
+    /// 菜单栏、面板、设置三处都走 `setPaused`，挂在这里三处都覆盖到。
+    @ObservationIgnored var onPaused: (@MainActor () -> Void)?
 
     /// 授权目录在 Finder 里显示的名字，例如「下载」。
     var rootDisplayName: String {
@@ -3179,6 +3192,8 @@ final class AppModel {
             ownArchiveRefreshTask = nil
             isOwnArchiveRefreshScheduled = false
             dueItems = []
+            // 清理概览的定时检查可能正走到一半：暂停就是不要再动磁盘。
+            onPaused?()
         } else {
             await startMaintenance()
             // 暂停期间可能出现新文件，恢复时立即核对，不能只等待下一条事件。

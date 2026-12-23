@@ -137,6 +137,38 @@ struct MaintenanceTests {
         #expect(!checker.shouldReappear(file: file, decisions: [decision]))
     }
 
+    @Test("A14 改名之后到期提醒照常出现：按文件身份找，不按记录 ID")
+    func renamedFileStillBecomesDue() {
+        let clock = MutableDateProvider(start)
+        let checker = DueChecker(clock: clock)
+        let grantID = UUID()
+        let version = makeVersion(seed: 21)
+        let original = makeFile(id: UUID(), name: "report.pdf", version: version, grantID: grantID)
+        // Finder 里改名：扫描器给了一条新记录（新 ID），身份与版本没变。
+        let renamed = makeFile(id: UUID(), name: "report-final.pdf", version: version, grantID: grantID)
+
+        let decision = UserDecision(
+            fileID: original.id,
+            fileVersion: version,
+            kind: .snooze,
+            expiresAt: start.addingTimeInterval(86_400),
+            createdAt: start
+        )
+
+        clock.advance(by: 86_400 + 1)
+        let due = checker.dueItems(files: [renamed], decisions: [decision], grantID: grantID)
+        #expect(due.count == 1)
+        #expect(due.first?.fileID == renamed.id, "到期事项要指向现在的记录，界面才找得到它")
+        #expect(due.first?.displayName == "report-final.pdf")
+        #expect(checker.shouldReappear(file: renamed, decisions: [decision]))
+
+        // 内容改过就不是同一个版本：旧决策不再适用。
+        var edited = renamed
+        edited.version.size += 10
+        #expect(checker.dueItems(files: [edited], decisions: [decision], grantID: grantID).isEmpty)
+        #expect(!checker.shouldReappear(file: edited, decisions: [decision]))
+    }
+
     @Test("A14 已归档或已消失的文件不进入到期清单")
     func missingOrArchivedFilesAreNotDue() {
         let clock = MutableDateProvider(start)
@@ -586,6 +618,57 @@ struct MaintenanceRoutingTests {
         #expect(notifications.deliveries == [1])
         #expect(model.settings.notifiedFileIDs.contains(mystery.id))
         #expect(!model.settings.notifiedFileIDs.contains(pdf.id))
+    }
+
+    @Test("摘要里出现过的文件选了「稍后提醒」：到期时会再提醒一次；没动过的文件不会重复提醒")
+    func snoozedFileNotifiesAgainWhenDue() async throws {
+        let directory = try TestDirectory(name: "digest-snooze-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        // 认不出的类型：自动整理不会碰它们，两个都是「等你决定」的可操作项。
+        try directory.writeFile("note.xyz123", contents: "unknown", daysAgo: 20)
+        try directory.writeFile("other.xyz789", contents: "unknown", daysAgo: 20)
+
+        let notifications = FakeNotificationDeliverer()
+        let clock = MutableDateProvider(Date())
+        let model = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: FakeClassifier(),
+            extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(Self.autoSortOff(.default)),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(),
+            notifications: notifications,
+            clock: clock,
+            automaticallyBootstrap: false
+        )
+
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await model.waitUntilIdle(timeout: 8)
+
+        // 第一条摘要报了两个文件，它们都被记成「已经通知过」。
+        await model.setNotificationsEnabled(true)
+        #expect(notifications.deliveries == [2])
+        let note = try #require(model.reviewItems.first { $0.file.displayName == "note.xyz123" })
+        #expect(model.settings.notifiedFileIDs.contains(note.id))
+
+        // 用户对这个文件说「稍后提醒我」：到期时必须能再提醒，而不是被当成「旧建议原样不动」。
+        await model.applyDecision(.snooze, to: note, snoozeDays: 7)
+        #expect(!model.settings.notifiedFileIDs.contains(note.id))
+        #expect(model.settings.lastDigestAt != nil, "不能顺手把每周额度清掉")
+
+        // 过了提醒期，也过了每周一次的间隔。
+        clock.advance(by: 8 * 86_400)
+        await model.checkDuePrompts()
+        #expect(model.dueItems.contains { $0.fileID == note.file.id })
+        #expect(notifications.deliveries == [2, 2], "到期后应再发一条摘要")
+
+        // 之后什么都没变：旧建议不反复通知。
+        clock.advance(by: 8 * 86_400)
+        await model.checkDuePrompts()
+        #expect(notifications.deliveries == [2, 2], "原样不动的建议不该重复提醒")
     }
 
     // MARK: 到期条与列表一致

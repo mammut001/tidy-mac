@@ -930,9 +930,21 @@ struct ReviewWindow: View {
                 }
                 .buttonStyle(.borderless)
                 .font(.caption)
-                .help("保存为偏好规则，之后相同扩展名也会按此分类。偏好优先于「安全箱」判断：符合偏好的文件即使看起来像证件、私钥或密码导出，也会放到你指定的类别，不再进入「安全箱」。")
+                .help(Self.preferenceRuleHelp(forCategoryID: effectiveID))
             }
         }
+    }
+
+    /// 「记住：.扩展名 总是归入…」按钮的说明。
+    ///
+    /// 与 `addPreferenceRule` 的提示用同一套判断：只有自动整理类别、而且不是「安全箱」时，
+    /// 偏好才真的会让文件绕开「安全箱」判断、直接放进那个类别；指向手动归档类别时自动整理会留在原地等你归档，
+    /// 选「安全箱」时文件本来就去「安全箱」。这两种情况都不能说「不再进入「安全箱」」「会放到你指定的类别」。
+    static func preferenceRuleHelp(forCategoryID categoryID: String) -> String {
+        if let kind = FileKind.from(categoryID: categoryID), kind.isAutoMovable, kind != .safeBox {
+            return String(localized: "保存为偏好规则，之后相同扩展名也会按此分类。偏好优先于「安全箱」判断：符合偏好的文件即使看起来像证件、私钥或密码导出，也会放到你指定的类别，不再进入「安全箱」。")
+        }
+        return String(localized: "保存为偏好规则，之后相同扩展名也会按此分类。")
     }
 
     private func hasEnabledExtensionRule(ext: String, categoryID: String) -> Bool {

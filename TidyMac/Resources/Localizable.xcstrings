@@ -12396,6 +12396,46 @@
         }
       }
     },
+    "保存为偏好规则，之后相同扩展名也会按此分类。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save as a preference rule so files with the same extension are sorted this way from now on."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer comme préférence ; les fichiers de même extension seront classés ainsi à l’avenir."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पसंद नियम के रूप में सहेजें; आगे इसी एक्सटेंशन वाली फ़ाइलें भी इसी तरह वर्गीकृत होंगी।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "優先ルールとして保存し、今後同じ拡張子もこの分類にします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선호 규칙으로 저장하면 앞으로 같은 확장자도 이 카테고리로 분류됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存为偏好规则，之后相同扩展名也会按此分类。"
+          }
+        }
+      }
+    },
     "保存为偏好规则，之后相同扩展名也会按此分类。偏好优先于「安全箱」判断：符合偏好的文件即使看起来像证件、私钥或密码导出，也会放到你指定的类别，不再进入「安全箱」。": {
       "localizations": {
         "en": {

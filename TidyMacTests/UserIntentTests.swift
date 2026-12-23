@@ -408,6 +408,89 @@ struct UserIntentTests {
         #expect(directory.exists("文档/notes-final.pdf"))
     }
 
+    @Test("「这次保留」的文件在 Finder 里改名后，开着自动整理也不会被搬走")
+    func keepFollowsRename() async throws {
+        let directory = try TestDirectory(name: "keep-rename-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("report.pdf", daysAgo: 30)
+        let model = makeModel(settings: .default)
+
+        await model.authorize(url: directory.root)
+        await model.chooseAutoSort(false)
+        await scan(model)
+        let item = try #require(model.reviewItems.first { $0.file.displayName == "report.pdf" })
+        await model.applyDecision(.keep, to: item)
+
+        // 用户在 Finder 里改名：扫描器会给他一条新记录（新 ID），但仍是同一个文件。
+        try FileManager.default.moveItem(at: directory.url("report.pdf"), to: directory.url("report-final.pdf"))
+        await scan(model)
+        await model.chooseAutoSort(true)
+        await model.waitUntilIdle()
+        // 改名后的记录是新发现的，普通扫描还在等待期里：用「立即整理」跳过等待，
+        // 这时只剩「这次保留」这一道保护（旧代码就是在这里把文件搬走的）。
+        await model.sortNowSkippingDelay()
+        await model.waitUntilIdle()
+
+        #expect(directory.exists("report-final.pdf"))
+        #expect(!directory.exists("文档/report-final.pdf"))
+        let renamed = try #require(model.reviewItems.first { $0.file.displayName == "report-final.pdf" })
+        #expect(renamed.suppression == .keep, "改名不该让「这次保留」失效")
+    }
+
+    @Test("保留期到期后文件被改名：仍留在原地，点「允许自动整理」后按规则搬走")
+    func expiredKeepFollowsRenameUntilAllowed() async throws {
+        let directory = try TestDirectory(name: "keep-expire-rename-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("contract.pdf", daysAgo: 30)
+
+        let clock = MutableDateProvider(Date())
+        let model = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: UnavailableClassifier(),
+            extractor: DocumentTextExtractor(),
+            settingsStore: InMemorySettingsStore(settings(enabled: false)),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            clock: clock,
+            automaticallyBootstrap: false
+        )
+
+        await model.authorize(url: directory.root)
+        await scan(model)
+        let item = try #require(model.reviewItems.first { $0.file.displayName == "contract.pdf" })
+        await model.applyDecision(.keep, to: item)
+
+        // 改名之后再让保留期到期：决策记的还是旧记录 ID。
+        try FileManager.default.moveItem(at: directory.url("contract.pdf"), to: directory.url("contract-final.pdf"))
+        await scan(model)
+        clock.advance(by: 8 * 86_400)
+        await scan(model)
+        await model.chooseAutoSort(true)
+        await model.waitUntilIdle()
+        // 改名后的记录是新发现的，普通扫描还在等待期里：用「立即整理」跳过等待，
+        // 这时只剩「到期了也等你决定」这一道保护（旧代码就是在这里把文件搬走的）。
+        await model.sortNowSkippingDelay()
+        await model.waitUntilIdle()
+
+        #expect(directory.exists("contract-final.pdf"), "保留期到期后也要等用户决定，不能被悄悄搬走")
+        #expect(!directory.exists("文档/contract-final.pdf"))
+        let renamed = try #require(model.reviewItems.first { $0.file.displayName == "contract-final.pdf" })
+        #expect(renamed.suppression == nil)
+        #expect(renamed.hasExpiredKeepOrSnooze, "改名之后仍要说明「提醒或保留期已到期」")
+
+        // 「允许自动整理」要真的把这条过期的保留删掉，否则按钮出现、点了却什么都不变。
+        await model.allowAutoSort(for: renamed)
+        await model.waitUntilIdle()
+        // 改名后这条记录是新发现的，仍在等待期内：用「立即整理」跳过等待。
+        await model.sortNowSkippingDelay()
+        await model.waitUntilIdle()
+        #expect(directory.exists("文档/contract-final.pdf"))
+        #expect(!directory.exists("contract-final.pdf"))
+    }
+
     @Test("被自动整理走的文件改了名再拿回顶层：认得出是同一个文件，不再搬走")
     func returnedUnderNewNameIsIgnored() async throws {
         let directory = try TestDirectory(name: "return-rename-\(UUID().uuidString)")
