@@ -1870,10 +1870,17 @@ struct TempCleanupTests {
         if directory { try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path) }
     }
 
+    /// 回拨 mtime 改不了 ctime，测「旧项」时注入很早的到达时间。
+    private func scannerWithOldArrival() -> TempScanner {
+        var scanner = TempScanner()
+        scanner.arrivalDate = { _ in .distantPast }
+        return scanner
+    }
+
     @Test("只列第一层；Claude Code 的临时目录按项目列；系统的、隐藏的不列；按新旧决定能不能选、默认勾不勾")
     func scanRules() throws {
         let tmp = try TestDirectory(); defer { tmp.cleanup() }
-        let scanner = TempScanner()
+        let scanner = scannerWithOldArrival()
         try make(tmp.root, "gaokao-ci.abc", daysAgo: 20)
         try make(tmp.root, "resume-fix.x", daysAgo: 5)
         try make(tmp.root, "fresh-work", daysAgo: 0)
@@ -1911,7 +1918,7 @@ struct TempCleanupTests {
         let dir = try TestDirectory(); defer { dir.cleanup() }
         try make(dir.root, "old-build.abc", daysAgo: 10)
         try make(dir.root, "fresh.xyz", daysAgo: 0.5)
-        let scanner = TempScanner()
+        let scanner = scannerWithOldArrival()
         let items = scanner.scan(roots: [.shared: dir.root], now: Date())
         let result = scanner.trash(items, roots: [.shared: dir.root], now: Date(),
                                    mutator: POSIXFileSystemMutator(), permanently: true)
@@ -1928,7 +1935,7 @@ struct TempCleanupTests {
         let trash = try TestDirectory(); defer { trash.cleanup() }
         try make(tmp.root, "old-a", daysAgo: 20)
         try make(tmp.root, "old-b", daysAgo: 20)
-        let scanner = TempScanner()
+        let scanner = scannerWithOldArrival()
         let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
         // 扫描之后 old-b 里又写了东西。
         try Data(count: 10).write(to: tmp.root.appendingPathComponent("old-b/new.bin"))
@@ -1938,6 +1945,79 @@ struct TempCleanupTests {
         #expect(result.skipped == 1)
         #expect(!tmp.exists("old-a"))
         #expect(tmp.exists("old-b/new.bin"))
+    }
+
+    @Test("刚移入或解压的文件夹（旧 mtime、新 ctime）：算最近刚来到，不能选、不算建议项，直接删除和移到废纸篓都跳过")
+    func freshArrivalWithOldMtimeIsBlocked() throws {
+        let source = try TestDirectory(); defer { source.cleanup() }
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try make(source.root, "moved-project", daysAgo: 30)
+        try FileManager.default.moveItem(at: source.url("moved-project"), to: tmp.url("moved-project"))
+        try make(tmp.root, "moved-file.tar.gz", daysAgo: 30, directory: false)
+
+        let now = Date()
+        let scanner = TempScanner()
+        let items = scanner.scan(roots: [.shared: tmp.root], now: now)
+        let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
+        for path in ["moved-project", "moved-file.tar.gz"] {
+            let item = try #require(byPath[path], "\(path)")
+            #expect(item.isRecent, "\(path)")
+            #expect(!item.isSelectable, "\(path)")
+            #expect(!item.isPreselected, "\(path)")
+
+            let forged = TempItem(root: .shared, relativePath: path, kind: .other, size: item.size,
+                                  lastModified: .distantPast, isRecent: false, isPreselected: false)
+            for permanently in [true, false] {
+                let result = scanner.trash([forged], roots: [.shared: tmp.root], now: now,
+                                           mutator: FakeTrashMutator(trash: trash.root), permanently: permanently)
+                #expect(result.moved.isEmpty, "\(path) permanently=\(permanently)")
+                #expect(result.skipped == 1, "\(path) permanently=\(permanently)")
+                #expect(tmp.exists(path), "\(path) permanently=\(permanently)")
+            }
+        }
+    }
+
+    @Test("到达时间：5 天前移入能选但不算建议项；读不出到达时间时保守不能选且跳过；只看根项 ctime，子项改权限不影响")
+    func arrivalDateEdgeCases() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try make(tmp.root, "five-days", daysAgo: 30)
+        try make(tmp.root, "child-chmod", daysAgo: 30)
+        let child = tmp.url("child-chmod/data.bin")
+        let oldDate = Date().addingTimeInterval(-30 * 86_400)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: child.path)
+        try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: child.path)
+        try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: tmp.url("child-chmod").path)
+
+        let now = Date()
+        var fiveDays = TempScanner()
+        fiveDays.arrivalDate = { _ in now.addingTimeInterval(-5 * 86_400) }
+        let mid = try #require(fiveDays.scan(roots: [.shared: tmp.root], now: now).first { $0.relativePath == "five-days" })
+        #expect(!mid.isRecent)
+        #expect(mid.isSelectable)
+        #expect(!mid.isPreselected, "到达不到 7 天不算建议项")
+
+        // 只改了子项的权限（子项 ctime 变新，mtime 和根项到达时间都旧）：仍应可选且算建议项。
+        let oldArrival = scannerWithOldArrival()
+        let chmodItem = try #require(oldArrival.scan(roots: [.shared: tmp.root], now: now).first { $0.relativePath == "child-chmod" })
+        #expect(!chmodItem.isRecent)
+        #expect(chmodItem.isSelectable)
+        #expect(chmodItem.isPreselected)
+
+        // 读不出根项到达时间（nil）：保守当作刚来到。
+        var unreadable = TempScanner()
+        unreadable.arrivalDate = { _ in nil }
+        let unknownItem = try #require(unreadable.scan(roots: [.shared: tmp.root], now: now).first { $0.relativePath == "five-days" })
+        #expect(unknownItem.isRecent)
+        #expect(!unknownItem.isSelectable)
+        #expect(!unknownItem.isPreselected)
+        let forged = TempItem(root: .shared, relativePath: "five-days", kind: .other, size: unknownItem.size,
+                              lastModified: .distantPast, isRecent: false, isPreselected: false)
+        let refused = unreadable.trash([forged], roots: [.shared: tmp.root], now: now,
+                                       mutator: FakeTrashMutator(trash: trash.root), permanently: true)
+        #expect(refused.moved.isEmpty && refused.skipped == 1)
+        #expect(tmp.exists("five-days"))
     }
 }
 
@@ -2252,6 +2332,13 @@ struct TempSessionAndWorktreeTests {
         }
     }
 
+    /// 回拨 mtime 改不了 ctime，测「旧项」时注入很早的到达时间。
+    private func scannerWithOldArrival() -> TempScanner {
+        var scanner = TempScanner()
+        scanner.arrivalDate = { _ in .distantPast }
+        return scanner
+    }
+
     @Test("规则 1：claude-<uid>/s 下每个会话一行，不再合成一大行")
     func sessionsAreSeparateRows() throws {
         let tmp = try TestDirectory(); defer { tmp.cleanup() }
@@ -2286,7 +2373,7 @@ struct TempSessionAndWorktreeTests {
         // 别的临时文件两天没动：还在三天的窗口里。
         try make(tmp.root, "other-work/x.bin", daysAgo: 2)
 
-        let items = TempScanner().scan(roots: [.shared: tmp.root], now: Date())
+        let items = scannerWithOldArrival().scan(roots: [.shared: tmp.root], now: Date())
         let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
         #expect(byPath["\(claude)/s/busy"]?.isRecent == true)
         #expect(byPath["\(claude)/s/busy"]?.isSelectable == false)
@@ -2304,7 +2391,7 @@ struct TempSessionAndWorktreeTests {
         let trash = try TestDirectory(); defer { trash.cleanup() }
         try make(tmp.root, "\(claude)/s/a/x/y.bin", daysAgo: 2)
         try make(tmp.root, "\(claude)/s/b/x/y.bin", daysAgo: 2)
-        let scanner = TempScanner()
+        let scanner = scannerWithOldArrival()
         let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
         #expect(items.allSatisfy { $0.isSelectable })
         try Data(count: 10).write(to: tmp.root.appendingPathComponent("\(claude)/s/b/x/new.bin"))
@@ -2326,7 +2413,7 @@ struct TempSessionAndWorktreeTests {
         // 对照：整棵树都超过 7 天没动，仍然能选、仍是建议项。
         try make(tmp.root, "old-job/a/b/c/run.log", daysAgo: 10)
 
-        let scanner = TempScanner()
+        let scanner = scannerWithOldArrival()
         let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
         let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
         let job = try #require(byPath["job"])
@@ -2351,7 +2438,7 @@ struct TempSessionAndWorktreeTests {
 
         // 普通临时文件夹超过 deepLimit：看不完当作还在用，不能选、不算建议项，动之前也跳过。
         for index in 0..<6 { try make(tmp.root, "huge-dir/f\(index).bin", daysAgo: 20) }
-        var tiny = TempScanner()
+        var tiny = scannerWithOldArrival()
         tiny.deepLimit = 3
         let huge = try #require(tiny.scan(roots: [.shared: tmp.root], now: Date()).first { $0.relativePath == "huge-dir" })
         #expect(huge.isTooLargeToCheck)
@@ -2382,7 +2469,7 @@ struct TempSessionAndWorktreeTests {
         #expect(TempScanner.searchGitWorktree(tmp.url("boundary-files")) == .none)
         #expect(TempScanner.searchGitWorktree(tmp.url("boundary-skipped")) == .none)
 
-        let scanner = TempScanner()
+        let scanner = scannerWithOldArrival()
         let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
         let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
         let deep = try #require(byPath["deep-repo"])
@@ -2424,8 +2511,8 @@ struct TempSessionAndWorktreeTests {
         try make(rootB.root, "user-1/a.bin", daysAgo: 20)
 
         let counts = RootListCounter()
-        let base = TempScanner()
-        var scanner = TempScanner()
+        let base = scannerWithOldArrival()
+        var scanner = scannerWithOldArrival()
         scanner.entriesProvider = { url, root in
             if let root { counts.bump(root) }
             return base.entries(in: url, kind: root)
@@ -2462,7 +2549,7 @@ struct TempSessionAndWorktreeTests {
         try make(tmp.root, "partial/keep.bin", daysAgo: 20, bytes: 32_768)
         try make(tmp.root, "partial/drop.bin", daysAgo: 20, bytes: 65_536)
         try make(tmp.root, "untouched/a.bin", daysAgo: 20, bytes: 32_768)
-        let scanner = TempScanner()
+        let scanner = scannerWithOldArrival()
         let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
         let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
         let partial = try #require(byPath["partial"])
@@ -2539,7 +2626,7 @@ struct TempSessionAndWorktreeTests {
         #expect(TempScanner.searchGitWorktree(tmp.url("deps")) == .none)
         #expect(TempScanner.searchGitWorktree(tmp.url("plain")) == .none)
 
-        let scanner = TempScanner()
+        let scanner = scannerWithOldArrival()
         let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
         let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
         let clone = try #require(byPath["clone"])
@@ -2593,7 +2680,7 @@ struct TempSessionAndWorktreeTests {
         // 只有一项、十天没动：看得完，能选。
         try make(tmp.root, "\(claude)/s/small/x.bin", daysAgo: 10)
 
-        var scanner = TempScanner()
+        var scanner = scannerWithOldArrival()
         scanner.deepLimit = 3
         let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
         let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
@@ -2610,7 +2697,7 @@ struct TempSessionAndWorktreeTests {
 
         // 扫描时看得完（两天没动、能选），动之前那次看不完：不动。
         for index in 0..<6 { try make(tmp.root, "\(claude)/s/grown/x/\(index).bin", daysAgo: 2) }
-        let offered = try #require(TempScanner().scan(roots: [.shared: tmp.root], now: Date())
+        let offered = try #require(scannerWithOldArrival().scan(roots: [.shared: tmp.root], now: Date())
             .first { $0.relativePath == "\(claude)/s/grown" })
         #expect(offered.isSelectable)
         let result = scanner.trash([offered], roots: [.shared: tmp.root], now: Date(),
@@ -2631,7 +2718,7 @@ struct TempSessionAndWorktreeTests {
         // 只有一个文件：找得完，没有工作树。
         try make(tmp.root, "narrow/x.bin", daysAgo: 20)
 
-        var scanner = TempScanner()
+        var scanner = scannerWithOldArrival()
         scanner.worktreeBudget = 3
         #expect(TempScanner.searchGitWorktree(tmp.url("wide"), budget: 3) == .unknown)
         #expect(TempScanner.containsGitWorktree(tmp.url("wide"), budget: 3), "找不完当作可能有")
@@ -2651,7 +2738,7 @@ struct TempSessionAndWorktreeTests {
 
         // 扫描时找得完（没有工作树、能选），动之前那次找不完：不动。
         for index in 0..<6 { try make(tmp.root, "grown/d\(index)/x.bin", daysAgo: 20) }
-        let offered = try #require(TempScanner().scan(roots: [.shared: tmp.root], now: Date())
+        let offered = try #require(scannerWithOldArrival().scan(roots: [.shared: tmp.root], now: Date())
             .first { $0.relativePath == "grown" })
         #expect(offered.isSelectable)
         let result = scanner.trash([offered], roots: [.shared: tmp.root], now: Date(),
@@ -2690,7 +2777,7 @@ struct TempSessionAndWorktreeTests {
         #expect(TempScanner.searchGitWorktree(tmp.url("live-wt")) == .found)
         #expect(TempScanner.searchGitWorktree(tmp.url("mixed")) == .found, "死链之后还要继续找")
 
-        let scanner = TempScanner()
+        let scanner = scannerWithOldArrival()
         let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
         let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
         for path in ["orphan-wt", "self-wt"] {
@@ -2776,7 +2863,7 @@ struct TempSessionAndWorktreeTests {
         let folder = tmp.url("dev-server")
         let real = folder.resolvingSymlinksInPath().path
 
-        let scanner = TempScanner()
+        let scanner = scannerWithOldArrival()
         let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
         let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
         let server = try #require(byPath["dev-server"])
@@ -2836,7 +2923,7 @@ struct TempSessionAndWorktreeTests {
         let session = CountingHomeSession(home: home.root)
         let scanProbe = HomeSessionProbe()
         let trashProbe = HomeSessionProbe()
-        var scanner = TempScanner()
+        var scanner = scannerWithOldArrival()
         // 量大小发生在扫描的工作线程里：那一刻个人文件夹会话必须是开着的。
         scanner.sizer = { url, isCancelled in
             scanProbe.note(isOpen: session.isOpen)
@@ -3109,6 +3196,13 @@ struct TempDeletionPriorityTests {
         try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: dir.path)
     }
 
+    /// 回拨 mtime 改不了 ctime，测「旧项」时注入很早的到达时间。
+    private func scannerWithOldArrival() -> TempScanner {
+        var scanner = TempScanner()
+        scanner.arrivalDate = { _ in .distantPast }
+        return scanner
+    }
+
     @Test("直接删除按低优先级跑；移到废纸篓只是改名，保持用户发起的优先级")
     func deletionPriority() async throws {
         let tmp = try TestDirectory(); defer { tmp.cleanup() }
@@ -3118,6 +3212,7 @@ struct TempDeletionPriorityTests {
         let mutator = PriorityRecordingMutator(trash: trash.root)
         let model = TempFilesModel(access: CleanupCancellationTests.FakeTempAccess(shared: tmp.root),
                                    requestAccess: { _ in false }, mutator: mutator,
+                                   scanner: scannerWithOldArrival(),
                                    logStore: DevCleanupLog(url: trash.root.appendingPathComponent("temp-log.json")))
         await model.scan()
         let ids = model.items.filter(\.isSelectable).map(\.id).sorted()
@@ -3156,7 +3251,7 @@ struct TempDeletionPriorityTests {
         #expect(TempScanner.searchGitWorktree(outer) == .repository)
         #expect(TempScanner.searchGitWorktree(tmp.url("holder")) == .repository)
 
-        let scanner = TempScanner()
+        let scanner = scannerWithOldArrival()
         let items = scanner.scan(roots: [.shared: tmp.root], now: Date())
         let byName = Dictionary(uniqueKeysWithValues: items.map { ($0.relativePath, $0) })
         let outerItem = try #require(byName["bare.git"])
@@ -3233,7 +3328,7 @@ struct TempDeletionPriorityTests {
         }
         try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: dir.path)
 
-        let scanner = TempScanner()
+        let scanner = scannerWithOldArrival()
         let item = try #require(scanner.scan(roots: [.shared: tmp.root], now: Date()).first)
         // 扫描后变大过，保持旧时间戳。
         let extra = dir.appendingPathComponent("grown.bin")
@@ -3271,6 +3366,7 @@ struct TempDeletionPriorityTests {
             access: CleanupCancellationTests.FakeTempAccess(shared: tmp.root),
             requestAccess: { _ in false },
             mutator: FakeTrashMutator(trash: trash.root),
+            scanner: scannerWithOldArrival(),
             logStore: DevCleanupLog(url: logDir.appendingPathComponent("temp-log.json"))
         )
         await model.scan()

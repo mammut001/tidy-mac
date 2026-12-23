@@ -1785,6 +1785,8 @@ struct ReclaimBatchTests {
         }
         tempScanner.compilerRunning = { false }
         tempScanner.runningProcessUsage = { [] }
+        // 回拨 mtime 改不了 ctime，测「旧项」时注入很早的到达时间。
+        tempScanner.arrivalDate = { _ in .distantPast }
         let tempModel = TempFilesModel(
             access: CleanupCancellationTests.FakeTempAccess(shared: tempRoot.root),
             homeAccess: nil, requestAccess: { _ in false },

@@ -9,7 +9,8 @@ import Foundation
 //    它的会话目录「claude-<uid>/s」再往下一层，每个会话一行，不合成一大行）。
 // 2. 只碰你自己的文件（属主是你）；系统的（com.apple.*、隐藏的、套接字）不碰。
 // 3. 三天内还在改的不能选（可能正在用）；一周没动过的算建议项。看整个目录里最新的改动（最多看 5 万项），
-//    看不完的当作还在用、不能选（新改的可能正好在没看到的那部分）。
+//    非模块缓存还要看根项来到这里的时间（ctime，防 mv／tar／cp -p 保留旧修改时间）；
+//    看不完或读不出时间的当作还在用、不能选（新改的可能正好在没看到的那部分）。
 // 4. 移到废纸篓，或经你确认后直接删除；动之前再核对：还在原处、不是符号链接、仍然够旧、里面没有 git 工作树
 //    （核对时查不完，同样不动）。直接删除中途失败的，重新量一遍，按实际删掉的记。
 // 5. 里面有 git 工作树（往下几层有「.git」文件）的一行永远不能选，请到「Git 工作树」里清理：
@@ -157,6 +158,11 @@ struct TempScanner: Sendable {
     var entriesProvider: (@Sendable (URL, TempRoot?) -> [String])? = nil
     /// 正在运行进程用到的路径（可执行文件、参数里的路径、工作目录）；读不出来时返回 nil。测试里可以换掉。
     var runningProcessUsage: @Sendable () -> [DevCacheScanner.ProcessUsage]? = { DevCacheScanner.runningProcessUsages() }
+    /// 根项来到这个临时目录的时间（默认取根项自己的 ctime）。
+    /// `mv`、`tar`、`cp -p` 会保留旧的修改时间，但会刷新根项的 ctime；只看根项、不看子项的 ctime，
+    /// 避免硬链接、改权限或扩展属性让旧文件夹显得像刚改过。返回 nil（读不出来）时按「刚来到」处理。
+    /// 测试里可替换（回拨 mtime 改不了 ctime）。
+    var arrivalDate: @Sendable (URL) -> Date? = { try? FileInspection.version(at: $0).statusChangedAt }
 
     /// 找 git 工作树的结果。
     enum WorktreeSearch: Sendable, Equatable {
@@ -502,6 +508,14 @@ struct TempScanner: Sendable {
         return latest
     }
 
+    /// 用来算「多久没动」的时间：模块缓存只看 mtime；其余还要取根项来到这里的时间（ctime）的较大值。
+    /// 非模块缓存读不到根项 ctime 时返回 nil（调用方按「刚来到」处理）。
+    private func activityDate(for url: URL, root: TempRoot?, modified: Date) -> Date? {
+        if root == .userCache { return modified }
+        guard let arrived = arrivalDate(url) else { return nil }
+        return max(modified, arrived)
+    }
+
     /// `isCancelled`：取消后尽快停下，返回的是不完整的结果，调用者要丢掉它。
     func scan(roots: [TempRoot: URL], now: Date, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [TempItem] {
         var work: [(TempRoot, URL, String)] = []
@@ -524,7 +538,10 @@ struct TempScanner: Sendable {
             // 规则 3、6、8：所有临时项都看整个目录里最新的改动；看不完时当作刚改过（还在用）。
             let deep = Self.deepLastModified(url, limit: scanner.deepLimit, isCancelled: isCancelled)
             let modified = deep ?? now
-            let age = now.timeIntervalSince(modified)
+            // 非模块缓存还要看根项来到这里的时间（ctime）：mv、tar、cp -p 会保留旧的 mtime，
+            // 但会刷新根项的 ctime。不看子项的 ctime（硬链接、chmod、xattr 会让旧目录显得像刚改过）。
+            let active = deep.map { scanner.activityDate(for: url, root: root, modified: $0) ?? now } ?? now
+            let age = now.timeIntervalSince(active)
             let size = sizer(url, isCancelled)
             guard size > 0 else { return }
             let search = Self.searchGitWorktree(url, budget: scanner.worktreeBudget, isCancelled: isCancelled)
@@ -549,11 +566,13 @@ struct TempScanner: Sendable {
         return box.values.compactMap { $0 }.sorted { $0.size > $1.size }
     }
 
-    /// 动之前再核对用的「够旧」：全部看整个目录（看不完算不够旧）；会话目录一天，其他三天。
+    /// 动之前再核对用的「够旧」：全部看整个目录（看不完算不够旧）；非模块缓存还要看根项来到这里的时间（ctime），
+    /// 读不出来也算不够旧。会话目录一天，其他三天。
     func isStillOld(_ url: URL, relativePath: String, now: Date, root: TempRoot? = nil) -> Bool {
-        guard let modified = Self.deepLastModified(url, limit: deepLimit) else { return false }
+        guard let modified = Self.deepLastModified(url, limit: deepLimit),
+              let active = activityDate(for: url, root: root, modified: modified) else { return false }
         let window = root != .userCache && isClaudeSession(relativePath) ? Self.sessionRecentWindow : Self.recentWindow
-        return now.timeIntervalSince(modified) >= window
+        return now.timeIntervalSince(active) >= window
     }
 
     /// 移动前再核对（规则 4），然后移到废纸篓（`permanently` 时直接删除）。返回动过的项。
