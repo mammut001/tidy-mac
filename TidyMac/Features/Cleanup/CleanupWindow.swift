@@ -92,7 +92,7 @@ struct CleanupWindow: View {
 
     static func subtitle(for scope: CleanupScope) -> String {
         switch scope {
-        case .overview: String(localized: "磁盘用了多少、空间都在哪、现在能腾出多少。打开就自动检查，只读不动。")
+        case .overview: String(localized: "磁盘用了多少、空间都在哪、现在能腾出多少。打开就自动检查，检查只读；建议项要你确认后才移到废纸篓。")
         case .downloads: String(localized: "找出可以移到废纸篓的文件。只移到废纸篓；废纸篓没清空、原位置没被占用时，可以在「整理记录」里恢复。")
         case .developer: String(localized: "Xcode、包管理器和 AI 工具留下的缓存。只处理目录表里写明的位置。可以移到废纸篓，也可以直接删除（直接删除不能恢复）；每次动手前都会先确认。")
         case .aiSessions: String(localized: "Claude Code、Codex、Grok、Antigravity 等 AI 助手留在本机的对话记录。看清每个会话聊了什么、聊了多少，由你决定移走哪些。")

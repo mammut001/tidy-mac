@@ -68,10 +68,17 @@ struct CleanupOverviewView: View {
                                     downloadsRoot: model.grant?.displayPath)
     }
 
-    /// 正在检查、清理或整理时不能开始，免得两边同时动文件。
+    /// 正在检查、清理或整理时不能开始，免得两边同时动文件或基于旧列表重新打开弹窗。
+    static func isReclaimBusy(overview: CleanupOverviewModel, app: AppModel) -> Bool {
+        overview.isChecking || overview.dev.isScanning || app.isScanningCleanup
+            || overview.dev.isCleaning || overview.isReclaimRescanning
+            || overview.artifacts?.isScanning == true || overview.artifacts?.isCleaning == true
+            || overview.tempFiles?.isScanning == true || overview.tempFiles?.isCleaning == true
+            || app.isExecuting || app.isScanning
+    }
+
     private var reclaimBusy: Bool {
-        busy || dev.isCleaning || overview.artifacts?.isCleaning == true || overview.tempFiles?.isCleaning == true
-            || model.isExecuting || model.isScanning
+        Self.isReclaimBusy(overview: overview, app: model)
     }
 
     private var reclaimButton: some View {
@@ -274,20 +281,26 @@ struct CleanupOverviewView: View {
     }
 
     @ViewBuilder private func diskLegend(_ capacity: DiskCapacity) -> some View {
-        legend(String(localized: "已用 \(FileInspection.formatBytes(capacity.used))"), color: .secondary)
+        legend(String(localized: "已用 \(FileInspection.formatBytes(capacity.used))"), color: DiskBar.usedColor)
         if reclaimable.safe > 0 {
-            legend(String(localized: "其中可以放心腾出 \(FileInspection.formatBytes(reclaimable.safe))"), color: TidyPalette.accent)
+            legend(String(localized: "其中可以放心腾出 \(FileInspection.formatBytes(reclaimable.safe))"), color: DiskBar.reclaimableColor)
         }
-        legend(String(localized: "可用 \(FileInspection.formatBytes(capacity.available))"), color: .green)
+        legend(String(localized: "可用 \(FileInspection.formatBytes(capacity.available))"),
+               color: DiskBar.availableColor, border: DiskBar.availableBorderColor)
         if capacity.purgeable > 1_000_000_000 {
             Text("另有 \(FileInspection.formatBytes(capacity.purgeable)) 系统需要时会自动释放")
                 .foregroundStyle(.secondary)
         }
     }
 
-    private func legend(_ text: String, color: Color) -> some View {
+    private func legend(_ text: String, color: Color, border: Color? = nil) -> some View {
         HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 8, height: 8)
+            Circle()
+                .fill(color)
+                .overlay {
+                    if let border { Circle().strokeBorder(border, lineWidth: 0.75) }
+                }
+                .frame(width: 8, height: 8)
             Text(text).monospacedDigit()
         }
     }
@@ -616,13 +629,21 @@ struct CleanupOverviewView: View {
         .background(.bar)
     }
 
-    private var lastCheckedText: String {
-        guard overview.lastCheckedAt > .distantPast else { return String(localized: "还没有检查过") }
-        let relative = overview.lastCheckedAt.formatted(.relative(presentation: .named))
+    nonisolated static func lastCheckedText(lastCheckedAt: Date, isChecking: Bool, scheduledCheckDeferred: Bool) -> String {
+        guard lastCheckedAt > .distantPast else {
+            return isChecking ? String(localized: "正在检查…") : String(localized: "还没有检查过")
+        }
+        let relative = lastCheckedAt.formatted(.relative(presentation: .named))
         let checked = String(localized: "上次检查：\(relative)")
-        guard overview.scheduledCheckDeferred else { return checked }
+        guard scheduledCheckDeferred else { return checked }
         return checked + String(localized: "、", comment: "list separator")
             + String(localized: "电脑正忙，定时检查稍后再试")
+    }
+
+    private var lastCheckedText: String {
+        Self.lastCheckedText(lastCheckedAt: overview.lastCheckedAt,
+                             isChecking: busy,
+                             scheduledCheckDeferred: overview.scheduledCheckDeferred)
     }
 
     // MARK: 文案
@@ -662,6 +683,12 @@ struct CleanupOverviewView: View {
 
 /// 磁盘条：已用（其中能放心腾出的高亮）、可用。
 struct DiskBar: View {
+    /// 条形图与图例共用的颜色定义，确保两者一致。
+    static let usedColor = Color.secondary.opacity(0.55)
+    static let reclaimableColor = TidyPalette.accent
+    static let availableColor = Color.primary.opacity(0.08)
+    static let availableBorderColor = Color.primary.opacity(0.2)
+
     let capacity: DiskCapacity
     let reclaimable: Int64
 
@@ -672,12 +699,13 @@ struct DiskBar: View {
             let used = width * Double(capacity.used) / total
             let freeable = min(used, width * Double(reclaimable) / total)
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.green.opacity(0.35))
+                Capsule().fill(Self.availableColor)
                 HStack(spacing: 0) {
-                    Rectangle().fill(Color.secondary.opacity(0.55)).frame(width: max(0, used - freeable))
-                    Rectangle().fill(TidyPalette.accent).frame(width: freeable)
+                    Rectangle().fill(Self.usedColor).frame(width: max(0, used - freeable))
+                    Rectangle().fill(Self.reclaimableColor).frame(width: freeable)
                 }
                 .clipShape(Capsule())
+                Capsule().strokeBorder(Self.availableBorderColor, lineWidth: 0.75)
             }
         }
         .accessibilityElement()
@@ -901,9 +929,10 @@ struct ReclaimBatchResultView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         if result.stopped {
-            Text("你点了「停止」，后面的来源没有开始。")
+            Text(Self.stoppedMessage(result))
                 .font(.callout)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         Text("清空废纸篓后才真正腾出空间。")
             .font(.callout)
@@ -915,5 +944,11 @@ struct ReclaimBatchResultView: View {
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
         }
+    }
+
+    static func stoppedMessage(_ result: ReclaimBatchModel.Result) -> String {
+        result.hasUnstartedSources
+            ? String(localized: "你点了「停止」，有 \(result.notStarted) 项没有处理（含后面没开始的来源）。")
+            : String(localized: "你点了「停止」，有 \(result.notStarted) 项没有处理。")
     }
 }

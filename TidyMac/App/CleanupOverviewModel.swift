@@ -12,6 +12,8 @@ final class CleanupOverviewModel {
     /// 正在量空间分布（已量完的项会先显示出来）。
     private(set) var isMeasuring = false
     private(set) var isChecking = false
+    /// 「清理建议项」结束后正在后台依次重扫跑过的来源（覆盖整个过程，包括来源之间的切换和下载目录重扫）。
+    private(set) var isReclaimRescanning = false
     /// 上次完整检查（开发者空间 + 下载目录 + 容量）的时间。
     private(set) var lastCheckedAt: Date
     /// 上一次检查时有没有个人文件夹授权（规则 4）：后来才授权的要重新检查，否则概览会缺几页的数据。
@@ -52,6 +54,8 @@ final class CleanupOverviewModel {
     @ObservationIgnored private let isPaused: @MainActor () -> Bool
     @ObservationIgnored private let probeTrash: @Sendable (String) -> Bool?
     @ObservationIgnored private var measureTask: Task<Void, Never>?
+    @ObservationIgnored private var reclaimRescanTask: Task<Void, Never>?
+    @ObservationIgnored private var reclaimRescanGeneration = 0
     /// 正在跑的定时检查。定时器每分钟都会来一次，而检查跑完之前 `lastCheckedAt` 不变：
     /// 不记下来，每次滴答都会再排一次检查，暂停之后排在后面的那次还会接着扫。
     @ObservationIgnored private var scheduledTask: Task<Void, Never>?
@@ -372,6 +376,43 @@ final class CleanupOverviewModel {
     func waitForBreakdown() async {
         await measureTask?.value
     }
+
+    /// 「清理建议项」结束后，在后台依次重新检查真正跑过的来源（包括下载目录）。
+    /// 整个期间保持 `isReclaimRescanning = true`，避免在旧列表上重新打开清理弹窗。
+    func startReclaimRescan(sources: [ReclaimBatchModel.Source], scanDownloads: @escaping @MainActor () async -> Void) {
+        guard !sources.isEmpty else { return }
+        reclaimRescanGeneration += 1
+        let current = reclaimRescanGeneration
+        isReclaimRescanning = true
+        let previous = reclaimRescanTask
+        reclaimRescanTask = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            defer {
+                if self.reclaimRescanGeneration == current {
+                    self.isReclaimRescanning = false
+                }
+            }
+            for source in sources {
+                switch source {
+                case .developer:
+                    await self.dev.scan(priority: .utility)
+                case .buildArtifacts:
+                    await self.artifacts?.scan(priority: .utility)
+                case .tempFiles:
+                    await self.tempFiles?.scan(priority: .utility)
+                case .downloads:
+                    await scanDownloads()
+                }
+            }
+            self.refreshPendingTrash()
+        }
+    }
+
+    /// 等「清理建议项」的后台重扫完成（测试用）。
+    func waitForReclaimRescan() async {
+        await reclaimRescanTask?.value
+    }
 }
 
 /// 概览里点「去处理」时要打开的页和那一项（各页自己的 ID：开发者空间是相对路径，构建产物和工作树是绝对路径，
@@ -511,11 +552,13 @@ enum LargestItems {
 
 // MARK: 一次清掉所有建议项
 
-/// 一个来源的清理结果：移走几项、多大、几项没动，以及这一来源是不是整个没能开始。
+/// 一个来源的清理结果：移走几项、多大、几项没动、几项因停止没开始，以及这一来源是不是整个没能开始。
 struct ReclaimSourceOutcome: Sendable, Equatable {
     var moved: Int = 0
     var size: Int64 = 0
     var skipped: Int = 0
+    /// 用户点了「停止」，这一来源里还没来得及处理的项数。
+    var notStarted: Int = 0
     /// 这一来源整个没能开始（正在检查、授权失效、清单已经变化…）：其余来源照常。
     var failed = false
 
@@ -589,11 +632,15 @@ final class ReclaimBatchModel: Identifiable {
         var moved = 0
         var size: Int64 = 0
         var skipped = 0
+        /// 用户点了「停止」，还没来得及处理的项数（包含当前来源剩下的和后面没开始的来源）。
+        var notStarted = 0
         var bySource: [Source: ReclaimSourceOutcome] = [:]
         /// 整个没能清理的来源。
         var failedSources: [Source] = []
-        /// 中途点了「停止」：后面的来源没有开始。
+        /// 中途点了「停止」，而且确实还有没处理的项。
         var stopped = false
+        /// 中途点了「停止」，至少有一个勾选的来源没有开始。
+        var hasUnstartedSources = false
     }
 
     /// 清一个来源：`ids` 是确认时的清单，`stop` 是「停止」按钮的取消信号。
@@ -626,6 +673,8 @@ final class ReclaimBatchModel: Identifiable {
         self.didFinish = didFinish
         // 打开时全勾上：用户是点了「清理建议项」才来的。
         selected = Set(groups.map(\.source))
+        // 整批清理期间登记为忙碌，让退出、更新和重启检查都把这批当成正在清理。
+        CleanupActivity.register(self) { $0.phase == .running }
     }
 
     func isSelected(_ source: Source) -> Bool { selected.contains(source) }
@@ -643,18 +692,25 @@ final class ReclaimBatchModel: Identifiable {
         guard phase == .reviewing else { return }
         phase = .running
         var summary = Result()
+        var unstartedSources = false
         for group in groups where selected.contains(group.source) {
             // 停止之后不再开始后面的来源；正在跑的那个来源由它自己的取消方式停下。
-            guard !stopRequested else { break }
+            if stopRequested {
+                unstartedSources = true
+                summary.notStarted += group.items.count
+                continue
+            }
             currentSource = group.source
             let outcome = await run(group.source, Set(group.items.map(\.id)), stopFlag)
             summary.bySource[group.source] = outcome
             summary.moved += outcome.moved
             summary.size += outcome.size
             summary.skipped += outcome.skipped
+            summary.notStarted += outcome.notStarted
             if outcome.failed { summary.failedSources.append(group.source) }
         }
-        summary.stopped = stopRequested
+        summary.hasUnstartedSources = unstartedSources
+        summary.stopped = stopRequested && summary.notStarted > 0
         currentSource = nil
         result = summary
         phase = .finished
@@ -715,48 +771,96 @@ enum ReclaimSuggestions {
 }
 
 extension ReclaimBatchModel {
+    /// 从当前报告里找出与打开窗口时确认过的候选完全一致（`==`）的 ID，以及不再一致、应计入跳过的数量。
+    static func matchingDownloads(confirmed: [CleanupCandidate], current: [CleanupCandidate]) -> (ids: Set<String>, skipped: Int) {
+        let currentByID = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var ids: Set<String> = []
+        var skipped = 0
+        for candidate in confirmed {
+            if currentByID[candidate.id] == candidate {
+                ids.insert(candidate.id)
+            } else {
+                skipped += 1
+            }
+        }
+        return (ids, skipped)
+    }
+
+    /// 执行下载目录这一批：只动与打开窗口时确认过的候选完全一致的项；核对期间若报告被刷新则重算交集重试一次。
+    static func runDownloads(confirmed: [CleanupCandidate], app: AppModel, stop: StopFlag) async -> ReclaimSourceOutcome {
+        guard app.grant?.status == .active else { return .failure }
+        for attempt in 0..<2 {
+            let match = matchingDownloads(confirmed: confirmed, current: app.cleanupReport.candidates)
+            guard !match.ids.isEmpty else {
+                return ReclaimSourceOutcome(skipped: match.skipped)
+            }
+            do {
+                let confirmation = try app.prepareCleanup(ids: match.ids)
+                let (plan, dropped) = try await app.makeCleanupPlan(confirmation)
+                guard let outcome = await app.execute(plan, chainStop: stop) else { return .failure }
+                let succeeded = outcome.plan.items.filter { $0.status == .succeeded }
+                let userStopped = outcome.plan.items.filter { $0.status == .skipped && $0.issue == .userStopped }.count
+                let otherSkipped = outcome.plan.items.filter { $0.status == .skipped && $0.issue != .userStopped }.count
+                return ReclaimSourceOutcome(
+                    moved: succeeded.count,
+                    size: succeeded.reduce(0) { $0 + $1.expectedVersion.size },
+                    skipped: otherSkipped + outcome.plan.failedCount + dropped.count + match.skipped,
+                    notStarted: userStopped
+                )
+            } catch AppModel.CleanupPlanError.unavailable {
+                if attempt == 0 { continue }
+                return .failure
+            } catch {
+                return .failure
+            }
+        }
+        return .failure
+    }
+
     /// 真正的清理：一律调用各页现有的清理函数（它们会再核对、写记录、清理中拦住退出）。
+    /// 各来源移动时不等待逐项重扫，全部结束后由 `didFinish` 在后台依次重扫真正跑过的来源。
     static func make(overview: CleanupOverviewModel, app: AppModel) -> ReclaimBatchModel {
         let groups = overview.reclaimSuggestions(downloads: app.grant == nil ? nil : app.cleanupReport,
                                                  downloadsRoot: app.grant?.displayPath)
+        // 拍下确认时的完整下载目录候选，而不只是 ID：报告在后台刷新后，同 ID 但内容或理由变了的项也不能动。
+        let confirmedDownloadIDs = Set(groups.first { $0.source == .downloads }?.items.map(\.id) ?? [])
+        let confirmedDownloads = app.cleanupReport.candidates.filter { confirmedDownloadIDs.contains($0.id) }
+        @MainActor final class RanSources { var list: [Source] = [] }
+        let ranSources = RanSources()
         return ReclaimBatchModel(groups: groups, terminalOnlySize: overview.scannedSimulators?.testClones.size ?? 0,
                                  diskLow: overview.isDiskLow, run: { source, ids, stop in
+            ranSources.list.append(source)
             switch source {
             case .developer:
                 let isCancelled: @Sendable () -> Bool = { stop.isSet }
-                guard await overview.dev.trash(ids: ids, isCancelled: isCancelled),
+                guard await overview.dev.trash(ids: ids, isCancelled: isCancelled, rescan: false),
                       let last = overview.dev.lastResult else { return .failure }
-                return ReclaimSourceOutcome(moved: last.moved, size: last.freed, skipped: last.skipped)
+                let notStarted = stop.isSet ? max(0, ids.count - last.moved - last.skipped) : 0
+                return ReclaimSourceOutcome(moved: last.moved, size: last.freed, skipped: last.skipped, notStarted: notStarted)
             case .buildArtifacts:
                 guard let artifacts = overview.artifacts else { return .failure }
                 let isCancelled: @Sendable () -> Bool = { stop.isSet }
-                guard await artifacts.remove(ids: ids, isCancelled: isCancelled),
+                guard await artifacts.remove(ids: ids, isCancelled: isCancelled, rescan: false),
                       let last = artifacts.lastResult else { return .failure }
-                return ReclaimSourceOutcome(moved: last.removed, size: last.freed, skipped: last.skipped)
+                let notStarted = stop.isSet ? max(0, ids.count - last.removed - last.skipped) : 0
+                return ReclaimSourceOutcome(moved: last.removed, size: last.freed, skipped: last.skipped, notStarted: notStarted)
             case .tempFiles:
                 guard let tempFiles = overview.tempFiles else { return .failure }
                 let isCancelled: @Sendable () -> Bool = { stop.isSet }
-                guard await tempFiles.trash(ids: ids, isCancelled: isCancelled),
+                guard await tempFiles.trash(ids: ids, isCancelled: isCancelled, rescan: false),
                       let last = tempFiles.lastResult else { return .failure }
-                return ReclaimSourceOutcome(moved: last.moved, size: last.freed, skipped: last.skipped)
+                let notStarted = stop.isSet ? max(0, ids.count - last.moved - last.skipped) : 0
+                return ReclaimSourceOutcome(moved: last.moved, size: last.freed, skipped: last.skipped, notStarted: notStarted)
             case .downloads:
-                // 下载目录走它自己的确认、核对、执行器流程；「停止」交给执行器的链式停止标志。
-                guard app.grant?.status == .active else { return .failure }
-                do {
-                    let confirmation = try app.prepareCleanup(ids: ids)
-                    let (plan, dropped) = try await app.makeCleanupPlan(confirmation)
-                    guard let outcome = await app.execute(plan, chainStop: stop) else { return .failure }
-                    let succeeded = outcome.plan.items.filter { $0.status == .succeeded }
-                    return ReclaimSourceOutcome(moved: succeeded.count,
-                                                size: succeeded.reduce(0) { $0 + $1.expectedVersion.size },
-                                                skipped: outcome.plan.skippedCount + outcome.plan.failedCount + dropped.count)
-                } catch {
-                    return .failure
-                }
+                let confirmed = confirmedDownloads.filter { ids.contains($0.id) }
+                return await runDownloads(confirmed: confirmed, app: app, stop: stop)
             }
         }, didFinish: {
-            // 概览里的「已移到废纸篓、还没清空」要跟着更新。
+            // 概览里的「已移到废纸篓、还没清空」立刻更新；重扫放到后台依次进行，不拖住结果窗口。
             overview.refreshPendingTrash()
+            overview.startReclaimRescan(sources: ranSources.list) {
+                await app.scanForCleanup(priority: .utility)
+            }
         })
     }
 }

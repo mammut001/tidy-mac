@@ -200,9 +200,11 @@ final class DevCleanupModel {
     /// 把勾选的项移到废纸篓，或直接删除（移动前逐项再核对）。
     /// 返回是否真的处理了这一批：正在检查时什么都不做、返回 false（界面要说明，并保留勾选）。
     /// `isCancelled`：概览里一次清掉所有建议项时点「停止」，处理完手上这一项就停下（已经动过的照常记录）。
+    /// `rescan`：批量清理传 false，移动全部结束后再统一在后台重扫，避免停止和后续来源干等。
     @discardableResult
     func trash(ids: Set<String>, permanently: Bool = false,
-               isCancelled: @escaping @Sendable () -> Bool = { false }) async -> Bool {
+               isCancelled: @escaping @Sendable () -> Bool = { false },
+               rescan: Bool = true) async -> Bool {
         guard !ids.isEmpty, !isCleaning, !isScanning else { return false }
         isCleaning = true
         let selected = report.candidates.filter { ids.contains($0.id) && $0.blockedBy == nil }
@@ -236,7 +238,7 @@ final class DevCleanupModel {
         log = logStore.load()
         lastResult = (result.moved.count, result.freedSize, result.skipped.count, permanently, result.incomplete)
         isCleaning = false
-        await scan()
+        if rescan { await scan() }
         return true
     }
 }
