@@ -438,6 +438,11 @@ final class AppModel {
                 .max { ($0.lastVerifiedAt ?? $0.createdAt) < ($1.lastVerifiedAt ?? $1.createdAt) }
         }
         settings = settingsStore.load()
+        if let grant, let savedBatch = settings.lastMoveBatch, savedBatch.grantID == grant.id {
+            lastMoveBatchPlanIDs = savedBatch.planIDs
+        } else {
+            lastMoveBatchPlanIDs.removeAll()
+        }
         // 只能查看时什么都不动：记录还在（只是这次不能写），「始终忽略」等决定也都在，不该当成记录丢了。
         // 同意清掉之后要用户重新走一遍询问，而且它单独存在设置里，会留到下一次正常启动。
         // 自动整理本来就因为 storageIssue 走不动（见 startScan 与 makePlan），这里不用为安全做什么。
@@ -633,6 +638,9 @@ final class AppModel {
             if previousGrantID != newGrant.id {
                 lastMoveBatch = nil
                 lastMoveBatchPlanIDs.removeAll()
+                if settings.lastMoveBatch != nil {
+                    updateSettings { $0.lastMoveBatch = nil }
+                }
                 lastAutoSortSummary = nil
                 // 新目录的失败记忆与卷结论不沿用旧目录的。
                 failedAutoSortVersions.removeAll()
@@ -783,6 +791,9 @@ final class AppModel {
         // 「刚刚搬去了哪」和「上次整理了几个」都属于刚被移除的那个目录，留着会指向不存在的位置。
         lastMoveBatch = nil
         lastMoveBatchPlanIDs.removeAll()
+        if settings.lastMoveBatch != nil {
+            updateSettings { $0.lastMoveBatch = nil }
+        }
         lastAutoSortSummary = nil
         failedAutoSortVersions.removeAll()
         failedReclassifyVersions.removeAll()
@@ -1978,6 +1989,10 @@ final class AppModel {
         }.map(\.id))
         if !organizePlanIDs.isEmpty {
             lastMoveBatchPlanIDs = organizePlanIDs
+            if let grantID = grant?.id,
+               plans.contains(where: { organizePlanIDs.contains($0.id) && $0.grantID == grantID }) {
+                updateSettings { $0.lastMoveBatch = PersistedMoveBatch(grantID: grantID, planIDs: organizePlanIDs) }
+            }
         }
         guard let batch = MoveBatch.from(plans: plans, origin: origin, rootName: rootDisplayName) else { return }
         lastMoveBatch = batch
@@ -3417,6 +3432,27 @@ final class AppModel {
             )
         }
 
+        // 在第一个 await 之前就拿住执行锁并重置停止标记，防止保存保护设置期间自动整理插队，
+        // 也保留保存期间收到的停止或移除授权信号。
+        invalidateAnalysis()
+        batchRestoreStop.reset()
+        isExecuting = true
+        currentExecutionOrigin = .manual
+        mutationEpoch += 1
+        executionProgress = (0, candidates.count)
+        var restoredCount = 0
+
+        defer {
+            isExecuting = false
+            currentExecutionOrigin = nil
+            mutationEpoch += 1
+            if restoredCount > 0 {
+                startScan()
+            } else {
+                runPendingRescanIfNeeded()
+            }
+        }
+
         // 先为本批所有非文件夹条目保存「不自动整理」，避免结束后的重扫把刚放回的文件又搬走。
         let existingHeld = ReviewComposer.noAutoSortIdentities(in: await repository.snapshot().decisions)
         var plannedHoldIdentities = existingHeld
@@ -3458,30 +3494,11 @@ final class AppModel {
             allowedAutoSortIdentities.remove(identity)
         }
 
-        invalidateAnalysis()
-        batchRestoreStop.reset()
-        isExecuting = true
-        currentExecutionOrigin = .manual
-        mutationEpoch += 1
-        executionProgress = (0, candidates.count)
-
-        var restoredCount = 0
         var skippedCount = 0
         var skippedReasons: [String] = []
         var stoppedByUser = false
         var loggingFailed = false
         var holdIDsToRollback: [UUID] = []
-
-        defer {
-            isExecuting = false
-            currentExecutionOrigin = nil
-            mutationEpoch += 1
-            if restoredCount > 0 {
-                startScan()
-            } else {
-                runPendingRescanIfNeeded()
-            }
-        }
 
         for (index, candidate) in candidates.enumerated() {
             if batchRestoreStop.isSet || Task.isCancelled || grantTransitionInProgress || self.grant?.id != grant.id {
@@ -3826,6 +3843,9 @@ final class AppModel {
             try await repository.clearOperationHistory()
             await executor.discardUnsavedFinalPlans()
             lastMoveBatchPlanIDs.removeAll()
+            if settings.lastMoveBatch != nil {
+                updateSettings { $0.lastMoveBatch = nil }
+            }
             allowedAutoSortIdentities.removeAll()
             await refreshFromRepository()
             banner = Banner(level: .info, text: String(localized: "已清除操作记录，找回入口也随之移除。"))

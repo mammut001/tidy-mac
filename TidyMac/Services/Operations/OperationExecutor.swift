@@ -195,9 +195,11 @@ actor OperationExecutor {
             do {
                 try await repository.updatePlan(running)
             } catch {
-                // 无法记录 executing：不执行该项，停止后续。
+                // 无法记录 executing：从未动过文件，直接标记为跳过并停止后续。
                 abortedByLoggingFailure = true
-                running.items[index].status = .needsReconciliation
+                running.items[index].status = .skipped
+                running.items[index].issue = nil
+                running.items[index].finishedAt = clock.now
                 break
             }
             onItemUpdate?(item)
@@ -246,10 +248,15 @@ actor OperationExecutor {
             }
         }
 
-        // 收尾：把仍是 prepared／executing 的条目交给启动核对，不盲目重试。
+        // 收尾：从未开始执行（prepared）的条目直接标记为跳过（与核对服务结论一致）；
+        // 仍是 executing 的条目交给启动核对，不盲目重试。
         for index in running.items.indices {
             switch running.items[index].status {
-            case .prepared, .executing:
+            case .prepared:
+                running.items[index].status = .skipped
+                running.items[index].issue = nil
+                running.items[index].finishedAt = clock.now
+            case .executing:
                 running.items[index].status = .needsReconciliation
             default:
                 break
