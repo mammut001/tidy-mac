@@ -333,7 +333,10 @@ struct DeveloperCleanupView: View {
             Text(FileInspection.formatBytes(app.size))
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
-            Button(String(localized: "重新检查")) { Task { await dev.scan() } }
+            Button(String(localized: "重新检查")) {
+                dev.rescanState = RescanOnActivateState()
+                Task { await dev.scan(requireFresh: true) }
+            }
                 .controlSize(.small)
                 .disabled(dev.isScanning || dev.isCleaning)
                 .accessibilityLabel(Self.blockedAppRecheckLabel(appName: name))
@@ -489,7 +492,10 @@ struct DeveloperCleanupView: View {
             if dev.isScanning || dev.isCleaning { ProgressView().controlSize(.small) }
             Button(String(localized: "全选建议项")) { selection = report.preselectedIDs }
                 .disabled(dev.isScanning || dev.isCleaning || report.preselectedIDs.isEmpty)
-            Button(String(localized: "重新检查")) { Task { await dev.scan() } }
+            Button(String(localized: "重新检查")) {
+                dev.rescanState = RescanOnActivateState()
+                Task { await dev.scan(requireFresh: true) }
+            }
                 .disabled(dev.isScanning || dev.isCleaning || dev.grantedRoots.isEmpty)
             Button(String(localized: "清理…")) {
                 overview?.refreshCapacity()

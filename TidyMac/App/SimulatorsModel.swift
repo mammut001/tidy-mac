@@ -120,6 +120,8 @@ final class SimulatorsModel {
         devices = result.0
         testClones = result.1
         scannedAt = Date()
+        // 自动重查机会用完（或手动重查已重置）后，成功扫完再收起终端提示；还剩机会时留着提示。
+        if !rescanState.isArmed { note = nil }
     }
 
     private enum CleanKind: Sendable {

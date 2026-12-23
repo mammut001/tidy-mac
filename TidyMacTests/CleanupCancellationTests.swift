@@ -1503,6 +1503,42 @@ struct CleanupCancellationTests {
         #expect(dev.terminalNote == nil)
         #expect(!dev.rescanState.isArmed)
     }
+
+    @Test("开发者空间：第一次返回重查保留终端提示，第二次用完机会重查后收起；手动重置后重查也收起")
+    func devTerminalNoteClearsAfterRescanStateDisarms() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let access = RevocableHomeAccess(home: home.root)
+        let dev = DevCleanupModel(
+            access: access,
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("dev-log.json")),
+            runningApps: { [] }, buildRunning: { false },
+            requestAccess: { _ in false }, requestHome: { false },
+            revokeHome: { access.revoke() }
+        )
+        dev.terminalNote = "已在终端运行"
+        dev.rescanState.arm()
+
+        let first = dev.rescanState.consume()
+        #expect(first)
+        #expect(dev.rescanState.isArmed)
+        await dev.scan(requireFresh: true)
+        #expect(dev.terminalNote == "已在终端运行")
+
+        let second = dev.rescanState.consume()
+        #expect(second)
+        #expect(!dev.rescanState.isArmed)
+        await dev.scan(requireFresh: true)
+        #expect(dev.terminalNote == nil)
+
+        // 手动「重新检查」先重置状态再重扫，也应收起提示。
+        dev.terminalNote = "已在终端运行"
+        dev.rescanState.arm()
+        dev.rescanState = RescanOnActivateState()
+        await dev.scan(requireFresh: true)
+        #expect(dev.terminalNote == nil)
+    }
 }
 
 final class PriorityLog: @unchecked Sendable {

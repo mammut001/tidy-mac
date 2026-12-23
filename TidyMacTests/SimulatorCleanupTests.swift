@@ -871,6 +871,39 @@ struct SimulatorCleanupTests {
         #expect(!model.rescanState.isArmed)
     }
 
+    @Test("模拟器：第一次返回重查保留终端提示，第二次用完机会重查后收起；手动重置后重查也收起")
+    @MainActor
+    func terminalNoteClearsAfterRescanStateDisarms() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let suite = "TidyMacTests.simulators.noteClear.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = SimulatorsModel(access: FakeHomeAccess(home: home.root), defaults: defaults,
+                                    logStore: DevCleanupLog(url: home.root.appendingPathComponent("log.json")),
+                                    isSimulatorAppRunning: { false })
+        model.note = "已在终端运行"
+        model.rescanState.arm()
+
+        let first = model.rescanState.consume()
+        #expect(first)
+        #expect(model.rescanState.isArmed)
+        await model.scan(requireFresh: true)
+        #expect(model.note == "已在终端运行")
+
+        let second = model.rescanState.consume()
+        #expect(second)
+        #expect(!model.rescanState.isArmed)
+        await model.scan(requireFresh: true)
+        #expect(model.note == nil)
+
+        // 手动「重新检查」先重置状态再重扫，也应收起提示。
+        model.note = "已在终端运行"
+        model.rescanState.arm()
+        model.rescanState = RescanOnActivateState()
+        await model.scan(requireFresh: true)
+        #expect(model.note == nil)
+    }
+
     // MARK: 终端脚本（规则 2、4、5、8、9）
 
     /// 假的 xcrun：记录被怎么调用，按 `cases` 回答。

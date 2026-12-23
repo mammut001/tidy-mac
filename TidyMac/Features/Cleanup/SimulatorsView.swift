@@ -209,7 +209,11 @@ struct SimulatorsView: View {
                 clonesChosen = true
             }
             .disabled(busy || !overview.dev.hasHomeAccess)
-            Button(String(localized: "重新检查")) { Task { await model?.scan() } }
+            Button(String(localized: "重新检查")) {
+                guard let model else { return }
+                model.rescanState = RescanOnActivateState()
+                Task { await model.scan(requireFresh: true) }
+            }
                 .disabled(busy || !overview.dev.hasHomeAccess)
     }
 
