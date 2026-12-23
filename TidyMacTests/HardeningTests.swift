@@ -280,6 +280,140 @@ struct SensitiveDetectorHardeningTests {
         #expect(!decision.shouldMove)
         #expect(decision.kind == .unsorted)
     }
+
+    @Test("中文签到表、签约仪式、签字单和工程签证不会被误判成签证")
+    func chineseSignInAndConstructionVisaFalseFriends() {
+        for name in [
+            "员工签到表.docx",
+            "开学签到表.pdf",
+            "大学签约仪式.jpg",
+            "施工签字单.pdf",
+            "工程签证单.pdf",
+            "现场签证.pdf",
+            "财务签证.pdf",
+            "税务签证.pdf",
+        ] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(!detection.signals.contains(.visaOrImmigration), "\(name) 不该识别为签证")
+            #expect(!routed(name), "\(name) 不该进安全箱")
+        }
+        for name in [
+            "加拿大学签.pdf",
+            "英国工签.pdf",
+            "签证材料.pdf",
+            "签证单次入境.pdf",
+        ] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(detection.signals.contains(.visaOrImmigration), "\(name) 应当识别为签证")
+            #expect(routed(name), "\(name) 应当进安全箱")
+        }
+    }
+
+    @Test("法语第四季度报告（T4 2024）和中文财报不会被当成税表，纯表号加年份仍会命中")
+    func frenchAndChineseT4ReportsAreNotTaxSlips() {
+        for name in [
+            "Rapport T4 2024.pdf",
+            "Résultats T4 2024.pdf",
+            "T4 2024 财报.pdf",
+        ] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(!detection.signals.contains(.financialRecord), "\(name) 不该识别为财务记录")
+            #expect(!routed(name), "\(name) 不该进安全箱")
+        }
+        for name in [
+            "T4_2023.pdf",
+            "W-2 2023.pdf",
+            "T4 tax slip 2024.pdf",
+        ] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(detection.signals.contains(.financialRecord), "\(name) 应当识别为财务记录")
+            #expect(routed(name), "\(name) 应当进安全箱")
+        }
+    }
+
+    @Test("普通 txt／xlsx 文件名里的 secrets／password／密码子 不会被当成凭证泄漏，但仍拦截送给模型")
+    func looseCredentialNamesInOfficeAndTextFilesStayOutOfSafeBox() {
+        for name in [
+            "The Secrets of Success.txt",
+            "forgot_password_test_cases.xlsx",
+            "密码子优化.xlsx",
+        ] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(!detection.isSensitive, "\(name) 不该判定为敏感")
+            #expect(!detection.isHighConfidence, "\(name) 不该是高置信度敏感文件")
+            #expect(!routed(name), "\(name) 不该进安全箱")
+        }
+        // 含宽松密码／凭证关键词的文件仍不读取送给模型。
+        #expect(SensitiveContentDetector.shouldBlockModelSubmission(fileName: "The Secrets of Success.txt"))
+        #expect(SensitiveContentDetector.shouldBlockModelSubmission(fileName: "forgot_password_test_cases.xlsx"))
+        // 明确的凭证／密码表格仍然会被高置信度识别。
+        for name in [
+            "passwords.xlsx",
+            "我的密码.txt",
+            "aws_credentials.xlsx",
+            "firefox-passwords-temporary.csv",
+            "Chrome Passwords.csv",
+            "密码导出.csv",
+        ] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(detection.isHighConfidence, "\(name) 应当仍是高置信度敏感文件")
+            #expect(routed(name), "\(name) 应当进安全箱")
+        }
+    }
+
+    @Test("日语、韩语、中文的常见假朋友不会被误判成签证或证件，真证件与签证仍会命中")
+    func otherLanguageIdentityAndVisaFalseFriends() {
+        for name in [
+            "ビザンティン美術.pdf",
+            "제주 비자림.jpg",
+            "제주 비자나무.jpg",
+            "年間パスポート.pdf",
+            "驾照科目一题库.pdf",
+        ] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(!detection.isSensitive, "\(name) 不该误判为敏感文件")
+            #expect(!routed(name), "\(name) 不该进安全箱")
+        }
+        for name in ["비자.pdf", "미국 비자.pdf"] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(detection.signals.contains(.visaOrImmigration), "\(name) 应当识别为签证")
+            #expect(routed(name), "\(name) 应当进安全箱")
+        }
+        for name in ["パスポート.pdf", "考试用身份证.jpg"] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(detection.signals.contains(.identityDocument), "\(name) 应当识别为证件")
+            #expect(routed(name), "\(name) 应当进安全箱")
+        }
+    }
+
+    @Test("仅凭扩展名的 .pem 报证书或密钥文件，.gpg／.pgp 报低置信度加密文件或 PGP 密钥，正文私钥头仍报私钥")
+    func gpgAndPemWordingAndConfidence() {
+        for name in ["global-bundle.pem", "server.pem"] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(detection.signals == [.certificateBundle], "\(name) 应只报 certificateBundle")
+            #expect(!detection.signals.contains(.sshPrivateKey), "\(name) 仅凭扩展名不应声称是 SSH 私钥")
+            #expect(detection.isHighConfidence)
+            #expect(detection.signals.first?.description == "包含证书或密钥文件")
+            #expect(routed(name))
+        }
+        for name in ["docker.gpg", "backup.tar.gz.gpg", "archive.pgp"] {
+            let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
+            #expect(detection.signals == [.pgpOrEncryptedFile], "\(name) 应只报 pgpOrEncryptedFile")
+            #expect(!detection.signals.contains(.pgpPrivateKey), "\(name) 仅凭扩展名不应声称是 PGP 私钥")
+            #expect(!detection.isHighConfidence)
+            #expect(detection.signals.first?.description == "可能是加密文件或 PGP 密钥")
+            #expect(routed(name))
+        }
+        let pgpHeader = SensitiveContentDetector.detect(
+            fileName: "exported.asc",
+            content: "-----BEGIN PGP PRIVATE KEY BLOCK-----\nabc"
+        )
+        #expect(pgpHeader.signals.contains(.pgpPrivateKey))
+        #expect(pgpHeader.isHighConfidence)
+        let ppk = SensitiveContentDetector.detect(fileName: "client.ppk", content: nil)
+        #expect(ppk.signals.contains(.sshPrivateKey))
+        #expect(ppk.isHighConfidence)
+    }
 }
 
 // MARK: - 自动整理的时间判断

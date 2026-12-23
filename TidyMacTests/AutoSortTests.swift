@@ -744,6 +744,42 @@ struct AutoSorterTests {
         #expect(aloneWithSortedMedia[0].shouldMove)
         #expect(aloneWithSortedMedia[0].kind == .media)
     }
+
+    @Test("分卷压缩包（.zip + .zNN、.rar + .rNN）一起留在原地，普通压缩包照常移动")
+    func splitArchiveVolumesStayTogether() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        let grantID = UUID()
+        let old = start.addingTimeInterval(-10 * 86_400)
+
+        let files = [
+            makeFile(name: "photos.zip", grantID: grantID, firstSeenAt: old, seed: 1),
+            makeFile(name: "photos.z01", grantID: grantID, firstSeenAt: old, seed: 2),
+            makeFile(name: "photos.z02", grantID: grantID, firstSeenAt: old, seed: 3),
+            makeFile(name: "game.rar", grantID: grantID, firstSeenAt: old, seed: 4),
+            makeFile(name: "game.r00", grantID: grantID, firstSeenAt: old, seed: 5),
+            makeFile(name: "alone.zip", grantID: grantID, firstSeenAt: old, seed: 6),
+        ]
+
+        for ignoreDelay in [false, true] {
+            let decisions = sorter.evaluate(
+                files: files,
+                decisions: [],
+                preferenceRules: [],
+                autoSortEnabled: true,
+                ignoreDelay: ignoreDelay
+            )
+            let byName = Dictionary(uniqueKeysWithValues: decisions.map { ($0.displayName, $0) })
+            #expect(byName["photos.zip"]?.shouldMove == false)
+            #expect(byName["photos.zip"]?.reason == "分卷压缩包，一起留在原地")
+            #expect(byName["photos.z01"]?.shouldMove == false)
+            #expect(byName["photos.z02"]?.shouldMove == false)
+            #expect(byName["game.rar"]?.shouldMove == false)
+            #expect(byName["game.rar"]?.reason == "分卷压缩包，一起留在原地")
+            #expect(byName["game.r00"]?.shouldMove == false)
+            #expect(byName["alone.zip"]?.shouldMove == true)
+            #expect(byName["alone.zip"]?.kind == .archives)
+        }
+    }
 }
 
 @MainActor

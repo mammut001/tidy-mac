@@ -69,6 +69,22 @@ struct ReclassificationTests {
         #expect(sorter.reclassification(for: filed, preferenceRules: []) == nil)
     }
 
+    @Test("普通 txt／xlsx 和 .gpg／.pgp 已归档后不会被重评估拉进安全箱")
+    func looseCredentialNamesAndGpgAreNotReclassifiedOutOfFiledFolders() {
+        let sorter = AutoSorter(clock: MutableDateProvider(start))
+        for (name, folder) in [
+            ("The Secrets of Success.txt", FileKind.documents),
+            ("forgot_password_test_cases.xlsx", FileKind.documents),
+            ("密码子优化.xlsx", FileKind.documents),
+            ("docker.gpg", FileKind.documents),
+            ("backup.tar.gz.gpg", FileKind.archives),
+            ("archive.pgp", FileKind.documents),
+        ] {
+            let filed = makeFiled(name: name, currentKind: folder)
+            #expect(sorter.reclassification(for: filed, preferenceRules: []) == nil, "\(name) 不该被从 \(folder.directoryName) 移出")
+        }
+    }
+
     @Test("高置信度的敏感文件卡在「文档」时仍会被改判到安全箱")
     func misplacedHighConfidenceFileIsCorrected() {
         let sorter = AutoSorter(clock: MutableDateProvider(start))

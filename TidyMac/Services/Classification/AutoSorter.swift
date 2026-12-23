@@ -92,6 +92,9 @@ struct AutoSorter: Sendable {
         // 「始终忽略」跟着文件身份走：改名、拿回顶层、恢复后文件有了新的索引记录，仍然不动。
         let ignoredIdentities = ReviewComposer.ignoredIdentities(in: decisions)
         let noAutoSortIdentities = ReviewComposer.noAutoSortIdentities(in: decisions)
+        // 顶层存在的分卷压缩包主干名：只搬走 .zip/.rar 主卷会让解压软件找不到其余分卷。
+        let splitZipStems = Self.splitArchiveStems(in: files, prefix: "z")
+        let splitRarStems = Self.splitArchiveStems(in: files, prefix: "r")
 
         return files.map { file in
             let resolved = resolveKind(file: file, preferenceRules: preferenceRules)
@@ -208,6 +211,22 @@ struct AutoSorter: Sendable {
                     kind: kind,
                     shouldMove: false,
                     reason: String(localized: "另存的网页带有配套文件夹，一起留在原地")
+                )
+            }
+
+            // 分卷压缩包（如 .zip + .z01、.rar + .r00）：单独移走主卷会让解压软件报错找不到分卷。
+            if Self.isHeldSplitArchiveMainVolume(
+                fileName: displayName,
+                splitZipStems: splitZipStems,
+                splitRarStems: splitRarStems
+            ) {
+                return AutoSortDecision(
+                    fileID: file.id,
+                    relativePath: file.relativePath,
+                    displayName: displayName,
+                    kind: kind,
+                    shouldMove: false,
+                    reason: String(localized: "分卷压缩包，一起留在原地")
                 )
             }
 
@@ -437,6 +456,40 @@ struct AutoSorter: Sendable {
         guard ["html", "htm", "xhtml", "shtml"].contains(ext) else { return false }
         let base = name.deletingPathExtension
         return topLevelFolders.contains("\(base)_files") || topLevelFolders.contains("\(base).files")
+    }
+
+    /// 从顶层文件里收集匹配 `z\d{2,3}` 或 `r\d{2,3}` 分卷扩展名的主干名（小写）。
+    private static func splitArchiveStems(in files: [FileRecord], prefix: Character) -> Set<String> {
+        var stems: Set<String> = []
+        for file in files where !file.relativePath.contains("/") {
+            let name = file.displayName as NSString
+            let ext = name.pathExtension.lowercased()
+            guard ext.first == prefix,
+                  (3...4).contains(ext.count),
+                  ext.dropFirst().allSatisfy({ $0.isASCII && $0.isNumber })
+            else {
+                continue
+            }
+            let stem = name.deletingPathExtension.lowercased()
+            if !stem.isEmpty { stems.insert(stem) }
+        }
+        return stems
+    }
+
+    /// `.zip`／`.rar` 在顶层存在对应的 `.zNN`／`.rNN` 分卷时留在原地，避免拆散分卷。
+    private static func isHeldSplitArchiveMainVolume(
+        fileName: String,
+        splitZipStems: Set<String>,
+        splitRarStems: Set<String>
+    ) -> Bool {
+        let name = fileName as NSString
+        let ext = name.pathExtension.lowercased()
+        let stem = name.deletingPathExtension.lowercased()
+        switch ext {
+        case "zip": return splitZipStems.contains(stem)
+        case "rar": return splitRarStems.contains(stem)
+        default: return false
+        }
     }
 
     /// `decisions` 应已按文件身份筛好。

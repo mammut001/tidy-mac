@@ -24,6 +24,7 @@ enum SensitiveContentDetector {
     enum Signal: String, Sendable, Equatable {
         case sshPrivateKey
         case pgpPrivateKey
+        case pgpOrEncryptedFile
         case certificateBundle
         case cloudCredential
         case passwordExport
@@ -37,6 +38,7 @@ enum SensitiveContentDetector {
             switch self {
             case .sshPrivateKey: String(localized: "包含 SSH 私钥")
             case .pgpPrivateKey: String(localized: "包含 PGP 私钥")
+            case .pgpOrEncryptedFile: String(localized: "可能是加密文件或 PGP 密钥")
             case .certificateBundle: String(localized: "包含证书或密钥文件")
             case .cloudCredential: String(localized: "包含云服务访问凭证")
             case .passwordExport: String(localized: "包含导出的密码或其他登录凭证")
@@ -52,7 +54,7 @@ enum SensitiveContentDetector {
             switch self {
             case .sshPrivateKey, .pgpPrivateKey, .certificateBundle, .cloudCredential, .passwordExport:
                 true
-            case .identityDocument, .financialRecord, .visaOrImmigration, .medicalRecord:
+            case .pgpOrEncryptedFile, .identityDocument, .financialRecord, .visaOrImmigration, .medicalRecord:
                 false
             }
         }
@@ -131,6 +133,22 @@ enum SensitiveContentDetector {
         "", "jks", "keystore", "bks", "p12", "pfx", "properties",
     ]
 
+    /// 这些扩展名常用于普通笔记和表格：只有文件名主干去掉凭证关键词和少量限定词后，
+    /// 只剩下空白、分隔符或数字时才算敏感，避免 `The Secrets of Success.txt`、`forgot_password_test_cases.xlsx`
+    /// 被当成泄漏凭证并从「文档」搬走。
+    private static let strictCredentialExtensions: Set<String> = ["txt", "xlsx", "xls", "numbers"]
+    private static let strictCredentialAllowTokens: Set<String> = [
+        "my", "all", "list", "export", "backup", "chrome", "firefox", "safari",
+        "aws", "account", "accounts", "login", "logins",
+        // 既有测试 `mon mot de passe.txt`（法语「我的密码」）依赖此词。
+        "mon",
+    ]
+    // l10n:data-begin
+    private static let strictCredentialAllowSubstrings: [String] = [
+        "我的", "账号", "导出", "备份", "管理", "本",
+    ]
+    // l10n:data-end
+
     private static let passwordTokens: Set<String> = [
         "password", "passwords", "1password", "lastpass", "bitwarden", "keychain",
     ]
@@ -143,7 +161,7 @@ enum SensitiveContentDetector {
         "mots de passe", "mot de passe",        // 法语
         "पासवर्ड",                              // 印地语
     ]
-    private static let passwordFalseFriends: [String] = ["密码学", "密碼學"]
+    private static let passwordFalseFriends: [String] = ["密码学", "密碼學", "密码子", "密碼子"]
     // l10n:data-end
 
     // `accesskeys`／`rootkey` 是 AWS 控制台导出的访问密钥文件名的默认写法（`alice_accessKeys.csv`、`rootkey.csv`）。
@@ -173,11 +191,16 @@ enum SensitiveContentDetector {
         "permis de conduire",                       // 法语
         "पासपोर्ट",                                  // 印地语
     ]
+    // 仅在证件匹配前移除的假朋友（例如主题乐园年票），保留文件名别处的真实命中。
+    private static let identityFalseFriends: [String] = [
+        "年間パスポート", "年間パス",
+    ]
     // 只用于排除证件误判的备考／交规资料词（不放进全局 referenceSubstrings，免得顺带屏蔽密码、凭证和私钥）。
     private static let identityStudySubstrings: [String] = [
         "問題集", "学科試験",
         "문제집", "필기시험", "기출문제",
         "code de la route",
+        "题库", "科目一", "科目二", "科目三", "科目四",
     ]
     // l10n:data-end
 
@@ -189,16 +212,22 @@ enum SensitiveContentDetector {
     // l10n:data-begin
     // 韩语的「비자」不能按子串收进来：它也出现在「준비자료」（准备材料）、「정비자료」、「설비자재」这类普通词里，
     // 按子串匹配会把「면접준비자료.pdf」这类普通文档搬进安全箱。韩语改用 `isKoreanVisaHit` 单独判断。
+    // 「学签」「工签」同理：也会跨词边界命中「签到表」「签约仪式」「签字单」，改用 `isChineseVisaShortHit` 单独判断。
     private static let immigrationSubstrings: [String] = [
-        "签证", "出入境", "行程单", "学签", "工签", "在职证明", "录取通知",
+        "签证", "出入境", "行程单", "在职证明", "录取通知",
         "簽證", "ビザ",
+    ]
+    private static let chineseVisaShortKeywords: [String] = ["学签", "工签"]
+    private static let chineseVisaFollowingRejects: Set<Character> = [
+        "到", "约", "字", "名", "收", "署", "订", "发", "认",
     ]
     // 仅在签证／出入境匹配前移除，避免误伤同时又保留文件名别处的真实命中。
     // `소비자` 必须排在 `비자발*` 前面，免得「소비자발급」等词漏掉去假朋友。
     private static let immigrationFalseFriends: [String] = [
-        "ビザンツ", "ビザンチン", "ビザカード",
-        "소비자", "비자금", "비자발적", "비자발성", "비자발이직", "비자카드",
+        "ビザンツ", "ビザンチン", "ビザンティン", "ビザカード",
+        "소비자", "비자금", "비자발적", "비자발성", "비자발이직", "비자카드", "비자림", "비자나무",
         "財務簽證", "稅務簽證", "會計師簽證",
+        "工程签证", "现场签证", "财务签证", "税务签证",
     ]
     /// 韩语「비자」（签证）能安全采信的复合词：前面的字是韩语音节，按子串判断也不会误伤。
     private static let koreanVisaCompounds: [String] = [
@@ -280,9 +309,9 @@ enum SensitiveContentDetector {
         // 1. 扩展名：私钥、证书、密码库。
         if sensitiveExtensions.contains(ext) {
             switch ext {
-            case "pem", "ppk": add(.sshPrivateKey, 10)
-            case "p12", "pfx", "jks", "keystore": add(.certificateBundle, 10)
-            case "gpg", "pgp": add(.pgpPrivateKey, 10)
+            case "pem", "p12", "pfx", "jks", "keystore": add(.certificateBundle, 10)
+            case "ppk": add(.sshPrivateKey, 10)
+            case "gpg", "pgp": add(.pgpOrEncryptedFile, 5)
             case "kdbx": add(.passwordExport, 10)
             default: break
             }
@@ -305,35 +334,53 @@ enum SensitiveContentDetector {
             }
         }
 
+        let lowerStem = (lowerName as NSString).deletingPathExtension
+
         // 3. 密码导出：关键词 + 数据文件扩展名。
         if dataExtensions.contains(ext), !isReference {
+            let isStrictExtension = strictCredentialExtensions.contains(ext)
             let englishHit = !passwordTokens.isDisjoint(with: words)
-            let chineseHit = passwordSubstrings.contains { lowerName.contains($0) }
+            let localizedHit = passwordSubstrings.contains { lowerName.contains($0) }
                 && !passwordFalseFriends.contains { lowerName.contains($0) }
-            if englishHit || chineseHit { add(.passwordExport, 10) }
+            let credentialKeywordSet = passwordTokens.union(credentialTokens)
+            if englishHit || localizedHit {
+                let matchesStrict = !isStrictExtension || isStrictCredentialStem(
+                    lowerStem: lowerStem,
+                    englishKeywords: credentialKeywordSet,
+                    substrings: passwordSubstrings
+                )
+                if matchesStrict { add(.passwordExport, 10) }
+            }
 
             if !credentialTokens.isDisjoint(with: words) || ext == "env" {
-                add(.cloudCredential, 8)
+                let matchesStrict = !isStrictExtension || isStrictCredentialStem(
+                    lowerStem: lowerStem,
+                    englishKeywords: credentialKeywordSet,
+                    substrings: passwordSubstrings
+                )
+                if matchesStrict { add(.cloudCredential, 8) }
             }
         }
 
         // 4. 证件、签证、财务、医疗：关键词 + 文档扩展名，且不是参考资料。
         if documentExtensions.contains(ext), !isReference {
             let isIdentityStudyMaterial = identityStudySubstrings.contains { lowerName.contains($0) }
+            let identityName = Self.removingSubstrings(identityFalseFriends, from: lowerName)
             if !isIdentityStudyMaterial,
-               hit(words, lowerName, tokens: identityTokens, phrases: identityPhrases, substrings: identitySubstrings) {
+               hit(words, identityName, tokens: identityTokens, phrases: identityPhrases, substrings: identitySubstrings) {
                 add(.identityDocument, 5)
             }
             let immigrationName = Self.removingSubstrings(immigrationFalseFriends, from: lowerName)
             if hit(words, immigrationName, tokens: immigrationTokens, phrases: immigrationPhrases, substrings: immigrationSubstrings)
-                || isKoreanVisaHit(immigrationName) {
+                || isKoreanVisaHit(immigrationName)
+                || isChineseVisaShortHit(immigrationName) {
                 add(.visaOrImmigration, 5)
             }
             if hit(words, lowerName, tokens: financialTokens, phrases: financialPhrases, substrings: financialSubstrings) {
                 add(.financialRecord, 5)
             }
-            // w2／t4 这类短词要另有税务线索才算；课程与硬件资料一律不算。
-            if isAmbiguousFinancialHit(words: words) {
+            // w2／t4 这类短词要另有税务线索才算；仅带年份时要求主干只含表号与数字（不含非 ASCII 字母）。
+            if isAmbiguousFinancialHit(words: words, lowerStem: lowerStem) {
                 add(.financialRecord, 5)
             }
             if hit(words, lowerName, tokens: [], phrases: medicalPhrases, substrings: medicalSubstrings) {
@@ -385,9 +432,26 @@ enum SensitiveContentDetector {
             || !keyFileTokens.isDisjoint(with: words)
     }
 
-    /// 文件名是否应拦截本地模型分析（已判定为敏感，或带有私钥词组）。
+    /// 文件名是否带有宽松的密码／凭证关键词（供拦截模型分析使用，不直接搬进安全箱）。
+    private static func hasBroadCredentialName(_ fileName: String) -> Bool {
+        let lowerName = Self.normalizedName(fileName)
+        let ext = (fileName as NSString).pathExtension.lowercased()
+        guard dataExtensions.contains(ext) else { return false }
+        let words = tokens(of: lowerName)
+        let isReference = !referenceTokens.isDisjoint(with: words)
+            || referenceSubstrings.contains { lowerName.contains($0) }
+        guard !isReference else { return false }
+        let passwordHit = !passwordTokens.isDisjoint(with: words)
+            || (passwordSubstrings.contains { lowerName.contains($0) }
+                && !passwordFalseFriends.contains { lowerName.contains($0) })
+        return passwordHit || !credentialTokens.isDisjoint(with: words)
+    }
+
+    /// 文件名是否应拦截本地模型分析（已判定为敏感，或带有私钥词组，或带有宽松的密码／凭证关键词）。
     static func shouldBlockModelSubmission(fileName: String) -> Bool {
-        detect(fileName: fileName, content: nil).isSensitive || hasPrivateKeyName(fileName)
+        detect(fileName: fileName, content: nil).isSensitive
+            || hasPrivateKeyName(fileName)
+            || hasBroadCredentialName(fileName)
     }
 
     /// 是否应归入安全箱。命中任意信号即归入（弱关键词已在 `detect` 里用词边界与扩展名收紧）。
@@ -439,19 +503,56 @@ enum SensitiveContentDetector {
         return false
     }
 
+    /// 是否含非 ASCII 字母（涵盖汉字、假名、韩文、带重音的拉丁字母等）。
+    private static func containsNonASCIILetter(_ text: String) -> Bool {
+        text.unicodeScalars.contains { !$0.isASCII && CharacterSet.letters.contains($0) }
+    }
+
+    /// 对 `txt`／`xlsx`／`xls`／`numbers` 这类常见普通文档，检查去掉凭证关键词和限定词后的主干是否只剩数字或空白。
+    private static func isStrictCredentialStem(
+        lowerStem: String,
+        englishKeywords: Set<String>,
+        substrings: [String]
+    ) -> Bool {
+        var residual = removingSubstrings(substrings, from: lowerStem)
+        residual = removingSubstrings(strictCredentialAllowSubstrings, from: residual)
+        guard !containsNonASCIILetter(residual) else { return false }
+        return tokens(of: residual).allSatisfy { token in
+            englishKeywords.contains(token)
+                || strictCredentialAllowTokens.contains(token)
+                || token.allSatisfy { $0.isASCII && $0.isNumber }
+        }
+    }
+
     /// `w2`／`t4`／「w 2」这类短词是否算财务材料。
     ///
-    /// 必须同时满足：文件名里有税务线索（tax、form、wage、slip…）或四位年份，且没有课程／硬件用词。
-    /// 只看年份不够：`CS101 2024 Lecture W2.pdf` 也有年份。
-    private static func isAmbiguousFinancialHit(words: [String]) -> Bool {
+    /// 有明确税务线索（tax、form、wage、slip…）时直接采信；
+    /// 否则仅在主干不含非 ASCII 字母且只由表号与数字（含四位年份）组成时采信，
+    /// 避免法语第四季度报告（`Rapport T4 2024.pdf`）或 `T4 2024 财报.pdf` 被误判进安全箱。
+    private static func isAmbiguousFinancialHit(words: [String], lowerStem: String) -> Bool {
         let hasAmbiguous = !financialAmbiguousTokens.isDisjoint(with: words)
             || financialAmbiguousPhrases.contains { hasPhrase(words, $0) }
         guard hasAmbiguous else { return false }
         guard courseOrHardwareTokens.isDisjoint(with: words) else { return false }
         if !financialSupportTokens.isDisjoint(with: words) { return true }
-        return words.contains { word in
-            word.count == 4 && word.allSatisfy(\.isNumber)
+        guard !containsNonASCIILetter(lowerStem) else { return false }
+        let stemWords = tokens(of: lowerStem)
+        let hasYear = stemWords.contains { $0.count == 4 && $0.allSatisfy { $0.isASCII && $0.isNumber } }
+        guard hasYear else { return false }
+        var index = 0
+        while index < stemWords.count {
+            let word = stemWords[index]
+            if financialAmbiguousTokens.contains(word) || word.allSatisfy({ $0.isASCII && $0.isNumber }) {
+                index += 1
+            } else if let phrase = financialAmbiguousPhrases.first(where: {
+                index + $0.count <= stemWords.count && Array(stemWords[index..<(index + $0.count)]) == $0
+            }) {
+                index += phrase.count
+            } else {
+                return false
+            }
         }
+        return true
     }
 
     private static func removingSubstrings(_ substrings: [String], from text: String) -> String {
@@ -460,6 +561,20 @@ enum SensitiveContentDetector {
             result = result.replacingOccurrences(of: substring, with: "")
         }
         return result
+    }
+
+    /// 中文「学签」「工签」是否真的命中：后一个字是「到」「约」「字」「名」等时，多半是「签到表」「签约」「签字单」。
+    private static func isChineseVisaShortHit(_ name: String) -> Bool {
+        for keyword in chineseVisaShortKeywords {
+            var searchStart = name.startIndex
+            while let range = name.range(of: keyword, range: searchStart..<name.endIndex) {
+                if range.upperBound == name.endIndex { return true }
+                let next = name[range.upperBound]
+                if !chineseVisaFollowingRejects.contains(next) { return true }
+                searchStart = range.upperBound
+            }
+        }
+        return false
     }
 
     /// 韩语「비자」（签证）是否真的命中。
