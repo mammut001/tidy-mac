@@ -845,6 +845,32 @@ struct SimulatorCleanupTests {
         #expect(model.devices.allSatisfy { $0.breakdown.cachesAndLogs == 0 })
     }
 
+    @Test("模拟器：终端提示和自动重查机会保存在模型里，清空结果时一并清掉")
+    @MainActor
+    func terminalNoteAndRescanStatePersistAndClear() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let suite = "TidyMacTests.simulators.rescan.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = SimulatorsModel(access: FakeHomeAccess(home: home.root), defaults: defaults,
+                                    logStore: DevCleanupLog(url: home.root.appendingPathComponent("log.json")),
+                                    isSimulatorAppRunning: { false })
+        model.note = "已在终端运行"
+        model.rescanState.arm()
+        #expect(model.rescanState.isArmed)
+        let first = model.rescanState.consume()
+        let second = model.rescanState.consume()
+        let third = model.rescanState.consume()
+        #expect(first)
+        #expect(second)
+        #expect(!third)
+
+        model.rescanState.arm()
+        model.clearResults()
+        #expect(model.note == nil)
+        #expect(!model.rescanState.isArmed)
+    }
+
     // MARK: 终端脚本（规则 2、4、5、8、9）
 
     /// 假的 xcrun：记录被怎么调用，按 `cases` 回答。

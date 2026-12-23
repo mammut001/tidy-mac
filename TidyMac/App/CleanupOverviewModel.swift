@@ -69,6 +69,8 @@ final class CleanupOverviewModel {
     @ObservationIgnored private var hasCheckedThisLaunch = false
     /// 正在跑的那次检查开始时有没有个人文件夹授权。
     @ObservationIgnored private var runningCheckHadHomeAccess = false
+    /// 个人文件夹授权被移除的次数：跨过一次移除的那次检查不能算「带授权的检查」。
+    @ObservationIgnored private var homeRevocations = 0
 
     init(
         dev: DevCleanupModel,
@@ -166,6 +168,14 @@ final class CleanupOverviewModel {
         dev.stopScheduledMeasuring()
     }
 
+    /// 个人文件夹授权被移除：各页依赖个人文件夹的结果已被清空，之前那次「带授权的检查」不再算数；
+    /// 不改 `lastCheckedAt`，以免定时检查立刻到期。重新授权后，`refreshIfStale()` 会自动再做一次完整检查。
+    func homeAccessRevoked() {
+        lastCheckHadHomeAccess = false
+        runningCheckHadHomeAccess = false
+        homeRevocations += 1
+    }
+
     /// 完整检查：容量、开发者空间、下载目录，必要时重新量空间分布。
     /// 扫描默认在 .utility 优先级跑（规则 7），不跟前台抢磁盘。
     /// `requireFresh`：刚授权了个人文件夹，必须接上请求之后才开始的那次扫描（见 `ScanGate`）。
@@ -174,6 +184,7 @@ final class CleanupOverviewModel {
         guard await checkGate.acquire(requireFresh: requireFresh) else { return }
         // 这次检查开始时有没有个人文件夹授权：检查完成时记下来，之后授权了就靠它决定要不要重新检查。
         let hadHomeAccess = dev.hasHomeAccess
+        let revocationsAtStart = homeRevocations
         runningCheckHadHomeAccess = hadHomeAccess
         var discarded = true
         isChecking = true
@@ -221,7 +232,7 @@ final class CleanupOverviewModel {
         discarded = false
         lastCheckedAt = now()
         hasCheckedThisLaunch = true
-        lastCheckHadHomeAccess = hadHomeAccess
+        lastCheckHadHomeAccess = hadHomeAccess && homeRevocations == revocationsAtStart
         defaults.set(lastCheckedAt, forKey: Self.lastCheckKey)
         refreshPendingTrash()
         if remeasure || needsBreakdown { measureBreakdown(priority: priority) }

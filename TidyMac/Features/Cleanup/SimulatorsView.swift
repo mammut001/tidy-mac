@@ -8,8 +8,6 @@ struct SimulatorsView: View {
     @State private var chosen: Set<String>?
     @State private var clonesChosen: Bool?
     @State private var pending: PendingAction?
-    @State private var note: String?
-    @State private var rescanState = RescanOnActivateState()
     @State private var showingFullLog = false
     /// 从概览「去处理」过来的那一项：高亮并滚到它。
     @State private var focusedID: String?
@@ -74,7 +72,7 @@ struct SimulatorsView: View {
             } else {
                 ScrollViewReader { proxy in
                 List {
-                    if let note {
+                    if let note = model?.note {
                         Label(note, systemImage: "terminal").font(.callout).foregroundStyle(.tint)
                     }
                     if model?.logSaveFailed == true {
@@ -130,7 +128,12 @@ struct SimulatorsView: View {
             bottomBar
         }
         .task(id: overview.dev.hasHomeAccess) {
-            if overview.dev.hasHomeAccess, let model, model.scannedAt == .distantPast { await model.scan() }
+            guard overview.dev.hasHomeAccess, let model else { return }
+            if model.scannedAt == .distantPast {
+                await model.scan()
+            } else if model.rescanState.consume() {
+                await model.scan(requireFresh: true)
+            }
         }
         .onChange(of: model?.scannedAt) { _, _ in
             // 重查后保留还能选的勾选；「去处理」带来的那一项如果还没勾上，等第一次结果出来再勾一次。
@@ -143,7 +146,7 @@ struct SimulatorsView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             // 确认框开着时重查会让里面的数量和大小在眼皮底下变：等关掉再说（这一次机会留着）。
-            guard pending == nil, rescanState.consume() else { return }
+            guard pending == nil, model?.rescanState.consume() == true else { return }
             // 不清勾选：扫完以后已经不在列表里的 id 会被 selectable 过滤掉，用户在这期间勾的不白勾。
             // 终端里的删除是在刚才那次扫描之后发生的：必须扫一次之后才开始的结果，不能接上旧的那次。
             Task { await model?.scan(requireFresh: true) }
@@ -579,17 +582,17 @@ struct SimulatorsView: View {
     private func report(_ outcome: TerminalLauncher.Outcome, rescan: Bool = true) {
         switch outcome {
         case .ranInTerminal:
-            note = rescan
+            model?.note = rescan
                 ? String(localized: "已在「终端」中运行。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。")
                 : String(localized: "已在「终端」中打开。按提示逐个回答，直接回车就是不删。")
-            if rescan { rescanState.arm() }
+            if rescan { model?.rescanState.arm() }
         case .copiedAndOpenedTerminal:
-            note = rescan
+            model?.note = rescan
                 ? String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。")
                 : String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车，再按提示逐个回答。")
-            if rescan { rescanState.arm() }
+            if rescan { model?.rescanState.arm() }
         case .refused:
-            note = nil
+            model?.note = nil
         }
     }
 

@@ -1058,7 +1058,11 @@ struct AppModelHardeningTests {
         watcher: ManualDirectoryWatcher = ManualDirectoryWatcher(),
         repository: InMemoryRepository = InMemoryRepository(),
         storageIssue: String? = nil,
-        ownArchiveRefreshWait: (@Sendable (Duration) async throws -> Void)? = nil
+        archiveReader: FiledArchiveReader? = nil,
+        scanWait: (@Sendable (Duration) -> Void)? = nil,
+        ownArchiveRefreshWait: (@Sendable (Duration) async throws -> Void)? = nil,
+        watchScanMinInterval: Duration = .seconds(10),
+        watchScanWait: (@Sendable (Duration) async throws -> Void)? = nil
     ) -> AppModel {
         AppModel(
             repository: repository,
@@ -1073,7 +1077,11 @@ struct AppModelHardeningTests {
             clock: clock,
             storageIssue: storageIssue,
             automaticallyBootstrap: false,
-            ownArchiveRefreshWait: ownArchiveRefreshWait
+            archiveReader: archiveReader,
+            scanWait: scanWait,
+            ownArchiveRefreshWait: ownArchiveRefreshWait,
+            watchScanMinInterval: watchScanMinInterval,
+            watchScanWait: watchScanWait
         )
     }
 
@@ -1137,6 +1145,105 @@ struct AppModelHardeningTests {
         #expect(preview.nextEligibleAt != nil)
         // 预览是只读的。
         #expect(directory.exists("a.pdf") && directory.exists("b.pdf"))
+    }
+
+    @Test("自动整理预览的规则判断在后台线程执行")
+    func computeAutoSortPreviewEvaluatesOffMainThread() async throws {
+        let directory = try TestDirectory(name: "preview-bg-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf", daysAgo: 30)
+        final class ThreadRecordingClock: DateProviding, @unchecked Sendable {
+            private let lock = NSLock()
+            private var recording = false
+            private var flags: [Bool] = []
+            func startRecording() { lock.withLock { recording = true; flags.removeAll() } }
+            var recordedIsMainThread: [Bool] { lock.withLock { flags } }
+            var now: Date {
+                let isMain = Thread.isMainThread
+                lock.withLock { if recording { flags.append(isMain) } }
+                return Date()
+            }
+        }
+        let clock = ThreadRecordingClock()
+        let model = makeModel(settings: settings(enabled: false, decided: false), clock: clock)
+
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await requireIdle(model)
+
+        clock.startRecording()
+        let preview = await model.computeAutoSortPreview()
+        #expect(preview.movableNowCount == 1)
+        let recorded = clock.recordedIsMainThread
+        #expect(!recorded.isEmpty)
+        #expect(recorded.allSatisfy { !$0 }, "AutoSorter.evaluate 必须在后台线程执行")
+    }
+
+    @Test("刷新自动整理预览期间有更新的刷新或移除授权时，丢弃过期结果")
+    func refreshAutoSortPreviewDiscardsStaleResult() async throws {
+        let directory = try TestDirectory(name: "preview-stale-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf", daysAgo: 30)
+
+        let gate = CoalesceWindow()
+        final class CallFlag: @unchecked Sendable {
+            private let lock = NSLock()
+            private var remaining = 0
+            func blockNext(_ count: Int = 1) { lock.withLock { remaining = count } }
+            func shouldBlock() -> Bool {
+                lock.withLock {
+                    guard remaining > 0 else { return false }
+                    remaining -= 1
+                    return true
+                }
+            }
+        }
+        let blocker = CallFlag()
+        let reader = FiledArchiveReader(
+            mediaStems: { _ in
+                if blocker.shouldBlock() {
+                    let semaphore = DispatchSemaphore(value: 0)
+                    Task {
+                        await gate.waitForRelease()
+                        semaphore.signal()
+                    }
+                    semaphore.wait()
+                }
+                return []
+            },
+            hasMisplacedSensitiveName: { _ in false },
+            collect: { _, _ in [] }
+        )
+        let model = makeModel(settings: settings(enabled: false, decided: false), archiveReader: reader)
+
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await requireIdle(model)
+
+        // 情况一：第一次预览卡在 mediaStems 时新增文件并完成第二次预览，释放第一次后不得覆盖新结果。
+        blocker.blockNext(1)
+        let staleTask = Task { await model.refreshAutoSortPreview(forEnableDecision: true) }
+        try await awaitCondition("第一次预览进入等待") { gate.waiterCount == 1 }
+
+        try directory.writeFile("b.pdf", daysAgo: 30)
+        model.startScan()
+        await requireIdle(model)
+        #expect(model.autoSortPreview.movableNowCount == 2)
+
+        gate.release()
+        await staleTask.value
+        #expect(model.autoSortPreview.movableNowCount == 2, "过期的预览结果不能覆盖新结果")
+
+        // 情况二：预览进行中移除授权，释放后不能把旧目录的预览写回来。
+        blocker.blockNext(1)
+        let revokedTask = Task { await model.refreshAutoSortPreview(forEnableDecision: true) }
+        try await awaitCondition("第二次阻塞预览进入等待") { gate.waiterCount == 2 }
+
+        await model.removeGrant()
+        #expect(model.autoSortPreview == .empty)
+        gate.release()
+        await revokedTask.value
+        #expect(model.autoSortPreview == .empty, "移除授权后的过期预览不能写回")
     }
 
     @Test("整理走之后再下载同名文件：加后缀归位，两份都在（以前永远卡在顶层）")
@@ -1397,6 +1504,136 @@ struct AppModelHardeningTests {
         // 先放行再停：合并任务挂在闸门上，直接取消会让它一直等下去。
         window.release()
         model.stopMaintenanceForProbe()
+    }
+
+    @Test("顶层事件跳过下载临时文件但保留 aria2，连续事件按最小间隔合并成一次补扫")
+    func topLevelEventFiltersTempDownloadsAndCoalescesScans() async throws {
+        let directory = try TestDirectory(name: "watch-coalesce-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf", daysAgo: 30)
+        let window = CoalesceWindow()
+        let model = makeModel(
+            settings: settings(enabled: false),
+            watchScanMinInterval: .seconds(60),
+            watchScanWait: { _ in await window.waitForRelease() }
+        )
+
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await requireIdle(model)
+        let before = model.scansStarted
+
+        // 下载过程中的临时文件不触发扫描，也不排补扫。
+        let ignored = ["movie.mp4.part", "file.crdownload", "pkg.download", "video.mp4.part-Frag12", "video.mp4.ytdl"]
+        await model.handleWatchEvent(
+            WatchEvent(requiresFullRescan: false, isOwnArchiveChange: false, changedPaths: ignored)
+        )
+        #expect(model.scansStarted == before)
+        #expect(window.waiterCount == 0)
+
+        // aria2 控制文件不能跳过：第一次事件立即扫描。
+        await model.handleWatchEvent(
+            WatchEvent(requiresFullRescan: false, isOwnArchiveChange: false, changedPaths: ["archive.zip.aria2"])
+        )
+        #expect(model.scansStarted == before + 1)
+        await requireIdle(model)
+
+        // 冷却窗口内连续 5 次事件：合并成窗口末尾的一次补扫。
+        let storm = WatchEvent(requiresFullRescan: false, isOwnArchiveChange: false, changedPaths: ["run.log"])
+        for _ in 0..<5 { await model.handleWatchEvent(storm) }
+        #expect(model.scansStarted == before + 1, "冷却窗口内不应立刻连续全量扫描")
+        try await awaitCondition("顶层事件合并窗口进入等待") { window.waiterCount == 1 }
+
+        window.release()
+        try await awaitCondition("合并后的补扫开始") { await model.scansStarted == before + 2 }
+        await requireIdle(model)
+        model.stopMaintenanceForProbe()
+    }
+
+    @Test("扫描进行中到达的顶层事件若还在冷却窗口内，只排一次窗口末尾补扫")
+    func watchEventDuringScanInsideCooldownDefersToTrailingScan() async throws {
+        let directory = try TestDirectory(name: "watch-during-scan-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf", daysAgo: 30)
+        let scanGate = CoalesceWindow()
+        final class ScanHoldFlag: @unchecked Sendable {
+            private let lock = NSLock()
+            private var hold = false
+            func arm() { lock.withLock { hold = true } }
+            func take() -> Bool { lock.withLock { let v = hold; hold = false; return v } }
+        }
+        let holdNext = ScanHoldFlag()
+        let window = CoalesceWindow()
+        let model = makeModel(
+            settings: settings(enabled: false),
+            scanWait: { _ in
+                if holdNext.take() {
+                    let semaphore = DispatchSemaphore(value: 0)
+                    Task {
+                        await scanGate.waitForRelease()
+                        semaphore.signal()
+                    }
+                    semaphore.wait()
+                }
+            },
+            watchScanMinInterval: .seconds(60),
+            watchScanWait: { _ in await window.waitForRelease() }
+        )
+
+        await model.authorize(url: directory.root)
+        let before = model.scansStarted
+        holdNext.arm()
+        await model.handleWatchEvent(
+            WatchEvent(requiresFullRescan: false, isOwnArchiveChange: false, changedPaths: ["a.pdf"])
+        )
+        #expect(model.scansStarted == before + 1)
+        try await awaitCondition("扫描卡在稳定性等待") { scanGate.waiterCount == 1 }
+
+        // 冷却窗口内、扫描进行中再到的事件：不能置位立即重扫，而是排到窗口末尾。
+        await model.handleWatchEvent(
+            WatchEvent(requiresFullRescan: false, isOwnArchiveChange: false, changedPaths: ["b.pdf"])
+        )
+        scanGate.release()
+        await requireIdle(model)
+        #expect(model.scansStarted == before + 1, "冷却窗口内扫描结束后不应立刻再扫一遍")
+        try await awaitCondition("补扫等待冷却窗口结束") { window.waiterCount == 1 }
+
+        window.release()
+        try await awaitCondition("冷却结束后的补扫启动") { await model.scansStarted == before + 2 }
+        await requireIdle(model)
+        model.stopMaintenanceForProbe()
+    }
+
+    @Test("暂停会取消待执行的顶层事件补扫")
+    func pauseCancelsPendingWatchScan() async throws {
+        let directory = try TestDirectory(name: "watch-pause-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf", daysAgo: 30)
+        let window = CoalesceWindow()
+        let model = makeModel(
+            settings: settings(enabled: false),
+            watchScanMinInterval: .seconds(60),
+            watchScanWait: { _ in await window.waitForRelease() }
+        )
+
+        await model.authorize(url: directory.root)
+        let before = model.scansStarted
+        await model.handleWatchEvent(
+            WatchEvent(requiresFullRescan: false, isOwnArchiveChange: false, changedPaths: ["a.pdf"])
+        )
+        await requireIdle(model)
+        #expect(model.scansStarted == before + 1)
+
+        await model.handleWatchEvent(
+            WatchEvent(requiresFullRescan: false, isOwnArchiveChange: false, changedPaths: ["b.pdf"])
+        )
+        try await awaitCondition("补扫任务进入等待") { window.waiterCount == 1 }
+
+        await model.setPaused(true)
+        window.release()
+        await Task.yield()
+        await Task.yield()
+        #expect(model.scansStarted == before + 1, "暂停取消后的补扫任务不应再启动扫描")
     }
 
     @Test("文件到点后会自动重新检查并整理，不用等下一个文件事件")

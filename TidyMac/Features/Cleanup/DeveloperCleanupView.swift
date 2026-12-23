@@ -14,9 +14,6 @@ struct DeveloperCleanupView: View {
     @State private var copiedCommand: String?
     /// 等你确认要在终端里运行的那一项。
     @State private var pendingTerminal: DevNotice?
-    @State private var terminalNote: String?
-    /// 在终端里运行过命令：回到 Tidy Mac 时重新检查（保留两次机会，避免中途切回看进度用掉唯一一次）。
-    @State private var rescanState = RescanOnActivateState()
     @State private var showingFullLog = false
     /// 从概览「去处理」过来的那一项：高亮、勾上（是你点的）。
     @State private var focusedID: String?
@@ -71,7 +68,15 @@ struct DeveloperCleanupView: View {
             Divider()
             actionBar
         }
-        .task { if dev.report.scannedAt == .distantPast { await dev.scan() } }
+        .task {
+            if dev.report.scannedAt == .distantPast {
+                await dev.scan()
+            } else if dev.rescanState.consume() {
+                await dev.scan(requireFresh: true)
+            } else {
+                dev.measureMissingNotices()
+            }
+        }
         .onChange(of: report.scannedAt) { _, _ in
             // 重查不清空勾选：还在列表里、现在还能选的留着；已经不在列表里的由 selectable 过滤掉。
             // 「去处理」带来的那一项如果还没勾上（进页面时列表还没有结果），等第一次结果出来再勾一次。
@@ -84,7 +89,7 @@ struct DeveloperCleanupView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             // 确认框开着时重查会让里面的数量和大小在眼皮底下变：等关掉再说（这一次机会留着）。
-            guard !confirming, rescanState.consume() else { return }
+            guard !confirming, dev.rescanState.consume() else { return }
             // 终端里的删除是在刚才那次扫描之后发生的：必须扫一次之后才开始的结果，不能接上旧的那次。
             Task { await dev.scan(requireFresh: true) }
         }
@@ -237,7 +242,7 @@ struct DeveloperCleanupView: View {
     private var list: some View {
         ScrollViewReader { proxy in
         List {
-            if let terminalNote {
+            if let terminalNote = dev.terminalNote {
                 Label(terminalNote, systemImage: "terminal")
                     .font(.callout)
                     .foregroundStyle(.tint)
@@ -418,13 +423,17 @@ struct DeveloperCleanupView: View {
                             .font(.callout.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .transition(.opacity)
-                    } else {
+                    } else if dev.isMeasuringNotices || dev.isScanning {
                         HStack(spacing: 4) {
                             ProgressView().controlSize(.mini)
                             Text("计算中…")
                                 .font(.caption)
                                 .foregroundStyle(.tertiary)
                         }
+                    } else {
+                        Text(verbatim: "—")
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.tertiary)
                     }
                 }
                 Text(Self.noticeExplanation(notice.targetID))
@@ -498,13 +507,13 @@ struct DeveloperCleanupView: View {
         guard let command = notice.command else { return }
         switch TerminalLauncher.run(command) {
         case .ranInTerminal:
-            terminalNote = String(localized: "已在「终端」中运行。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。")
-            rescanState.arm()
+            dev.terminalNote = String(localized: "已在「终端」中运行。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。")
+            dev.rescanState.arm()
         case .copiedAndOpenedTerminal:
-            terminalNote = String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。")
-            rescanState.arm()
+            dev.terminalNote = String(localized: "没能控制「终端」：命令已复制，在打开的终端窗口里粘贴并按回车。回到 Tidy Mac 时会重新检查；命令还没跑完的话，等它结束后点「重新检查」。")
+            dev.rescanState.arm()
         case .refused:
-            terminalNote = nil
+            dev.terminalNote = nil
         }
     }
 

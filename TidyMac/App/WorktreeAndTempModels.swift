@@ -10,6 +10,10 @@ final class WorktreesModel {
     private(set) var isScanning = false
     /// 个人文件夹顶层因为没权限而列不出来的文件夹（规则 3）：空列表不能装作「这里没有工作树」。
     private(set) var unreadableFolders: [String] = []
+    /// 在终端里运行过命令后的提示：放在模型里，切走再切回页面也还在。
+    var note: String?
+    /// 在终端里运行过命令：回到 Tidy Mac 时重新检查（放在模型里免得切走页面就丢）。
+    @ObservationIgnored var rescanState = RescanOnActivateState()
 
     @ObservationIgnored private let access: any DevRootAccessing
     @ObservationIgnored private let scanner: WorktreeScanner
@@ -31,6 +35,8 @@ final class WorktreesModel {
     func clearResults() {
         worktrees = []
         unreadableFolders = []
+        note = nil
+        rescanState = RescanOnActivateState()
         scannedAt = .distantPast
     }
 
