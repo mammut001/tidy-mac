@@ -1,4 +1,5 @@
 import Foundation
+import ServiceManagement
 import Testing
 import UserNotifications
 @testable import TidyMac
