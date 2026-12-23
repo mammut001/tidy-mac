@@ -131,7 +131,7 @@ struct SettingsWindow: View {
                     }
                 ))
 
-                Text("按文件类型移入「文档」「软件」「图片」「音视频」「压缩包」文件夹，疑似私钥、证件、签证、密码导出的移入「安全箱」。只移动不删除，认不出的留在原地等你判断；重名时在文件名后加「 (2)」，不会覆盖。")
+                Text("按文件类型移入「文档」「软件」「图片」「音视频」「压缩包」文件夹，疑似私钥、密码导出、证件、签证和出入境材料（含行程单、录取通知、在职证明）、银行与税务记录、医疗记录移入「安全箱」。只移动不删除，认不出的留在原地等你判断；重名时在文件名后加「 (2)」，不会覆盖。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -276,7 +276,6 @@ struct SettingsWindow: View {
 
             Section("时间设置") {
                 LabeledContent("这次保留", value: String(localized: "\(model.thresholds.keepSuppressionDays) 天", comment: "number of days"))
-                LabeledContent("新文件缓冲", value: String(localized: "\(model.thresholds.newFileBufferDays) 天", comment: "number of days"))
                 LabeledContent("稍后提醒预设", value: model.thresholds.snoozePresets.map { String(localized: "\($0) 天", comment: "number of days") }.joined(separator: String(localized: "、", comment: "list separator")))
             }
         }
@@ -322,7 +321,7 @@ struct SettingsWindow: View {
         VStack(alignment: .leading, spacing: 0) {
             // 以前写「不会自动移动文件」，但开着自动整理时，指向「文档」「图片」等类别的偏好
             // 确实决定了自动整理的去向（用户说了算，优先于扩展名）。如实说明。
-            Text("偏好决定整理建议的类别；开着自动整理时，指向「文档」「软件」「图片」「音视频」「压缩包」的偏好也决定自动整理把文件放到哪里。")
+            Text("偏好决定整理建议的类别；开着自动整理时，指向「文档」「软件」「图片」「音视频」「压缩包」的偏好也决定自动整理把文件放到哪里。偏好优先于「安全箱」判断：符合偏好的文件即使看起来像证件、私钥或密码导出，也会放到你指定的类别，不再进入「安全箱」。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)

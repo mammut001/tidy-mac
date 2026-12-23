@@ -164,6 +164,7 @@ struct CleanupOverviewModelTests {
     private func makeOverview(home: URL, store: URL, defaults: UserDefaults, now: Date,
                               downloads: CallCounter, homeAccess: Bool = true,
                               busy: BusyFlag = BusyFlag(),
+                              paused: BusyFlag = BusyFlag(),
                               probeTrash: @escaping @Sendable (String) -> Bool? = { TrashEstimate.probeTrashPath($0) })
         -> CleanupOverviewModel {
         let access: any DevRootAccessing = homeAccess
@@ -185,6 +186,7 @@ struct CleanupOverviewModelTests {
             now: { now },
             readCapacity: { DiskCapacity(total: 1_000, available: 200, purgeable: 0) },
             isSystemBusy: { busy.value },
+            isPaused: { paused.value },
             probeTrash: probeTrash
         )
     }
@@ -462,6 +464,32 @@ extension CleanupOverviewModelTests {
         #expect(downloads.count == 1)
         #expect(!overview.scheduledCheckDeferred)
         #expect(overview.lastCheckedAt == past.addingTimeInterval(2 * 86_400))
+    }
+
+    @Test("暂停期间不跑定时清理检查，也不改上次检查时间；恢复后立刻补跑")
+    func scheduledCheckSkipsWhilePaused() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let defaults = freshDefaults()
+        let past = Date(timeIntervalSince1970: 1_000_000)
+        defaults.set(past, forKey: CleanupOverviewModel.lastCheckKey)
+        let downloads = CallCounter()
+        let paused = BusyFlag()
+        paused.value = true
+        let dueNow = past.addingTimeInterval(2 * 86_400)
+        let overview = makeOverview(home: home.root, store: store.root, defaults: defaults,
+                                    now: dueNow, downloads: downloads, paused: paused)
+
+        await overview.runScheduledCheckIfDue()
+        #expect(downloads.count == 0)
+        #expect(overview.lastCheckedAt == past)
+        #expect(!overview.scheduledCheckDeferred)
+
+        paused.value = false
+        await overview.runScheduledCheckIfDue()
+        await overview.waitForBreakdown()
+        #expect(downloads.count == 1)
+        #expect(overview.lastCheckedAt == dueNow)
     }
 
     @Test("规则 5：按清理记录估计还在废纸篓里的：还在的算、清空了的不算、直接删除的不算")

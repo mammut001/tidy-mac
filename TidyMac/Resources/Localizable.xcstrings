@@ -12314,42 +12314,42 @@
         }
       }
     },
-    "保存为偏好规则，之后相同扩展名也会按此分类": {
+    "保存为偏好规则，之后相同扩展名也会按此分类。偏好优先于「安全箱」判断：符合偏好的文件即使看起来像证件、私钥或密码导出，也会放到你指定的类别，不再进入「安全箱」。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save as a preference rule so files with the same extension are sorted this way from now on"
+            "value": "Save as a preference rule so files with the same extension are sorted this way from now on. Preferences take priority over Safe Box detection: matching files go to the category you chose even if they look like IDs, private keys, or password exports, and will no longer go to Safe Box."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enregistrer comme préférence ; les fichiers de même extension seront classés ainsi à l’avenir"
+            "value": "Enregistrer comme préférence ; les fichiers de même extension seront classés ainsi à l’avenir. Les préférences priment sur la détection du Coffre-fort : les fichiers correspondants vont dans la catégorie choisie même s’ils ressemblent à des pièces d’identité, des clés privées ou des exports de mots de passe, et n’entrent plus dans le Coffre-fort."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "पसंद नियम के रूप में सहेजें; आगे इसी एक्सटेंशन वाली फ़ाइलें भी इसी तरह वर्गीकृत होंगी"
+            "value": "पसंद नियम के रूप में सहेजें; आगे इसी एक्सटेंशन वाली फ़ाइलें भी इसी तरह वर्गीकृत होंगी। पसंद नियम “सुरक्षित बॉक्स” की पहचान से पहले आते हैं: मेल खाने वाली फ़ाइलें पहचान-पत्र, निजी कुंजी या पासवर्ड एक्सपोर्ट जैसी दिखने पर भी आपकी चुनी श्रेणी में जाएँगी और “सुरक्षित बॉक्स” में नहीं जाएँगी।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "優先ルールとして保存し、今後同じ拡張子もこの分類にします"
+            "value": "優先ルールとして保存し、今後同じ拡張子もこの分類にします。優先ルールは「セーフボックス」の判定より優先されます。該当するファイルは身分証明書、秘密鍵、パスワードの書き出しのように見えても指定したカテゴリに入り、「セーフボックス」には入りません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "선호 규칙으로 저장하면 앞으로 같은 확장자도 이 카테고리로 분류됩니다"
+            "value": "선호 규칙으로 저장하면 앞으로 같은 확장자도 이 카테고리로 분류됩니다. 선호 설정은 ‘보안 보관함’ 판단보다 우선합니다. 조건에 맞는 파일은 신분증, 개인 키, 암호 내보내기처럼 보여도 지정한 카테고리로 이동하며 ‘보안 보관함’으로 가지 않습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "保存为偏好规则，之后相同扩展名也会按此分类"
+            "value": "保存为偏好规则，之后相同扩展名也会按此分类。偏好优先于「安全箱」判断：符合偏好的文件即使看起来像证件、私钥或密码导出，也会放到你指定的类别，不再进入「安全箱」。"
           }
         }
       }
@@ -12515,42 +12515,42 @@
         }
       }
     },
-    "偏好决定整理建议的类别；开着自动整理时，指向「文档」「软件」「图片」「音视频」「压缩包」的偏好也决定自动整理把文件放到哪里。": {
+    "偏好决定整理建议的类别；开着自动整理时，指向「文档」「软件」「图片」「音视频」「压缩包」的偏好也决定自动整理把文件放到哪里。偏好优先于「安全箱」判断：符合偏好的文件即使看起来像证件、私钥或密码导出，也会放到你指定的类别，不再进入「安全箱」。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preferences decide the category of sorting suggestions. When auto-sort is on, preferences that point to “Documents”, “Apps”, “Images”, “Media”, or “Archives” also decide where auto-sort puts files."
+            "value": "Preferences decide the category of sorting suggestions. When auto-sort is on, preferences that point to “Documents”, “Apps”, “Images”, “Media”, or “Archives” also decide where auto-sort puts files. Preferences take priority over Safe Box detection: matching files go to the category you chose even if they look like IDs, private keys, or password exports, and will no longer go to Safe Box."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les préférences déterminent la catégorie suggérée ; lorsque le tri automatique est activé, les préférences pointant vers « Documents », « Applications », « Images », « Médias » ou « Archives » déterminent aussi où le tri automatique place les fichiers."
+            "value": "Les préférences déterminent la catégorie suggérée ; lorsque le tri automatique est activé, les préférences pointant vers « Documents », « Applications », « Images », « Médias » ou « Archives » déterminent aussi où le tri automatique place les fichiers. Les préférences priment sur la détection du Coffre-fort : les fichiers correspondants vont dans la catégorie choisie même s’ils ressemblent à des pièces d’identité, des clés privées ou des exports de mots de passe, et n’entrent plus dans le Coffre-fort."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "पसंद तय करती हैं कि सुझाव किस श्रेणी के होंगे; ऑटो-सॉर्ट चालू होने पर, “दस्तावेज़”, “ऐप्स”, “चित्र”, “मीडिया” और “आर्काइव” की ओर इशारा करने वाली पसंद यह भी तय करती हैं कि ऑटो-सॉर्ट फ़ाइलें कहाँ रखे।"
+            "value": "पसंद तय करती हैं कि सुझाव किस श्रेणी के होंगे; ऑटो-सॉर्ट चालू होने पर, “दस्तावेज़”, “ऐप्स”, “चित्र”, “मीडिया” और “आर्काइव” की ओर इशारा करने वाली पसंद यह भी तय करती हैं कि ऑटो-सॉर्ट फ़ाइलें कहाँ रखे। पसंद नियम “सुरक्षित बॉक्स” की पहचान से पहले आते हैं: मेल खाने वाली फ़ाइलें पहचान-पत्र, निजी कुंजी या पासवर्ड एक्सपोर्ट जैसी दिखने पर भी आपकी चुनी श्रेणी में जाएँगी और “सुरक्षित बॉक्स” में नहीं जाएँगी।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "優先ルールは整理の提案のカテゴリを決めます。自動整理がオンのときは、「書類」「アプリ」「画像」「メディア」「圧縮ファイル」を指す優先ルールが、自動整理でのファイルの移動先にもなります。"
+            "value": "優先ルールは整理の提案のカテゴリを決めます。自動整理がオンのときは、「書類」「アプリ」「画像」「メディア」「圧縮ファイル」を指す優先ルールが、自動整理でのファイルの移動先にもなります。優先ルールは「セーフボックス」の判定より優先されます。該当するファイルは身分証明書、秘密鍵、パスワードの書き出しのように見えても指定したカテゴリに入り、「セーフボックス」には入りません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "선호 설정은 정리 제안의 카테고리를 정합니다. 자동 정리가 켜져 있으면 ‘문서’, ‘앱’, ‘이미지’, ‘미디어’, ‘압축 파일’을 가리키는 선호 설정이 자동 정리로 파일을 보낼 곳도 정합니다."
+            "value": "선호 설정은 정리 제안의 카테고리를 정합니다. 자동 정리가 켜져 있으면 ‘문서’, ‘앱’, ‘이미지’, ‘미디어’, ‘압축 파일’을 가리키는 선호 설정이 자동 정리로 파일을 보낼 곳도 정합니다. 선호 설정은 ‘보안 보관함’ 판단보다 우선합니다. 조건에 맞는 파일은 신분증, 개인 키, 암호 내보내기처럼 보여도 지정한 카테고리로 이동하며 ‘보안 보관함’으로 가지 않습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "偏好决定整理建议的类别；开着自动整理时，指向「文档」「软件」「图片」「音视频」「压缩包」的偏好也决定自动整理把文件放到哪里。"
+            "value": "偏好决定整理建议的类别；开着自动整理时，指向「文档」「软件」「图片」「音视频」「压缩包」的偏好也决定自动整理把文件放到哪里。偏好优先于「安全箱」判断：符合偏好的文件即使看起来像证件、私钥或密码导出，也会放到你指定的类别，不再进入「安全箱」。"
           }
         }
       }
@@ -15053,46 +15053,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "刚刚的移动、现在的位置、接下来的去向。"
-          }
-        }
-      }
-    },
-    "刚发现，仍在缓冲期内": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Just found; still in the grace period"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Détecté récemment, encore dans le délai d’attente"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "अभी मिली है, प्रतीक्षा अवधि अभी बाकी है"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "検出されたばかりで、まだ猶予期間中です"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "방금 발견되어 아직 대기 기간입니다"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "刚发现，仍在缓冲期内"
           }
         }
       }
@@ -24366,6 +24326,46 @@
         }
       }
     },
+    "已记住偏好：%@ → 「%@」。偏好优先于「安全箱」判断：符合偏好的文件即使看起来像证件、私钥或密码导出，也会放到你指定的类别，不再进入「安全箱」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preference saved: %@ → “%@”. Preferences take priority over Safe Box detection: matching files go to the category you chose even if they look like IDs, private keys, or password exports, and will no longer go to Safe Box."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Préférence mémorisée : %@ → « %@ ». Les préférences priment sur la détection du Coffre-fort : les fichiers correspondants vont dans la catégorie choisie même s’ils ressemblent à des pièces d’identité, des clés privées ou des exports de mots de passe, et n’entrent plus dans le Coffre-fort."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पसंद याद रखी गई: %@ → “%@”। पसंद नियम “सुरक्षित बॉक्स” की पहचान से पहले आते हैं: मेल खाने वाली फ़ाइलें पहचान-पत्र, निजी कुंजी या पासवर्ड एक्सपोर्ट जैसी दिखने पर भी आपकी चुनी श्रेणी में जाएँगी और “सुरक्षित बॉक्स” में नहीं जाएँगी।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "優先ルールを記憶しました：%1$@ → 「%2$@」。優先ルールは「セーフボックス」の判定より優先されます。該当するファイルは身分証明書、秘密鍵、パスワードの書き出しのように見えても指定したカテゴリに入り、「セーフボックス」には入りません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선호 설정을 기억함: %@ → ‘%@’. 선호 설정은 ‘보안 보관함’ 판단보다 우선합니다. 조건에 맞는 파일은 신분증, 개인 키, 암호 내보내기처럼 보여도 지정한 카테고리로 이동하며 ‘보안 보관함’으로 가지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已记住偏好：%@ → 「%@」。偏好优先于「安全箱」判断：符合偏好的文件即使看起来像证件、私钥或密码导出，也会放到你指定的类别，不再进入「安全箱」。"
+          }
+        }
+      }
+    },
     "已选择 %lld 个 · %@": {
       "localizations": {
         "en": {
@@ -25665,43 +25665,43 @@
         }
       }
     },
-    "开启后，下载的文件在最后修改、且进入目录都超过 %@后，会按类型移入「文档」「软件」「图片」「音视频」「压缩包」。疑似私钥、证件、密码导出的移入「安全箱」（只是单独的文件夹，没有加密）。认不出类型的留在原地。": {
+    "开启后，下载的文件在最后修改、且进入目录都超过 %@后，会按类型移入「文档」「软件」「图片」「音视频」「压缩包」。疑似私钥、密码导出、证件、签证和出入境材料（含行程单、录取通知、在职证明）、银行与税务记录、医疗记录移入「安全箱」（只是单独的文件夹，没有加密）。认不出类型的留在原地。": {
       "comment": "%@ is a wait duration such as 1 hour",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When on, downloaded files are moved by type into “Documents”, “Apps”, “Images”, “Media”, and “Archives” once both their last modification and their arrival in the folder are more than %@ ago. Files that look like private keys, IDs, or password exports go to “Safe Box” (just a separate folder, not encrypted). Files that can't be identified stay where they are."
+            "value": "When on, downloaded files are moved by type into “Documents”, “Apps”, “Images”, “Media”, and “Archives” once both their last modification and their arrival in the folder are more than %@ ago. Files that look like private keys, password exports, IDs, visas and immigration documents (including itineraries, offer letters, and employment certificates), bank and tax records, or medical records go to “Safe Box” (just a separate folder, not encrypted). Files that can't be identified stay where they are."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Une fois activé, les fichiers téléchargés dont la dernière modification et l’arrivée dans le dossier remontent à plus de %@ sont déplacés selon leur type dans « Documents », « Applications », « Images », « Médias » ou « Archives ». Ceux qui ressemblent à des clés privées, pièces d’identité ou exports de mots de passe vont dans le « Coffre-fort » (un simple dossier séparé, non chiffré). Les fichiers non reconnus restent en place."
+            "value": "Une fois activé, les fichiers téléchargés dont la dernière modification et l’arrivée dans le dossier remontent à plus de %@ sont déplacés selon leur type dans « Documents », « Applications », « Images », « Médias » ou « Archives ». Ceux qui ressemblent à des clés privées, exports de mots de passe, pièces d’identité, visas et documents d’immigration (y compris itinéraires, lettres d’admission ou d’embauche et attestations d’emploi), relevés bancaires et documents fiscaux ou dossiers médicaux vont dans le « Coffre-fort » (un simple dossier séparé, non chiffré). Les fichiers non reconnus restent en place."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "चालू करने पर, डाउनलोड की गई फ़ाइलें आख़िरी बदलाव और फ़ोल्डर में आने, दोनों के %@ बाद, प्रकार के अनुसार “दस्तावेज़”, “ऐप्स”, “चित्र”, “मीडिया” और “आर्काइव” में ले जाई जाएँगी। जो निजी कुंजी, पहचान-पत्र या पासवर्ड एक्सपोर्ट जैसी लगें, वे “सुरक्षित बॉक्स” में जाएँगी (यह बस एक अलग फ़ोल्डर है, एन्क्रिप्ट नहीं किया जाता)। जिनका प्रकार पहचाना न जा सके, वे अपनी जगह पर रहेंगी।"
+            "value": "चालू करने पर, डाउनलोड की गई फ़ाइलें आख़िरी बदलाव और फ़ोल्डर में आने, दोनों के %@ बाद, प्रकार के अनुसार “दस्तावेज़”, “ऐप्स”, “चित्र”, “मीडिया” और “आर्काइव” में ले जाई जाएँगी। जो निजी कुंजी, पासवर्ड एक्सपोर्ट, पहचान-पत्र, वीज़ा व आव्रजन दस्तावेज़ (यात्रा कार्यक्रम, ऑफ़र/प्रवेश पत्र, रोज़गार प्रमाण-पत्र सहित), बैंक व कर रिकॉर्ड या मेडिकल रिकॉर्ड जैसी लगें, वे “सुरक्षित बॉक्स” में जाएँगी (यह बस एक अलग फ़ोल्डर है, एन्क्रिप्ट नहीं किया जाता)। जिनका प्रकार पहचाना न जा सके, वे अपनी जगह पर रहेंगी।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "オンにすると、ダウンロードしたファイルは最終変更とフォルダへの追加からともに %@ が経過した後、種類ごとに「書類」「アプリ」「画像」「メディア」「圧縮ファイル」へ移動されます。秘密鍵、身分証明書、パスワードの書き出しと思われるものは「セーフボックス」へ移動します（別のフォルダにすぎず、暗号化はされません）。種類を判別できないものはそのままにします。"
+            "value": "オンにすると、ダウンロードしたファイルは最終変更とフォルダへの追加からともに %@ が経過した後、種類ごとに「書類」「アプリ」「画像」「メディア」「圧縮ファイル」へ移動されます。秘密鍵、パスワードの書き出し、身分証明書、ビザおよび出入国書類（旅程表、合格・内定通知、在職証明を含む）、銀行・税務記録、医療記録と思われるものは「セーフボックス」へ移動します（別のフォルダにすぎず、暗号化はされません）。種類を判別できないものはそのままにします。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "켜면 다운로드한 파일이 마지막으로 수정되고 폴더에 들어온 지 모두 %@이(가) 지난 뒤 유형에 따라 ‘문서’, ‘앱’, ‘이미지’, ‘미디어’, ‘압축 파일’로 이동합니다. 개인 키, 신분증, 암호 내보내기로 보이는 파일은 ‘보안 보관함’으로 이동합니다(별도 폴더일 뿐 암호화되지 않음). 유형을 알 수 없는 파일은 그대로 둡니다."
+            "value": "켜면 다운로드한 파일이 마지막으로 수정되고 폴더에 들어온 지 모두 %@이(가) 지난 뒤 유형에 따라 ‘문서’, ‘앱’, ‘이미지’, ‘미디어’, ‘압축 파일’로 이동합니다. 개인 키, 암호 내보내기, 신분증, 비자 및 출입국 서류(일정표, 합격·입사 통지서, 재직 증명서 포함), 은행 및 세무 기록, 의료 기록으로 보이는 파일은 ‘보안 보관함’으로 이동합니다(별도 폴더일 뿐 암호화되지 않음). 유형을 알 수 없는 파일은 그대로 둡니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "开启后，下载的文件在最后修改、且进入目录都超过 %@后，会按类型移入「文档」「软件」「图片」「音视频」「压缩包」。疑似私钥、证件、密码导出的移入「安全箱」（只是单独的文件夹，没有加密）。认不出类型的留在原地。"
+            "value": "开启后，下载的文件在最后修改、且进入目录都超过 %@后，会按类型移入「文档」「软件」「图片」「音视频」「压缩包」。疑似私钥、密码导出、证件、签证和出入境材料（含行程单、录取通知、在职证明）、银行与税务记录、医疗记录移入「安全箱」（只是单独的文件夹，没有加密）。认不出类型的留在原地。"
           }
         }
       }
@@ -28768,42 +28768,42 @@
         }
       }
     },
-    "按文件类型移入「文档」「软件」「图片」「音视频」「压缩包」文件夹，疑似私钥、证件、签证、密码导出的移入「安全箱」。只移动不删除，认不出的留在原地等你判断；重名时在文件名后加「 (2)」，不会覆盖。": {
+    "按文件类型移入「文档」「软件」「图片」「音视频」「压缩包」文件夹，疑似私钥、密码导出、证件、签证和出入境材料（含行程单、录取通知、在职证明）、银行与税务记录、医疗记录移入「安全箱」。只移动不删除，认不出的留在原地等你判断；重名时在文件名后加「 (2)」，不会覆盖。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Files are moved by type into the “Documents”, “Apps”, “Images”, “Media”, and “Archives” folders; files that look like private keys, IDs, visas, or password exports go to “Safe Box”. It only moves, never deletes; files it can't identify stay put for you to decide. Name conflicts get “ (2)” added to the file name, so nothing is overwritten."
+            "value": "Files are moved by type into the “Documents”, “Apps”, “Images”, “Media”, and “Archives” folders; files that look like private keys, password exports, IDs, visas and immigration documents (including itineraries, offer letters, and employment certificates), bank and tax records, or medical records go to “Safe Box”. It only moves, never deletes; files it can't identify stay put for you to decide. Name conflicts get “ (2)” added to the file name, so nothing is overwritten."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Déplace les fichiers selon leur type dans les dossiers « Documents », « Applications », « Images », « Médias » et « Archives » ; ceux qui ressemblent à des clés privées, pièces d’identité, visas ou exports de mots de passe vont dans le « Coffre-fort ». Déplace sans jamais supprimer ; les fichiers non reconnus restent en place en attendant votre décision ; en cas de nom identique, « (2) » est ajouté au nom, rien n’est écrasé."
+            "value": "Déplace les fichiers selon leur type dans les dossiers « Documents », « Applications », « Images », « Médias » et « Archives » ; ceux qui ressemblent à des clés privées, exports de mots de passe, pièces d’identité, visas et documents d’immigration (y compris itinéraires, lettres d’admission ou d’embauche et attestations d’emploi), relevés bancaires et documents fiscaux ou dossiers médicaux vont dans le « Coffre-fort ». Déplace sans jamais supprimer ; les fichiers non reconnus restent en place en attendant votre décision ; en cas de nom identique, « (2) » est ajouté au nom, rien n’est écrasé."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "फ़ाइल के प्रकार के अनुसार “दस्तावेज़”, “ऐप्स”, “चित्र”, “मीडिया” और “आर्काइव” फ़ोल्डरों में ले जाता है; जो निजी कुंजी, पहचान-पत्र, वीज़ा या पासवर्ड एक्सपोर्ट जैसी लगें, वे “सुरक्षित बॉक्स” में जाती हैं। केवल ले जाता है, हटाता नहीं; जो पहचानी न जा सकें, वे आपके निर्णय के लिए अपनी जगह पर रहती हैं; एक जैसे नाम होने पर फ़ाइल नाम के बाद “ (2)” जोड़ा जाता है, कुछ ओवरराइट नहीं होता।"
+            "value": "फ़ाइल के प्रकार के अनुसार “दस्तावेज़”, “ऐप्स”, “चित्र”, “मीडिया” और “आर्काइव” फ़ोल्डरों में ले जाता है; जो निजी कुंजी, पासवर्ड एक्सपोर्ट, पहचान-पत्र, वीज़ा व आव्रजन दस्तावेज़ (यात्रा कार्यक्रम, ऑफ़र/प्रवेश पत्र, रोज़गार प्रमाण-पत्र सहित), बैंक व कर रिकॉर्ड या मेडिकल रिकॉर्ड जैसी लगें, वे “सुरक्षित बॉक्स” में जाती हैं। केवल ले जाता है, हटाता नहीं; जो पहचानी न जा सकें, वे आपके निर्णय के लिए अपनी जगह पर रहती हैं; एक जैसे नाम होने पर फ़ाइल नाम के बाद “ (2)” जोड़ा जाता है, कुछ ओवरराइट नहीं होता।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ファイルの種類ごとに「書類」「アプリ」「画像」「メディア」「圧縮ファイル」フォルダへ移動し、秘密鍵、身分証明書、ビザ、パスワードの書き出しと思われるものは「セーフボックス」へ移動します。移動のみで削除はせず、判別できないものはそのままにしてあなたの判断を待ちます。名前が重複する場合はファイル名に「 (2)」を付け、上書きしません。"
+            "value": "ファイルの種類ごとに「書類」「アプリ」「画像」「メディア」「圧縮ファイル」フォルダへ移動し、秘密鍵、パスワードの書き出し、身分証明書、ビザおよび出入国書類（旅程表、合格・内定通知、在職証明を含む）、銀行・税務記録、医療記録と思われるものは「セーフボックス」へ移動します。移動のみで削除はせず、判別できないものはそのままにしてあなたの判断を待ちます。名前が重複する場合はファイル名に「 (2)」を付け、上書きしません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "파일 유형에 따라 ‘문서’, ‘앱’, ‘이미지’, ‘미디어’, ‘압축 파일’ 폴더로 이동하며, 개인 키, 신분증, 비자, 암호 내보내기로 보이는 파일은 ‘보안 보관함’으로 이동합니다. 이동만 하고 삭제하지 않으며, 알 수 없는 파일은 사용자가 판단할 때까지 그대로 둡니다. 이름이 같으면 파일 이름 뒤에 ‘ (2)’를 붙이며 덮어쓰지 않습니다."
+            "value": "파일 유형에 따라 ‘문서’, ‘앱’, ‘이미지’, ‘미디어’, ‘압축 파일’ 폴더로 이동하며, 개인 키, 암호 내보내기, 신분증, 비자 및 출입국 서류(일정표, 합격·입사 통지서, 재직 증명서 포함), 은행 및 세무 기록, 의료 기록으로 보이는 파일은 ‘보안 보관함’으로 이동합니다. 이동만 하고 삭제하지 않으며, 알 수 없는 파일은 사용자가 판단할 때까지 그대로 둡니다. 이름이 같으면 파일 이름 뒤에 ‘ (2)’를 붙이며 덮어쓰지 않습니다."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "按文件类型移入「文档」「软件」「图片」「音视频」「压缩包」文件夹，疑似私钥、证件、签证、密码导出的移入「安全箱」。只移动不删除，认不出的留在原地等你判断；重名时在文件名后加「 (2)」，不会覆盖。"
+            "value": "按文件类型移入「文档」「软件」「图片」「音视频」「压缩包」文件夹，疑似私钥、密码导出、证件、签证和出入境材料（含行程单、录取通知、在职证明）、银行与税务记录、医疗记录移入「安全箱」。只移动不删除，认不出的留在原地等你判断；重名时在文件名后加「 (2)」，不会覆盖。"
           }
         }
       }
@@ -29645,6 +29645,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "提醒到期，需要重新查看"
+          }
+        }
+      }
+    },
+    "提醒或保留期已到期，等你决定": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The reminder or keep period has ended; waiting for your decision"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le rappel ou la période de conservation est arrivé à échéance ; en attente de votre décision"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "रिमाइंडर या रखने की अवधि समाप्त हो गई है; आपके निर्णय की प्रतीक्षा है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リマインダーまたは保持期間が終了しました。ご判断をお待ちしています"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "알림 또는 유지 기간이 만료되어 결정을 기다리고 있습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提醒或保留期已到期，等你决定"
           }
         }
       }
@@ -32302,46 +32342,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "新偏好规则的归档类别"
-          }
-        }
-      }
-    },
-    "新文件缓冲": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New file grace period"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Délai pour les nouveaux fichiers"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "नई फ़ाइल प्रतीक्षा अवधि"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新規ファイルの猶予期間"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "새 파일 대기 시간"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新文件缓冲"
           }
         }
       }
@@ -55180,42 +55180,42 @@
         }
       }
     },
-    "默认关闭，授权目录后会问你一次（这个选择只对当前目录有效，换目录会再问）；开启前会先预览「现在会移动什么」。开启后，文件在最后修改、且进入目录都超过设定的等待时间（默认 1 小时，可在设置里选 10 分钟／30 分钟／1 小时／6 小时／24 小时）后，按类型移入「文档」「软件」「图片」「音视频」「压缩包」（涵盖 .aar/.xip/.cpgz 等）；疑似私钥、证件、签证、密码导出的移入「安全箱」——它只是单独的文件夹，没有加密。认不出的留在原地，重名时加「 (2)」，只移动不删除。你把某个文件从分类文件夹拿回来，或在记录里恢复它，之后就不会再自动整理它（标记为「不自动整理」，不挡手动归档，也可随时点「允许自动整理」恢复）。": {
+    "默认关闭，授权目录后会问你一次（这个选择只对当前目录有效，换目录会再问）；开启前会先预览「现在会移动什么」。开启后，文件在最后修改、且进入目录都超过设定的等待时间（默认 1 小时，可在设置里选 10 分钟／30 分钟／1 小时／6 小时／24 小时）后，按类型移入「文档」「软件」「图片」「音视频」「压缩包」（涵盖 .aar/.xip/.cpgz 等）；疑似私钥、密码导出、证件、签证和出入境材料（含行程单、录取通知、在职证明）、银行与税务记录、医疗记录移入「安全箱」——它只是单独的文件夹，没有加密。认不出的留在原地，重名时加「 (2)」，只移动不删除。你把某个文件从分类文件夹拿回来，或在记录里恢复它，之后就不会再自动整理它（标记为「不自动整理」，不挡手动归档，也可随时点「允许自动整理」恢复）。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Off by default. After you authorize a folder, you'll be asked once (the choice applies only to that folder; you'll be asked again if you switch folders). Before it's turned on, you'll see a preview of “what would move now”. Once on, files whose last modification and arrival in the folder are both older than the set wait time (1 hour by default; choose 10 minutes / 30 minutes / 1 hour / 6 hours / 24 hours in Settings) are moved by type into “Documents”, “Apps”, “Images”, “Media”, and “Archives” (including .aar/.xip/.cpgz and similar); files that look like private keys, IDs, visas, or password exports go to “Safe Box”, which is just a separate folder and isn't encrypted. Files it can't identify stay put, name conflicts get “ (2)” added, and it only moves, never deletes. If you take a file back out of a category folder or restore it from the history, it won't be auto-sorted again (it's marked “Won't auto-sort”; this doesn't block manual archiving, and you can click “Allow auto-sort” anytime to undo it)."
+            "value": "Off by default. After you authorize a folder, you'll be asked once (the choice applies only to that folder; you'll be asked again if you switch folders). Before it's turned on, you'll see a preview of “what would move now”. Once on, files whose last modification and arrival in the folder are both older than the set wait time (1 hour by default; choose 10 minutes / 30 minutes / 1 hour / 6 hours / 24 hours in Settings) are moved by type into “Documents”, “Apps”, “Images”, “Media”, and “Archives” (including .aar/.xip/.cpgz and similar); files that look like private keys, password exports, IDs, visas and immigration documents (including itineraries, offer letters, and employment certificates), bank and tax records, or medical records go to “Safe Box”, which is just a separate folder and isn't encrypted. Files it can't identify stay put, name conflicts get “ (2)” added, and it only moves, never deletes. If you take a file back out of a category folder or restore it from the history, it won't be auto-sorted again (it's marked “Won't auto-sort”; this doesn't block manual archiving, and you can click “Allow auto-sort” anytime to undo it)."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Désactivé par défaut ; une fois un dossier autorisé, l’app vous pose la question une fois (ce choix ne vaut que pour ce dossier, et la question est reposée si vous en changez) ; avant l’activation, un aperçu montre « ce qui serait déplacé maintenant ». Une fois activé, les fichiers dont la dernière modification et l’arrivée dans le dossier remontent à plus que le délai défini (1 heure par défaut ; 10 minutes, 30 minutes, 1 heure, 6 heures ou 24 heures au choix dans les réglages) sont déplacés selon leur type dans « Documents », « Applications », « Images », « Médias » ou « Archives » (y compris .aar, .xip, .cpgz, etc.) ; ceux qui ressemblent à des clés privées, pièces d’identité, visas ou exports de mots de passe vont dans le « Coffre-fort », qui n’est qu’un dossier séparé, non chiffré. Les fichiers non reconnus restent en place ; en cas de nom identique, « (2) » est ajouté ; rien n’est jamais supprimé, seulement déplacé. Si vous reprenez un fichier dans un dossier de catégorie ou le restaurez depuis l’historique, il est ensuite exclu du tri automatique (marqué « Pas de tri automatique », ce qui n’empêche pas le classement manuel ; vous pouvez à tout moment cliquer sur « Autoriser le tri automatique » pour le rétablir)."
+            "value": "Désactivé par défaut ; une fois un dossier autorisé, l’app vous pose la question une fois (ce choix ne vaut que pour ce dossier, et la question est reposée si vous en changez) ; avant l’activation, un aperçu montre « ce qui serait déplacé maintenant ». Une fois activé, les fichiers dont la dernière modification et l’arrivée dans le dossier remontent à plus que le délai défini (1 heure par défaut ; 10 minutes, 30 minutes, 1 heure, 6 heures ou 24 heures au choix dans les réglages) sont déplacés selon leur type dans « Documents », « Applications », « Images », « Médias » ou « Archives » (y compris .aar, .xip, .cpgz, etc.) ; ceux qui ressemblent à des clés privées, exports de mots de passe, pièces d’identité, visas et documents d’immigration (y compris itinéraires, lettres d’admission ou d’embauche et attestations d’emploi), relevés bancaires et documents fiscaux ou dossiers médicaux vont dans le « Coffre-fort », qui n’est qu’un dossier séparé, non chiffré. Les fichiers non reconnus restent en place ; en cas de nom identique, « (2) » est ajouté ; rien n’est jamais supprimé, seulement déplacé. Si vous reprenez un fichier dans un dossier de catégorie ou le restaurez depuis l’historique, il est ensuite exclu du tri automatique (marqué « Pas de tri automatique », ce qui n’empêche pas le classement manuel ; vous pouvez à tout moment cliquer sur « Autoriser le tri automatique » pour le rétablir)."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "डिफ़ॉल्ट रूप से बंद; फ़ोल्डर की अनुमति देने के बाद आपसे एक बार पूछा जाता है (यह विकल्प केवल मौजूदा फ़ोल्डर पर लागू होता है, फ़ोल्डर बदलने पर फिर पूछा जाएगा); चालू करने से पहले “अभी क्या ले जाया जाएगा” का पूर्वावलोकन दिखाया जाता है। चालू होने के बाद, जब किसी फ़ाइल के आख़िरी बदलाव और फ़ोल्डर में आने, दोनों को तय प्रतीक्षा समय (डिफ़ॉल्ट 1 घंटा; सेटिंग्स में 10 मिनट/30 मिनट/1 घंटा/6 घंटे/24 घंटे चुन सकते हैं) बीत जाता है, तो वह प्रकार के अनुसार “दस्तावेज़”, “ऐप्स”, “चित्र”, “मीडिया” और “आर्काइव” (.aar/.xip/.cpgz आदि सहित) में ले जाई जाती है; जो निजी कुंजी, पहचान-पत्र, वीज़ा या पासवर्ड एक्सपोर्ट जैसी लगें, वे “सुरक्षित बॉक्स” में जाती हैं — यह बस एक अलग फ़ोल्डर है, एन्क्रिप्ट नहीं किया जाता। जो पहचानी न जा सकें, वे अपनी जगह पर रहती हैं; एक जैसे नाम होने पर “ (2)” जोड़ा जाता है; केवल ले जाया जाता है, हटाया नहीं जाता। अगर आप किसी फ़ाइल को श्रेणी फ़ोल्डर से वापस ले आते हैं या इतिहास में उसे पुनर्स्थापित करते हैं, तो वह आगे ऑटो-सॉर्ट नहीं होगी (उस पर “ऑटो-सॉर्ट नहीं” का निशान लग जाता है; इससे मैन्युअल संग्रह नहीं रुकता, और आप कभी भी “ऑटो-सॉर्ट की अनुमति दें” पर क्लिक करके इसे वापस चालू कर सकते हैं)।"
+            "value": "डिफ़ॉल्ट रूप से बंद; फ़ोल्डर की अनुमति देने के बाद आपसे एक बार पूछा जाता है (यह विकल्प केवल मौजूदा फ़ोल्डर पर लागू होता है, फ़ोल्डर बदलने पर फिर पूछा जाएगा); चालू करने से पहले “अभी क्या ले जाया जाएगा” का पूर्वावलोकन दिखाया जाता है। चालू होने के बाद, जब किसी फ़ाइल के आख़िरी बदलाव और फ़ोल्डर में आने, दोनों को तय प्रतीक्षा समय (डिफ़ॉल्ट 1 घंटा; सेटिंग्स में 10 मिनट/30 मिनट/1 घंटा/6 घंटे/24 घंटे चुन सकते हैं) बीत जाता है, तो वह प्रकार के अनुसार “दस्तावेज़”, “ऐप्स”, “चित्र”, “मीडिया” और “आर्काइव” (.aar/.xip/.cpgz आदि सहित) में ले जाई जाती है; जो निजी कुंजी, पासवर्ड एक्सपोर्ट, पहचान-पत्र, वीज़ा व आव्रजन दस्तावेज़ (यात्रा कार्यक्रम, ऑफ़र/प्रवेश पत्र, रोज़गार प्रमाण-पत्र सहित), बैंक व कर रिकॉर्ड या मेडिकल रिकॉर्ड जैसी लगें, वे “सुरक्षित बॉक्स” में जाती हैं — यह बस एक अलग फ़ोल्डर है, एन्क्रिप्ट नहीं किया जाता। जो पहचानी न जा सकें, वे अपनी जगह पर रहती हैं; एक जैसे नाम होने पर “ (2)” जोड़ा जाता है; केवल ले जाया जाता है, हटाया नहीं जाता। अगर आप किसी फ़ाइल को श्रेणी फ़ोल्डर से वापस ले आते हैं या इतिहास में उसे पुनर्स्थापित करते हैं, तो वह आगे ऑटो-सॉर्ट नहीं होगी (उस पर “ऑटो-सॉर्ट नहीं” का निशान लग जाता है; इससे मैन्युअल संग्रह नहीं रुकता, और आप कभी भी “ऑटो-सॉर्ट की अनुमति दें” पर क्लिक करके इसे वापस चालू कर सकते हैं)।"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "デフォルトではオフです。フォルダへのアクセスを許可すると一度だけ確認されます（この選択は現在のフォルダにのみ有効で、フォルダを変更すると再度確認されます）。オンにする前に「今移動されるもの」をプレビューします。オンにすると、最終変更とフォルダへの追加からともに設定した待機時間（デフォルトは 1 時間。設定で 10 分／30 分／1 時間／6 時間／24 時間から選べます）が経過したファイルを、種類ごとに「書類」「アプリ」「画像」「メディア」「圧縮ファイル」（.aar/.xip/.cpgz なども含む）へ移動します。秘密鍵、身分証明書、ビザ、パスワードの書き出しと思われるものは「セーフボックス」へ移動します。これは別のフォルダにすぎず、暗号化はされません。判別できないものはそのままにし、名前が重複する場合は「 (2)」を付けます。移動のみで削除はしません。カテゴリフォルダからファイルを取り戻したり、履歴から復元したりすると、そのファイルは以降自動整理されません（「自動整理しない」と表示されます。手動での振り分けは妨げず、「自動整理を許可」でいつでも元に戻せます）。"
+            "value": "デフォルトではオフです。フォルダへのアクセスを許可すると一度だけ確認されます（この選択は現在のフォルダにのみ有効で、フォルダを変更すると再度確認されます）。オンにする前に「今移動されるもの」をプレビューします。オンにすると、最終変更とフォルダへの追加からともに設定した待機時間（デフォルトは 1 時間。設定で 10 分／30 分／1 時間／6 時間／24 時間から選べます）が経過したファイルを、種類ごとに「書類」「アプリ」「画像」「メディア」「圧縮ファイル」（.aar/.xip/.cpgz なども含む）へ移動します。秘密鍵、パスワードの書き出し、身分証明書、ビザおよび出入国書類（旅程表、合格・内定通知、在職証明を含む）、銀行・税務記録、医療記録と思われるものは「セーフボックス」へ移動します。これは別のフォルダにすぎず、暗号化はされません。判別できないものはそのままにし、名前が重複する場合は「 (2)」を付けます。移動のみで削除はしません。カテゴリフォルダからファイルを取り戻したり、履歴から復元したりすると、そのファイルは以降自動整理されません（「自動整理しない」と表示されます。手動での振り分けは妨げず、「自動整理を許可」でいつでも元に戻せます）。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "기본적으로 꺼져 있으며, 폴더를 승인한 후 한 번 묻습니다(이 선택은 현재 폴더에만 적용되며, 폴더를 바꾸면 다시 묻습니다). 켜기 전에 ‘지금 무엇이 이동되는지’ 미리 보여 줍니다. 켜면 파일이 마지막으로 수정되고 폴더에 들어온 지 모두 설정한 대기 시간(기본 1시간, 설정에서 10분/30분/1시간/6시간/24시간 중 선택)이 지난 후 유형에 따라 ‘문서’, ‘앱’, ‘이미지’, ‘미디어’, ‘압축 파일’(.aar/.xip/.cpgz 등 포함)로 이동합니다. 개인 키, 신분증, 비자, 암호 내보내기로 보이는 파일은 ‘보안 보관함’으로 이동하며, 이는 별도 폴더일 뿐 암호화되지 않습니다. 알 수 없는 파일은 그대로 두고, 이름이 같으면 ‘ (2)’를 붙이며, 이동만 하고 삭제하지 않습니다. 카테고리 폴더에서 파일을 다시 꺼내거나 기록에서 복원하면 그 파일은 더 이상 자동 정리하지 않습니다(‘자동 정리하지 않음’으로 표시되며, 직접 보관하는 것은 막지 않고 언제든지 ‘자동 정리 허용’으로 되돌릴 수 있습니다)."
+            "value": "기본적으로 꺼져 있으며, 폴더를 승인한 후 한 번 묻습니다(이 선택은 현재 폴더에만 적용되며, 폴더를 바꾸면 다시 묻습니다). 켜기 전에 ‘지금 무엇이 이동되는지’ 미리 보여 줍니다. 켜면 파일이 마지막으로 수정되고 폴더에 들어온 지 모두 설정한 대기 시간(기본 1시간, 설정에서 10분/30분/1시간/6시간/24시간 중 선택)이 지난 후 유형에 따라 ‘문서’, ‘앱’, ‘이미지’, ‘미디어’, ‘압축 파일’(.aar/.xip/.cpgz 등 포함)로 이동합니다. 개인 키, 암호 내보내기, 신분증, 비자 및 출입국 서류(일정표, 합격·입사 통지서, 재직 증명서 포함), 은행 및 세무 기록, 의료 기록으로 보이는 파일은 ‘보안 보관함’으로 이동하며, 이는 별도 폴더일 뿐 암호화되지 않습니다. 알 수 없는 파일은 그대로 두고, 이름이 같으면 ‘ (2)’를 붙이며, 이동만 하고 삭제하지 않습니다. 카테고리 폴더에서 파일을 다시 꺼내거나 기록에서 복원하면 그 파일은 더 이상 자동 정리하지 않습니다(‘자동 정리하지 않음’으로 표시되며, 직접 보관하는 것은 막지 않고 언제든지 ‘자동 정리 허용’으로 되돌릴 수 있습니다)."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "默认关闭，授权目录后会问你一次（这个选择只对当前目录有效，换目录会再问）；开启前会先预览「现在会移动什么」。开启后，文件在最后修改、且进入目录都超过设定的等待时间（默认 1 小时，可在设置里选 10 分钟／30 分钟／1 小时／6 小时／24 小时）后，按类型移入「文档」「软件」「图片」「音视频」「压缩包」（涵盖 .aar/.xip/.cpgz 等）；疑似私钥、证件、签证、密码导出的移入「安全箱」——它只是单独的文件夹，没有加密。认不出的留在原地，重名时加「 (2)」，只移动不删除。你把某个文件从分类文件夹拿回来，或在记录里恢复它，之后就不会再自动整理它（标记为「不自动整理」，不挡手动归档，也可随时点「允许自动整理」恢复）。"
+            "value": "默认关闭，授权目录后会问你一次（这个选择只对当前目录有效，换目录会再问）；开启前会先预览「现在会移动什么」。开启后，文件在最后修改、且进入目录都超过设定的等待时间（默认 1 小时，可在设置里选 10 分钟／30 分钟／1 小时／6 小时／24 小时）后，按类型移入「文档」「软件」「图片」「音视频」「压缩包」（涵盖 .aar/.xip/.cpgz 等）；疑似私钥、密码导出、证件、签证和出入境材料（含行程单、录取通知、在职证明）、银行与税务记录、医疗记录移入「安全箱」——它只是单独的文件夹，没有加密。认不出的留在原地，重名时加「 (2)」，只移动不删除。你把某个文件从分类文件夹拿回来，或在记录里恢复它，之后就不会再自动整理它（标记为「不自动整理」，不挡手动归档，也可随时点「允许自动整理」恢复）。"
           }
         }
       }

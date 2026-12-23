@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import TidyMac
@@ -154,6 +155,121 @@ struct WhereaboutsTests {
         #expect(folders[0].kind == .images)
         #expect(folders[2].kind == nil)
         #expect(folders[2].autoSortedCount == 0)
+    }
+
+    @Test("已不见的归档记录从现在在哪中排除，且不会把同一文件更早的旧记录重新带出来")
+    func destinationsSkipMissingWithoutResurrectingOlderRecord() {
+        let sameFile = UUID()
+        let latestID = UUID()
+        let keptID = UUID()
+        let records = [
+            record("a.pdf", to: "文档/a.pdf", fileID: sameFile, id: latestID, minutesAgo: 1),
+            record("a.pdf", to: "图片/a.pdf", kind: .images, fileID: sameFile, id: UUID(), minutesAgo: 10),
+            record("b.png", to: "图片/b.png", kind: .images, id: keptID, minutesAgo: 2),
+        ]
+        let folders = Whereabouts.destinations(from: records, grantID: grantID, missingRecordIDs: [latestID])
+        #expect(folders.map(\.relativePath) == ["图片"])
+        #expect(folders[0].files.map(\.id) == [keptID])
+    }
+
+    @Test("归档文件从磁盘删除后，恢复候选标为 sourceMissing，现在在哪不再列出它")
+    func deletedArchivedFileDropsOutOfDestinationFolders() async throws {
+        let directory = try TestDirectory(name: "whereabouts-missing-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("gone.pdf", contents: "gone", daysAgo: 20)
+        try directory.writeFile("here.png", contents: "here", daysAgo: 20)
+
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+        let model = AppModel(
+            repository: InMemoryRepository(),
+            access: TemporaryDirectoryAccess(),
+            thresholds: .default,
+            classifier: UnavailableClassifier(),
+            extractor: DocumentTextExtractor(),
+            settingsStore: InMemorySettingsStore(settings),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await model.waitUntilIdle(timeout: 10)
+        #expect(directory.exists("文档/gone.pdf"))
+        #expect(directory.exists("图片/here.png"))
+        #expect(Set(model.destinationFolders.map(\.relativePath)) == ["文档", "图片"])
+
+        try FileManager.default.removeItem(at: directory.root.appendingPathComponent("文档/gone.pdf"))
+        await model.refreshFromRepository()
+
+        let goneCandidate = try #require(model.restoreCandidates.first { $0.displayName == "gone.pdf" })
+        #expect(goneCandidate.isSourceMissing)
+        let hereCandidate = try #require(model.restoreCandidates.first { $0.displayName == "here.png" })
+        #expect(!hereCandidate.isSourceMissing)
+        #expect(model.destinationFolders.map(\.relativePath) == ["图片"])
+    }
+
+    @Test("启动后是否自动打开主窗口：登录启动和自动更新后重启留在菜单栏，无目录／失效／紧急问题仍打开")
+    func initialWindowPolicy() {
+        // 手动冷启动：打开窗口
+        #expect(InitialWindowPolicy.shouldOpenMainWindow(
+            launchedAsLoginItem: false, launchedAfterAutoUpdate: false,
+            hasGrant: true, grantIsActive: true, hasUrgentIssue: false
+        ))
+        // 登录项启动／自动更新后重启，且授权正常无紧急问题：留在菜单栏
+        #expect(!InitialWindowPolicy.shouldOpenMainWindow(
+            launchedAsLoginItem: true, launchedAfterAutoUpdate: false,
+            hasGrant: true, grantIsActive: true, hasUrgentIssue: false
+        ))
+        #expect(!InitialWindowPolicy.shouldOpenMainWindow(
+            launchedAsLoginItem: false, launchedAfterAutoUpdate: true,
+            hasGrant: true, grantIsActive: true, hasUrgentIssue: false
+        ))
+        // 没选目录、授权失效或有必须马上处理的问题：仍然打开窗口
+        #expect(InitialWindowPolicy.shouldOpenMainWindow(
+            launchedAsLoginItem: true, launchedAfterAutoUpdate: false,
+            hasGrant: false, grantIsActive: false, hasUrgentIssue: false
+        ))
+        #expect(InitialWindowPolicy.shouldOpenMainWindow(
+            launchedAsLoginItem: true, launchedAfterAutoUpdate: false,
+            hasGrant: true, grantIsActive: false, hasUrgentIssue: false
+        ))
+        #expect(InitialWindowPolicy.shouldOpenMainWindow(
+            launchedAsLoginItem: false, launchedAfterAutoUpdate: true,
+            hasGrant: true, grantIsActive: true, hasUrgentIssue: true
+        ))
+
+        // 一次性标记：读一次就清掉
+        let suiteName = "TidyMacTests.initialWindow.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        #expect(!InitialWindowPolicy.consumePostAutoUpdateLaunch(defaults: defaults))
+        InitialWindowPolicy.markAutoUpdateInstallStarting(defaults: defaults)
+        #expect(InitialWindowPolicy.consumePostAutoUpdateLaunch(defaults: defaults))
+        #expect(!InitialWindowPolicy.consumePostAutoUpdateLaunch(defaults: defaults))
+
+        // Apple Event 检测
+        let loginEvent = NSAppleEventDescriptor(
+            eventClass: AEEventClass(kCoreEventClass),
+            eventID: AEEventID(kAEOpenApplication),
+            targetDescriptor: nil,
+            returnID: AEReturnID(kAutoGenerateReturnID),
+            transactionID: AETransactionID(kAnyTransactionID)
+        )
+        loginEvent.setParam(NSAppleEventDescriptor(boolean: true), forKeyword: AEKeyword(keyAELaunchedAsLogInItem))
+        #expect(InitialWindowPolicy.isLoginItemLaunchEvent(loginEvent))
+        #expect(!InitialWindowPolicy.isLoginItemLaunchEvent(nil))
+        let plainEvent = NSAppleEventDescriptor(
+            eventClass: AEEventClass(kCoreEventClass),
+            eventID: AEEventID(kAEOpenApplication),
+            targetDescriptor: nil,
+            returnID: AEReturnID(kAutoGenerateReturnID),
+            transactionID: AETransactionID(kAnyTransactionID)
+        )
+        #expect(!InitialWindowPolicy.isLoginItemLaunchEvent(plainEvent))
     }
 
     // MARK: 以后
