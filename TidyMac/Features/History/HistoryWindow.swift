@@ -74,6 +74,7 @@ struct HistoryWindow: View {
     @State private var searchText = ""
     @State private var filter: HistoryFilter = .all
     @State private var showingClearConfirmation = false
+    @State private var pendingRestoreBatch: AppModel.RestoreBatchSummary?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -86,6 +87,11 @@ struct HistoryWindow: View {
             )
             Divider()
             OperationBanner()
+
+            if let batch = model.latestRestoreBatch, batch.totalCount >= 2 {
+                latestBatchBar(batch)
+                Divider()
+            }
 
             if model.records.isEmpty && model.pendingOperationEntries.isEmpty {
                 ContentUnavailableView(
@@ -197,7 +203,73 @@ struct HistoryWindow: View {
         } message: {
             Text("这会同时移除找回入口。你的文件不会被删除。")
         }
+        .confirmationDialog(
+            "恢复这一批文件？",
+            isPresented: Binding(
+                get: { pendingRestoreBatch != nil },
+                set: { if !$0 { pendingRestoreBatch = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: pendingRestoreBatch
+        ) { batch in
+            Button("恢复这一批") {
+                pendingRestoreBatch = nil
+                Task { await model.restoreBatch(batch.available) }
+            }
+            Button("取消", role: .cancel) {
+                pendingRestoreBatch = nil
+            }
+        } message: { batch in
+            Text(batchConfirmationMessage(batch))
+        }
         .frame(minWidth: 720, minHeight: 480)
+    }
+
+    private func latestBatchBar(_ batch: AppModel.RestoreBatchSummary) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "arrow.uturn.backward.circle")
+                .foregroundStyle(TidyPalette.accent)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("最近一批可放回 \(batch.available.count) 个文件")
+                    .font(.callout.weight(.medium))
+                if !batch.unavailable.isEmpty {
+                    Text("另有 \(batch.unavailable.count) 个已不能恢复，点击后可查看原因")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            Button("恢复这一批") {
+                pendingRestoreBatch = batch
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .disabled(model.isExecuting || model.isReconcilingHistory)
+            .accessibilityIdentifier("history.restoreLatestBatch")
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 10)
+    }
+
+    private func batchConfirmationMessage(_ batch: AppModel.RestoreBatchSummary) -> String {
+        if batch.unavailable.isEmpty {
+            return String(localized: "会把 \(batch.available.count) 个文件放回原位置。原位置已经有同名文件时不会覆盖。")
+        }
+        let maxListed = 5
+        let lines = batch.unavailable.prefix(maxListed).map { candidate -> String in
+            let reason: String
+            if case let .unavailable(text) = candidate.availability {
+                reason = text
+            } else {
+                reason = String(localized: "无法恢复")
+            }
+            return String(localized: "\(candidate.displayName)（\(reason)）")
+        }
+        var details = lines.joined(separator: "\n")
+        if batch.unavailable.count > maxListed {
+            details += "\n" + String(localized: "……等 \(batch.unavailable.count) 个")
+        }
+        return String(localized: "会把 \(batch.available.count) 个文件放回原位置（原位置已经有同名文件时不会覆盖）。以下 \(batch.unavailable.count) 个已不能恢复：\n\(details)")
     }
 
     private var filterPicker: some View {

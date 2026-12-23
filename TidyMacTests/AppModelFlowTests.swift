@@ -1063,6 +1063,184 @@ struct AppModelFlowTests {
         let protected = await repository.snapshot().decisions.filter { $0.kind == .noAutoSort }
         #expect(protected.count == 5)
     }
+
+    @Test("批量恢复最近一批：全部放回只重扫一次、只弹一条提示，且不会再被自动整理")
+    func restoreBatchRestoresAllWithSingleScanAndSingleBanner() async throws {
+        let directory = try TestDirectory(name: "batch-restore-all-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        for index in 1...3 {
+            try directory.writeFile("doc-\(index).pdf", contents: "body-\(index)", daysAgo: 30)
+        }
+        let repository = InMemoryRepository()
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+        let model = AppModel(
+            repository: repository, access: TemporaryDirectoryAccess(),
+            thresholds: .default, classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await model.bootstrap()
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        for index in 1...3 {
+            #expect(directory.exists("文档/doc-\(index).pdf"))
+        }
+        let batch = try #require(model.latestRestoreBatch)
+        #expect(batch.available.count == 3)
+        #expect(batch.unavailable.isEmpty)
+
+        var toastCount = 0
+        model.onMovesCompleted = { _ in toastCount += 1 }
+        let scansBefore = model.scansStarted
+
+        let result = await model.restoreBatch(batch.available)
+        await model.waitUntilIdle()
+
+        #expect(result.restoredCount == 3)
+        #expect(result.skippedCount == 0)
+        #expect(!result.stoppedByUser)
+        #expect(!result.loggingFailed)
+        #expect(model.scansStarted - scansBefore == 1)
+        #expect(toastCount == 0)
+        #expect(model.banner?.level == .info)
+        #expect(model.banner?.text.contains("3") == true)
+        #expect(model.latestRestoreBatch == nil)
+
+        for index in 1...3 {
+            #expect(directory.exists("doc-\(index).pdf"))
+            #expect(!directory.exists("文档/doc-\(index).pdf"))
+        }
+        let holds = await repository.snapshot().decisions.filter { $0.kind == .noAutoSort }
+        #expect(holds.count == 3)
+    }
+
+    @Test("批量恢复按最近一次自动整理的多计划批次定位，不被单条恢复记录覆盖")
+    func latestRestoreBatchTracksMultiPlanAutoSortAcrossSingleRestore() async throws {
+        let directory = try TestDirectory(name: "batch-restore-multiplan-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("report.pdf", contents: "pdf", daysAgo: 30)
+        try directory.writeFile("photo.png", contents: "png", daysAgo: 30)
+
+        let repository = InMemoryRepository()
+        var settings = AppSettings.default
+        settings.autoSortEnabled = true
+        settings.autoSortDecided = true
+        settings.autoSortConsentPath = directory.root.path
+        let model = AppModel(
+            repository: repository, access: TemporaryDirectoryAccess(),
+            thresholds: .default, classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(settings), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await model.bootstrap()
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        let initialBatch = try #require(model.latestRestoreBatch)
+        #expect(initialBatch.planIDs.count == 2)
+        #expect(initialBatch.available.count == 2)
+
+        let first = try #require(initialBatch.available.first)
+        await model.restore(first)
+        try await waitForScan(model)
+
+        let remainingBatch = try #require(model.latestRestoreBatch)
+        #expect(remainingBatch.planIDs == initialBatch.planIDs)
+        #expect(remainingBatch.available.count == 1)
+        #expect(remainingBatch.unavailable.count == 1)
+    }
+
+    @Test("批量恢复遇到同名冲突不覆盖，且中途停止后可继续恢复剩余文件")
+    func restoreBatchHandlesCollisionAndStopsCleanlyForResume() async throws {
+        let directory = try TestDirectory(name: "batch-restore-stop-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        for name in ["a.pdf", "b.pdf", "c.pdf"] {
+            try directory.writeFile(name, contents: "orig-\(name)", daysAgo: 30)
+        }
+        let mutator = FlakyMutator()
+        let repository = InMemoryRepository()
+        let model = AppModel(
+            repository: repository, access: TemporaryDirectoryAccess(),
+            thresholds: .default, classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(Self.autoSortOff()), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false, mutator: mutator
+        )
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        let selected = Set(model.reviewItems.map(\.id))
+        let overrides = Dictionary(uniqueKeysWithValues: selected.map { ($0, ArchiveCategories.work.id) })
+        let plan = try model.makePlan(action: .archive, selectedIDs: selected, categoryOverrides: overrides)
+        _ = await model.execute(plan)
+        await model.waitUntilIdle()
+
+        // 给 a.pdf 放一个新同名文件：恢复绝不能覆盖它。
+        try directory.writeFile("a.pdf", contents: "new-content", daysAgo: 1)
+        await model.refreshFromRepository()
+
+        let batchBefore = try #require(model.latestRestoreBatch)
+        #expect(batchBefore.available.count == 2)
+        #expect(batchBefore.unavailable.count == 1)
+        #expect(batchBefore.unavailable.first?.displayName == "a.pdf")
+
+        // 在第一次恢复移动开始时暂停，确定性地触发停止，然后放行。
+        final class MoveGate: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _entered = false
+            let release = DispatchSemaphore(value: 0)
+            var entered: Bool {
+                get { lock.withLock { _entered } }
+                set { lock.withLock { _entered = newValue } }
+            }
+        }
+        let gate = MoveGate()
+        let restoreStartMove = mutator.moveCount + 1
+        mutator.beforeMove = { call in
+            guard call == restoreStartMove else { return }
+            gate.entered = true
+            gate.release.wait()
+        }
+
+        let firstRun = Task { await model.restoreBatch(batchBefore.available) }
+        try await awaitCondition("等待批量恢复进入第一次移动") { gate.entered }
+        model.stopExecution()
+        gate.release.signal()
+        let firstResult = await firstRun.value
+        await model.waitUntilIdle()
+        mutator.beforeMove = nil
+
+        #expect(firstResult.stoppedByUser)
+        #expect(firstResult.restoredCount == 1)
+        #expect(firstResult.skippedCount == 1)
+        #expect(model.banner?.level == .warning)
+        #expect(directory.contents(of: "a.pdf") == "new-content")
+        // 只有已放回的那 1 个文件保留了 noAutoSort；未开始的那 1 个已回滚。
+        let holdsAfterStop = await repository.snapshot().decisions.filter { $0.kind == .noAutoSort }
+        #expect(holdsAfterStop.count == 1)
+
+        // 再点一次继续恢复剩下的 1 个。
+        let batchResume = try #require(model.latestRestoreBatch)
+        #expect(batchResume.available.count == 1)
+        let resumeResult = await model.restoreBatch(batchResume.available)
+        await model.waitUntilIdle()
+
+        #expect(resumeResult.restoredCount == 1)
+        #expect(resumeResult.skippedCount == 0)
+        #expect(directory.contents(of: "b.pdf") == "orig-b.pdf")
+        #expect(directory.contents(of: "c.pdf") == "orig-c.pdf")
+        #expect(directory.contents(of: "a.pdf") == "new-content")
+        #expect(model.latestRestoreBatch == nil)
+    }
 }
 
 /// 授权还在、但目录已经进不去（外接盘拔掉）：用来验证「请重新授权」这条路径。

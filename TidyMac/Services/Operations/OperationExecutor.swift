@@ -77,6 +77,8 @@ actor OperationExecutor {
     nonisolated let stopFlag = StopFlag()
     /// 同一 plan 只执行一次，防止双击重复处理。
     private var executedPlanIDs: Set<UUID> = []
+    /// 上次收尾时没能落盘的最终计划（例如磁盘刚满）。保留在内存里供后续执行或重新核对时重试。
+    private var unsavedFinalPlans: [UUID: OperationPlan] = [:]
 
     init(
         repository: any Repository,
@@ -115,6 +117,7 @@ actor OperationExecutor {
         }
         executedPlanIDs.insert(plan.id)
         stopFlag.reset()
+        await flushUnsavedFinalPlans()
 
         // 步骤 1：先把 running 状态落盘。失败则完全不触碰文件。
         var running = plan
@@ -264,11 +267,35 @@ actor OperationExecutor {
         )
     }
 
+    /// 重试落盘之前没能保存的最终计划。返回目标范围内的计划是否全部落盘成功。
+    @discardableResult
+    func flushUnsavedFinalPlans(grantID: UUID? = nil) async -> Bool {
+        guard !unsavedFinalPlans.isEmpty else { return true }
+        var allSaved = true
+        for (id, plan) in unsavedFinalPlans {
+            if let grantID, plan.grantID != grantID { continue }
+            do {
+                try await repository.updatePlan(plan)
+                unsavedFinalPlans.removeValue(forKey: id)
+            } catch {
+                allSaved = false
+            }
+        }
+        return allSaved
+    }
+
+    /// 清除操作记录后丢弃内存里未落盘的计划，避免下一次重试把旧计划写回仓储。
+    func discardUnsavedFinalPlans() {
+        unsavedFinalPlans.removeAll()
+    }
+
     private func saveFinalPlan(_ plan: OperationPlan) async -> Bool {
         do {
             try await repository.updatePlan(plan)
+            unsavedFinalPlans.removeValue(forKey: plan.id)
             return true
         } catch {
+            unsavedFinalPlans[plan.id] = plan
             return false
         }
     }

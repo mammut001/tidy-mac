@@ -1830,6 +1830,46 @@
         }
       }
     },
+    "%@（%@）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (%@)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (%@)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (%@)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（%@）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（%@）"
+          }
+        }
+      }
+    },
     "%@（原位置）": {
       "comment": "Destination label: %@ is the authorized folder name, e.g. Downloads",
       "localizations": {
@@ -8775,6 +8815,88 @@
         }
       }
     },
+    "……等 %lld 个": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "…and %lld in total"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "…and %lld in total"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "…%lld au total"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "…%lld au total"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "…कुल %lld"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "…कुल %lld"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "…ほか（計 %lld 件）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "…등 총 %lld개"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "……等 %lld 个"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "…另有 %lld 项": {
       "localizations": {
         "en": {
@@ -11706,6 +11828,128 @@
           "stringUnit": {
             "state": "translated",
             "value": "会在个人文件夹里的 git 仓库中找登记过的工作树。"
+          }
+        }
+      }
+    },
+    "会把 %lld 个文件放回原位置。原位置已经有同名文件时不会覆盖。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld file will be put back in its original location. Existing files with the same name won't be overwritten."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld files will be put back in their original locations. Existing files with the same name won't be overwritten."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld fichier sera remis à sa place d’origine. Aucun fichier du même nom ne sera écrasé."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld fichiers seront remis à leur place d’origine. Aucun fichier du même nom ne sera écrasé."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld फ़ाइल उसकी मूल जगह पर वापस रखी जाएगी। उसी नाम की मौजूदा फ़ाइल को बदला नहीं जाएगा।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld फ़ाइलें उनकी मूल जगह पर वापस रखी जाएँगी। उसी नाम की मौजूदा फ़ाइल को बदला नहीं जाएगा।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件のファイルを元の場所に戻します。同じ名前のファイルがある場合は上書きしません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일 %lld개를 원래 위치로 되돌립니다. 같은 이름의 파일이 있으면 덮어쓰지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "会把 %lld 个文件放回原位置。原位置已经有同名文件时不会覆盖。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "会把 %lld 个文件放回原位置（原位置已经有同名文件时不会覆盖）。以下 %lld 个已不能恢复：\n%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld files will be put back in their original locations (existing files with the same name won't be overwritten). The following %lld can't be restored:\n%@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld fichiers seront remis à leur place d’origine (aucun fichier du même nom ne sera écrasé). Les %lld suivants ne peuvent plus être restaurés :\n%@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld फ़ाइलें उनकी मूल जगह पर वापस रखी जाएँगी (उसी नाम की मौजूदा फ़ाइल को बदला नहीं जाएगा)। निम्नलिखित %lld पुनर्स्थापित नहीं की जा सकतीं:\n%@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件のファイルを元の場所に戻します（同じ名前のファイルがある場合は上書きしません）。以下の %lld 件は復元できません：\n%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일 %lld개를 원래 위치로 되돌립니다(같은 이름의 파일이 있으면 덮어쓰지 않습니다). 다음 %lld개는 복원할 수 없습니다:\n%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会把 %lld 个文件放回原位置（原位置已经有同名文件时不会覆盖）。以下 %lld 个已不能恢复：\n%@"
           }
         }
       }
@@ -16945,6 +17189,88 @@
         }
       }
     },
+    "另有 %lld 个已不能恢复，点击后可查看原因": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld other can't be restored; click to see why"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld others can't be restored; click to see why"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld autre ne peut plus être restauré ; cliquez pour voir pourquoi"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld autres ne peuvent plus être restaurés ; cliquez pour voir pourquoi"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld अन्य को पुनर्स्थापित नहीं किया जा सकता; कारण देखने के लिए क्लिक करें"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld अन्य को पुनर्स्थापित नहीं किया जा सकता; कारण देखने के लिए क्लिक करें"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほか %lld 件は復元できません。クリックして理由を確認できます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 %lld개는 복원할 수 없습니다. 클릭해 사유를 확인하세요"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "另有 %lld 个已不能恢复，点击后可查看原因"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "另有 %lld 个文件还在等待时间，到点后自动整理。": {
       "localizations": {
         "en": {
@@ -21093,6 +21419,88 @@
         }
       }
     },
+    "已停止恢复，%lld 个文件没放回。剩下的可以再点一次继续。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Stopped restoring; %lld file wasn't put back. You can run it again to continue."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Stopped restoring; %lld files weren't put back. You can run it again to continue."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Restauration arrêtée ; %lld fichier n’a pas été remis à sa place. Vous pouvez relancer pour continuer."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Restauration arrêtée ; %lld fichiers n’ont pas été remis à leur place. Vous pouvez relancer pour continuer."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "पुनर्स्थापना रोक दी गई, %lld फ़ाइल वापस नहीं रखी गई। बाकी को जारी रखने के लिए दोबारा क्लिक करें।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "पुनर्स्थापना रोक दी गई, %lld फ़ाइलें वापस नहीं रखी गईं। बाकी को जारी रखने के लिए दोबारा क्लिक करें।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "復元を停止しました。%lld 件のファイルは戻していません。残りはもう一度押すと続けられます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "복원을 중지했습니다. 파일 %lld개는 되돌리지 않았습니다. 나머지는 다시 눌러 이어서 진행할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已停止恢复，%lld 个文件没放回。剩下的可以再点一次继续。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "已关闭": {
       "comment": "auto-sort status: off",
       "localizations": {
@@ -22589,6 +22997,248 @@
         }
       }
     },
+    "已放回 %lld 个文件。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Put back %lld file."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Put back %lld files."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld fichier remis à sa place."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld fichiers remis à leur place."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld फ़ाइल वापस रखी गई।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld फ़ाइलें वापस रखी गईं।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件のファイルを元に戻しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일 %lld개를 되돌렸습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已放回 %lld 个文件。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "已放回 %lld 个文件，%lld 个没放回。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put back %lld files; %lld weren't put back."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld fichiers remis à leur place ; %lld n’ont pas été remis à leur place."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld फ़ाइलें वापस रखी गईं, %lld वापस नहीं रखी गईं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件のファイルを元に戻し、%lld 件は戻せませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일 %lld개를 되돌렸고 %lld개는 되돌리지 못했습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已放回 %lld 个文件，%lld 个没放回。"
+          }
+        }
+      }
+    },
+    "已放回 %lld 个文件，%lld 个没放回（原因：%@）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put back %lld files; %lld weren't put back (reason: %@)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld fichiers remis à leur place ; %lld n’ont pas été remis à leur place (motif : %@)."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld फ़ाइलें वापस रखी गईं, %lld वापस नहीं रखी गईं (कारण: %@)।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件のファイルを元に戻し、%lld 件は戻せませんでした（理由：%@）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일 %lld개를 되돌렸고 %lld개는 되돌리지 못했습니다(사유: %@)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已放回 %lld 个文件，%lld 个没放回（原因：%@）。"
+          }
+        }
+      }
+    },
+    "已放回 %lld 个文件，%lld 个没放回（已停止）。剩下的可以再点一次继续。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put back %lld files; %lld weren't put back (stopped). You can run it again to continue."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld fichiers remis à leur place ; %lld n’ont pas été remis à leur place (arrêté). Vous pouvez relancer pour continuer."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld फ़ाइलें वापस रखी गईं, %lld वापस नहीं रखी गईं (रोका गया)। बाकी को जारी रखने के लिए दोबारा क्लिक करें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件のファイルを元に戻し、%lld 件は戻していません（停止しました）。残りはもう一度押すと続けられます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일 %lld개를 되돌렸고 %lld개는 되돌리지 않았습니다(중지됨). 나머지는 다시 눌러 이어서 진행할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已放回 %lld 个文件，%lld 个没放回（已停止）。剩下的可以再点一次继续。"
+          }
+        }
+      }
+    },
+    "已放回 %lld 个文件，%lld 个没放回：记录写入失败，已停止后续操作。部分文件需要核对，请查看记录。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put back %lld files; %lld couldn't be restored: couldn't write the record, so remaining operations were stopped. Some files need checking. Please see the history."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld fichiers remis à leur place ; %lld n’ont pas pu être remis à leur place : échec d’écriture du journal, les opérations suivantes ont été arrêtées. Certains fichiers doivent être contrôlés ; consultez l’historique."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld फ़ाइलें वापस रखी गईं, %lld वापस नहीं रखी जा सकीं: रिकॉर्ड लिखा नहीं जा सका, आगे की कार्रवाइयाँ रोक दी गईं। कुछ फ़ाइलों की जाँच ज़रूरी है, कृपया रिकॉर्ड देखें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件のファイルを元に戻しました。%lld 件は戻せませんでした：履歴の書き込みに失敗したため、残りの操作を停止しました。一部のファイルは確認が必要です。履歴を確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일 %lld개를 되돌렸고 %lld개는 되돌리지 못했습니다: 기록을 쓰지 못해 남은 작업을 중지했습니다. 일부 파일을 점검해야 하니 기록을 확인하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已放回 %lld 个文件，%lld 个没放回：记录写入失败，已停止后续操作。部分文件需要核对，请查看记录。"
+          }
+        }
+      }
+    },
     "已暂停": {
       "comment": "menu bar badge (short)",
       "localizations": {
@@ -22666,6 +23316,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "已暂停：继续后才会整理。"
+          }
+        }
+      }
+    },
+    "已暂时停用这个目录，但没能保存移除状态。重新打开 Tidy Mac 后可能会再次授权，届时请再移除一次。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Access to this folder is paused for now, but the removal couldn't be saved. The folder may be authorized again when you reopen Tidy Mac—please remove it again then."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’accès à ce dossier est interrompu pour le moment, mais le retrait n’a pas pu être enregistré. Le dossier risque d’être à nouveau autorisé à la réouverture de Tidy Mac ; veuillez alors le retirer de nouveau."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस फ़ोल्डर की पहुँच अभी रोक दी गई है, लेकिन हटाने की स्थिति सहेजी नहीं जा सकी। Tidy Mac दोबारा खोलने पर यह फ़ोल्डर फिर से अधिकृत हो सकता है—कृपया तब इसे फिर से हटा दें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダへのアクセスは一時的に停止しましたが、解除状態を保存できませんでした。Tidy Mac を開き直すと再び許可される可能性があるため、その際はもう一度解除してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 폴더에 대한 접근은 잠시 중단했지만 해제 상태를 저장하지 못했습니다. Tidy Mac을 다시 열면 다시 권한이 부여될 수 있으니 그때 다시 해제하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已暂时停用这个目录，但没能保存移除状态。重新打开 Tidy Mac 后可能会再次授权，届时请再移除一次。"
           }
         }
       }
@@ -26420,6 +27110,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "恢复持续维护"
+          }
+        }
+      }
+    },
+    "恢复这一批": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore batch"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurer ce lot"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह बैच पुनर्स्थापित करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このバッチを復元"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 묶음 복원"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复这一批"
+          }
+        }
+      }
+    },
+    "恢复这一批文件？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore this batch?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurer ce lot de fichiers ?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "क्या इस बैच की फ़ाइलें पुनर्स्थापित करें?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このバッチのファイルを復元しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 묶음의 파일을 복원할까요?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复这一批文件？"
           }
         }
       }
@@ -31936,6 +32706,46 @@
         }
       }
     },
+    "无法恢复": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't restore"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de restaurer"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पुनर्स्थापित नहीं किया जा सकता"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "復元できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "복원할 수 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法恢复"
+          }
+        }
+      }
+    },
     "无法更改开机启动：%@": {
       "localizations": {
         "en": {
@@ -33374,6 +34184,88 @@
           "stringUnit": {
             "state": "translated",
             "value": "最大的几项"
+          }
+        }
+      }
+    },
+    "最近一批可放回 %lld 个文件": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Latest batch: %lld file can be put back"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Latest batch: %lld files can be put back"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Dernier lot : %lld fichier peut être remis à sa place"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Dernier lot : %lld fichiers peuvent être remis à leur place"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "पिछला बैच: %lld फ़ाइल वापस रखी जा सकती है"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "पिछला बैच: %lld फ़ाइलें वापस रखी जा सकती हैं"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直近のバッチから %lld 件のファイルを元に戻せます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "최근 묶음에서 파일 %lld개를 되돌릴 수 있습니다"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "最近一批可放回 %lld 个文件"
+                }
+              }
+            }
           }
         }
       }
@@ -39689,6 +40581,86 @@
         }
       }
     },
+    "没能保存保护设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save protection setting"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’enregistrer le réglage de protection"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सुरक्षा सेटिंग सहेजी नहीं जा सकी"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保護設定を保存できませんでした"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "보호 설정을 저장하지 못했습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能保存保护设置"
+          }
+        }
+      }
+    },
+    "没能保存保护设置，本次恢复未开始。文件没有任何变化。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save the protection setting; the restore didn't start. No files were changed."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’enregistrer le réglage de protection ; la restauration n’a pas démarré. Aucun fichier n’a été modifié."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सुरक्षा सेटिंग सहेजी नहीं जा सकी; पुनर्स्थापना शुरू नहीं हुई। किसी फ़ाइल में बदलाव नहीं हुआ।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保護設定を保存できなかったため、復元を開始しませんでした。ファイルは変更されていません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "보호 설정을 저장하지 못해 복원을 시작하지 않았습니다. 파일은 변경되지 않았습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能保存保护设置，本次恢复未开始。文件没有任何变化。"
+          }
+        }
+      }
+    },
     "没能保存偏好规则。": {
       "localizations": {
         "en": {
@@ -40126,6 +41098,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "没能撤销这个决定。"
+          }
+        }
+      }
+    },
+    "没能放回文件：记录写入失败，已停止后续操作。部分文件需要核对，请查看记录。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't put files back: couldn't write the record, so remaining operations were stopped. Some files need checking. Please see the history."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de remettre les fichiers à leur place : échec d’écriture du journal, les opérations suivantes ont été arrêtées. Certains fichiers doivent être contrôlés ; consultez l’historique."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ाइलें वापस नहीं रखी जा सकीं: रिकॉर्ड लिखा नहीं जा सका, आगे की कार्रवाइयाँ रोक दी गईं। कुछ फ़ाइलों की जाँच ज़रूरी है, कृपया रिकॉर्ड देखें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルを元に戻せませんでした：履歴の書き込みに失敗したため、残りの操作を停止しました。一部のファイルは確認が必要です。履歴を確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일을 되돌리지 못했습니다: 기록을 쓰지 못해 남은 작업을 중지했습니다. 일부 파일을 점검해야 하니 기록을 확인하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能放回文件：记录写入失败，已停止后续操作。部分文件需要核对，请查看记录。"
           }
         }
       }
