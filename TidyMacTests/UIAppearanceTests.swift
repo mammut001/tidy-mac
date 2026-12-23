@@ -47,6 +47,32 @@ struct UIAppearanceTests {
         #expect(size.height > 0)
     }
 
+    @Test("「清理建议项」确认窗口、进行中和结果窗口放得下（l10n-snapshots.sh 会用法语、印地语等跑一遍）")
+    func reclaimBatchSheetFits() async {
+        let groups: [ReclaimBatchModel.Group] = ReclaimBatchModel.Source.allCases.map { source in
+            .init(source: source, items: (1...3).map {
+                .init(id: "\(source.rawValue)\($0)", name: "一个名字比较长的项目 › \(source.rawValue) 构建产物 \($0)",
+                      path: "~/x", size: Int64($0) * 1_500_000_000)
+            })
+        }
+        let model = ReclaimBatchModel(groups: groups, terminalOnlySize: 8_000_000_000, diskLow: true, run: { source, ids, _ in
+            source == .tempFiles ? .failure : ReclaimSourceOutcome(moved: ids.count, size: 1_000_000_000, skipped: 1)
+        })
+        let limit = CGSize(width: 520, height: 900)
+        let review = measure(ReclaimBatchSheet(batch: model), size: limit)
+        #expect(review.width <= 520, "确认窗口溢出：\(review)")
+        #expect(review.height <= 700, "确认窗口太高：\(review)")
+        await model.start()
+        let result = measure(ReclaimBatchSheet(batch: model), size: limit)
+        #expect(result.width <= 520, "结果窗口溢出：\(result)")
+        #expect(result.height <= 500, "结果窗口太高：\(result)")
+        #expect(model.result?.failedSources == [.tempFiles])
+        // 进行中的画面：正在处理哪一个、可以停止。
+        let running = ReclaimBatchModel(groups: groups, run: { _, _, _ in ReclaimSourceOutcome() })
+        let progress = measure(ReclaimBatchProgress(batch: running).padding(20).frame(width: 520), size: limit)
+        #expect(progress.width <= 520, "进行中窗口溢出：\(progress)")
+    }
+
     @Test("尺寸测量本身能发现撑破：窗口小到放不下时报出更大的尺寸")
     func measurementDetectsOverflow() {
         let size = measure(ReviewWindow().environment(makeModel()), size: CGSize(width: 300, height: 200))

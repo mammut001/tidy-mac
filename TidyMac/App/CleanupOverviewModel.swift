@@ -578,13 +578,20 @@ final class ReclaimBatchModel: Identifiable {
     private(set) var currentSource: Source?
     private(set) var result: Result?
     private(set) var stopRequested = false
+    /// 模拟器测试副本还有多大：要在终端里处理，不在清单里，窗口里用一行小字说明。
+    let terminalOnlySize: Int64
+    /// 磁盘快满了：窗口里加一句「清空废纸篓才真正腾出」的提醒。
+    let diskLow: Bool
 
     @ObservationIgnored private let run: Runner
     @ObservationIgnored private let didFinish: @MainActor () -> Void
     @ObservationIgnored private let stopFlag = StopFlag()
 
-    init(groups: [Group], run: @escaping Runner, didFinish: @escaping @MainActor () -> Void = {}) {
+    init(groups: [Group], terminalOnlySize: Int64 = 0, diskLow: Bool = false,
+         run: @escaping Runner, didFinish: @escaping @MainActor () -> Void = {}) {
         self.groups = groups
+        self.terminalOnlySize = terminalOnlySize
+        self.diskLow = diskLow
         self.run = run
         self.didFinish = didFinish
         // 打开时全勾上：用户是点了「清理建议项」才来的。
@@ -633,6 +640,7 @@ final class ReclaimBatchModel: Identifiable {
 }
 
 /// 从各页已经查过的数据里挑出建议项（不读磁盘），与「可以放心腾出」同一口径。
+@MainActor
 enum ReclaimSuggestions {
     static func groups(dev: DevCleanupReport, artifacts: [ProjectArtifact], temp: [TempItem],
                        downloads: CleanupReport?, downloadsRoot: String?) -> [ReclaimBatchModel.Group] {
@@ -681,7 +689,8 @@ extension ReclaimBatchModel {
     static func make(overview: CleanupOverviewModel, app: AppModel) -> ReclaimBatchModel {
         let groups = overview.reclaimSuggestions(downloads: app.grant == nil ? nil : app.cleanupReport,
                                                  downloadsRoot: app.grant?.displayPath)
-        return ReclaimBatchModel(groups: groups, run: { source, ids, stop in
+        return ReclaimBatchModel(groups: groups, terminalOnlySize: overview.scannedSimulators?.testClones.size ?? 0,
+                                 diskLow: overview.isDiskLow, run: { source, ids, stop in
             switch source {
             case .developer:
                 let isCancelled: @Sendable () -> Bool = { stop.isSet }
