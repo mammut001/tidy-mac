@@ -1155,7 +1155,46 @@ struct AppModelFlowTests {
         let remainingBatch = try #require(model.latestRestoreBatch)
         #expect(remainingBatch.planIDs == initialBatch.planIDs)
         #expect(remainingBatch.available.count == 1)
-        #expect(remainingBatch.unavailable.count == 1)
+        // 已经恢复的那个不是「已不能恢复」：不计入，也不会在确认框里当成失败列出来。
+        #expect(remainingBatch.unavailable.isEmpty)
+    }
+
+    @Test("恢复一部分后再看这一批：已放回的不算进「已不能恢复」，也不会列成失败")
+    func latestRestoreBatchIgnoresAlreadyRestoredFiles() async throws {
+        let directory = try TestDirectory(name: "batch-restore-partial-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        for name in ["a.pdf", "b.pdf", "c.pdf"] {
+            try directory.writeFile(name, contents: "orig-\(name)", daysAgo: 30)
+        }
+        let repository = InMemoryRepository()
+        let model = AppModel(
+            repository: repository, access: TemporaryDirectoryAccess(),
+            thresholds: .default, classifier: FakeClassifier(), extractor: FakeExtractor(),
+            settingsStore: InMemorySettingsStore(Self.autoSortOff()), watcher: ManualDirectoryWatcher(),
+            loginItems: FakeLoginItemManager(), notifications: FakeNotificationDeliverer(),
+            automaticallyBootstrap: false
+        )
+        await model.authorize(url: directory.root)
+        model.startScan()
+        try await waitForScan(model)
+
+        let selected = Set(model.reviewItems.map(\.id))
+        let overrides = Dictionary(uniqueKeysWithValues: selected.map { ($0, ArchiveCategories.work.id) })
+        let plan = try model.makePlan(action: .archive, selectedIDs: selected, categoryOverrides: overrides)
+        _ = await model.execute(plan)
+        await model.waitUntilIdle()
+
+        let batch = try #require(model.latestRestoreBatch)
+        #expect(batch.available.count == 3)
+
+        // 先恢复其中两个，再看这一批：剩下 1 个可恢复，已恢复的 2 个不是「已不能恢复」。
+        let result = await model.restoreBatch(Array(batch.available.prefix(2)))
+        await model.waitUntilIdle()
+        #expect(result.restoredCount == 2)
+
+        let remaining = try #require(model.latestRestoreBatch)
+        #expect(remaining.available.count == 1)
+        #expect(remaining.unavailable.isEmpty)
     }
 
     @Test("批量恢复遇到同名冲突不覆盖，且中途停止后可继续恢复剩余文件")

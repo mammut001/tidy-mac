@@ -270,6 +270,45 @@ struct WhereaboutsTests {
             transactionID: AETransactionID(kAnyTransactionID)
         )
         #expect(!InitialWindowPolicy.isLoginItemLaunchEvent(plainEvent))
+
+        // 系统实际的写法：把 keyAELaunchedAsLogInItem 作为 keyAEPropData 参数的枚举值。
+        let propDataEvent = NSAppleEventDescriptor(
+            eventClass: AEEventClass(kCoreEventClass),
+            eventID: AEEventID(kAEOpenApplication),
+            targetDescriptor: nil,
+            returnID: AEReturnID(kAutoGenerateReturnID),
+            transactionID: AETransactionID(kAnyTransactionID)
+        )
+        propDataEvent.setParam(
+            NSAppleEventDescriptor(enumCode: OSType(keyAELaunchedAsLogInItem)),
+            forKeyword: AEKeyword(keyAEPropData)
+        )
+        #expect(InitialWindowPolicy.isLoginItemLaunchEvent(propDataEvent))
+
+        // propData 里是别的枚举值：不算登录项启动。
+        let otherPropEvent = NSAppleEventDescriptor(
+            eventClass: AEEventClass(kCoreEventClass),
+            eventID: AEEventID(kAEOpenApplication),
+            targetDescriptor: nil,
+            returnID: AEReturnID(kAutoGenerateReturnID),
+            transactionID: AETransactionID(kAnyTransactionID)
+        )
+        otherPropEvent.setParam(NSAppleEventDescriptor(enumCode: OSType(kAEYes)), forKeyword: AEKeyword(keyAEPropData))
+        #expect(!InitialWindowPolicy.isLoginItemLaunchEvent(otherPropEvent))
+
+        // 不是「打开应用」事件：即使带着同样的参数也不算。
+        let otherEvent = NSAppleEventDescriptor(
+            eventClass: AEEventClass(kCoreEventClass),
+            eventID: AEEventID(kAEQuitApplication),
+            targetDescriptor: nil,
+            returnID: AEReturnID(kAutoGenerateReturnID),
+            transactionID: AETransactionID(kAnyTransactionID)
+        )
+        otherEvent.setParam(
+            NSAppleEventDescriptor(enumCode: OSType(keyAELaunchedAsLogInItem)),
+            forKeyword: AEKeyword(keyAEPropData)
+        )
+        #expect(!InitialWindowPolicy.isLoginItemLaunchEvent(otherEvent))
     }
 
     // MARK: 以后

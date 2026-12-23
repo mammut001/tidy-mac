@@ -3330,6 +3330,8 @@ final class AppModel {
         var unavailable: [RestoreCandidate] = []
         for record in batchRecords {
             guard let candidate = candidateByID[record.id] else { continue }
+            // 已经恢复过的是成功，不是「已不能恢复」：不计入统计，也不在确认框里当失败列出来。
+            if candidate.isAlreadyRestored { continue }
             if candidate.availability.isAvailable {
                 available.append(candidate)
             } else {

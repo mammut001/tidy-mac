@@ -24,6 +24,8 @@ struct RestoreCandidate: Identifiable, Sendable {
     var availability: RestoreAvailability
     /// 归档位置的文件已经不见了（被移动、改名或删除）。「现在在哪」据此跳过它。
     var isSourceMissing: Bool = false
+    /// 这条记录已经被恢复过（不是「出了问题不能恢复」）。「恢复这一批」的统计据此不把它算成失败。
+    var isAlreadyRestored: Bool = false
 
     var id: UUID { record.id }
 }
@@ -143,7 +145,8 @@ actor RestoreService {
                 displayName: record.originalDisplayName,
                 currentRelativePath: currentPath,
                 originalRelativePath: record.originalRelativePath,
-                availability: .unavailable(reason: String(localized: "这份文件已经恢复过"))
+                availability: .unavailable(reason: String(localized: "这份文件已经恢复过")),
+                isAlreadyRestored: true
             )
         }
 
