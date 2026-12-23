@@ -50,10 +50,13 @@ struct ReviewComposer: Sendable {
     }
 
     /// 某个文件当前是否应被抑制。
+    ///
+    /// 按文件身份筛决策而不是记录 ID：在 Finder 里改名后扫描会给文件一条新记录（新 ID），
+    /// 但仍是同一个文件，「这次保留」「稍后提醒」不该因此失效。
     func suppression(for file: FileRecord, decisions: [UserDecision]) -> DecisionKind? {
         suppression(
             for: file,
-            fileDecisions: decisions.filter { $0.fileID == file.id },
+            fileDecisions: decisions.filter { $0.fileVersion.identity == file.version.identity },
             ignoredIdentities: Self.ignoredIdentities(in: decisions)
         )
     }
@@ -123,7 +126,9 @@ struct ReviewComposer: Sendable {
         for suggestion in suggestions where suggestion.status == .active {
             suggestionsByFile[suggestion.fileID, default: []].append(suggestion)
         }
-        let decisionsByFile = Dictionary(grouping: decisions, by: \.fileID)
+        // 按文件身份分组：改名会换一条记录 ID，但保留／稍后仍应跟着这个文件。
+        // 版本是否仍一致由下面的 `matches` 复核。
+        let decisionsByIdentity = Dictionary(grouping: decisions, by: \.fileVersion.identity)
         let ignored = Self.ignoredIdentities(in: decisions)
         let noAutoSort = Self.noAutoSortIdentities(in: decisions)
 
@@ -135,7 +140,7 @@ struct ReviewComposer: Sendable {
                     $0.fileVersion.matches(file.version)
                 }) else { return nil }
 
-                let fileDecisions = decisionsByFile[file.id] ?? []
+                let fileDecisions = decisionsByIdentity[file.version.identity] ?? []
                 let now = clock.now
                 let hasExpired = fileDecisions.contains { decision in
                     guard decision.kind == .keep || decision.kind == .snooze else { return false }

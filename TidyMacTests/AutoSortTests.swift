@@ -354,6 +354,52 @@ struct AutoSorterTests {
         }
     }
 
+    @Test("「这次保留」「稍后提醒」跟着文件身份走：Finder 里改名后自动整理仍然不动它")
+    func keepAndSnoozeFollowRename() {
+        let clock = MutableDateProvider(start)
+        let sorter = AutoSorter(clock: clock)
+        let grantID = UUID()
+        // 同一个文件，改名之后扫描器给了它一条新记录（新 ID），身份与版本都没变。
+        let renamedKept = makeFile(name: "report-final.pdf", grantID: grantID, firstSeenAt: start.addingTimeInterval(-10 * 86_400), seed: 11)
+        let renamedSnoozed = makeFile(name: "invoice-final.pdf", grantID: grantID, firstSeenAt: start.addingTimeInterval(-10 * 86_400), seed: 12)
+        let renamedExpired = makeFile(name: "contract-final.pdf", grantID: grantID, firstSeenAt: start.addingTimeInterval(-10 * 86_400), seed: 13)
+        let expiredVersion = renamedExpired.version
+        var editedAfterRename = makeFile(name: "edited.pdf", grantID: grantID, firstSeenAt: start.addingTimeInterval(-10 * 86_400), seed: 14)
+        let editedVersion = editedAfterRename.version
+        editedAfterRename.version.size += 10
+
+        // 决策里记的是改名之前的记录 ID：那时文件还叫 report.pdf 等。
+        let decisions = [
+            UserDecision(fileID: UUID(), fileVersion: renamedKept.version, kind: .keep,
+                         expiresAt: start.addingTimeInterval(7 * 86_400), createdAt: start),
+            UserDecision(fileID: UUID(), fileVersion: renamedSnoozed.version, kind: .snooze,
+                         expiresAt: start.addingTimeInterval(86_400), createdAt: start),
+            UserDecision(fileID: UUID(), fileVersion: expiredVersion, kind: .keep,
+                         expiresAt: start.addingTimeInterval(-60), createdAt: start.addingTimeInterval(-8 * 86_400)),
+            UserDecision(fileID: UUID(), fileVersion: editedVersion, kind: .keep,
+                         expiresAt: start.addingTimeInterval(7 * 86_400), createdAt: start),
+        ]
+
+        for ignoreDelay in [false, true] {
+            let results = sorter.evaluate(
+                files: [renamedKept, renamedSnoozed, renamedExpired, editedAfterRename],
+                decisions: decisions,
+                preferenceRules: [],
+                autoSortEnabled: true,
+                ignoreDelay: ignoreDelay
+            )
+            let byName = Dictionary(uniqueKeysWithValues: results.map { ($0.displayName, $0) })
+            #expect(byName["report-final.pdf"]?.shouldMove == false, "改名不该让「这次保留」失效")
+            #expect(byName["report-final.pdf"]?.reason == "你选择了这次保留")
+            #expect(byName["invoice-final.pdf"]?.shouldMove == false, "改名不该让「稍后提醒」失效")
+            #expect(byName["invoice-final.pdf"]?.reason == "你选择了稍后提醒")
+            #expect(byName["contract-final.pdf"]?.shouldMove == false, "改名不该让到期的保留失去保护")
+            #expect(byName["contract-final.pdf"]?.reason == "提醒或保留期已到期，等你决定")
+            // 内容改过就不是同一个版本了：旧决策失效，照常整理。
+            #expect(byName["edited.pdf"]?.shouldMove == true)
+        }
+    }
+
     @Test("忽略过的文件不会被自动移动")
     func ignoredFileStaysPut() {
         let clock = MutableDateProvider(start)
@@ -1412,5 +1458,24 @@ struct AutoSortIntegrationTests {
 
         await model.addPreferenceRule(condition: .fileExtension("xyz"), categoryID: ArchiveCategories.work.id)
         #expect(model.banner?.text.contains("偏好优先于「安全箱」判断") == false)
+    }
+
+    @Test("「记住：.扩展名 总是归入…」的说明只在真的绕开安全箱时才说绕开，选安全箱或手动类别时不说反话")
+    func preferenceRuleHelpMatchesWhatTheRuleDoes() {
+        // 自动整理类别、而且不是安全箱：偏好确实让文件不再进「安全箱」。
+        let documents = ReviewWindow.preferenceRuleHelp(forCategoryID: FileKind.documents.categoryID)
+        #expect(documents.contains("不再进入「安全箱」"))
+        #expect(documents.contains("会放到你指定的类别"))
+
+        // 选的就是「安全箱」：按钮说「总是归入「安全箱」」，说明不能说文件不再去那里。
+        let safeBox = ReviewWindow.preferenceRuleHelp(forCategoryID: FileKind.safeBox.categoryID)
+        #expect(!safeBox.contains("不再进入「安全箱」"))
+        #expect(safeBox == "保存为偏好规则，之后相同扩展名也会按此分类。")
+
+        // 手动归档类别：自动整理会留在原地等你归档，不能说「会放到你指定的类别」。
+        let manual = ReviewWindow.preferenceRuleHelp(forCategoryID: ArchiveCategories.receipts.id)
+        #expect(!manual.contains("不再进入「安全箱」"))
+        #expect(!manual.contains("会放到你指定的类别"))
+        #expect(manual == "保存为偏好规则，之后相同扩展名也会按此分类。")
     }
 }

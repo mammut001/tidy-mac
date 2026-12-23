@@ -309,6 +309,67 @@ struct CleanupCancellationTests {
         #expect(model.report == previous)
     }
 
+    @Test("概览：暂停会停掉正在跑的定时检查；暂停前又来过一次定时器也不会在暂停后接着扫")
+    func pauseCancelsRunningScheduledCheck() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        try makeDirs(home.root, ["Library/Developer/Xcode/DerivedData/Old-abc"])
+        let spin = SpinningSizer()
+        spin.armed.set()
+        var devScanner = DevCacheScanner()
+        devScanner.sizer = { url, isCancelled in
+            if url.lastPathComponent == "Old-abc", spin.spinIfArmed(isCancelled) { return 999 }
+            return 7
+        }
+        let dev = DevCleanupModel(
+            access: FakeDevRootAccess(home: home.root, granted: Set(DevRoot.allCases)),
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("log.json")),
+            runningApps: { [] }, buildRunning: { false }, requestAccess: { _ in false }, scanner: devScanner)
+        let downloads = CallCounter()
+        let paused = BusyFlag()
+        let name = "TidyMacTests.pausesched.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let past = Date(timeIntervalSince1970: 1_000_000)
+        defaults.set(past, forKey: CleanupOverviewModel.lastCheckKey)
+        let overview = CleanupOverviewModel(
+            dev: dev,
+            scanDownloads: { _ in downloads.count += 1 },
+            store: SpaceBreakdownStore(url: store.url("space.json")),
+            defaults: defaults, now: { past.addingTimeInterval(2 * 86_400) },
+            readCapacity: { nil }, isSystemBusy: { false }, isPaused: { paused.value })
+        let before = overview.lastCheckedAt
+
+        let scheduled = Task { await overview.runScheduledCheckIfDue() }
+        try await spin.waitUntilEntered()       // 卡在开发者空间的扫描里
+        // 暂停之前定时器又滴答了一次：这次不能再排进 ScanGate，否则暂停之后它接着扫。
+        let secondTick = Task { await overview.runScheduledCheckIfDue() }
+        await Task.yield()
+        #expect(downloads.count == 0)
+
+        paused.value = true
+        overview.cancelScheduledCheck()
+        await scheduled.value
+        await secondTick.value
+
+        #expect(spin.sawCancel.isSet, "暂停要传到正在走的磁盘遍历，而不是等它扫完")
+        #expect(downloads.count == 0, "暂停之后不该再开始下一个阶段")
+        #expect(!overview.isChecking)
+        #expect(overview.lastCheckedAt == before, "被停掉的检查不算检查过")
+
+        // 暂停期间定时器再滴答，也不扫。
+        await overview.runScheduledCheckIfDue()
+        #expect(downloads.count == 0)
+
+        // 恢复之后，下一次到点照常检查。
+        paused.value = false
+        await overview.runScheduledCheckIfDue()
+        await overview.waitForBreakdown()
+        #expect(downloads.count == 1)
+        #expect(overview.lastCheckedAt == past.addingTimeInterval(2 * 86_400))
+    }
+
     @Test("概览：检查在中途被取消后，不再开始 AI 会话扫描，也不算「检查过」")
     func cancelledOverviewCheckSkipsSessionScan() async throws {
         let home = try TestDirectory(); defer { home.cleanup() }

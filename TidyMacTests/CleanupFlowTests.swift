@@ -509,18 +509,18 @@ struct CleanupFlowTests {
                                         expectedVersion: version, status: .skipped)
         let plan = OperationPlan(grantID: UUID(), action: .trash, targetCategoryID: nil,
                                  items: [okItem, skippedItem], createdAt: now)
-        let outcome = ExecutionOutcome(plan: plan, records: [], abortedByLoggingFailure: false)
+        let outcome = ExecutionOutcome(plan: plan, abortedByLoggingFailure: false, stoppedByUser: false)
         let text = CleanupWindow.trashResultText(for: outcome)
         #expect(text?.contains(FileInspection.formatBytes(2_048)) == true)
         #expect(text?.contains("清空废纸篓后腾出空间") == true)
         #expect(text?.contains("1 项被跳过或失败") == true)
 
-        let aborted = ExecutionOutcome(plan: plan, records: [], abortedByLoggingFailure: true)
+        let aborted = ExecutionOutcome(plan: plan, abortedByLoggingFailure: true, stoppedByUser: false)
         #expect(CleanupWindow.trashResultText(for: aborted) == nil)
 
         let archivePlan = OperationPlan(grantID: UUID(), action: .archive, targetCategoryID: nil,
                                         items: [okItem], createdAt: now)
-        #expect(CleanupWindow.trashResultText(for: ExecutionOutcome(plan: archivePlan, records: [], abortedByLoggingFailure: false)) == nil)
+        #expect(CleanupWindow.trashResultText(for: ExecutionOutcome(plan: archivePlan, abortedByLoggingFailure: false, stoppedByUser: false)) == nil)
     }
 
     @Test("下载目录清理底部栏：无授权禁用重新检查，核对或移动中禁用全部按钮")

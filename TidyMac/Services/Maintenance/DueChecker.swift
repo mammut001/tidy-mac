@@ -62,10 +62,12 @@ struct DueChecker: Sendable {
         grantID: UUID
     ) -> [DueItem] {
         let now = clock.now
-        // 不用 uniqueKeysWithValues：重复 ID 会直接崩溃。
-        var filesByID: [UUID: FileRecord] = [:]
+        // 按文件身份找现在的记录：在 Finder 里改名后扫描会给文件一条新记录（新 ID），
+        // 但仍是同一个文件，到期提醒不能因此消失。
+        // 不用 uniqueKeysWithValues：重复身份（同一文件的两条旧记录）会直接崩溃。
+        var filesByIdentity: [FileIdentity: FileRecord] = [:]
         for file in files where file.grantID == grantID && file.isPresentAtSource && !file.isArchived {
-            filesByID[file.id] = file
+            filesByIdentity[file.version.identity] = file
         }
 
         // 一次遍历建好两份索引：按文件身份的忽略，和按文件身份的「仍生效的保留／稍后」版本。
@@ -92,7 +94,7 @@ struct DueChecker: Sendable {
             guard let expiresAt = decision.expiresAt else { continue }
             guard expiresAt <= now else { continue }
 
-            guard let file = filesByID[decision.fileID] else { continue }
+            guard let file = filesByIdentity[decision.fileVersion.identity] else { continue }
             // 版本必须一致：否则这是旧决策，不该以它为由打扰用户。
             guard decision.fileVersion.matches(file.version) else { continue }
             guard !reportedFiles.contains(file.id) else { continue }
@@ -154,7 +156,8 @@ struct DueChecker: Sendable {
         decisions: [UserDecision]
     ) -> Bool {
         let now = clock.now
-        for decision in decisions where decision.fileID == file.id {
+        // 同样按文件身份找：改名之后决策记的还是旧记录 ID，但文件没变。
+        for decision in decisions where decision.fileVersion.identity == file.version.identity {
             guard let expiresAt = decision.expiresAt else { continue }
             guard expiresAt <= now else { continue }
             guard decision.kind != .ignore, decision.kind != .noAutoSort else { continue }

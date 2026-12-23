@@ -84,8 +84,11 @@ struct AutoSorter: Sendable {
     ) -> [AutoSortDecision] {
         let delay = delayMinutes ?? thresholds.autoSortDelayMinutes
         let now = clock.now
-        // 按文件分组一次，避免对每个文件都扫一遍全部决策。
-        let decisionsByFile = Dictionary(grouping: decisions, by: \.fileID)
+        // 按文件身份分组一次，避免对每个文件都扫一遍全部决策。
+        // 用身份而不是记录 ID：在 Finder 里改名后扫描会给文件一条新记录（新 ID），
+        // 但仍是同一个文件；按 ID 分组会让「这次保留」「稍后提醒」悄悄失效，自动整理就把文件搬走了。
+        // 下面仍用 `matches` 复核版本，文件内容改了照样失去保护。
+        let decisionsByIdentity = Dictionary(grouping: decisions, by: \.fileVersion.identity)
         // 「始终忽略」跟着文件身份走：改名、拿回顶层、恢复后文件有了新的索引记录，仍然不动。
         let ignoredIdentities = ReviewComposer.ignoredIdentities(in: decisions)
         let noAutoSortIdentities = ReviewComposer.noAutoSortIdentities(in: decisions)
@@ -107,9 +110,10 @@ struct AutoSorter: Sendable {
             }
 
             // 用户已表达过意图的文件不动。
+            let fileDecisions = decisionsByIdentity[file.version.identity] ?? []
             let suppression: DecisionKind? = ignoredIdentities.contains(file.version.identity)
                 ? .ignore
-                : activeSuppression(for: file, decisions: decisionsByFile[file.id] ?? [])
+                : activeSuppression(for: file, decisions: fileDecisions)
             if let suppression {
                 let text: String
                 switch suppression {
@@ -130,7 +134,7 @@ struct AutoSorter: Sendable {
 
             // 「这次保留」「稍后提醒」承诺到期后回来由用户再次决定，而不是被自动整理悄悄搬走。
             // 「立即整理」（ignoreDelay）同样必须尊重这个保护。
-            if hasExpiredKeepOrSnooze(for: file, decisions: decisionsByFile[file.id] ?? []) {
+            if hasExpiredKeepOrSnooze(for: file, decisions: fileDecisions) {
                 return AutoSortDecision(
                     fileID: file.id,
                     relativePath: file.relativePath,
@@ -435,7 +439,7 @@ struct AutoSorter: Sendable {
         return topLevelFolders.contains("\(base)_files") || topLevelFolders.contains("\(base).files")
     }
 
-    /// `decisions` 应已按文件筛好。
+    /// `decisions` 应已按文件身份筛好。
     private func activeSuppression(for file: FileRecord, decisions: [UserDecision]) -> DecisionKind? {
         let now = clock.now
         for decision in decisions {
@@ -454,7 +458,7 @@ struct AutoSorter: Sendable {
     }
 
     /// 同一文件版本上是否有已到期的「这次保留」或「稍后提醒」。
-    /// `decisions` 应已按文件筛好。
+    /// `decisions` 应已按文件身份筛好。
     private func hasExpiredKeepOrSnooze(for file: FileRecord, decisions: [UserDecision]) -> Bool {
         let now = clock.now
         return decisions.contains { decision in

@@ -285,6 +285,8 @@ struct TidyMacApp: App {
             downloadRecords: { [weak model] in model?.records ?? [] },
             isPaused: { [weak model] in model?.settings.isPaused ?? false }
         )
+        // 暂停时停掉概览里已经跑起来的定时检查：菜单栏、面板、设置三处都走 setPaused，挂在这里都覆盖到。
+        model.onPaused = { [weak overview] in overview?.cancelScheduledCheck() }
         return (dev, overview, sessions, worktrees, tempFiles)
     }
 
@@ -346,8 +348,8 @@ enum InitialWindowPolicy {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
-    static var launchedAsLoginItem = false
-    static var launchedAfterAutoUpdate = false
+    @MainActor static var launchedAsLoginItem = false
+    @MainActor static var launchedAfterAutoUpdate = false
 
     static var isProbe: Bool {
         #if DEV_TOOLS

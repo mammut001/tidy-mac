@@ -52,6 +52,13 @@ final class CleanupOverviewModel {
     @ObservationIgnored private let isPaused: @MainActor () -> Bool
     @ObservationIgnored private let probeTrash: @Sendable (String) -> Bool?
     @ObservationIgnored private var measureTask: Task<Void, Never>?
+    /// 正在跑的定时检查。定时器每分钟都会来一次，而检查跑完之前 `lastCheckedAt` 不变：
+    /// 不记下来，每次滴答都会再排一次检查，暂停之后排在后面的那次还会接着扫。
+    @ObservationIgnored private var scheduledTask: Task<Void, Never>?
+    /// 定时检查正在跑：它末尾起的空间分布测量也属于它，暂停时要一起停。
+    @ObservationIgnored private var scheduledRunActive = false
+    /// 正在量的那次空间分布是定时检查起的。
+    @ObservationIgnored private var measurementStartedByScheduledRun = false
     @ObservationIgnored private let checkGate = ScanGate()
     @ObservationIgnored private var generation = 0
     /// 这次启动以来检查过没有：各页的检查结果不存盘。
@@ -121,6 +128,9 @@ final class CleanupOverviewModel {
     /// 电脑正忙（负载高）时不检查，下一分钟再看（规则 7）；真检查时在 .background 优先级跑。
     func runScheduledCheckIfDue() async {
         guard !isPaused() else { return }
+        // 已经有一次在跑（或正在跑的那次是别的入口发起的）：直接回去。
+        // 定时器每分钟都会来，排进 ScanGate 只会让暂停之后又多扫一遍。
+        guard scheduledTask == nil, !isChecking else { return }
         guard dev.hasHomeAccess || !dev.grantedRoots.isEmpty,
               schedule.isDue(last: lastCheckedAt, now: now()) else { return }
         guard !isSystemBusy() else {
@@ -128,7 +138,26 @@ final class CleanupOverviewModel {
             return
         }
         scheduledCheckDeferred = false
-        await check(priority: .background)
+        let task = Task { [weak self] in
+            guard let self else { return }
+            self.scheduledRunActive = true
+            defer { self.scheduledRunActive = false }
+            await self.check(priority: .background)
+        }
+        scheduledTask = task
+        await task.value
+        scheduledTask = nil
+    }
+
+    /// 暂停时停掉正在跑的定时检查（用户按「暂停」就是不要再动磁盘）。
+    ///
+    /// 只停定时检查这一次：从概览页发起的检查是用户自己点的，`ScanGate` 会让它在被丢弃的那次之后接手。
+    func cancelScheduledCheck() {
+        scheduledTask?.cancel()
+        // 检查跑完了、正在量空间分布，也是这次定时检查的一部分：一起停。
+        if measurementStartedByScheduledRun, isMeasuring {
+            measureTask?.cancel()
+        }
     }
 
     /// 完整检查：容量、开发者空间、下载目录，必要时重新量空间分布。
@@ -296,6 +325,7 @@ final class CleanupOverviewModel {
     func measureBreakdown(priority: TaskPriority = .utility) {
         guard !isMeasuring, let home = dev.rootAccess.beginHome() else { return }
         isMeasuring = true
+        measurementStartedByScheduledRun = scheduledRunActive
         generation += 1
         let current = generation
         var configured = self.analyzer
