@@ -2516,6 +2516,117 @@ struct HomeAccessOrganizeTests {
         let activeGrants = (await baseRepo.snapshot().grants).filter { $0.status == .active }
         #expect(activeGrants.count == 1)
     }
+
+    @Test("「重新授权」通过个人文件夹恢复后若仍无权列目录，不再重扫而是提示系统设置")
+    func reauthorizeStopsLoopWhenRecoveredFolderListingIsDenied() async throws {
+        final class TrackingAccess: DirectoryAccessing, @unchecked Sendable {
+            private let lock = NSLock()
+            private var _beginCount = 0
+            private var _endCount = 0
+            var beginCount: Int { lock.withLock { _beginCount } }
+            var endCount: Int { lock.withLock { _endCount } }
+
+            func beginAccess(grant: DirectoryGrant) throws -> GrantAccess {
+                let inner = try TemporaryDirectoryAccess().beginAccess(grant: grant)
+                lock.withLock { _beginCount += 1 }
+                return GrantAccess(rootURL: inner.rootURL) { [weak self] in
+                    inner.end()
+                    self?.lock.withLock { self?._endCount += 1 }
+                }
+            }
+        }
+
+        final class BoolBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _value = false
+            var value: Bool {
+                get { lock.withLock { _value } }
+                set { lock.withLock { _value = newValue } }
+            }
+        }
+
+        let (home, _) = try makeHomeTree()
+        defer { home.cleanup() }
+        let downloads = home.url("Downloads").resolvingSymlinksInPath()
+        let repository = InMemoryRepository()
+        let access = TrackingAccess()
+        let homeAccess = CountingHomeAccess(home: home.root, hasAccess: true)
+        let model = AppModel(
+            repository: repository,
+            access: access,
+            homeAccess: homeAccess,
+            settingsStore: InMemorySettingsStore(.default),
+            watcher: ManualDirectoryWatcher(),
+            loginItems: NoopLoginItems(),
+            notifications: SilentNotifications(),
+            automaticallyBootstrap: false
+        )
+        await model.authorizeInsideHome(url: downloads)
+        var stale = try #require(model.grant)
+        stale.status = .denied
+        try await repository.upsertGrant(stale)
+        await model.refreshFromRepository()
+
+        let scansBefore = model.scansCompleted
+        let checkedOffMain = BoolBox()
+        var deniedPaths: [String] = []
+        var pickerCount = 0
+        let beginsBeforeDenied = access.beginCount
+        let endsBeforeDenied = access.endCount
+
+        let deniedOutcome = await DirectoryPicker.performReauthorize(
+            for: model,
+            isPermissionDenied: { _ in
+                checkedOffMain.value = !Thread.isMainThread
+                return true
+            },
+            presentPermissionDenied: { path in deniedPaths.append(path) },
+            presentPicker: { pickerCount += 1 }
+        )
+        await model.waitUntilIdle()
+
+        #expect(deniedOutcome == .permissionDenied)
+        #expect(checkedOffMain.value)
+        #expect(access.beginCount > beginsBeforeDenied)
+        #expect(access.endCount - endsBeforeDenied == access.beginCount - beginsBeforeDenied)
+        #expect(deniedPaths == [downloads.path])
+        #expect(pickerCount == 0)
+        #expect(model.scansCompleted == scansBefore)
+        #expect(!model.isScanning)
+        let alert = DirectoryPicker.permissionDeniedAlertContent(for: downloads.path)
+        #expect(alert.detail.contains("系统设置 › 隐私与安全性 › 文件与文件夹"))
+        #expect(alert.detail.contains(downloads.path))
+
+        // 恢复后可以正常列目录时，仍按原流程直接重新扫描，不弹提示。
+        stale = try #require(model.grant)
+        stale.status = .denied
+        try await repository.upsertGrant(stale)
+        await model.refreshFromRepository()
+        deniedPaths.removeAll()
+        let allowedOutcome = await DirectoryPicker.performReauthorize(
+            for: model,
+            isPermissionDenied: { _ in false },
+            presentPermissionDenied: { path in deniedPaths.append(path) },
+            presentPicker: { pickerCount += 1 }
+        )
+        await model.waitUntilIdle()
+        #expect(allowedOutcome == .rescanned)
+        #expect(deniedPaths.isEmpty)
+        #expect(pickerCount == 0)
+        #expect(model.scansCompleted == scansBefore + 1)
+
+        // 个人文件夹无法恢复时，仍退回目录选择入口。
+        homeAccess.setAccess(false)
+        let fallbackOutcome = await DirectoryPicker.performReauthorize(
+            for: model,
+            isPermissionDenied: { _ in true },
+            presentPermissionDenied: { path in deniedPaths.append(path) },
+            presentPicker: { pickerCount += 1 }
+        )
+        #expect(fallbackOutcome == .openedPicker)
+        #expect(pickerCount == 1)
+        #expect(deniedPaths.isEmpty)
+    }
 }
 
 /// 模拟过期书签：指定的旧授权（书签与 `lastVerifiedAt` 都相同）每次打开都失败，

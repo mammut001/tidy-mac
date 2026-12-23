@@ -41595,6 +41595,46 @@
         }
       }
     },
+    "没有权限读取 %@。请到「系统设置 › 隐私与安全性 › 文件与文件夹」里允许 Tidy Mac 访问，或在接下来的窗口里直接选择它。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No permission to read %@. Allow Tidy Mac access in System Settings › Privacy & Security › Files and Folders, or choose it directly in the next window."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas l'autorisation de lire %@. Autorisez Tidy Mac dans Réglages Système › Confidentialité et sécurité › Fichiers et dossiers, ou sélectionnez-le directement dans la fenêtre suivante."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ पढ़ने की अनुमति नहीं है। सिस्टम सेटिंग्स › गोपनीयता और सुरक्षा › फ़ाइलें और फ़ोल्डर में Tidy Mac को अनुमति दें, या अगली विंडो में इसे सीधे चुनें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を読み取る権限がありません。システム設定 › プライバシーとセキュリティ › ファイルとフォルダ で Tidy Mac にアクセスを許可するか、次のウインドウで直接選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@을(를) 읽을 권한이 없습니다. 시스템 설정 › 개인정보 보호 및 보안 › 파일 및 폴더에서 Tidy Mac의 접근을 허용하거나 다음 창에서 직접 선택해 주세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有权限读取 %@。请到「系统设置 › 隐私与安全性 › 文件与文件夹」里允许 Tidy Mac 访问，或在接下来的窗口里直接选择它。"
+          }
+        }
+      }
+    },
     "没有权限读取 %@，结果不完整。请到「系统设置 › 隐私与安全性 › 文件与文件夹」里允许 Tidy Mac 访问。": {
       "localizations": {
         "en": {
@@ -41631,6 +41671,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有权限读取 %@，结果不完整。请到「系统设置 › 隐私与安全性 › 文件与文件夹」里允许 Tidy Mac 访问。"
+          }
+        }
+      }
+    },
+    "没有权限读取这个文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No permission to read this folder"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas l'autorisation de lire ce dossier"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस फ़ोल्डर को पढ़ने की अनुमति नहीं है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダを読み取る権限がありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 폴더를 읽을 권한이 없습니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有权限读取这个文件夹"
           }
         }
       }

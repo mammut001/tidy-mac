@@ -190,7 +190,7 @@ actor RestoreService {
         }
 
         guard let targetURL = try? PathSafety.resolve(relative: record.originalRelativePath, under: root),
-              (try? PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root)) != nil else {
+              (try? PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: root, allowMissingParents: true)) != nil else {
             return RestoreCandidate(
                 record: record,
                 displayName: record.originalDisplayName,
@@ -329,7 +329,7 @@ actor RestoreService {
         guard let targetURL = try? PathSafety.resolve(
             relative: record.originalRelativePath,
             under: grantAccess.rootURL
-        ), (try? PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: grantAccess.rootURL)) != nil else {
+        ), (try? PathSafety.ensureNoSymbolicLinkInParents(of: targetURL, under: grantAccess.rootURL, allowMissingParents: true)) != nil else {
             return RestoreCandidate(
                 record: record,
                 displayName: record.originalDisplayName,

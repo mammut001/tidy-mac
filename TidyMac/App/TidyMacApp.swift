@@ -623,16 +623,90 @@ enum DirectoryPicker {
         window.orderFrontRegardless()
     }
 
-    /// 「重新授权」按钮统一入口：先用个人文件夹授权尝试自动恢复，失败才打开选择窗口。
+    /// 「重新授权」按钮的检查结果。
+    enum ReauthorizeOutcome: Equatable {
+        case ignored
+        case rescanned
+        case permissionDenied
+        case openedPicker
+    }
+
+    /// 「重新授权」按钮统一入口：先用个人文件夹授权尝试自动恢复；
+    /// 恢复后若系统仍拒绝列目录，说明被「文件与文件夹」权限拦截，提醒用户并退回系统选择面板。
     static func reauthorize(for model: AppModel) {
         guard !model.isExecuting, !model.isScanning else { return }
         Task { @MainActor in
-            if await model.recoverGrantFromHome() {
-                model.startScan(userInitiated: true, allowHomeRecovery: false)
-            } else {
-                present(for: model)
-            }
+            await performReauthorize(for: model)
         }
+    }
+
+    /// 供「重新授权」与测试共用：返回结果便于直接断言分支，不依赖固定等待。
+    @discardableResult
+    static func performReauthorize(
+        for model: AppModel,
+        isPermissionDenied: @escaping @Sendable (URL) -> Bool = { FileInspection.isPermissionDeniedListing(at: $0) },
+        presentPermissionDenied: (@MainActor (String) -> Void)? = nil,
+        presentPicker: (@MainActor () -> Void)? = nil
+    ) async -> ReauthorizeOutcome {
+        guard !model.isExecuting, !model.isScanning else { return .ignored }
+        if await model.recoverGrantFromHome() {
+            guard let recovered = model.grant else {
+                (presentPicker ?? { present(for: model) })()
+                return .openedPicker
+            }
+            let denied = await isRecoveredGrantListingDenied(
+                recovered,
+                access: model.access,
+                isPermissionDenied: isPermissionDenied
+            )
+            guard !model.isExecuting, !model.isScanning, model.grant?.id == recovered.id else {
+                return .ignored
+            }
+            if denied {
+                if let presentPermissionDenied {
+                    presentPermissionDenied(recovered.displayPath)
+                } else {
+                    presentPermissionDeniedAlert(for: recovered.displayPath)
+                    presentSystemPanel(for: model)
+                }
+                return .permissionDenied
+            }
+            model.startScan(userInitiated: true, allowHomeRecovery: false)
+            return .rescanned
+        }
+        (presentPicker ?? { present(for: model) })()
+        return .openedPicker
+    }
+
+    private static func isRecoveredGrantListingDenied(
+        _ grant: DirectoryGrant,
+        access: any DirectoryAccessing,
+        isPermissionDenied: @escaping @Sendable (URL) -> Bool
+    ) async -> Bool {
+        await Task.detached(priority: .userInitiated) {
+            guard let session = try? access.beginAccess(grant: grant) else {
+                return false
+            }
+            defer { session.end() }
+            return isPermissionDenied(session.rootURL)
+        }.value
+    }
+
+    static func permissionDeniedAlertContent(for path: String) -> (message: String, detail: String) {
+        (
+            message: String(localized: "没有权限读取这个文件夹"),
+            detail: String(localized: "没有权限读取 \(path)。请到「系统设置 › 隐私与安全性 › 文件与文件夹」里允许 Tidy Mac 访问，或在接下来的窗口里直接选择它。")
+        )
+    }
+
+    private static func presentPermissionDeniedAlert(for path: String) {
+        let content = permissionDeniedAlertContent(for: path)
+        let alert = NSAlert()
+        alert.messageText = content.message
+        alert.informativeText = content.detail
+        alert.addButton(withTitle: String(localized: "好", comment: "Alert button"))
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     /// 原来的系统文件夹选择窗口逻辑（含二次确认），供退回或选其他文件夹时使用。
