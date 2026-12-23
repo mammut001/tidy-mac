@@ -549,6 +549,49 @@ struct DirectoryScannerTests {
         let companion = try #require(output.folders.first { $0.displayName == "saved_files" })
         #expect(companion.isCompanionWebFolder)
     }
+
+    @Test("顶层文件夹只要数量和最小的六个示例名字，不把整个目录排序一遍")
+    func topLevelFolderSamplesAreTheSixSmallest() throws {
+        let directory = try TestDirectory(name: "folder-samples-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try FileManager.default.createDirectory(at: directory.url("BigFolder"), withIntermediateDirectories: true)
+        // 倒序写入：前六个最小的名字是 a-00 … a-05。
+        for index in stride(from: 599, through: 0, by: -1) {
+            try directory.writeFile(String(format: "BigFolder/a-%03d.txt", index), contents: "x")
+        }
+        try directory.writeFile("BigFolder/.hidden", contents: "x")
+
+        let output = try scan(directory)
+
+        let folder = try #require(output.folders.first { $0.displayName == "BigFolder" })
+        #expect(folder.directItemCount == 600)
+        #expect(folder.sampleChildren == ["a-000.txt", "a-001.txt", "a-002.txt", "a-003.txt", "a-004.txt", "a-005.txt"])
+    }
+
+    @Test("列举顶层文件夹的子项时也能取消：不再等整个大目录数完")
+    func cancellationInsideTopLevelFolderEnumeration() throws {
+        let directory = try TestDirectory(name: "folder-cancel-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try FileManager.default.createDirectory(at: directory.url("BigFolder"), withIntermediateDirectories: true)
+        for index in 0..<1_600 {
+            try directory.writeFile(String(format: "BigFolder/f-%04d.txt", index), contents: "x")
+        }
+
+        // 顶层条目 1 次检查 + 子项里每 256 项一次：第 6 次检查落在子项枚举中间。
+        let counter = TestCounter()
+        let output = try makeScanner().scan(
+            root: directory.root,
+            grantID: directory.grantID,
+            existing: [],
+            options: ScanOptions(stabilityInterval: .zero, detectTemporaryDownloads: true),
+            isCancelled: { counter.increment() > 5 }
+        )
+
+        // 以前子项枚举不受取消控制：这里会返回一份「没被取消」的完整结果。
+        #expect(output.wasCancelled)
+        #expect(output.folders.isEmpty)
+        #expect(output.records.isEmpty)
+    }
 }
 
 @MainActor

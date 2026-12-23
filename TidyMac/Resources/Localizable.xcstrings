@@ -27633,6 +27633,47 @@
         }
       }
     },
+    "按你的偏好归入「%@」，需要手动归档": {
+      "comment": "%@ is a manual archive category such as Receipts; auto-sort leaves the file in place",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goes to “%@” per your preference; file it manually"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Classé dans « %@ » selon votre préférence ; à ranger manuellement"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आपकी पसंद के अनुसार “%@” में; इसे मैन्युअल रूप से संग्रहित करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "優先ルールに従って「%@」へ。手動で整理してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선호 설정에 따라 ‘%@’(으)로 분류합니다. 직접 정리해야 합니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按你的偏好归入「%@」，需要手动归档"
+          }
+        }
+      }
+    },
     "按你的偏好：%@": {
       "comment": "%@ is a preference condition, e.g. \"extension is .pdf\"",
       "localizations": {

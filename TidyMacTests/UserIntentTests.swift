@@ -47,8 +47,7 @@ struct UserIntentTests {
     }
 
     /// 一次性线程闸门：让第 1 次文件移动停在门前，测试确认进入后再中断并放行。
-    private final class MoveGate: @unchecked Sendable {
-        let entered = StopFlag()
+    private final class MoveGate: @unchecked Sendable {        let entered = StopFlag()
         private let lock = NSLock()
         private let semaphore = DispatchSemaphore(value: 0)
         private var released = false
@@ -457,6 +456,94 @@ struct UserIntentTests {
         #expect(!directory.exists("文档/a.pdf"))
     }
 
+    @Test("撤销「这次保留」不会顺带删掉「不自动整理」，文件仍留在顶层")
+    func undoingKeepKeepsTheNoAutoSortHold() async throws {
+        let directory = try TestDirectory(name: "undo-keep-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("report.pdf", contents: "mine", daysAgo: 30)
+        let model = makeModel(settings: .default)
+
+        await model.authorize(url: directory.root)
+        await scan(model)
+        await model.chooseAutoSort(true)
+        await model.waitUntilIdle()
+        #expect(directory.exists("文档/report.pdf"))
+
+        // 从整理记录里恢复：文件回到顶层，并被记为「不自动整理」。
+        let candidate = try #require(model.restoreCandidates.first { $0.availability.isAvailable })
+        await model.restore(candidate)
+        await model.waitUntilIdle()
+        #expect(directory.exists("report.pdf"))
+
+        // 用户在这个文件上点了「这次保留」，然后撤销。他只想撤销「保留」。
+        let held = try #require(model.reviewItems.first { $0.file.displayName == "report.pdf" })
+        #expect(held.isNoAutoSort)
+        await model.applyDecision(.keep, to: held)
+        let kept = try #require(model.reviewItems.first { $0.file.displayName == "report.pdf" })
+        #expect(kept.suppression == .keep)
+        await model.clearDecision(for: kept)
+        await model.waitUntilIdle()
+
+        // 撤销之后文件仍受「不自动整理」保护：界面刚说过「之后不会再自动整理这个文件」。
+        // 以前这里一次删掉这个文件的全部决定，「不自动整理」跟着没了，自动整理立刻把它搬回「文档」。
+        #expect(directory.exists("report.pdf"))
+        #expect(!directory.exists("文档/report.pdf"))
+        let after = try #require(model.reviewItems.first { $0.file.displayName == "report.pdf" })
+        #expect(after.suppression == nil)
+        #expect(after.isNoAutoSort)
+    }
+
+    @Test("「立即整理」的扫描被取消后不再移动任何文件，等待时间也不会被跳过")
+    func cancellingScanStartedBySortNowStopsTheSort() async throws {
+        let directory = try TestDirectory(name: "sort-now-cancel-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        // 5 分钟前下载：还在 60 分钟的等待期里，只有「立即整理」才会搬它。
+        try directory.writeFile("old.pdf", contents: "hello", daysAgo: 0)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-300)],
+            ofItemAtPath: directory.url("old.pdf").path
+        )
+
+        // 第一次扫描不拦；第二次（「立即整理」启动的那次）停在稳定性观察上，
+        // 好让测试在扫描进行中按「取消」。
+        let gate = MoveGate()
+        defer { gate.release() }
+        let waits = TestCounter()
+        let model = makeModel(
+            settings: {
+                var settings = AppSettings.default
+                settings.autoSortEnabled = true
+                settings.autoSortDecided = true
+                settings.autoSortConsentPath = directory.root.path
+                return settings
+            }(),
+            scanWait: { _ in if waits.increment() == 2 { gate.waitIfFirst(1) } }
+        )
+
+        await model.authorize(url: directory.root)
+        await scan(model)
+        // 第一次扫描已经把这个文件记进索引，但它在等待期里，没有被搬走。
+        #expect(directory.exists("old.pdf"))
+
+        // 再来一个文件，让「立即整理」那次扫描真的进入稳定性观察。
+        try directory.writeFile("fresh.pdf", contents: "new", daysAgo: 0)
+        let sorting = Task { await model.sortNowSkippingDelay() }
+        try await awaitCondition("「立即整理」的扫描停在等待闸门") { gate.entered.isSet }
+
+        // 用户改了主意：点面板上的「取消」。
+        model.cancelScan()
+        gate.release()
+        await sorting.value
+        await model.waitUntilIdle()
+
+        // 扫描没完成，就不该拿旧索引跳过等待时间搬文件。
+        #expect(model.lastScanIssue == .cancelled)
+        #expect(directory.exists("old.pdf"))
+        #expect(directory.exists("fresh.pdf"))
+        #expect(!directory.exists("文档/old.pdf"))
+        #expect(!directory.exists("文档/fresh.pdf"))
+    }
+
     // MARK: 其他自动整理细节
 
     @Test("另存的网页（page.html + page_files/）留在原地，不把页面拆开")
@@ -714,6 +801,50 @@ struct UserIntentTests {
         #expect(model.needsAutoSortChoice)
         #expect(directory.exists("old.pdf"))
         #expect(!directory.exists("文档/old.pdf"))
+    }
+
+    @Test("批次运行中到达的「自己刚移走的文件」事件不再触发多余的全量扫描")
+    func ownMovesDuringBatchDoNotScheduleRescan() async throws {
+        let directory = try TestDirectory(name: "own-moves-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        for index in 1...2 {
+            try directory.writeFile("doc\(index).pdf", daysAgo: 30)
+        }
+
+        // 第 2 次移动前停住：这时第 1 个文件已经移完，事件正该在这时候到。
+        let mutator = FlakyMutator()
+        let gate = MoveGate()
+        mutator.beforeMove = { if $0 == 2 { gate.waitIfFirst(1) } }
+        defer { gate.release() }
+        let model = makeModel(settings: .default, mutator: mutator)
+
+        await model.authorize(url: directory.root)
+        await scan(model)
+        let scansBefore = model.scansStarted
+
+        let running = Task { await model.chooseAutoSort(true) }
+        try await awaitCondition("第 2 次移动进入") { gate.entered.isSet }
+        // 第 1 个文件已经移完：进度回调已经在主线程跑过，同时记下了「doc1.pdf 是自己移走的」。
+        // 进度计数只在回调跑完之后才增加，因此等到它就能确定名字已经记下。
+        let progressDeadline = Date().addingTimeInterval(10)
+        while model.executionProgress.done < 1, Date() < progressDeadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(model.executionProgress.done >= 1, "第 1 个文件的进度回调没有执行")
+
+        // FSEvents 会在批次还没跑完时就报上刚移走的顶层名字。
+        await model.handleWatchEvent(
+            WatchEvent(requiresFullRescan: false, isOwnArchiveChange: false, changedPaths: ["doc1.pdf"])
+        )
+
+        gate.release()
+        await running.value
+        await requireIdle(model, timeout: 15)
+
+        #expect(directory.exists("文档/doc1.pdf"))
+        #expect(directory.exists("文档/doc2.pdf"))
+        // 以前 moved 名字要等整批结束才记，这条事件被当成外面改的，批次收尾后又白扫一遍。
+        #expect(model.scansStarted == scansBefore, "自己搬的文件又触发了一轮多余的全量扫描")
     }
 
     @Test("自动整理进行中按「停止后续项」：关闭自动整理，紧接着的重评估与补扫都不再搬动剩余文件")
@@ -2387,6 +2518,9 @@ private final class GatedGrantRepository: Repository, @unchecked Sendable {
     func savePlan(_ plan: OperationPlan) async throws { try await base.savePlan(plan) }
     func updatePlan(_ plan: OperationPlan) async throws { try await base.updatePlan(plan) }
     func appendRecord(_ record: OperationRecord) async throws { try await base.appendRecord(record) }
+    func appendRecordAndUpdatePlan(_ record: OperationRecord, plan: OperationPlan) async throws {
+        try await base.appendRecordAndUpdatePlan(record, plan: plan)
+    }
     func updateRecord(_ record: OperationRecord) async throws { try await base.updateRecord(record) }
     func savePreferenceRule(_ rule: PreferenceRule) async throws { try await base.savePreferenceRule(rule) }
     func deletePreferenceRule(id: UUID) async throws { try await base.deletePreferenceRule(id: id) }
