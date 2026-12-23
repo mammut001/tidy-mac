@@ -375,22 +375,35 @@ struct CleanupScanner: Sendable {
 
     /// 流式计算 SHA-256（每次 1 MB），可取消。
     static func sha256(of url: URL, isCancelled: @Sendable () -> Bool) -> String? {
+        enum ChunkResult {
+            case more
+            case end
+            case failed
+        }
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         var hasher = SHA256()
         while true {
             if isCancelled() { return nil }
-            let chunk: Data?
-            do {
-                chunk = try handle.read(upToCount: 1 << 20)
-            } catch {
-                return nil   // 读失败：不确定就不算重复
+            // 每读完一块就回收自动释放的缓冲，避免扫描大文件时内存随已读字节一直涨。
+            let result: ChunkResult = autoreleasepool {
+                let chunk: Data?
+                do {
+                    chunk = try handle.read(upToCount: 1 << 20)
+                } catch {
+                    return .failed   // 读失败：不确定就不算重复
+                }
+                // 读到结尾时返回 nil 或空数据。
+                guard let chunk, !chunk.isEmpty else { return .end }
+                hasher.update(data: chunk)
+                return .more
             }
-            // 读到结尾时返回 nil 或空数据。
-            guard let chunk, !chunk.isEmpty else { break }
-            hasher.update(data: chunk)
+            switch result {
+            case .more: continue
+            case .end: return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+            case .failed: return nil
+            }
         }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     // MARK: 已解压的压缩包

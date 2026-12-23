@@ -406,4 +406,38 @@ struct DiskWalkBoundTests {
         }
         #expect(barrier.reached)
     }
+
+    @Test("BoundedParallel：每项结束后释放自动释放对象，单线程连续读取不会累积内存")
+    func boundedParallelDrainsAutoreleasePoolPerItem() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let url = dir.url("chunk.bin")
+        let chunkSize = 8 * 1024 * 1024
+        try makeSparseFile(at: url, size: Int64(chunkSize))
+
+        final class FootprintPair: @unchecked Sendable {
+            private let lock = NSLock()
+            var before: Int64?
+            var after: Int64?
+            func setBefore(_ value: Int64?) { lock.withLock { before = value } }
+            func setAfter(_ value: Int64?) { lock.withLock { after = value } }
+        }
+        let pair = FootprintPair()
+        let iterations = 40
+        BoundedParallel.forEach(count: iterations, maxConcurrent: 1) { index in
+            if index == 0 {
+                pair.setBefore(currentPhysFootprintBytes())
+            }
+            if let handle = try? FileHandle(forReadingFrom: url) {
+                defer { try? handle.close() }
+                _ = try? handle.read(upToCount: chunkSize)
+            }
+            if index == iterations - 1 {
+                pair.setAfter(currentPhysFootprintBytes())
+            }
+        }
+        let before = try #require(pair.before)
+        let after = try #require(pair.after)
+        let growth = after - before
+        #expect(growth < 64 * 1024 * 1024, "单线程循环读取 \(iterations) 次后内存增长了 \(growth) 字节")
+    }
 }

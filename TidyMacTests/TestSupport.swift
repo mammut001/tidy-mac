@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 @testable import TidyMac
@@ -148,5 +149,28 @@ final class TestCounter: @unchecked Sendable {
 
     var value: Int {
         lock.withLock { storage }
+    }
+}
+
+/// 当前进程的物理内存占用（字节），读取失败返回 nil。
+func currentPhysFootprintBytes() -> Int64? {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) { pointer in
+        pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { rebound in
+            task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), rebound, &count)
+        }
+    }
+    guard result == KERN_SUCCESS else { return nil }
+    return Int64(info.phys_footprint)
+}
+
+/// 创建稀疏文件（不真正写入整块数据），便于快速测试大文件读取路径。
+func makeSparseFile(at url: URL, size: Int64) throws {
+    let fd = open(url.path, O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, 0o600)
+    guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    defer { close(fd) }
+    guard ftruncate(fd, off_t(size)) == 0 else {
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
 }

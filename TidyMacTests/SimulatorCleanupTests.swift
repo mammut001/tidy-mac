@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 @testable import TidyMac
@@ -1129,6 +1130,31 @@ struct SimulatorCleanupTests {
         #expect(combined.perPrefix[3] == 0, "data/Media 是普通文件，不算照片库")
         #expect(combined.perPrefix[2] >= 10_000 && combined.perPrefix[2] < 50_000, "other/data/Containers 不能算进来")
         #expect(DevCacheScanner.allocatedSizes(folder, prefixes: [], isCancelled: { false }).perPrefix.isEmpty)
+    }
+
+    @Test("allocatedSizes：遍历期间在当前线程关闭占位项自动下载，结束后恢复原策略")
+    func allocatedSizesDisablesDatalessMaterializationDuringWalk() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        try Data(repeating: 1, count: 4_096).write(to: dir.url("sample.bin"))
+
+        let original = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
+        defer {
+            if original >= 0 {
+                _ = setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, original)
+            }
+        }
+        #expect(setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, IOPOL_MATERIALIZE_DATALESS_FILES_ON) == 0)
+
+        var observed: [Int32] = []
+        _ = DevCacheScanner.allocatedSizes(dir.root, prefixes: [], isCancelled: {
+            observed.append(getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD))
+            return false
+        })
+        let after = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
+
+        #expect(!observed.isEmpty)
+        #expect(observed.allSatisfy { $0 == IOPOL_MATERIALIZE_DATALESS_FILES_OFF })
+        #expect(after == IOPOL_MATERIALIZE_DATALESS_FILES_ON)
     }
 
     @Test("清缓存、重置壁纸、清系统资源：量大小期间设备变成已开机或模拟器 App 启动，跳过删除")

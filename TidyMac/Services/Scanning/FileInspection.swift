@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import UniformTypeIdentifiers
 
@@ -149,6 +150,25 @@ enum FileInspection {
         }
         guard result == 0 else { return false }
         return info.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE) != 0
+    }
+
+    /// 在当前线程上暂时关闭「访问占位项时自动下载」（`IOPOL_MATERIALIZE_DATALESS_FILES_OFF`），
+    /// 避免列举云盘目录时让系统去拉目录列表或文件内容。只影响当前线程，结束后恢复原值。
+    static func withoutMaterializingDatalessFiles<T>(_ body: () throws -> T) rethrows -> T {
+        let previous = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
+        let changed = previous >= 0
+            && previous != IOPOL_MATERIALIZE_DATALESS_FILES_OFF
+            && setiopolicy_np(
+                IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES,
+                IOPOL_SCOPE_THREAD,
+                IOPOL_MATERIALIZE_DATALESS_FILES_OFF
+            ) == 0
+        defer {
+            if changed {
+                _ = setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, previous)
+            }
+        }
+        return try body()
     }
 
     /// 云端占位项：iCloud 未下载。第一版不触发下载。

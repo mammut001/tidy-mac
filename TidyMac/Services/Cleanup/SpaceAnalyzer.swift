@@ -13,6 +13,10 @@ struct SpaceAnalyzer: Sendable {
     // l10n:data-end
 
     var sizer: FolderSizer = { url, isCancelled in DevCacheScanner.allocatedSize(url, isCancelled: isCancelled) }
+    /// 先试着列一下文件夹是否因为没权限而失败（测试可替换）。
+    var isPermissionDeniedListing: @Sendable (URL) -> Bool = { url in
+        FileInspection.isPermissionDeniedListing(at: url)
+    }
     /// 最多同时量几个文件夹（规则 7）：电脑卡往往就是磁盘读写太多，不能再一下子全开。
     var maxParallel = DiskWalk.maxParallel
 
@@ -50,13 +54,14 @@ struct SpaceAnalyzer: Sendable {
         let (paths, unmeasured) = plan(home: home)
         let box = SpaceItemsBox()
         let sizer = sizer
+        let isPermissionDeniedListing = isPermissionDeniedListing
         // 没权限读的位置单独记：量出来是 0 会让人以为里面没有东西，其实只是没读到（规则 2）。
         let unreadableBox = PathBox()
         BoundedParallel.forEach(count: paths.count, maxConcurrent: maxParallel, isCancelled: isCancelled) { index in
             guard !isCancelled() else { return }
             let url = home.appendingPathComponent(paths[index], isDirectory: true)
-            // 先试着列一下：没权限时不要量（量出来是 0），记成「没读到」。
-            if FileInspection.isPermissionDeniedListing(at: url) {
+            // 先试着列一下：没权限时不要量（量出来是 0），记成「没读到」；关闭占位项自动下载，避免触发云盘拉取目录列表。
+            if FileInspection.withoutMaterializingDatalessFiles({ isPermissionDeniedListing(url) }) {
                 unreadableBox.append(paths[index])
                 return
             }
@@ -180,7 +185,8 @@ enum BoundedParallel {
         let next = IndexCounter()
         DispatchQueue.concurrentPerform(iterations: workers) { _ in
             while !isCancelled(), let index = next.take(below: count) {
-                if !DiskWalk.withPermit(isCancelled: isCancelled, { body(index) }) {
+                // 每处理完一项就回收自动释放对象，避免单个工作线程连续跑多项时内存一直累积。
+                if !DiskWalk.withPermit(isCancelled: isCancelled, { autoreleasepool { body(index) } }) {
                     break
                 }
             }

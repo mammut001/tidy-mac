@@ -1304,57 +1304,70 @@ struct DevCacheScanner: Sendable {
     /// 这样一台设备只读一遍磁盘，而不是整台量一次、再把里面的几块各量一次。
     static func allocatedSizes(_ url: URL, prefixes: [String], isCancelled: () -> Bool)
         -> (total: Int64, perPrefix: [Int64]) {
-        let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .isRegularFileKey,
-                                      .isDirectoryKey, .isVolumeKey, .linkCountKey]
-        var perPrefix = Array(repeating: Int64(0), count: prefixes.count)
-        var seenLinked: Set<FileID> = []
-        var rootStat = stat()
-        guard lstat(url.path, &rootStat) == 0 else { return (0, perPrefix) }
-        if (rootStat.st_mode & S_IFMT) == S_IFREG {
-            // 单个普通文件（例如 Cowork 镜像）：用实际占用块数（稀疏文件不算表观大小）。
-            return (Int64(rootStat.st_blocks) * 512, perPrefix)
-        }
-        guard (rootStat.st_mode & S_IFMT) == S_IFDIR else { return (0, perPrefix) }
-        if (try? url.resourceValues(forKeys: [.isVolumeKey]))?.isVolume == true { return (0, perPrefix) }
-        guard let enumerator = FileManager.default.enumerator(
-            at: url,
-            includingPropertiesForKeys: keys,
-            options: [],
-            errorHandler: { _, _ in true }
-        ) else { return (0, perPrefix) }
-        let splitPrefixes = prefixes.map { $0.split(separator: "/").map(String.init) }
-        let deepest = splitPrefixes.map(\.count).max() ?? 0
-        // 深度优先：每一层当前所在的子文件夹编号（nil = 不在任何一个里面），下一层直接沿用。
-        var bucketAtLevel: [Int?] = [nil]
-        var total: Int64 = 0
-        for case let file as URL in enumerator {
-            guard !isCancelled() else { break }
-            guard let values = try? file.resourceValues(forKeys: Set(keys)) else { continue }
-            if values.isVolume == true { enumerator.skipDescendants(); continue }
-            var bucket: Int?
-            if !splitPrefixes.isEmpty {
-                let level = enumerator.level
-                if bucketAtLevel.count <= level {
-                    bucketAtLevel += Array(repeating: nil, count: level + 1 - bucketAtLevel.count)
-                }
-                bucket = bucketAtLevel[level - 1]
-                if bucket == nil, level <= deepest, values.isDirectory == true {
-                    let relative = file.path.split(separator: "/").suffix(level).map(String.init)
-                    bucket = splitPrefixes.firstIndex(of: relative)
-                }
-                bucketAtLevel[level] = bucket
+        // 遍历期间在当前线程关闭占位项自动下载，避免触发云盘拉取目录列表；结束时恢复原策略。
+        FileInspection.withoutMaterializingDatalessFiles {
+            let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .isRegularFileKey,
+                                          .isDirectoryKey, .isVolumeKey, .linkCountKey]
+            var perPrefix = Array(repeating: Int64(0), count: prefixes.count)
+            var seenLinked: Set<FileID> = []
+            var rootStat = stat()
+            guard lstat(url.path, &rootStat) == 0 else { return (0, perPrefix) }
+            if (rootStat.st_flags & UInt32(SF_DATALESS)) != 0 { return (0, perPrefix) }
+            if (rootStat.st_mode & S_IFMT) == S_IFREG {
+                // 单个普通文件（例如 Cowork 镜像）：用实际占用块数（稀疏文件不算表观大小）。
+                return (Int64(rootStat.st_blocks) * 512, perPrefix)
             }
-            guard values.isRegularFile == true else { continue }
-            if (values.linkCount ?? 1) > 1 {
-                var info = stat()
-                guard lstat(file.path, &info) == 0, seenLinked.insert(FileID(device: info.st_dev, inode: info.st_ino)).inserted
-                else { continue }
+            guard (rootStat.st_mode & S_IFMT) == S_IFDIR else { return (0, perPrefix) }
+            if (try? url.resourceValues(forKeys: [.isVolumeKey]))?.isVolume == true { return (0, perPrefix) }
+            guard let enumerator = FileManager.default.enumerator(
+                at: url,
+                includingPropertiesForKeys: keys,
+                options: [],
+                errorHandler: { _, _ in true }
+            ) else { return (0, perPrefix) }
+            let splitPrefixes = prefixes.map { $0.split(separator: "/").map(String.init) }
+            let deepest = splitPrefixes.map(\.count).max() ?? 0
+            // 深度优先：每一层当前所在的子文件夹编号（nil = 不在任何一个里面），下一层直接沿用。
+            var bucketAtLevel: [Int?] = [nil]
+            var total: Int64 = 0
+            for case let file as URL in enumerator {
+                guard !isCancelled() else { break }
+                guard let values = try? file.resourceValues(forKeys: Set(keys)) else { continue }
+                if values.isVolume == true { enumerator.skipDescendants(); continue }
+                if values.isDirectory == true {
+                    var dirStat = stat()
+                    if lstat(file.path, &dirStat) == 0,
+                       (dirStat.st_mode & S_IFMT) == S_IFDIR,
+                       (dirStat.st_flags & UInt32(SF_DATALESS)) != 0 {
+                        enumerator.skipDescendants()
+                        continue
+                    }
+                }
+                var bucket: Int?
+                if !splitPrefixes.isEmpty {
+                    let level = enumerator.level
+                    if bucketAtLevel.count <= level {
+                        bucketAtLevel += Array(repeating: nil, count: level + 1 - bucketAtLevel.count)
+                    }
+                    bucket = bucketAtLevel[level - 1]
+                    if bucket == nil, level <= deepest, values.isDirectory == true {
+                        let relative = file.path.split(separator: "/").suffix(level).map(String.init)
+                        bucket = splitPrefixes.firstIndex(of: relative)
+                    }
+                    bucketAtLevel[level] = bucket
+                }
+                guard values.isRegularFile == true else { continue }
+                if (values.linkCount ?? 1) > 1 {
+                    var info = stat()
+                    guard lstat(file.path, &info) == 0, seenLinked.insert(FileID(device: info.st_dev, inode: info.st_ino)).inserted
+                    else { continue }
+                }
+                let size = Int64(values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? 0)
+                total += size
+                if let bucket { perPrefix[bucket] += size }
             }
-            let size = Int64(values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? 0)
-            total += size
-            if let bucket { perPrefix[bucket] += size }
+            return (total, perPrefix)
         }
-        return (total, perPrefix)
     }
 }
 

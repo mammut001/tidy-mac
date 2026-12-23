@@ -6,30 +6,47 @@ import Foundation
 enum JSONLineReader {
     static func forEachLine(_ url: URL, maxLineLength: Int = 512 * 1024, chunkSize: Int = 4 * 1024 * 1024,
                             shouldStop: () -> Bool = { false }, _ body: (Data?) -> Void) {
+        enum ChunkStatus {
+            case next
+            case eof
+            case stopped
+        }
         guard let handle = try? FileHandle(forReadingFrom: url) else { return }
         defer { try? handle.close() }
         var pending = Data()
         var skipping = false
-        while !shouldStop(), let chunk = try? handle.read(upToCount: chunkSize), !chunk.isEmpty {
-            var start = chunk.startIndex
-            while start < chunk.endIndex {
-                guard !shouldStop() else { return }
-                guard let newline = chunk[start...].firstIndex(of: 0x0A) else {
-                    if !skipping {
-                        pending.append(chunk[start...])
-                        if pending.count > maxLineLength { skipping = true; pending.removeAll() }
+        loop: while !shouldStop() {
+            // 每读完一块并处理完里面的行就回收自动释放对象，避免单个几百 MB 的会话占满内存。
+            let status: ChunkStatus = autoreleasepool {
+                guard let chunk = try? handle.read(upToCount: chunkSize), !chunk.isEmpty else {
+                    return .eof
+                }
+                var start = chunk.startIndex
+                while start < chunk.endIndex {
+                    guard !shouldStop() else { return .stopped }
+                    guard let newline = chunk[start...].firstIndex(of: 0x0A) else {
+                        if !skipping {
+                            pending.append(chunk[start...])
+                            if pending.count > maxLineLength { skipping = true; pending.removeAll() }
+                        }
+                        break
                     }
-                    break
+                    if skipping {
+                        body(nil)
+                        skipping = false
+                    } else {
+                        pending.append(chunk[start..<newline])
+                        if pending.count > maxLineLength { body(nil) } else if !pending.isEmpty { body(pending) }
+                        pending.removeAll(keepingCapacity: true)
+                    }
+                    start = chunk.index(after: newline)
                 }
-                if skipping {
-                    body(nil)
-                    skipping = false
-                } else {
-                    pending.append(chunk[start..<newline])
-                    if pending.count > maxLineLength { body(nil) } else if !pending.isEmpty { body(pending) }
-                    pending.removeAll(keepingCapacity: true)
-                }
-                start = chunk.index(after: newline)
+                return .next
+            }
+            switch status {
+            case .next: continue
+            case .eof: break loop
+            case .stopped: return
             }
         }
         guard !shouldStop() else { return }

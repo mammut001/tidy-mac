@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import AppKit
 import Testing
@@ -111,6 +112,39 @@ struct SpaceOverviewTests {
         #expect(counter.count == result.items.count)
         let top: [String] = result.largest(2, atLeast: 10).map { $0.homeRelativePath }
         #expect(top == ["Library/Developer/CoreSimulator", "Documents"])
+    }
+
+    @Test("空间测量：探测目录是否没权限时关闭占位项自动下载，结束后恢复原策略")
+    func measureDisablesDatalessMaterializationDuringListingProbe() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        try makeDir(home.root, "Documents")
+        try Data(repeating: 1, count: 4_096).write(to: home.url("Documents/a.bin"))
+
+        final class PolicyLog: @unchecked Sendable {
+            private let lock = NSLock()
+            private var storage: [Int32] = []
+            func append(_ value: Int32) { lock.withLock { storage.append(value) } }
+            var values: [Int32] { lock.withLock { storage } }
+        }
+        let probePolicies = PolicyLog()
+        let sizerPolicies = PolicyLog()
+        var analyzer = SpaceAnalyzer()
+        analyzer.maxParallel = 1
+        analyzer.isPermissionDeniedListing = { url in
+            probePolicies.append(getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD))
+            return FileInspection.isPermissionDeniedListing(at: url)
+        }
+        analyzer.sizer = { _, _ in
+            sizerPolicies.append(getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD))
+            return 4_096
+        }
+
+        let breakdown = analyzer.measure(home: home.root, now: Date(timeIntervalSince1970: 100))
+        #expect(breakdown.items.map(\.homeRelativePath) == ["Documents"])
+        #expect(!probePolicies.values.isEmpty)
+        #expect(probePolicies.values.allSatisfy { $0 == IOPOL_MATERIALIZE_DATALESS_FILES_OFF })
+        #expect(!sizerPolicies.values.isEmpty)
+        #expect(sizerPolicies.values.allSatisfy { $0 != IOPOL_MATERIALIZE_DATALESS_FILES_OFF })
     }
 
     @Test("可腾出空间：默认勾选的算放心腾出，其余算要确认，只给建议的单算，受保护的永远不算")

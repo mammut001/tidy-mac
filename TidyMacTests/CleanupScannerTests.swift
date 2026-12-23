@@ -788,6 +788,25 @@ struct CleanupScannerTests {
         let modified = try #require(candidate(scanOnce(), "download.part"))
         #expect(!first.matchesConfirmed(modified))
     }
+
+    @Test("全文件哈希：读取数百 MB 稀疏文件时内存占用不会随文件大小暴涨，取消返回 nil")
+    func sha256OfLargeSparseFileKeepsMemoryBounded() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let url = dir.url("large-sparse.iso")
+        let fileSize: Int64 = 256 * 1024 * 1024
+        try makeSparseFile(at: url, size: fileSize)
+
+        let (digest, growth) = try autoreleasepool { () -> (String?, Int64) in
+            let before = try #require(currentPhysFootprintBytes())
+            let hash = CleanupScanner.sha256(of: url, isCancelled: { false })
+            let after = try #require(currentPhysFootprintBytes())
+            return (hash, after - before)
+        }
+        #expect(digest?.count == 64)
+        #expect(digest == CleanupScanner.sha256(of: url, isCancelled: { false }))
+        #expect(growth < 64 * 1024 * 1024, "计算 256 MB 稀疏文件哈希后内存增长了 \(growth) 字节")
+        #expect(CleanupScanner.sha256(of: url, isCancelled: { true }) == nil)
+    }
 }
 
 /// 测试里拼一个 zip（stored，不压缩）。
