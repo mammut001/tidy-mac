@@ -3808,6 +3808,88 @@
         }
       }
     },
+    "%lld 项没有动：核对时发现它们变了、正在使用，或已经不在原处。": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item was left alone: it had changed, was in use, or was no longer in place."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld items were left alone: they had changed, were in use, or were no longer in place."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément n’a pas été touché : il a changé, est en cours d’utilisation ou n’est plus à sa place."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments n’ont pas été touchés : ils ont changé, sont en cours d’utilisation ou ne sont plus à leur place."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld चीज़ को नहीं छुआ गया: जाँच में वह बदल चुकी थी, उपयोग में थी, या अपनी जगह पर नहीं थी।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld चीज़ों को नहीं छुआ गया: जाँच में वे बदल चुकी थीं, उपयोग में थीं, या अपनी जगह पर नहीं थीं।"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件はそのままです。確認時に変更されていた、使用中だった、または元の場所になかったためです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 항목은 그대로 두었습니다. 확인할 때 바뀌었거나, 사용 중이거나, 원래 위치에 없었습니다."
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 项没有动：核对时发现它们变了、正在使用，或已经不在原处。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld 项被跳过或失败。": {
       "localizations": {
         "en": {
@@ -10309,6 +10391,46 @@
         }
       }
     },
+    "下面是各页里「建议」清理的项目，取消勾选的来源不会动。清理前每一项还会再核对一遍。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These are the items each page marks as suggested. Sources you uncheck are left alone. Each item is checked again before it is moved."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voici les éléments que chaque page suggère de nettoyer. Les sources décochées ne sont pas touchées. Chaque élément est revérifié avant d’être déplacé."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ये वे चीज़ें हैं जिन्हें हर पेज साफ़ करने का सुझाव देता है। जिन स्रोतों का निशान हटाएँगे, उन्हें छुआ नहीं जाएगा। हटाने से पहले हर चीज़ को फिर से जाँचा जाता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各ページで「提案」とされている項目です。チェックを外した項目は何もしません。移す前に、各項目をもう一度確認します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "각 페이지에서 '추천'으로 표시된 항목입니다. 체크를 해제한 출처는 건드리지 않습니다. 옮기기 전에 각 항목을 한 번 더 확인합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下面是各页里「建议」清理的项目，取消勾选的来源不会动。清理前每一项还会再核对一遍。"
+          }
+        }
+      }
+    },
     "下面是没有任何模拟器在用的系统版本。删掉后要再测这个系统版本，得在 Xcode › 设置 › 组件 里重新下载（每个几 GB）。直接回车就是不删，输入 y 才删。": {
       "localizations": {
         "en": {
@@ -12196,6 +12318,46 @@
         }
       }
     },
+    "你点了「停止」，后面的来源没有开始。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You tapped Stop, so the remaining sources were not started."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous avez cliqué sur Arrêter : les sources restantes n’ont pas été traitées."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आपने \"रोकें\" दबाया, इसलिए बाकी स्रोत शुरू नहीं किए गए।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「停止」を押したため、残りの項目は開始されませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "'중지'를 눌러서 남은 출처는 시작하지 않았습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你点了「停止」，后面的来源没有开始。"
+          }
+        }
+      }
+    },
     "你的偏好": {
       "localizations": {
         "en": {
@@ -12754,6 +12916,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "偏好规则"
+          }
+        }
+      }
+    },
+    "停止": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "रोकें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중지"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止"
           }
         }
       }
@@ -17069,6 +17271,46 @@
         }
       }
     },
+    "另有 %@ 模拟器测试副本要用终端处理，不在这里；请到「模拟器」页。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another %@ of simulator test copies has to be handled in Terminal, so it is not included here. See the Simulators page."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il reste %@ de copies de test du simulateur à traiter dans le Terminal ; elles ne sont pas incluses ici. Voir la page Simulateurs."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इसके अलावा %@ के सिमुलेटर टेस्ट कॉपी हैं, जिन्हें टर्मिनल से संभालना होगा, इसलिए वे यहाँ शामिल नहीं हैं। \"सिमुलेटर\" पेज देखें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このほかシミュレータのテスト用コピーが %@ あります。ターミナルで処理するため、ここには含まれません。「シミュレータ」ページをご覧ください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시뮬레이터 테스트 복사본 %@은(는) 터미널에서 처리해야 하므로 여기에 포함되지 않습니다. '시뮬레이터' 페이지를 확인하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另有 %@ 模拟器测试副本要用终端处理，不在这里；请到「模拟器」页。"
+          }
+        }
+      }
+    },
     "另有 %@ 正在使用，暂时不能清": {
       "localizations": {
         "en": {
@@ -18395,6 +18637,88 @@
           "stringUnit": {
             "state": "translated",
             "value": "各页查到的最大的单项（AI 会话不列在这里，见下面的「AI 会话记录」）。点「去处理」会打开那一页、标出这一项，清理前那一页还会让你确认。"
+          }
+        }
+      }
+    },
+    "合计 %lld 项，%@": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Total: %lld item, %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Total: %lld items, %@"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Total : %lld élément, %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Total : %lld éléments, %@"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "कुल %lld चीज़, %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "कुल %lld चीज़ें, %@"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合計 %lld 件、%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "합계 %lld개 항목, %@"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "合计 %lld 项，%@"
+                }
+              }
+            }
           }
         }
       }
@@ -20618,6 +20942,46 @@
         }
       }
     },
+    "完成": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पूरा हुआ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完了"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "완료"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成"
+          }
+        }
+      }
+    },
     "完成。": {
       "localizations": {
         "en": {
@@ -21138,6 +21502,46 @@
         }
       }
     },
+    "展开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Développer"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फैलाएँ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展開"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "펼치기"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开"
+          }
+        }
+      }
+    },
     "展开 %@ 的对话摘要": {
       "localizations": {
         "en": {
@@ -21457,6 +21861,46 @@
           "stringUnit": {
             "state": "new",
             "value": "已从废纸篓恢复 %1$lld 项，%2$lld 项被跳过或失败。"
+          }
+        }
+      }
+    },
+    "已停止": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêté"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "रोका गया"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중지됨"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已停止"
           }
         }
       }
@@ -23961,6 +24405,88 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "已移到废纸篓 %lld 项。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "已移到废纸篓 %lld 项，%@": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Moved %lld item to the Trash, %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Moved %lld items to the Trash, %@"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld élément déplacé vers la corbeille, %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld éléments déplacés vers la corbeille, %@"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld चीज़ ट्रैश में भेजी गई, %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld चीज़ें ट्रैश में भेजी गईं, %@"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件をゴミ箱に移しました（%@）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개 항목을 휴지통으로 옮겼습니다(%@)"
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已移到废纸篓 %lld 项，%@"
                 }
               }
             }
@@ -28401,6 +28927,46 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "把所有建议项一次移到废纸篓，先让你确认。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move all suggested items to the Trash at once, after you confirm."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplacer tous les éléments suggérés vers la corbeille d’un coup, après votre confirmation."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सभी सुझाई गई चीज़ें एक साथ ट्रैश में भेजें; पहले आपसे पुष्टि ली जाएगी।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提案された項目をすべてまとめてゴミ箱に移します。先に確認があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "추천 항목을 모두 한꺼번에 휴지통으로 옮깁니다. 먼저 확인을 받습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把所有建议项一次移到废纸篓，先让你确认。"
           }
         }
       }
@@ -38141,6 +38707,46 @@
         }
       }
     },
+    "正在停止：处理完手上这一项就停": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopping: will stop after the current item."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêt en cours : s’arrête après l’élément en cours."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "रोका जा रहा है: मौजूदा चीज़ पूरी होते ही रुक जाएगा।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止中：いまの項目が終わったら止まります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중지하는 중: 현재 항목을 마치면 멈춥니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在停止：处理完手上这一项就停"
+          }
+        }
+      }
+    },
     "正在分析 %lld/%lld": {
       "localizations": {
         "en": {
@@ -38217,6 +38823,46 @@
           "stringUnit": {
             "state": "new",
             "value": "正在处理 %1$lld/%2$lld"
+          }
+        }
+      }
+    },
+    "正在处理：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working on: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En cours : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अभी चल रहा है: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "処理中：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "처리 중: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在处理：%@"
           }
         }
       }
@@ -38583,6 +39229,46 @@
         }
       }
     },
+    "正在检查或清理，等它结束再来。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking or cleaning is in progress. Try again when it finishes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une vérification ou un nettoyage est en cours. Réessayez quand c’est terminé."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जाँच या सफ़ाई चल रही है। यह पूरी होने के बाद फिर कोशिश करें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認または片付けの最中です。終わってからもう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "확인 또는 정리 중입니다. 끝난 뒤에 다시 시도하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查或清理，等它结束再来。"
+          }
+        }
+      }
+    },
     "正在检查模拟器…": {
       "localizations": {
         "en": {
@@ -38699,6 +39385,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在检查，这次没有动任何东西，请稍后再试。"
+          }
+        }
+      }
+    },
+    "正在移到废纸篓…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moving to the Trash…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplacement vers la corbeille…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ट्रैश में भेजा जा रहा है…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゴミ箱に移しています…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "휴지통으로 옮기는 중…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在移到废纸篓…"
           }
         }
       }
@@ -39339,6 +40065,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "每一步都记在「整理记录」里；满足恢复条件时可以移回原位。"
+          }
+        }
+      }
+    },
+    "每一项移动前都会再核对一遍。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each item is checked again before it is moved."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chaque élément est revérifié avant d’être déplacé."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हर चीज़ को हटाने से पहले फिर से जाँचा जाता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移す前に、各項目をもう一度確認します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "옮기기 전에 각 항목을 한 번 더 확인합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每一项移动前都会再核对一遍。"
           }
         }
       }
@@ -41507,6 +42273,46 @@
         }
       }
     },
+    "没能清理：%@。可以到对应的页面再试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not clean up: %@. You can try again on the matching page."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettoyage impossible : %@. Vous pouvez réessayer depuis la page correspondante."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "साफ़ नहीं हो सका: %@। आप संबंधित पेज पर फिर कोशिश कर सकते हैं।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "片付けられませんでした：%@。該当のページでもう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리하지 못함: %@. 해당 페이지에서 다시 시도할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能清理：%@。可以到对应的页面再试。"
+          }
+        }
+      }
+    },
     "没能移除": {
       "localizations": {
         "en": {
@@ -42439,6 +43245,126 @@
         }
       }
     },
+    "清理完成": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleanup Finished"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettoyage terminé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सफ़ाई पूरी हुई"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "片付けが完了しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정리 완료"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理完成"
+          }
+        }
+      }
+    },
+    "清理建议项": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean Up Suggested Items"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettoyer les éléments suggérés"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सुझाई गई चीज़ें साफ़ करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提案された項目を片付ける"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "추천 항목 정리"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理建议项"
+          }
+        }
+      }
+    },
+    "清理建议项…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean up suggested items…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettoyer les éléments suggérés…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सुझाई गई चीज़ें साफ़ करें…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提案された項目を片付ける…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "추천 항목 정리…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理建议项…"
+          }
+        }
+      }
+    },
     "清理范围": {
       "localizations": {
         "en": {
@@ -42635,6 +43561,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "清空废纸篓之前可以「放回原处」，清空后才会腾出空间。"
+          }
+        }
+      }
+    },
+    "清空废纸篓后才真正腾出空间。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Space is only freed once you empty the Trash."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’espace n’est libéré qu’après avoir vidé la corbeille."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ट्रैश खाली करने पर ही जगह खाली होती है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゴミ箱を空にして初めて空き容量が増えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "휴지통을 비워야 실제로 공간이 확보됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空废纸篓后才真正腾出空间。"
           }
         }
       }
@@ -45653,6 +46619,46 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "移到废纸篓后，清空废纸篓才真正腾出空间。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After they are moved to the Trash, space is only freed once you empty the Trash."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une fois déplacés vers la corbeille, l’espace n’est libéré qu’après avoir vidé la corbeille."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ट्रैश में भेजने के बाद, ट्रैश खाली करने पर ही जगह खाली होती है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゴミ箱に移したあと、ゴミ箱を空にして初めて空き容量が増えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "휴지통으로 옮긴 뒤 휴지통을 비워야 실제로 공간이 확보됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移到废纸篓后，清空废纸篓才真正腾出空间。"
           }
         }
       }

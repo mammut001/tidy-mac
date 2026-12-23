@@ -231,6 +231,22 @@ struct SnapshotTests {
                name: "cleanup-overview-unauthorized", width: 760, height: 700)
     }
 
+    @Test("清理建议项：确认窗口和结果窗口")
+    func reclaimBatchSheets() async {
+        let groups: [ReclaimBatchModel.Group] = [
+            .init(source: .developer, items: [.init(id: "a", name: "Xcode 派生数据", path: "~/Library/Developer/Xcode/DerivedData", size: 12_000_000_000),
+                                              .init(id: "b", name: "npm 缓存", path: "~/.npm", size: 2_000_000_000)]),
+            .init(source: .buildArtifacts, items: [.init(id: "c", name: "demo › target", path: "~/demo/target", size: 5_000_000_000)]),
+            .init(source: .tempFiles, items: [.init(id: "d", name: "gaokao-mobile-ci.jyV1TU", path: "/tmp/x", size: 300_000_000)]),
+            .init(source: .downloads, items: [.init(id: "e", name: "Xcode.xip", path: "~/Downloads/Xcode.xip", size: 3_000_000_000)]),
+        ]
+        let model = ReclaimBatchModel(groups: groups, terminalOnlySize: 8_000_000_000, diskLow: true,
+                                      run: { _, ids, _ in ReclaimSourceOutcome(moved: ids.count, size: 1_000_000_000, skipped: 1) })
+        render(ReclaimBatchSheet(batch: model), name: "reclaim-batch-review", width: 520)
+        await model.start()
+        render(ReclaimBatchSheet(batch: model), name: "reclaim-batch-result", width: 520)
+    }
+
     @Test("清理窗口：开发者空间")
     func developerCleanup() async throws {
         let home = try TestDirectory(name: "snapshot-dev-\(UUID().uuidString)")

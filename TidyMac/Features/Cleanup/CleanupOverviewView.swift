@@ -6,6 +6,8 @@ struct CleanupOverviewView: View {
     @Environment(AppModel.self) private var model
     @Environment(CleanupOverviewModel.self) private var overview
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 「清理建议项」窗口（打开时拍下清单，之后不再变）。
+    @State private var reclaimBatch: ReclaimBatchModel?
     /// 点某一项跳到对应的页。
     var open: (CleanupWindow.CleanupScope) -> Void
 
@@ -37,8 +39,8 @@ struct CleanupOverviewView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     if !dev.hasHomeAccess { authorizationCard }
                     diskCard
-                    if !largestItems.isEmpty { largestCard }
                     reclaimCard
+                    if !largestItems.isEmpty { largestCard }
                     if dev.hasHomeAccess { distributionCard }
                 }
                 .padding(20)
@@ -53,6 +55,33 @@ struct CleanupOverviewView: View {
         // `task(id:)`：概览开着的时候在设置或选择窗口里授权了个人文件夹，也要重新检查一次，
         // 否则构建产物、AI 会话、工作树和模拟器一直缺着，底部却显示刚检查过。
         .task(id: dev.hasHomeAccess) { await overview.refreshIfStale() }
+        .sheet(item: $reclaimBatch) { batch in
+            ReclaimBatchSheet(batch: batch)
+        }
+    }
+
+    // MARK: 清理建议项
+
+    /// 能由 Tidy Mac 自己移到废纸篓的建议项（与「可以放心腾出」同一口径）。
+    private var reclaimGroups: [ReclaimBatchModel.Group] {
+        overview.reclaimSuggestions(downloads: model.grant == nil ? nil : model.cleanupReport,
+                                    downloadsRoot: model.grant?.displayPath)
+    }
+
+    /// 正在检查、清理或整理时不能开始，免得两边同时动文件。
+    private var reclaimBusy: Bool {
+        busy || dev.isCleaning || overview.artifacts?.isCleaning == true || overview.tempFiles?.isCleaning == true
+            || model.isExecuting || model.isScanning
+    }
+
+    private var reclaimButton: some View {
+        Button(String(localized: "清理建议项…")) {
+            reclaimBatch = ReclaimBatchModel.make(overview: overview, app: model)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .disabled(reclaimBusy)
+        .help(reclaimBusy ? String(localized: "正在检查或清理，等它结束再来。") : String(localized: "把所有建议项一次移到废纸篓，先让你确认。"))
     }
 
     // MARK: 授权
@@ -291,6 +320,7 @@ struct CleanupOverviewView: View {
                     }
                 }
             }
+            if !reclaimGroups.isEmpty { reclaimButton }
             if reclaimable.review > 0 || reclaimable.advisory > 0 || reclaimable.inUse > 0 {
                 Text(extraText)
                     .font(.caption)
@@ -688,5 +718,202 @@ func scrollToCleanupFocus(_ id: String, with proxy: ScrollViewProxy) {
     Task { @MainActor in
         try? await Task.sleep(for: .milliseconds(200))
         withAnimation(TidyMotion.gentle) { proxy.scrollTo(id, anchor: .center) }
+    }
+}
+
+// MARK: - 「清理建议项」窗口
+
+/// 确认 → 进行中 → 结果，都在同一个窗口里。
+struct ReclaimBatchSheet: View {
+    @Bindable var batch: ReclaimBatchModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            switch batch.phase {
+            case .reviewing: ReclaimBatchReview(batch: batch, cancel: { dismiss() })
+            case .running: ReclaimBatchProgress(batch: batch)
+            case .finished: ReclaimBatchResultView(batch: batch, done: { dismiss() })
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+        .interactiveDismissDisabled(batch.phase == .running)
+    }
+}
+
+/// 确认清单：每个来源一行，可以展开看每一项。
+struct ReclaimBatchReview: View {
+    @Bindable var batch: ReclaimBatchModel
+    var cancel: () -> Void
+    @State private var expanded: Set<ReclaimBatchModel.Source> = []
+
+    var body: some View {
+        Text("清理建议项")
+            .font(.title3.weight(.semibold))
+        Text("下面是各页里「建议」清理的项目，取消勾选的来源不会动。清理前每一项还会再核对一遍。")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        ScrollView {
+            VStack(spacing: 4) {
+                ForEach(batch.groups) { group in groupRow(group) }
+            }
+        }
+        .frame(maxHeight: 280)
+        if batch.terminalOnlySize > 0 {
+            Text("另有 \(FileInspection.formatBytes(batch.terminalOnlySize)) 模拟器测试副本要用终端处理，不在这里；请到「模拟器」页。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        Divider()
+        HStack {
+            Text("合计 \(batch.selectedCount) 项，\(FileInspection.formatBytes(batch.selectedSize))")
+                .font(.headline)
+                .monospacedDigit()
+            Spacer()
+        }
+        Text("移到废纸篓后，清空废纸篓才真正腾出空间。")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        if batch.diskLow {
+            Text(CleanupOverviewView.lowDiskTrashWarning)
+                .font(.callout)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        HStack {
+            Spacer()
+            Button(String(localized: "取消"), action: cancel)
+                .keyboardShortcut(.cancelAction)
+            Button(String(localized: "移到废纸篓")) { Task { await batch.start() } }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+                .disabled(batch.selectedCount == 0)
+        }
+    }
+
+    private func groupRow(_ group: ReclaimBatchModel.Group) -> some View {
+        let isOpen = expanded.contains(group.source)
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Toggle(isOn: Binding(get: { batch.isSelected(group.source) },
+                                     set: { batch.setSelected(group.source, $0) })) {
+                    EmptyView()
+                }
+                .labelsHidden()
+                .accessibilityLabel(group.source.title)
+                Image(systemName: group.source.symbol).foregroundStyle(.tint).frame(width: 20)
+                Text(group.source.title)
+                Spacer(minLength: 8)
+                Text("\(group.items.count) 项")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Text(FileInspection.formatBytes(group.size))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Button {
+                    if isOpen { expanded.remove(group.source) } else { expanded.insert(group.source) }
+                } label: {
+                    Image(systemName: isOpen ? "chevron.down" : "chevron.right").frame(width: 14)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isOpen ? String(localized: "收起") : String(localized: "展开"))
+            }
+            if isOpen {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(group.items) { item in
+                        HStack(spacing: 8) {
+                            Text(verbatim: item.name)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer(minLength: 8)
+                            Text(FileInspection.formatBytes(item.size))
+                                .monospacedDigit()
+                                .fixedSize()
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.leading, 56)
+                .padding(.bottom, 4)
+            }
+        }
+        .padding(.vertical, 3)
+    }
+}
+
+/// 进行中：说明正在处理哪一个来源，可以点「停止」。
+struct ReclaimBatchProgress: View {
+    @Bindable var batch: ReclaimBatchModel
+
+    var body: some View {
+        Text("正在移到废纸篓…")
+            .font(.title3.weight(.semibold))
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            if batch.stopRequested {
+                Text("正在停止：处理完手上这一项就停")
+            } else if let source = batch.currentSource {
+                Text("正在处理：\(source.title)")
+            }
+        }
+        .font(.callout)
+        Text("每一项移动前都会再核对一遍。")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        HStack {
+            Spacer()
+            Button(String(localized: "停止")) { batch.stop() }
+                .disabled(batch.stopRequested)
+        }
+    }
+}
+
+/// 结果：移走多少、多大、没动的概括。
+struct ReclaimBatchResultView: View {
+    let batch: ReclaimBatchModel
+    var done: () -> Void
+
+    var body: some View {
+        let result = batch.result ?? ReclaimBatchModel.Result()
+        Text(result.stopped ? String(localized: "已停止") : String(localized: "清理完成"))
+            .font(.title3.weight(.semibold))
+        Label {
+            Text("已移到废纸篓 \(result.moved) 项，\(FileInspection.formatBytes(result.size))")
+                .monospacedDigit()
+        } icon: {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        }
+        if result.skipped > 0 {
+            Text("\(result.skipped) 项没有动：核对时发现它们变了、正在使用，或已经不在原处。")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if !result.failedSources.isEmpty {
+            Text("没能清理：\(result.failedSources.map(\.title).formatted(.list(type: .and)))。可以到对应的页面再试。")
+                .font(.callout)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if result.stopped {
+            Text("你点了「停止」，后面的来源没有开始。")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        Text("清空废纸篓后才真正腾出空间。")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        HStack {
+            Spacer()
+            Button(String(localized: "打开废纸篓")) { CleanupOverviewView.openTrash() }
+            Button(String(localized: "完成"), action: done)
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+        }
     }
 }

@@ -621,6 +621,8 @@ enum DevCleanupService {
         var playwrightUsageCache: [String: DevCacheScanner.PlaywrightUsage] = [:]
         // 规则 14：每一项移动前都现查一次，扫描之后才开始的构建也挡得住（每项一次，因为一批可能要清理很久）。
         for candidate in candidates {
+            // 用户点了「停止」：手上这一项已经处理完，后面的不再开始（已经动过的照常记录）。
+            if isCancelled() { break }
             guard let root = roots[candidate.root] else {
                 result.skipped.append((candidate, .notAuthorized)); continue
             }

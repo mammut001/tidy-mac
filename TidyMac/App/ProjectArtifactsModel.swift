@@ -87,8 +87,10 @@ final class ProjectArtifactsModel {
 
     /// 删除勾选的构建产物。
     /// 返回是否真的处理了这一批：正在检查时什么都不做、返回 false（界面要说明，并保留勾选）。
+    /// `isCancelled`：概览里一次清掉所有建议项时点「停止」，处理完手上这一项就停下。
     @discardableResult
-    func remove(ids: Set<String>, permanently: Bool = false) async -> Bool {
+    func remove(ids: Set<String>, permanently: Bool = false,
+                isCancelled: @escaping @Sendable () -> Bool = { false }) async -> Bool {
         guard !ids.isEmpty, !isCleaning, !isScanning, let home = access.beginHome() else { return false }
         isCleaning = true
         let selected = items.filter { ids.contains($0.id) && $0.isSelectable }
@@ -109,6 +111,7 @@ final class ProjectArtifactsModel {
         let result = await runDetached(priority: .utility) {
             defer { logBatcher.flushPending() }
             return scanner.remove(selected, home: homeURL, now: Date(), mutator: mutator, permanently: permanently,
+                                  isCancelled: isCancelled,
                                   onItem: { removal in logBatcher.append(entry(removal)) })
         }
         home.end()

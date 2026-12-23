@@ -1346,3 +1346,142 @@ struct OverviewConsistencyTests {
         #expect(allGrantedWithData == CleanupOverviewView.TempFilesRowDisplay(size: 150, inUse: 50, note: nil))
     }
 }
+
+@MainActor
+@Suite("概览：一次清掉所有建议项")
+struct ReclaimBatchTests {
+    private func candidate(_ id: String, size: Int64, preselected: Bool, blocked: String? = nil) -> DevCandidate {
+        DevCandidate(targetID: "npm.cache", root: .npm, homeRelativePath: id, owner: .npm, size: size,
+                     modifiedAt: .distantPast, blockedBy: blocked, isPreselected: preselected)
+    }
+
+    private func temp(_ path: String, size: Int64, preselected: Bool, worktree: Bool = false, recent: Bool = false) -> TempItem {
+        TempItem(root: .shared, relativePath: path, kind: .other, size: size, lastModified: .distantPast,
+                 isRecent: recent, isPreselected: preselected, isGitWorktree: worktree)
+    }
+
+    private func item(_ id: String, size: Int64) -> ReclaimBatchModel.Item {
+        .init(id: id, name: id, path: id, size: size)
+    }
+
+    /// 记录每个来源被问到时拿到的清单，并按 `outcomes` 返回结果。
+    @MainActor
+    final class Recorder {
+        var calls: [(source: ReclaimBatchModel.Source, ids: Set<String>)] = []
+        var outcomes: [ReclaimBatchModel.Source: ReclaimSourceOutcome] = [:]
+        var onCall: ((ReclaimBatchModel.Source) -> Void)?
+        var runner: ReclaimBatchModel.Runner {
+            { [self] source, ids, _ in
+                calls.append((source, ids))
+                onCall?(source)
+                return outcomes[source] ?? ReclaimSourceOutcome(moved: ids.count)
+            }
+        }
+    }
+
+    private func groups() -> [ReclaimBatchModel.Group] {
+        [.init(source: .developer, items: [item("d1", size: 100), item("d2", size: 50)]),
+         .init(source: .buildArtifacts, items: [item("b1", size: 70)]),
+         .init(source: .tempFiles, items: [item("t1", size: 30)]),
+         .init(source: .downloads, items: [item("x1", size: 20)])]
+    }
+
+    @Test("清单只含建议项：没勾选、被挡住、工作树、太新的都不在里面，模拟器和 AI 会话从不出现")
+    func suggestionsOnlyIncludePreselected() {
+        let report = DevCleanupReport(
+            candidates: [candidate("a", size: 10, preselected: true), candidate("b", size: 5, preselected: false),
+                         candidate("c", size: 7, preselected: true, blocked: "Xcode 正在运行")],
+            notices: [], scannedAt: .now)
+        let groups = ReclaimSuggestions.groups(
+            dev: report, artifacts: [],
+            temp: [temp("old", size: 20, preselected: true), temp("mid", size: 4, preselected: false),
+                   temp("wt", size: 9, preselected: true, worktree: true), temp("new", size: 3, preselected: true, recent: true)],
+            downloads: nil, downloadsRoot: nil)
+        #expect(groups.map(\.source) == [.developer, .tempFiles])
+        #expect(groups[0].items.count == 1)
+        #expect(groups[0].size == 10)
+        #expect(groups[1].items.map(\.size) == [20])
+        #expect(!groups.map(\.source).contains { $0.rawValue.contains("simulator") || $0.rawValue.contains("session") })
+    }
+
+    @Test("打开时每个来源都是勾上的，合计按勾选的来源算")
+    func startsSelectedAndTotalsFollowSelection() {
+        let model = ReclaimBatchModel(groups: groups(), run: Recorder().runner)
+        #expect(model.selectedCount == 5)
+        #expect(model.selectedSize == 270)
+        model.setSelected(.developer, false)
+        #expect(model.selectedCount == 3)
+        #expect(model.selectedSize == 120)
+    }
+
+    @Test("取消勾选的来源不动")
+    func uncheckedSourceIsUntouched() async {
+        let recorder = Recorder()
+        let model = ReclaimBatchModel(groups: groups(), run: recorder.runner)
+        model.setSelected(.buildArtifacts, false)
+        model.setSelected(.downloads, false)
+        await model.start()
+        #expect(recorder.calls.map(\.source) == [.developer, .tempFiles])
+        #expect(model.result?.bySource[.buildArtifacts] == nil)
+        #expect(model.phase == .finished)
+    }
+
+    @Test("某个来源失败时其他来源照常，结果里记下失败的来源")
+    func failureDoesNotBlockOthers() async {
+        let recorder = Recorder()
+        recorder.outcomes[.buildArtifacts] = .failure
+        recorder.outcomes[.developer] = ReclaimSourceOutcome(moved: 1, size: 100, skipped: 1)
+        let model = ReclaimBatchModel(groups: groups(), run: recorder.runner)
+        await model.start()
+        #expect(recorder.calls.map(\.source) == [.developer, .buildArtifacts, .tempFiles, .downloads])
+        #expect(model.result?.failedSources == [.buildArtifacts])
+        #expect(model.result?.skipped == 1)
+    }
+
+    @Test("停止后不再开始后面的来源，已经做完的照常算进结果")
+    func stopPreventsLaterSources() async {
+        let recorder = Recorder()
+        recorder.outcomes[.developer] = ReclaimSourceOutcome(moved: 2, size: 150)
+        let model = ReclaimBatchModel(groups: groups(), run: recorder.runner)
+        recorder.onCall = { source in if source == .developer { model.stop() } }
+        await model.start()
+        #expect(recorder.calls.map(\.source) == [.developer])
+        #expect(model.result?.stopped == true)
+        #expect(model.result?.moved == 2)
+        #expect(model.phase == .finished)
+    }
+
+    @Test("确认后新出现的项不被清掉：交给清理函数的就是打开窗口时的那份清单")
+    func laterItemsAreNotAdded() async {
+        let recorder = Recorder()
+        let model = ReclaimBatchModel(groups: groups(), run: recorder.runner)
+        // 确认之后又扫出新的建议项：窗口里的清单不变。
+        let later = ReclaimSuggestions.groups(
+            dev: DevCleanupReport(candidates: [candidate("new", size: 999, preselected: true)], notices: [], scannedAt: .now),
+            artifacts: [], temp: [], downloads: nil, downloadsRoot: nil)
+        #expect(!later.isEmpty)
+        await model.start()
+        #expect(recorder.calls.first { $0.source == .developer }?.ids == ["d1", "d2"])
+        #expect(!recorder.calls.contains { $0.ids.contains(later[0].items[0].id) })
+    }
+
+    @Test("结果数字：移走几项、多大、几项没动，按各来源相加；结束时通知概览刷新")
+    func resultTotalsAndDidFinish() async {
+        let recorder = Recorder()
+        recorder.outcomes = [.developer: .init(moved: 2, size: 150, skipped: 0),
+                             .buildArtifacts: .init(moved: 1, size: 60, skipped: 1),
+                             .tempFiles: .init(moved: 0, size: 0, skipped: 1),
+                             .downloads: .init(moved: 1, size: 20, skipped: 0)]
+        var finished = 0
+        let model = ReclaimBatchModel(groups: groups(), run: recorder.runner, didFinish: { finished += 1 })
+        await model.start()
+        #expect(model.result?.moved == 4)
+        #expect(model.result?.size == 230)
+        #expect(model.result?.skipped == 2)
+        #expect(model.result?.failedSources.isEmpty == true)
+        #expect(finished == 1)
+        // 已经结束，再点一次不会重复执行。
+        await model.start()
+        #expect(recorder.calls.count == 4)
+    }
+}
