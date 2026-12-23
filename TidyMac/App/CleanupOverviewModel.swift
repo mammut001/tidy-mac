@@ -773,13 +773,13 @@ enum ReclaimSuggestions {
 }
 
 extension ReclaimBatchModel {
-    /// 从当前报告里找出与打开窗口时确认过的候选完全一致（`==`）的 ID，以及不再一致、应计入跳过的数量。
+    /// 从当前报告里找出与打开窗口时确认过的候选内容一致（忽略未索引文件每次随机生成的 `fileID`）的 ID，以及不再一致、应计入跳过的数量。
     static func matchingDownloads(confirmed: [CleanupCandidate], current: [CleanupCandidate]) -> (ids: Set<String>, skipped: Int) {
         let currentByID = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var ids: Set<String> = []
         var skipped = 0
         for candidate in confirmed {
-            if currentByID[candidate.id] == candidate {
+            if let currentCandidate = currentByID[candidate.id], currentCandidate.matchesConfirmed(candidate) {
                 ids.insert(candidate.id)
             } else {
                 skipped += 1

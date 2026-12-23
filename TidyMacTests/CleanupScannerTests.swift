@@ -763,6 +763,31 @@ struct CleanupScannerTests {
         #expect(counter.count("keeper.bin") == 1)
         #expect(counter.count("keeper (1).bin") == 1)
     }
+
+    @Test("未索引文件扫描两次：== 因随机 fileID 不等，但确认内容比对相等；内容改动后不等")
+    func unindexedCandidateMatchesConfirmedAcrossRescans() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        try write(dir, "download.part", "partial")
+        let now = Date()
+
+        func scanOnce() -> CleanupReport {
+            CleanupScanner().scan(.init(
+                root: dir.root,
+                entries: CleanupScanner.listTopLevel(root: dir.root),
+                now: now
+            ))
+        }
+
+        let first = try #require(candidate(scanOnce(), "download.part"))
+        let second = try #require(candidate(scanOnce(), "download.part"))
+        #expect(first != second)
+        #expect(first.matchesConfirmed(second))
+
+        // 内容改过之后（大小与修改时间变了），确认内容比对必须判为不等。
+        try write(dir, "download.part", "partial-modified")
+        let modified = try #require(candidate(scanOnce(), "download.part"))
+        #expect(!first.matchesConfirmed(modified))
+    }
 }
 
 /// 测试里拼一个 zip（stored，不压缩）。

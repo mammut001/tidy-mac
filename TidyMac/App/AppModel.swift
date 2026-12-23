@@ -4004,7 +4004,8 @@ final class AppModel {
     private func cleanupConfirmationIsCurrent(_ confirmation: CleanupConfirmation) -> Bool {
         guard confirmation.scopeRevision == cleanupScopeRevision,
               let current = try? prepareCleanup(ids: confirmation.ids) else { return false }
-        return current.candidates == confirmation.candidates
+        return current.candidates.count == confirmation.candidates.count
+            && zip(current.candidates, confirmation.candidates).allSatisfy { $0.matchesConfirmed($1) }
     }
 
     // MARK: 概览
