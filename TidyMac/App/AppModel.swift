@@ -129,6 +129,13 @@ final class AppModel {
     private(set) var dueItems: [DueItem] = []
     /// 最近一次目录事件的时间，用于界面提示"目录刚有变化"。
     private(set) var lastDirectoryEventAt: Date?
+    /// 归档目录事件合并后的刷新：有没有一轮在等。
+    private var isOwnArchiveRefreshScheduled = false
+    @ObservationIgnored private var ownArchiveRefreshTask: Task<Void, Never>?
+    /// 归档目录事件的合并窗口（默认 2 秒，测试可缩短）。
+    private let ownArchiveRefreshDelay: Duration
+    /// 可选的合并等待回调（测试用闸门确定性地控制窗口何时结束）。
+    private let ownArchiveRefreshWait: (@Sendable (Duration) async throws -> Void)?
 
     struct Banner: Identifiable, Equatable {
         enum Level { case info, warning, error }
@@ -326,7 +333,9 @@ final class AppModel {
         bannerDismissDelay: Duration = .seconds(8),
         cancelFallbackDelay: Duration = .seconds(3),
         cancelFallbackWait: (@Sendable (Duration) async throws -> Void)? = nil,
-        scanWait: (@Sendable (Duration) -> Void)? = nil
+        scanWait: (@Sendable (Duration) -> Void)? = nil,
+        ownArchiveRefreshDelay: Duration = .seconds(2),
+        ownArchiveRefreshWait: (@Sendable (Duration) async throws -> Void)? = nil
     ) {
         // archiveReader 只给测试注入（确认归档目录的读取不在主线程、没变化时不重复做）。
         self.archiveReader = archiveReader ?? .live()
@@ -334,6 +343,8 @@ final class AppModel {
         self.cancelFallbackDelay = cancelFallbackDelay
         self.cancelFallbackWait = cancelFallbackWait
         self.scanWait = scanWait
+        self.ownArchiveRefreshDelay = ownArchiveRefreshDelay
+        self.ownArchiveRefreshWait = ownArchiveRefreshWait
         self.storageIssue = storageIssue
         self.startupNotice = startupNotice
         self.bootstrapsAutomatically = automaticallyBootstrap
@@ -699,6 +710,9 @@ final class AppModel {
         rescanRequested = false
         invalidateAnalysis()
         watcher.stop()
+        ownArchiveRefreshTask?.cancel()
+        ownArchiveRefreshTask = nil
+        isOwnArchiveRefreshScheduled = false
         // 自动整理的同意随授权一起撤回；在等待在途整理退出前先清掉，
         // 避免前一步刚停下、紧接着的重评估又以为同意仍在而搬动文件。
         resetAutoSortConsent()
@@ -1012,11 +1026,25 @@ final class AppModel {
             .filter { $0.isPresentAtSource && !discoveredPaths.contains($0.relativePath) }
             .map(\.id)
 
-        try await repository.applyScanResult(
-            grantID: grant.id,
-            discovered: output.records,
-            vanishedFileIDs: vanished
-        )
+        // 目录没有任何变化时（每个文件都还在原位、身份与版本都没变，也没有文件消失），
+        // 整份状态一个字都不用改：以前每次扫描（回到前台、唤醒、每 30 分钟、每个目录事件）
+        // 都要把全部记录、建议、决策重新编码并 fsync 两次，状态文件越大越费。
+        // 有任何一点不确定就照旧写入，宁可多写一次，也不能漏掉新文件、改过的文件或到期判断。
+        let existingByID = Dictionary(existing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let nothingChanged = vanished.isEmpty && returned.isEmpty && output.records.allSatisfy { record in
+            guard let old = existingByID[record.id] else { return false }
+            return old.isPresentAtSource && !old.isArchived
+                && old.version.matches(record.version)
+                && old.relativePath == record.relativePath
+                && old.contentTypeIdentifier == record.contentTypeIdentifier
+        }
+        if !nothingChanged {
+            try await repository.applyScanResult(
+                grantID: grant.id,
+                discovered: output.records,
+                vanishedFileIDs: vanished
+            )
+        }
 
         let added = output.records.filter { !previousIDs.contains($0.id) }.count
         let updated = output.records.count - added
@@ -1029,9 +1057,12 @@ final class AppModel {
         // 再被缓存里的模型结果一条条改回来），并且每个文件都要整文件重写一次状态。
         // 偏好与设置变化走 `regenerateRulesOnly`，那里会主动丢弃模型建议。
         var modelSuggestionsByFile: [UUID: Suggestion] = [:]
-        for suggestion in snapshot.suggestions
-        where suggestion.status == .active && suggestion.source == .model {
-            modelSuggestionsByFile[suggestion.fileID] = suggestion
+        var activeSuggestionsByFile: [UUID: [Suggestion]] = [:]
+        for suggestion in snapshot.suggestions where suggestion.status == .active {
+            activeSuggestionsByFile[suggestion.fileID, default: []].append(suggestion)
+            if suggestion.source == .model {
+                modelSuggestionsByFile[suggestion.fileID] = suggestion
+            }
         }
         var suggestions: [Suggestion] = []
         for record in output.records {
@@ -1041,6 +1072,16 @@ final class AppModel {
             if suggestion.kind == .needsReview,
                let model = modelSuggestionsByFile[record.id],
                model.fileVersion.matches(record.version) {
+                continue
+            }
+            // 同版本、同结论、同来源、同依据的活动建议已经有了：不必再写一条一模一样、
+            // 只是换了 UUID 和创建时间的新建议（那会让每次扫描都重写一遍状态文件）。
+            if activeSuggestionsByFile[record.id]?.contains(where: { active in
+                active.fileVersion.matches(suggestion.fileVersion)
+                    && active.kind == suggestion.kind
+                    && active.source == suggestion.source
+                    && active.rationale == suggestion.rationale
+            }) == true {
                 continue
             }
             suggestions.append(suggestion)
@@ -1499,7 +1540,20 @@ final class AppModel {
             return
         }
         do {
-            try await repository.removeDecisions(forFileID: item.file.id)
+            // 只撤「这次保留」「稍后提醒」，不碰这个文件的其他决定。
+            // 以前一次删掉这个文件的全部决定：从记录里恢复过的文件带着「不自动整理」，
+            // 撤销保留后那条保护也被删掉，自动整理立刻把它搬回分类目录，
+            // 而界面刚刚才说过「之后不会再自动整理这个文件」。
+            try await repository.removeDecisions(
+                kind: .keep,
+                fileID: item.file.id,
+                identity: item.file.version.identity
+            )
+            try await repository.removeDecisions(
+                kind: .snooze,
+                fileID: item.file.id,
+                identity: item.file.version.identity
+            )
             await refreshFromRepository()
             await refreshDueItems()
             await runAutoSortIfNeeded()
@@ -1723,7 +1777,14 @@ final class AppModel {
             guard item.status.isTerminal else { return }
             let done = min(offset + finishedIDs.insert(item.id), total)
             Task { @MainActor in
-                guard let self, self.mutationEpoch == epoch, done > self.executionProgress.done else { return }
+                guard let self else { return }
+                // 每成功一项就记下它刚离开（或回到）的顶层名字：目录事件往往在批次还没跑完时
+                // 就到了，等整批结束才记会让这些事件看起来像「外面改的」，白扫一遍。
+                if item.status == .succeeded {
+                    self.markRecentlyMoved(item.sourceRelativePath)
+                    if let target = item.targetRelativePath { self.markRecentlyMoved(target) }
+                }
+                guard self.mutationEpoch == epoch, done > self.executionProgress.done else { return }
                 self.executionProgress = (done, total)
             }
         }
@@ -1815,9 +1876,11 @@ final class AppModel {
         startScan()
         await waitUntilIdle(timeout: 30)
 
+        // 扫描被取消、失败或超时后不再继续：用户按「取消」就是改了主意，
+        // 以前这里照样按旧索引跳过等待时间搬文件，刚下载几分钟的文件也被移走。
         guard !grantTransitionInProgress, isAutoSortActive, !settings.isPaused,
               let currentGrant = self.grant, currentGrant.id == grant.id, currentGrant.status == .active,
-              storageIssue == nil, !isExecuting
+              storageIssue == nil, !isExecuting, !isScanning, lastScanIssue == nil
         else { return }
 
         do {
@@ -2825,7 +2888,13 @@ final class AppModel {
 
         if event.isOwnArchiveChange {
             // 自己的归档操作：只更新界面，不触发新的建议计算。
-            await refreshFromRepository()
+            //
+            // 但归档目录里可能正在被使用（开发服务器、构建、同步客户端），FSEvents 每秒
+            // 都会送来一批事件；每批都完整刷新一遍要重新核对每条历史记录（每个文件几次
+            // lstat、废纸篓记录还要解析书签），刷新会排着队比事件来得还慢。
+            // 因此合并成一次：有刷新在等就不再排新的，等它的约 2 秒之后再刷。
+            // 不能在每次事件时取消重排，否则持续写入会让它永远等不到。
+            scheduleOwnArchiveRefresh()
             return
         }
 
@@ -2841,6 +2910,11 @@ final class AppModel {
             let parts = path.split(separator: "/")
             guard parts.count == 1 else { return false }   // 空串是根目录自身，多段是深层路径
             let name = String(parts[0])
+            // Finder 改视图、挪图标、调列宽都会重写 .DS_Store；Office 每次开关文档都留下
+            // 「~$」锁文件。扫描器本来就把它们当隐藏项丢掉，扫了也发现不了任何东西。
+            // 隐藏项改成看得见的名字时 FSEvents 会同时报上看得见的那个名字；
+            // requiresFullRescan 也照样强制扫描，因此这里跳过是安全的。
+            if name.hasPrefix(".") || name.hasPrefix("~$") { return false }
             if name == ArchiveCategories.archiveRootName { return false }
             if FileKindClassifier.allDirectoryNames.contains(name) { return false }
             if name == FolderArchive.directoryName { return false }
@@ -2858,6 +2932,34 @@ final class AppModel {
         // 有变化就重新核对索引。requiresFullRescan 时同样走这一步，
         // 因为完整扫描本来就是幂等的。
         startScan()
+    }
+
+    /// 归档目录里的变化合并成一次刷新。
+    ///
+    /// 归档目录里正在跑开发服务器、构建或同步时，事件大约每秒一批；每批都完整刷新会让
+    /// 刷新排队（要重新核对每条历史记录），用户点「恢复」时还得排在它们后面。
+    /// 这里每个窗口最多刷一次：窗口结束时读到的就是那一刻的最新状态，窗口里的事件自然
+    /// 也在里面。不能在每次事件时重新计时，否则持续写入会让它永远等不到。
+    private func scheduleOwnArchiveRefresh() {
+        guard !isOwnArchiveRefreshScheduled else { return }
+        isOwnArchiveRefreshScheduled = true
+        let delay = ownArchiveRefreshDelay
+        let wait = ownArchiveRefreshWait
+        ownArchiveRefreshTask = Task { [weak self] in
+            do {
+                if let wait {
+                    try await wait(delay)
+                } else {
+                    try await Task.sleep(for: delay)
+                }
+            } catch {
+                return
+            }
+            guard let self else { return }
+            // 先放掉「有一轮在等」：刷新期间再到的事件会排下一轮，不会被丢掉。
+            self.isOwnArchiveRefreshScheduled = false
+            await self.refreshFromRepository()
+        }
     }
 
     /// 刷新到期事项。
@@ -2935,6 +3037,10 @@ final class AppModel {
             watcher.stop()
             abortScan()
             invalidateAnalysis()
+            // 归档目录事件的合并刷新也停下：暂停期间不刷新界面状态。
+            ownArchiveRefreshTask?.cancel()
+            ownArchiveRefreshTask = nil
+            isOwnArchiveRefreshScheduled = false
             dueItems = []
         } else {
             await startMaintenance()
@@ -2978,6 +3084,9 @@ final class AppModel {
     /// 停止监视（验收脚本在退出前调用，确保 FSEvents 已释放）。
     func stopMaintenanceForProbe() {
         watcher.stop()
+        ownArchiveRefreshTask?.cancel()
+        ownArchiveRefreshTask = nil
+        isOwnArchiveRefreshScheduled = false
     }
 
     // MARK: 恢复

@@ -409,7 +409,7 @@ struct OperationExecutorTests {
     // MARK: A08
 
     /// 执行器的写入顺序：savePlan(running)、第 1 项 updatePlan(executing)、移动、
-    /// appendRecord、updatePlan（persist 的第二步）、第 2 项 updatePlan(executing)……
+    /// appendRecordAndUpdatePlan（记录与计划在同一次写入里）、第 2 项 updatePlan(executing)……
     /// 用"再放行 N 次写入"精确选中要失败的那一次，不依赖时间。
     private func makeTwoFileRun(
         _ directory: TestDirectory
@@ -479,25 +479,28 @@ struct OperationExecutorTests {
         #expect(directory.exists(run.second))
     }
 
-    @Test("A08c 记录已写入但计划更新失败：不重复补记，重启核对收尾")
-    func planUpdateFailureAfterRecordDoesNotDuplicate() async throws {
+    @Test("A08c 记录与计划在同一次写入里：不会出现「记录已写、计划还显示执行中」的半截状态")
+    func recordAndPlanArePersistedTogether() async throws {
         let directory = try TestDirectory()
         defer { directory.cleanup() }
         let run = try makeTwoFileRun(directory)
         let repository = InMemoryRepository()
+        try await repository.upsertGrant(makeGrant(for: directory))
         let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
 
-        // 放行 savePlan、updatePlan(executing)、appendRecord；persist 里的 updatePlan 失败。
+        // 放行 savePlan、第 1 项的 updatePlan(executing)、记录与计划的合并写入；
+        // 第 2 项的 updatePlan(executing) 失败。
         repository.failWrites(after: 3)
         let outcome = try await executor.execute(plan: run.plan, grant: makeGrant(for: directory))
 
         var snapshot = await repository.snapshot()
         #expect(outcome.abortedByLoggingFailure)
-        #expect(outcome.plan.items.map(\.status) == [.needsReconciliation, .needsReconciliation])
         #expect(directory.exists("已归档/票据/\(run.first)"))
         #expect(directory.exists(run.second))
         #expect(snapshot.records.count == 1)
-        #expect(snapshot.plans.first?.items.first?.status == .executing)
+        // 记录既然落盘了，计划里这一项就必须同时是「已完成」：
+        // 以前记录和计划分两次写，这里会看到记录已写、计划还停在执行中。
+        #expect(snapshot.plans.first?.items.first?.status == .succeeded)
 
         repository.stopFailingWrites()
         let service = ReconciliationService(repository: repository, access: TemporaryDirectoryAccess())
@@ -509,6 +512,24 @@ struct OperationExecutorTests {
         #expect(snapshot.plans.first?.items.map(\.status) == [.succeeded, .skipped])
         #expect(snapshot.plans.first?.status == .completedWithIssues)
         #expect(directory.exists(run.second))
+    }
+
+    @Test("A08d 每移动一个文件只写两次状态：执行中一次、记录与计划一起一次")
+    func eachFileCostsTwoStateWrites() async throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let run = try makeTwoFileRun(directory)
+        let repository = InMemoryRepository()
+        let executor = OperationExecutor(repository: repository, access: TemporaryDirectoryAccess())
+
+        let before = repository.writeCount
+        let outcome = try await executor.execute(plan: run.plan, grant: makeGrant(for: directory))
+        let writes = repository.writeCount - before
+
+        #expect(outcome.plan.succeededCount == 2)
+        // savePlan(running) + 2 项 ×（executing + 记录与计划）+ 收尾计划 = 6 次。
+        // 以前记录和计划分开写：每项三次，一千个文件的批次就是三千次整文件重写。
+        #expect(writes == 6, "两个文件的批次写了 \(writes) 次状态")
     }
 
     @Test("停止后最终状态写入失败，已完成项保有记录并报告写入失败")

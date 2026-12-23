@@ -73,4 +73,32 @@ struct FolderNamingTests {
         try fm.createDirectory(at: other.root.appendingPathComponent("画像"), withIntermediateDirectories: true)
         #expect(FolderNaming.detect(in: other.root, fallback: .legacy).language == .ja)
     }
+
+    @Test("法语界面下目录里只有同名的 Documents／Images 时仍用法语命名")
+    func detectPrefersFallbackOnSharedNamesForFrench() throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let fm = FileManager.default
+        // 「Documents」在英文和法文里同名：只靠它分不出用户用的是哪种命名。
+        try fm.createDirectory(at: directory.root.appendingPathComponent("Documents"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: directory.root.appendingPathComponent("Images"), withIntermediateDirectories: true)
+
+        // 界面是法文：沿用界面语言，创建「Applications」「Médias」「Coffre-fort」。
+        #expect(FolderNaming.detect(in: directory.root, fallback: FolderNaming(language: .fr)).language == .fr)
+        // 界面是英文：同样的目录仍按英文命名（「Apps」「Media」「Safe Box」）。
+        #expect(FolderNaming.detect(in: directory.root, fallback: FolderNaming(language: .en)).language == .en)
+    }
+
+    @Test("中文与其他语言同名目录打平时仍然优先中文")
+    func detectKeepsChineseOnTies() throws {
+        let directory = try TestDirectory()
+        defer { directory.cleanup() }
+        let fm = FileManager.default
+        // 中文「图片」与日文「画像」各一个：数量打平，旧版行为（中文优先）必须保持，
+        // 即使界面语言是日文。
+        try fm.createDirectory(at: directory.root.appendingPathComponent("图片"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: directory.root.appendingPathComponent("画像"), withIntermediateDirectories: true)
+
+        #expect(FolderNaming.detect(in: directory.root, fallback: FolderNaming(language: .ja)) == .legacy)
+    }
 }

@@ -149,6 +149,64 @@ struct AutoSorterTests {
         #expect(decisions[0].reason.contains("等你判断"))
     }
 
+    @Test("偏好规则指向手动归档类别（票据等）时留在原地等手动归档，不按扩展名搬进文档")
+    func preferenceTargetingManualCategoryHoldsTheFile() {
+        let clock = MutableDateProvider(start)
+        let sorter = AutoSorter(clock: clock)
+        let grantID = UUID()
+        let file = makeFile(
+            name: "invoice.pdf",
+            grantID: grantID,
+            firstSeenAt: start.addingTimeInterval(-10 * 86_400)
+        )
+        let rule = PreferenceRule(
+            condition: .fileExtension("pdf"),
+            targetCategoryID: ArchiveCategories.receipts.id,
+            createdAt: start
+        )
+
+        let decisions = sorter.evaluate(
+            files: [file],
+            decisions: [],
+            preferenceRules: [rule],
+            autoSortEnabled: true
+        )
+
+        // 以前这里跳过这条规则，pdf 于是按扩展名被搬进「文档」，与用户存下的偏好相反。
+        #expect(!decisions[0].shouldMove)
+        #expect(decisions[0].kind == .unsorted)
+        #expect(decisions[0].reason.contains("票据"))
+        #expect(!decisions[0].reason.contains("认不出"))
+    }
+
+    @Test("偏好规则指向未知类别时仍按扩展名判断，不会因此把文件锁在原地")
+    func preferenceWithUnknownCategoryStillFallsThrough() {
+        let clock = MutableDateProvider(start)
+        let sorter = AutoSorter(clock: clock)
+        let grantID = UUID()
+        let file = makeFile(
+            name: "report.pdf",
+            grantID: grantID,
+            firstSeenAt: start.addingTimeInterval(-10 * 86_400)
+        )
+        // 旧版本或手改过的状态文件里可能有已经不存在的类别 ID。
+        let rule = PreferenceRule(
+            condition: .fileExtension("pdf"),
+            targetCategoryID: "some-removed-category",
+            createdAt: start
+        )
+
+        let decisions = sorter.evaluate(
+            files: [file],
+            decisions: [],
+            preferenceRules: [rule],
+            autoSortEnabled: true
+        )
+
+        #expect(decisions[0].shouldMove)
+        #expect(decisions[0].kind == .documents)
+    }
+
     // MARK: 安全箱
 
     @Test("私钥与证件类文件名改判到安全箱，并给出具体依据")

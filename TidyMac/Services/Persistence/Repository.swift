@@ -106,6 +106,13 @@ protocol Repository: Sendable {
     func savePlan(_ plan: OperationPlan) async throws
     func updatePlan(_ plan: OperationPlan) async throws
     func appendRecord(_ record: OperationRecord) async throws
+    /// 追加一条记录并同时更新计划，在**一次**写入里完成。
+    ///
+    /// 执行器每完成一项都要记一条记录、并把计划里的这一项改成最终状态。以前这是两次
+    /// 独立写入，每次都要把整份状态（所有文件、建议、决策、包含全部条目的运行中计划、
+    /// 全部记录）重新编码并 fsync：一千个文件就是三千次整文件重写。合成一次后，
+    /// 每项只需两次写入，而且「记录已写、计划还是执行中」这种中间态不会再落盘。
+    func appendRecordAndUpdatePlan(_ record: OperationRecord, plan: OperationPlan) async throws
     func updateRecord(_ record: OperationRecord) async throws
 
     func savePreferenceRule(_ rule: PreferenceRule) async throws
@@ -469,6 +476,16 @@ final class FileBackedRepository: Repository, @unchecked Sendable {
     func appendRecord(_ record: OperationRecord) async throws {
         try mutate { snapshot in
             snapshot.appendOperationRecord(record)
+        }
+    }
+
+    func appendRecordAndUpdatePlan(_ record: OperationRecord, plan: OperationPlan) async throws {
+        try mutate { snapshot in
+            guard let index = snapshot.plans.firstIndex(where: { $0.id == plan.id }) else {
+                throw PersistenceError.planNotFound
+            }
+            snapshot.appendOperationRecord(record)
+            snapshot.plans[index] = plan
         }
     }
 
@@ -974,6 +991,16 @@ final class InMemoryRepository: Repository, @unchecked Sendable {
 
     func appendRecord(_ record: OperationRecord) async throws {
         try mutate { $0.appendOperationRecord(record) }
+    }
+
+    func appendRecordAndUpdatePlan(_ record: OperationRecord, plan: OperationPlan) async throws {
+        try mutate { snapshot in
+            guard let index = snapshot.plans.firstIndex(where: { $0.id == plan.id }) else {
+                throw PersistenceError.planNotFound
+            }
+            snapshot.appendOperationRecord(record)
+            snapshot.plans[index] = plan
+        }
     }
 
     func updateRecord(_ record: OperationRecord) async throws {

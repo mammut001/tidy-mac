@@ -135,7 +135,9 @@ struct AutoSorter: Sendable {
                     displayName: displayName,
                     kind: .unsorted,
                     shouldMove: false,
-                    reason: String(localized: "认不出文件类型，留在原地等你判断")
+                    // 偏好指向手动归档类别时，「认不出文件类型」是假话：说明真实原因。
+                    reason: resolved.preferenceHoldReason
+                        ?? String(localized: "认不出文件类型，留在原地等你判断")
                 )
             }
 
@@ -322,7 +324,7 @@ struct AutoSorter: Sendable {
     private func resolveKind(
         file: FileRecord,
         preferenceRules: [PreferenceRule]
-    ) -> (kind: FileKind, sensitiveReason: String?, sensitiveHighConfidence: Bool) {
+    ) -> (kind: FileKind, sensitiveReason: String?, sensitiveHighConfidence: Bool, preferenceHoldReason: String?) {
         resolveKind(
             forFileName: file.displayName,
             contentTypeIdentifier: file.contentTypeIdentifier,
@@ -338,19 +340,36 @@ struct AutoSorter: Sendable {
         forFileName name: String,
         contentTypeIdentifier: String?,
         preferenceRules: [PreferenceRule]
-    ) -> (kind: FileKind, sensitiveReason: String?, sensitiveHighConfidence: Bool) {
+    ) -> (kind: FileKind, sensitiveReason: String?, sensitiveHighConfidence: Bool, preferenceHoldReason: String?) {
         let ext = (name as NSString).pathExtension.lowercased()
         for rule in preferenceRules where rule.isEnabled {
             switch rule.condition {
             case let .fileExtension(ruleExt):
-                if !ruleExt.isEmpty, ruleExt.lowercased() == ext,
-                   let kind = FileKind.from(categoryID: rule.targetCategoryID) {
-                    return (kind, nil, false)
+                if !ruleExt.isEmpty, ruleExt.lowercased() == ext {
+                    if let kind = FileKind.from(categoryID: rule.targetCategoryID) {
+                        return (kind, nil, false, nil)
+                    }
+                    // 规则指向的是「票据」「研究资料」这类手动归档类别：它们不是自动整理
+                    // 能去的目录。以前这里跳过这条规则，文件于是按扩展名被搬进「文档」，
+                    // 与用户刚存下的偏好相反。现在尊重偏好，留在原地等手动归档。
+                    if let legacy = ArchiveCategories.category(id: rule.targetCategoryID) {
+                        return (.unsorted, nil, false, String(
+                            localized: "按你的偏好归入「\(legacy.displayName)」，需要手动归档",
+                            comment: "Auto-sort reason: a saved preference targets a manual archive category"
+                        ))
+                    }
                 }
             case let .uniformType(identifier):
-                if contentTypeIdentifier == identifier,
-                   let kind = FileKind.from(categoryID: rule.targetCategoryID) {
-                    return (kind, nil, false)
+                if contentTypeIdentifier == identifier {
+                    if let kind = FileKind.from(categoryID: rule.targetCategoryID) {
+                        return (kind, nil, false, nil)
+                    }
+                    if let legacy = ArchiveCategories.category(id: rule.targetCategoryID) {
+                        return (.unsorted, nil, false, String(
+                            localized: "按你的偏好归入「\(legacy.displayName)」，需要手动归档",
+                            comment: "Auto-sort reason: a saved preference targets a manual archive category"
+                        ))
+                    }
                 }
             }
         }
@@ -359,18 +378,18 @@ struct AutoSorter: Sendable {
         // 都不自动移动，留在原地等用户判断（私钥仍留在顶层，没有比以前更糟）。
         if ext == "key" {
             if let sensitive = sensitiveOverride(fileName: name), sensitive.highConfidence {
-                return (.safeBox, sensitive.reason, true)   // server.key、id_rsa.key 这类明确的私钥名
+                return (.safeBox, sensitive.reason, true, nil)   // server.key、id_rsa.key 这类明确的私钥名
             }
-            return (.unsorted, nil, false)
+            return (.unsorted, nil, false, nil)
         }
 
         let kind = FileKindClassifier.kind(forFileName: name)
         // 敏感命中优先于扩展名：私钥、护照扫描、签证材料常常就是 .pdf/.csv/无扩展名，
         // 只按扩展名会把它们送进「文档」这种谁都可能点开的目录。
         if let sensitive = sensitiveOverride(fileName: name) {
-            return (.safeBox, sensitive.reason, sensitive.highConfidence)
+            return (.safeBox, sensitive.reason, sensitive.highConfidence, nil)
         }
-        return (kind, nil, false)
+        return (kind, nil, false, nil)
     }
 
     /// 敏感文件改判为「安全箱」。

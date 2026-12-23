@@ -231,8 +231,44 @@ struct MaintenanceTests {
         #expect(due.first?.fileID == file.id)
     }
 
-    // MARK: 摘要节流
-    @Test("摘要最多每周一次")
+    @Test("几千条过期决策不会让到期检查变成平方级：每 60 秒的主线程检查不再卡住界面")
+    func dueCheckScalesWithDecisionCount() {
+        let clock = MutableDateProvider(start)
+        let checker = DueChecker(clock: clock)
+        let grantID = UUID()
+        let count = 8_000
+        var files: [FileRecord] = []
+        var decisions: [UserDecision] = []
+        for index in 0..<count {
+            let version = makeVersion(seed: UInt64(index + 1))
+            let file = makeFile(
+                id: UUID(),
+                name: String(format: "doc-%05d.pdf", index),
+                version: version,
+                grantID: grantID
+            )
+            files.append(file)
+            decisions.append(UserDecision(
+                fileID: file.id,
+                fileVersion: version,
+                kind: .keep,
+                expiresAt: start.addingTimeInterval(-60),
+                createdAt: start.addingTimeInterval(-86_400)
+            ))
+        }
+
+        let started = Date()
+        let due = checker.dueItems(files: files, decisions: decisions, grantID: grantID)
+        let elapsed = Date().timeIntervalSince(started)
+
+        #expect(due.count == count)
+        // 旧实现对每条过期决策都扫一遍全部决策：8,000 条在未优化的测试构建里要五秒以上，
+        // 而且每分钟都要重来一次。线性实现是几十毫秒；预算给到它的几十倍，
+        // 慢机器不会误报，平方级退化一定会失败。
+        #expect(elapsed < 1.5, "\(count) 条过期决策用了 \(elapsed) 秒")
+    }
+
+    // MARK: 摘要节流    @Test("摘要最多每周一次")
     func digestIsThrottledWeekly() {
         let clock = MutableDateProvider(start)
         let throttle = DigestThrottle(clock: clock)

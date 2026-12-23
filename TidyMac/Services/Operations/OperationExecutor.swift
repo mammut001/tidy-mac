@@ -308,13 +308,9 @@ actor OperationExecutor {
         )
 
         do {
-            try await repository.appendRecord(record)
-        } catch {
-            return false
-        }
-
-        do {
-            try await repository.updatePlan(plan)
+            // 记录与计划在同一次写入里落盘：整份状态只编码、fsync 一次，
+            // 也不会留下「记录已写、计划还显示执行中」的中间态。
+            try await repository.appendRecordAndUpdatePlan(record, plan: plan)
         } catch {
             return false
         }

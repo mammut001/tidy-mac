@@ -945,7 +945,8 @@ struct AppModelHardeningTests {
         clock: any DateProviding = SystemDateProvider(),
         watcher: ManualDirectoryWatcher = ManualDirectoryWatcher(),
         repository: InMemoryRepository = InMemoryRepository(),
-        storageIssue: String? = nil
+        storageIssue: String? = nil,
+        ownArchiveRefreshWait: (@Sendable (Duration) async throws -> Void)? = nil
     ) -> AppModel {
         AppModel(
             repository: repository,
@@ -959,7 +960,8 @@ struct AppModelHardeningTests {
             notifications: SilentNotifications(),
             clock: clock,
             storageIssue: storageIssue,
-            automaticallyBootstrap: false
+            automaticallyBootstrap: false,
+            ownArchiveRefreshWait: ownArchiveRefreshWait
         )
     }
 
@@ -1175,6 +1177,116 @@ struct AppModelHardeningTests {
         #expect(model.scansStarted == before + 1)
     }
 
+    @Test("Finder 的 .DS_Store 与 Office 的「~$」锁文件不触发扫描")
+    func hiddenAndLockFilesDoNotTriggerScans() async throws {
+        let directory = try TestDirectory(name: "hidden-events-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf", daysAgo: 30)
+        let model = makeModel(settings: settings(enabled: false))
+
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await requireIdle(model)
+        let before = model.scansStarted
+
+        // 扫描器本来就把这些当隐藏项丢掉：扫了也不可能发现任何东西。
+        await model.handleWatchEvent(
+            WatchEvent(requiresFullRescan: false, isOwnArchiveChange: false, changedPaths: [".DS_Store"])
+        )
+        #expect(model.scansStarted == before)
+
+        await model.handleWatchEvent(
+            WatchEvent(requiresFullRescan: false, isOwnArchiveChange: false,
+                       changedPaths: ["~$Deck.pptx", ".localized"])
+        )
+        await requireIdle(model)
+        #expect(model.scansStarted == before)
+
+        // 反向核对：真的新增了一个看得见的文件，照样触发扫描。
+        await model.handleWatchEvent(
+            WatchEvent(requiresFullRescan: false, isOwnArchiveChange: false, changedPaths: ["b.pdf"])
+        )
+        await requireIdle(model)
+        #expect(model.scansStarted == before + 1)
+    }
+
+    @Test("目录没变时的扫描不再重写状态文件")
+    func unchangedScanDoesNotRewriteState() async throws {
+        let directory = try TestDirectory(name: "noop-scan-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf", daysAgo: 30)
+        try directory.writeFile("b.png", daysAgo: 30)
+        let repository = InMemoryRepository()
+        let model = makeModel(settings: settings(enabled: false), repository: repository)
+
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await requireIdle(model)
+        #expect(model.reviewItems.count == 2)
+
+        // 第二次扫描：文件一个没变，记录、建议、决策都不该重新落盘。
+        // 以前每次扫描（回到前台、唤醒、每 30 分钟、每个目录事件）都整份重写两次。
+        let before = repository.writeCount
+        model.startScan()
+        await requireIdle(model)
+        #expect(repository.writeCount == before, "目录没变，扫描却写了 \(repository.writeCount - before) 次状态文件")
+        #expect(model.reviewItems.count == 2)
+
+        // 新增文件后照常写入。
+        try directory.writeFile("c.pdf", daysAgo: 30)
+        model.startScan()
+        await requireIdle(model)
+        #expect(repository.writeCount > before)
+        #expect(model.reviewItems.count == 3)
+    }
+
+    @Test("归档目录里连续写入时，界面刷新合并成一次，不每批都完整重算")
+    func ownArchiveEventsAreCoalesced() async throws {
+        let directory = try TestDirectory(name: "coalesce-\(UUID().uuidString)")
+        defer { directory.cleanup() }
+        try directory.writeFile("a.pdf", daysAgo: 30)
+        // 合并窗口用闸门控制：事件都在窗口里到达，窗口结束才刷一次。
+        let window = CoalesceWindow()
+        let repository = InMemoryRepository()
+        let model = makeModel(
+            settings: settings(enabled: false),
+            repository: repository,
+            ownArchiveRefreshWait: { _ in await window.waitForRelease() }
+        )
+
+        await model.authorize(url: directory.root)
+        model.startScan()
+        await requireIdle(model)
+        #expect(model.preferenceRules.isEmpty)
+
+        // 刷新会重读仓储：先放一条偏好规则进去，用它来观察「刷过了」。
+        try await repository.savePreferenceRule(PreferenceRule(
+            condition: .fileExtension("pdf"),
+            targetCategoryID: FileKind.documents.categoryID,
+            createdAt: Date()
+        ))
+
+        // 构建／同步时 FSEvents 每秒送来一批，全部落在归档目录里。
+        let event = WatchEvent(requiresFullRescan: false, isOwnArchiveChange: true, changedPaths: ["文档/a.pdf"])
+        for _ in 0..<5 { await model.handleWatchEvent(event) }
+        // 窗口还没结束：只排了一轮，界面也还没刷新。
+        try await awaitCondition("合并窗口进入等待") { window.waiterCount == 1 }
+        #expect(model.preferenceRules.isEmpty)
+
+        // 窗口结束：五批事件只换来一次刷新。
+        window.release()
+        try await awaitCondition("合并后的刷新发生") { await model.preferenceRules.isEmpty == false }
+        // 五批事件只排了一轮窗口，没有各刷各的。
+        #expect(window.waiterCount == 1)
+
+        // 窗口过去之后的新事件照常排下一轮，不会被永久吞掉。
+        await model.handleWatchEvent(event)
+        try await awaitCondition("下一轮窗口进入等待") { window.waiterCount == 2 }
+        // 先放行再停：合并任务挂在闸门上，直接取消会让它一直等下去。
+        window.release()
+        model.stopMaintenanceForProbe()
+    }
+
     @Test("文件到点后会自动重新检查并整理，不用等下一个文件事件")
     func scheduledScanFiresWhenAFileBecomesDue() async throws {
         let directory = try TestDirectory(name: "schedule-\(UUID().uuidString)")
@@ -1206,6 +1318,37 @@ struct AppModelHardeningTests {
         await requireIdle(model)
         #expect(model.scansStarted == before + 1)
         #expect(directory.exists("文档/late.pdf"))
+    }
+}
+
+/// 归档目录事件的合并窗口：窗口内的连续事件只换来一次刷新。
+/// 用闸门而不是固定等待，测试能确定性地控制窗口何时结束。
+private final class CoalesceWindow: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuations: [CheckedContinuation<Void, Never>] = []
+    private var entered = 0
+
+    var waiterCount: Int {
+        lock.withLock { entered }
+    }
+
+    /// 一直挂着，直到 `release()` 放行当前这一轮。
+    func waitForRelease() async {
+        await withCheckedContinuation { continuation in
+            lock.withLock {
+                entered += 1
+                continuations.append(continuation)
+            }
+        }
+    }
+
+    func release() {
+        let pending = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            let all = continuations
+            continuations.removeAll()
+            return all
+        }
+        for continuation in pending { continuation.resume() }
     }
 }
 
