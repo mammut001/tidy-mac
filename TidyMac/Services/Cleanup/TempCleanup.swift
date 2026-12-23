@@ -418,21 +418,25 @@ struct TempScanner: Sendable {
     }
 
     /// `.git` 文件里的 `gitdir:` 指向的东西已经跟着这个临时项一起没了：目标就在这个项里面
-    /// （脚本在一个临时文件夹里同时建了仓库和工作树），或者 `lstat` 明确说它不存在（源仓库被删了）。
+    /// （脚本在一个临时文件夹里同时建了仓库和工作树），或者经 `DevCacheScanner.workspaceIsMissing`
+    /// 确认路径确实不存在（上级可列举或位于系统临时目录、且外接盘已挂载）。
     ///
-    /// 其余情况一律 false（当作还连着活仓库）：读不懂、被沙箱拒绝（EPERM／EACCES）、其他错误、
-    /// 外接磁盘没连接。沙盒里的应用可能只是看不见授权范围外面的仓库，不确定就不动。
-    static func isDeadOrSelfContainedGitdir(_ file: URL, searchRoot: URL) -> Bool {
+    /// 其余情况一律 false（当作还连着活仓库）：读不懂、被沙箱拒绝（EPERM／EACCES）、
+    /// TCC 保护目录返回不可信的 ENOENT、其他错误、外接磁盘没连接。不确定就不动。
+    static func isDeadOrSelfContainedGitdir(
+        _ file: URL,
+        searchRoot: URL,
+        lstatMode: (String) -> DevCacheScanner.PathStatResult = DevCacheScanner.lstatMode,
+        canListDirectory: (String) -> Bool = DevCacheScanner.canListDirectory
+    ) -> Bool {
         guard let target = gitdirTarget(of: file) else { return false }
         let targetPaths = pathVariants(target)
         // (a) 目标就在这个项里面：整项扔掉不会牵连别处，按普通仓库处理即可。
         for root in pathVariants(searchRoot.standardizedFileURL.path) {
             if targetPaths.contains(where: { $0 == root || $0.hasPrefix(root + "/") }) { return true }
         }
-        // (b) 只认 ENOENT／ENOTDIR：源仓库被删了，git 自己也认不出这个工作树。
-        guard let error = lstatError(target), error == ENOENT || error == ENOTDIR else { return false }
-        // 外接磁盘没连接时同样是 ENOENT：那边的工作树可能还活着，不能算死。
-        return !isOnUnmountedVolume(target)
+        // (b) 复用 workspaceIsMissing：处理未挂载卷、逐层要求 ENOENT，且只在所在目录可列举或为系统临时目录时才信任。
+        return DevCacheScanner.workspaceIsMissing(target, lstatMode: lstatMode, canListDirectory: canListDirectory)
     }
 
     /// `.git` 文件里 `gitdir:` 后面的绝对路径（相对路径按文件所在文件夹解析）；读不懂返回 nil。
@@ -448,20 +452,6 @@ struct TempScanner: Sendable {
         let base = file.deletingLastPathComponent()
         let url = raw.hasPrefix("/") ? URL(fileURLWithPath: raw) : URL(fileURLWithPath: raw, relativeTo: base)
         return url.standardizedFileURL.path
-    }
-
-    /// 路径在 `/Volumes/<磁盘名>` 上，而那块磁盘现在没连接。
-    private static func isOnUnmountedVolume(_ path: String) -> Bool {
-        guard path.hasPrefix("/Volumes/") else { return false }
-        guard let name = path.dropFirst("/Volumes/".count).split(separator: "/").first else { return true }
-        return lstatError("/Volumes/\(name)") != nil
-    }
-
-    /// `lstat` 失败时的 errno；成功返回 nil。
-    private static func lstatError(_ path: String) -> Int32? {
-        var info = stat()
-        let result = path.withCString { lstat($0, &info) }
-        return result == 0 ? nil : errno
     }
 
     /// 同一个路径的两种写法：`/tmp` 与 `/private/tmp`、`/var` 与 `/private/var`。

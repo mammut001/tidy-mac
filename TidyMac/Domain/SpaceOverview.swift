@@ -67,13 +67,11 @@ struct SpaceBreakdown: Codable, Sendable, Equatable {
 
     var measuredTotal: Int64 { items.reduce(0) { $0 + $1.size } }
 
-    /// 系统保护、本来就不进去量的位置（`~/Library/Containers` 等，规则 2）。
+    /// 系统保护、本来就不进去量的位置（`~/Library/` 下的子目录、废纸篓等，规则 2）。
+    /// 「文件与文件夹」权限面板里没有 `~/Library/*` 的开关，提示里只点名顶层个人文件夹。
     static func isProtectedLocation(_ homeRelativePath: String) -> Bool {
+        if homeRelativePath.hasPrefix("Library/") { return true }
         let name = (homeRelativePath as NSString).lastPathComponent
-        if homeRelativePath.hasPrefix("Library/") {
-            let parent = (homeRelativePath as NSString).deletingLastPathComponent
-            return parent == "Library" && SpaceAnalyzer.unmeasuredLibraryChildren.contains(name)
-        }
         return SpaceAnalyzer.unmeasuredHomeChildren.contains(name)
     }
 

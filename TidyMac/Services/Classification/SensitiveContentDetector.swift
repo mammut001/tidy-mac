@@ -134,11 +134,22 @@ enum SensitiveContentDetector {
     private static let passwordTokens: Set<String> = [
         "password", "passwords", "1password", "lastpass", "bitwarden", "keychain",
     ]
-    private static let passwordSubstrings: [String] = ["密码"] // l10n:data
-    private static let passwordFalseFriends: [String] = ["密码学"] // l10n:data
+    // l10n:data-begin
+    private static let passwordSubstrings: [String] = [
+        "密码",
+        "密碼",                                 // 繁体中文
+        "パスワード",                            // 日语
+        "비밀번호", "암호 내보내기",               // 韩语（不收单独「암호」，以免误伤 암호화폐／암호화）
+        "mots de passe", "mot de passe",        // 法语
+        "पासवर्ड",                              // 印地语
+    ]
+    private static let passwordFalseFriends: [String] = ["密码学", "密碼學"]
+    // l10n:data-end
 
-    // `accesskeys` 是 AWS 控制台导出的访问密钥文件名的默认写法（`alice_accessKeys.csv`）。
-    private static let credentialTokens: Set<String> = ["credentials", "credential", "accesskey", "accesskeys", "secrets"]
+    // `accesskeys`／`rootkey` 是 AWS 控制台导出的访问密钥文件名的默认写法（`alice_accessKeys.csv`、`rootkey.csv`）。
+    private static let credentialTokens: Set<String> = [
+        "credentials", "credential", "accesskey", "accesskeys", "rootkey", "secrets",
+    ]
 
     private static let identityTokens: Set<String> = ["passport", "idcard"]
     // `driver's license` 分词后是 [driver, s, license]，`drivers_license` 是 [drivers, license]：
@@ -155,12 +166,18 @@ enum SensitiveContentDetector {
         "护照", "身份证", "驾照", "出生证明", "结婚证",
         // 界面在法语、日语、韩语、印地语里都承诺「像证件的文件进安全箱」，
         // 这些语言的文件名不认，承诺就是空的。只收不会歧义的写法。
-        "護照", "身分證", "駕照",                    // 繁体中文
+        "護照", "身分證", "身份證", "駕照",            // 繁体中文
         "パスポート", "運転免許", "マイナンバーカード", "在留カード", // 日语
         "주민등록증", "운전면허", "여권사본", "여권 사본", "여권스캔", // 韩语（不收单独的「여권」：也指女权、执政党）
         "passeport", "carte d'identité", "carte d’identité", "carte d'identite", "carte d’identite",
         "permis de conduire",                       // 法语
         "पासपोर्ट",                                  // 印地语
+    ]
+    // 只用于排除证件误判的备考／交规资料词（不放进全局 referenceSubstrings，免得顺带屏蔽密码、凭证和私钥）。
+    private static let identityStudySubstrings: [String] = [
+        "問題集", "学科試験",
+        "문제집", "필기시험", "기출문제",
+        "code de la route",
     ]
     // l10n:data-end
 
@@ -172,6 +189,13 @@ enum SensitiveContentDetector {
     // l10n:data-begin
     private static let immigrationSubstrings: [String] = [
         "签证", "出入境", "行程单", "学签", "工签", "在职证明", "录取通知",
+        "簽證", "ビザ", "비자",
+    ]
+    // 仅在签证／出入境匹配前移除，避免误伤同时又保留文件名别处的真实命中。
+    private static let immigrationFalseFriends: [String] = [
+        "ビザンツ", "ビザンチン", "ビザカード",
+        "소비자", "비자금", "비자발", "비자카드",
+        "財務簽證", "稅務簽證", "會計師簽證",
     ]
     // l10n:data-end
 
@@ -285,10 +309,13 @@ enum SensitiveContentDetector {
 
         // 4. 证件、签证、财务、医疗：关键词 + 文档扩展名，且不是参考资料。
         if documentExtensions.contains(ext), !isReference {
-            if hit(words, lowerName, tokens: identityTokens, phrases: identityPhrases, substrings: identitySubstrings) {
+            let isIdentityStudyMaterial = identityStudySubstrings.contains { lowerName.contains($0) }
+            if !isIdentityStudyMaterial,
+               hit(words, lowerName, tokens: identityTokens, phrases: identityPhrases, substrings: identitySubstrings) {
                 add(.identityDocument, 5)
             }
-            if hit(words, lowerName, tokens: immigrationTokens, phrases: immigrationPhrases, substrings: immigrationSubstrings) {
+            let immigrationName = Self.removingSubstrings(immigrationFalseFriends, from: lowerName)
+            if hit(words, immigrationName, tokens: immigrationTokens, phrases: immigrationPhrases, substrings: immigrationSubstrings) {
                 add(.visaOrImmigration, 5)
             }
             if hit(words, lowerName, tokens: financialTokens, phrases: financialPhrases, substrings: financialSubstrings) {
@@ -414,6 +441,14 @@ enum SensitiveContentDetector {
         return words.contains { word in
             word.count == 4 && word.allSatisfy(\.isNumber)
         }
+    }
+
+    private static func removingSubstrings(_ substrings: [String], from text: String) -> String {
+        var result = text
+        for substring in substrings {
+            result = result.replacingOccurrences(of: substring, with: "")
+        }
+        return result
     }
 
     private static func hit(

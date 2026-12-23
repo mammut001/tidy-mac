@@ -2340,6 +2340,43 @@ struct TempSessionAndWorktreeTests {
         #expect(TempScanner.searchGitWorktree(tmp.url("disk")) == .found)
     }
 
+    @Test("规则 5：TCC 保护目录返回 ENOENT 且上级无法列举时，不能把活工作树误判为死链")
+    func tccProtectedParentEnoentStaysBlocked() throws {
+        let tmp = try TestDirectory(); defer { tmp.cleanup() }
+        let wtDir = tmp.url("wt")
+        try FileManager.default.createDirectory(at: wtDir, withIntermediateDirectories: true)
+        let gitFile = wtDir.appendingPathComponent(".git")
+        try Data("gitdir: /Users/tester/Documents/GitHub/repo/.git/worktrees/wt\n".utf8).write(to: gitFile)
+
+        // 模拟 macOS TCC 行为：上级存在且 lstat 成功，但里面存在的东西返回 ENOENT，且上级目录无法列举。
+        let tccLstat: (String) -> DevCacheScanner.PathStatResult = { path in
+            switch path {
+            case "/Users", "/Users/tester", "/Users/tester/Documents":
+                return .exists(S_IFDIR | 0o755)
+            default:
+                return .failed(ENOENT)
+            }
+        }
+        #expect(
+            !TempScanner.isDeadOrSelfContainedGitdir(
+                gitFile,
+                searchRoot: wtDir,
+                lstatMode: tccLstat,
+                canListDirectory: { _ in false }
+            ),
+            "上级列不出来时不能信任 ENOENT，必须当作活工作树"
+        )
+        // 对照：同一路径在上级可以列举时，ENOENT 才可信（源仓库确实被删了）。
+        #expect(
+            TempScanner.isDeadOrSelfContainedGitdir(
+                gitFile,
+                searchRoot: wtDir,
+                lstatMode: tccLstat,
+                canListDirectory: { $0 == "/Users/tester/Documents" }
+            )
+        )
+    }
+
     @Test("规则 9：有程序正从这个临时文件夹里运行（可执行文件、参数、工作目录）就不动；进程表读不出来时不整批挡住")
     func runningProgramInTempFolderIsNeverTouched() throws {
         let tmp = try TestDirectory(); defer { tmp.cleanup() }

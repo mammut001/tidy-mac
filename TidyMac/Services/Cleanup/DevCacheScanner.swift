@@ -1109,6 +1109,14 @@ struct DevCacheScanner: Sendable {
     /// 读 info.plist 的上限：真实的文件只有几 KB。
     static let derivedDataInfoPlistLimit = 64 * 1024
 
+    // l10n:data-begin
+    /// 常见工程根目录的标志文件／文件夹：用来识别「生成出来的工程（如 XcodeGen／Tuist／Expo）暂时不在，但项目还在」。
+    static let projectRootMarkers: [String] = [
+        ".git", "project.yml", "Project.swift", "Workspace.swift",
+        "Package.swift", "package.json", "pubspec.yaml", "Podfile",
+    ]
+    // l10n:data-end
+
     /// 规则 15：DerivedData 的源项目已经不在了。读 `<DerivedData>/info.plist` 里的 `WorkspacePath`，
     /// 只有那个路径（以及它的每一层上级）都能正常查看、并且明确不存在时才算。
     ///
@@ -1117,10 +1125,42 @@ struct DevCacheScanner: Sendable {
     /// - 值不是绝对路径；
     /// - 路径上任何一层 `lstat` 失败但不是 ENOENT（EPERM／EACCES：沙盒里看不到，例如没授权 ~/Documents）；
     /// - 第一个不存在的层级所在的那个上级文件夹自己列不出来（同样可能是没权限）；
-    /// - `/Volumes/<名字>` 的卷没有挂载：外接盘可能只是暂时拔掉了。
+    /// - `/Volumes/<名字>` 的卷没有挂载：外接盘可能只是暂时拔掉了；
+    /// - 离缺失路径最近的那一个已存在目录直接含有常见工程标志（`.git`、`project.yml`、`package.json` 等）：
+    ///   工程文件可能是 gitignore 的生成物（如 XcodeGen／Tuist／Expo），切分支或 `git clean` 后暂时不在。
     static func isOrphanWorkspace(at derivedData: URL) -> Bool {
         guard let path = derivedDataWorkspacePath(at: derivedData) else { return false }
-        return workspaceIsMissing(path)
+        guard workspaceIsMissing(path) else { return false }
+        // 只检查路径向上最近的那一个已存在目录：不往上递归，避免 repo/.claude/worktrees/ 里删掉的工作树不再算孤儿。
+        if let ancestor = nearestExistingAncestorDirectory(of: path), directoryContainsProjectMarker(ancestor) {
+            return false
+        }
+        return true
+    }
+
+    /// 离缺失路径最近的一个已存在真实目录（不跟随符号链接）。
+    private static func nearestExistingAncestorDirectory(of path: String) -> String? {
+        var candidate = (path as NSString).deletingLastPathComponent
+        while !candidate.isEmpty, candidate != "/" {
+            var info = stat()
+            if lstat(candidate, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR {
+                return candidate
+            }
+            let parent = (candidate as NSString).deletingLastPathComponent
+            if parent == candidate { break }
+            candidate = parent
+        }
+        return nil
+    }
+
+    /// 目录里是否直接包含常见工程根目录标志（不跟随符号链接）。
+    private static func directoryContainsProjectMarker(_ directory: String) -> Bool {
+        let base = URL(fileURLWithPath: directory, isDirectory: true)
+        return projectRootMarkers.contains { marker in
+            var info = stat()
+            let child = base.appendingPathComponent(marker).path
+            return child.withCString { lstat($0, &info) } == 0
+        }
     }
 
     /// 读 DerivedData 的 `info.plist` 里记的源项目路径（不跟随符号链接）。读不出来返回 nil。
@@ -1146,31 +1186,62 @@ struct DevCacheScanner: Sendable {
     /// 还要确认那个 ENOENT 可信：macOS 对没授权的「文稿」「桌面」这类 TCC 保护的文件夹，连里面**存在**的东西
     /// 也会报 ENOENT（沙盒里实测），直接信它会把还在用的项目当成孤儿。所以放它的那个文件夹必须真的能列出来；
     /// 列不出来时只有系统临时目录（沙盒允许在那里查元数据、只挡读取内容）才信——relay 的一次性工作目录正是那种地方。
-    static func workspaceIsMissing(_ path: String) -> Bool {
+    /// 供测试注入的 `lstat` 结果。
+    enum PathStatResult: Equatable {
+        case exists(mode_t)
+        case failed(Int32)
+    }
+
+    static func workspaceIsMissing(
+        _ path: String,
+        lstatMode: (String) -> PathStatResult = Self.lstatMode,
+        canListDirectory: (String) -> Bool = Self.canListDirectory
+    ) -> Bool {
         // 外接盘：卷没挂载时整个路径当然「不存在」，但那不代表项目没了。
         let components = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
         guard !components.isEmpty else { return false }
         if components.first == "Volumes", components.count >= 2 {
-            var info = stat()
-            guard lstat("/Volumes/" + components[1], &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { return false }
+            guard case let .exists(mode) = lstatMode("/Volumes/" + components[1]),
+                  (mode & S_IFMT) == S_IFDIR else { return false }
         }
         var current = ""
         for component in components {
             guard component != ".", component != ".." else { return false }
             current += "/" + component
-            var info = stat()
-            if lstat(current, &info) == 0 { continue }
-            // 只有明确「不存在」才算：没权限（EPERM／EACCES）、链接环、I/O 错误都不确定。
-            guard errno == ENOENT else { return false }
-            return canTrustMissingEntry(in: (current as NSString).deletingLastPathComponent)
+            switch lstatMode(current) {
+            case .exists:
+                continue
+            case let .failed(code):
+                // 只有明确「不存在」才算：没权限（EPERM／EACCES）、链接环、I/O 错误都不确定。
+                guard code == ENOENT else { return false }
+                return canTrustMissingEntry(
+                    in: (current as NSString).deletingLastPathComponent,
+                    canListDirectory: canListDirectory
+                )
+            }
         }
         return false   // 整条路径都在：源项目还在
     }
 
+    /// 供测试注入的 `lstat` 封装：成功返回 `st_mode`，失败返回 `errno`。
+    static func lstatMode(_ path: String) -> PathStatResult {
+        var info = stat()
+        let result = path.withCString { lstat($0, &info) }
+        return result == 0 ? .exists(info.st_mode) : .failed(errno)
+    }
+
+    /// 供测试注入的目录列举检查。
+    static func canListDirectory(_ path: String) -> Bool {
+        (try? FileManager.default.contentsOfDirectory(atPath: path)) != nil
+    }
+
     /// 「这一层明确不存在」可不可信：文件夹能列出来就信；列不出来时只有系统临时目录才信。
-    private static func canTrustMissingEntry(in directory: String) -> Bool {
+    private static func canTrustMissingEntry(
+        in directory: String,
+        canListDirectory: (String) -> Bool
+    ) -> Bool {
         guard !directory.isEmpty, directory != "/" else { return false }
-        if (try? FileManager.default.contentsOfDirectory(atPath: directory)) != nil { return true }
+        if canListDirectory(directory) { return true }
         return isSystemTemporaryPath(directory)
     }
 

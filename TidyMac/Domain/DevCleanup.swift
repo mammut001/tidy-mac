@@ -437,11 +437,12 @@ enum DevTargetCatalog {
                   handling: .cleanable(preselect: false, minimumAge: 7 * 86_400)),
         DevTarget(id: "yarn.cache", root: .library, path: "Caches/Yarn", layout: .directory, owner: .yarn,
                   handling: .cleanable(preselect: true, minimumAge: 3_600)),
-        // pnpm 的版本缓存（v11、v12…）：装过的包按版本存，删了下次安装会重新下载。
-        // 只认名字是 `v<数字>` 的子文件夹：`dlx/` 是 `pnpm dlx` 下载的、常被 MCP 服务器直接从里面运行的安装
+        // pnpm 的缓存（v11、v12… 以及 pnpm 10 及更早的 metadata-v1.3、metadata-full-v1.3、metadata-ff-v1.3）：
+        // 装过的包元数据按版本存，删了下次安装会重新下载。
+        // 只认这些子文件夹：`dlx/` 是 `pnpm dlx` 下载的、常被 MCP 服务器直接从里面运行的安装
         // （和 npx 的 `_npx` 一样，复用时不改动任何文件，看不出在用），`lockfile-verified.jsonl` 是校验记录，都不碰。
         DevTarget(id: "pnpm.cache", root: .library, path: "Caches/pnpm",
-                  layout: .childrenMatching(pattern: #"^v[0-9]+$"#), owner: .pnpm,
+                  layout: .childrenMatching(pattern: #"^(v[0-9]+|metadata(-[a-z]+)*-v[0-9]+(\.[0-9]+)*)$"#), owner: .pnpm,
                   handling: .cleanable(preselect: true, minimumAge: 3_600)),
         // pnpm 全局存储：links/ 与 projects/ 可能被沙盒外的项目通过符号链接引用，无法安全确认没有项目在用，
         // 只给官方命令 pnpm store prune（由 pnpm 自己判断引用关系），不直接清理。

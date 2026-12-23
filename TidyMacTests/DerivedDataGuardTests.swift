@@ -388,6 +388,36 @@ struct DerivedDataGuardTests {
         #expect(!DevCacheScanner.isOrphanWorkspace(at: locked), "上级看不到时不能断定项目没了")
     }
 
+    @Test("生成出来的工程暂时不在但工程根目录标志还在时不算孤儿；删掉的工作树仍算孤儿")
+    func generatedProjectIsNotOrphanButDeletedWorktreeIs() throws {
+        let home = try Home(); defer { home.dir.cleanup() }
+
+        // XcodeGen 项目：.xcodeproj 暂时不在，但同级目录里有 .git 和 project.yml。
+        let xcodegenRoot = home.url.appendingPathComponent("Code/xcodegen-app")
+        try FileManager.default.createDirectory(at: xcodegenRoot.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        try Data("name: App\n".utf8).write(to: xcodegenRoot.appendingPathComponent("project.yml"))
+        let xcodegenDD = try home.project("\(derived)/XcodeGen-abc", daysAgo: 2)
+        try writeWorkspace(xcodegenDD, xcodegenRoot.appendingPathComponent("App.xcodeproj").path)
+        #expect(!DevCacheScanner.isOrphanWorkspace(at: xcodegenDD), "生成出来的工程目录暂时不在但 .git／project.yml 还在")
+
+        // Expo 项目：ios/ 目录暂时不在，但上层 expo-app 里有 package.json。
+        let expoRoot = home.url.appendingPathComponent("Code/expo-app")
+        try FileManager.default.createDirectory(at: expoRoot, withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: expoRoot.appendingPathComponent("package.json"))
+        let expoDD = try home.project("\(derived)/Expo-abc", daysAgo: 2)
+        try writeWorkspace(expoDD, expoRoot.appendingPathComponent("ios/App.xcworkspace").path)
+        #expect(!DevCacheScanner.isOrphanWorkspace(at: expoDD), "ios/ 被 clean 掉但 package.json 还在")
+
+        // 已删除的工作树：最近的已存在目录是 repo/.claude/worktrees（本身没有工程标志），不能往上找到 repo/.git。
+        let repoRoot = home.url.appendingPathComponent("Code/repo")
+        try FileManager.default.createDirectory(at: repoRoot.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        let worktreesDir = repoRoot.appendingPathComponent(".claude/worktrees")
+        try FileManager.default.createDirectory(at: worktreesDir, withIntermediateDirectories: true)
+        let worktreeDD = try home.project("\(derived)/Worktree-abc", daysAgo: 2)
+        try writeWorkspace(worktreeDD, worktreesDir.appendingPathComponent("wt-1/App.xcodeproj").path)
+        #expect(DevCacheScanner.isOrphanWorkspace(at: worktreeDD), "已删除的工作树仍应判定为孤儿")
+    }
+
     @Test("清理前再读一次源项目：又出现了就回到一周的规矩，这次不动")
     func cleanRechecksOrphanWorkspace() throws {
         let home = try Home(); defer { home.dir.cleanup() }
