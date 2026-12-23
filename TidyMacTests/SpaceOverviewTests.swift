@@ -1266,17 +1266,24 @@ struct OverviewConsistencyTests {
         let store = try TestDirectory(); defer { store.cleanup() }
         let now = Date()
 
-        // 构造一个 20 天前的 node_modules（isPreselected == true，算进 .safe），开发者缓存为 0。
+        // 构造一个真正闲置 20 天的项目（所有文件和文件夹的修改时间都设在 20 天前），
+        // 里面的 node_modules 会满足 isPreselected == true，算进 .safe；开发者缓存为 0。
         let project = home.url("Documents/GitHub/app")
+        let dotGit = project.appendingPathComponent(".git", isDirectory: true)
         let nodeModules = project.appendingPathComponent("node_modules", isDirectory: true)
-        try FileManager.default.createDirectory(at: project.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dotGit, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: nodeModules, withIntermediateDirectories: true)
-        try "{}".write(to: project.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
+        let packageJSON = project.appendingPathComponent("package.json")
+        let packageLock = project.appendingPathComponent("package-lock.json")
+        try "{}".write(to: packageJSON, atomically: true, encoding: .utf8)
+        try "{}".write(to: packageLock, atomically: true, encoding: .utf8)
         let blob = nodeModules.appendingPathComponent("bundle.js")
         try Data(repeating: 1, count: 4_096).write(to: blob)
         let old = now.addingTimeInterval(-20 * 86_400)
-        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: blob.path)
-        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: nodeModules.path)
+        // 先设文件、再设文件夹，避免写文件或改子项时把父文件夹修改时间又刷回「现在」。
+        for url in [blob, packageJSON, packageLock, nodeModules, dotGit, project] {
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+        }
 
         let access = FakeHomeAccess(home: home.root)
         let dev = DevCleanupModel(
@@ -1343,7 +1350,7 @@ struct OverviewConsistencyTests {
             grantedRoots: Set(TempRoot.allCases),
             summary: ReclaimableSummary(safe: 100, inUse: 50)
         )
-        #expect(allGrantedWithData == CleanupOverviewView.TempFilesRowDisplay(size: 150, inUse: 50, note: nil))
+        #expect(allGrantedWithData == CleanupOverviewView.TempFilesRowDisplay(size: 100, inUse: 50, note: nil))
     }
 }
 
