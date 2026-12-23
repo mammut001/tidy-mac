@@ -2122,7 +2122,14 @@ struct AppModelHardeningTests {
 
             // 推进到 early 到点之后、late 到点之前，再发起并取消一轮扫描。
             // 此时 nextEligibleAt 落在取消前（early），late 的 eta 落在取消后。
+            // 放一个刚修改、还没建档的 fresh.pdf（mtime 取模拟时钟），确保本轮扫描进入稳定观察；
+            // 它的 eta 至少在 base+750s，晚于测试结束时刻（base+310s）。
             clock.advance(by: 150)
+            try directory.writeFile("fresh.pdf", daysAgo: 0)
+            try FileManager.default.setAttributes(
+                [.modificationDate: clock.now],
+                ofItemAtPath: directory.url("fresh.pdf").path
+            )
             holdNext.arm()
             model.startScan(userInitiated: true)
             try await awaitCondition("等待扫描进入稳定观察") { scanGate.waiterCount == 1 }
@@ -2152,6 +2159,7 @@ struct AppModelHardeningTests {
             #expect(model.scansStarted == afterCancel + 1)
             #expect(directory.exists("文档/late.pdf"))
             #expect(directory.exists("文档/early.pdf"))
+            #expect(directory.exists("fresh.pdf"))
         }
     }
 
