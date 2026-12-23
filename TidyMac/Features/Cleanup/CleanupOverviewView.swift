@@ -11,40 +11,16 @@ struct CleanupOverviewView: View {
 
     private var dev: DevCleanupModel { overview.dev }
     /// 模拟器页查过之后，模拟器的数字以那一页为准（不再按「建议」算）。
-    private var simulators: SimulatorsModel? {
-        overview.simulators.flatMap { $0.scannedAt == .distantPast ? nil : $0 }
-    }
-    private var devReclaimable: ReclaimableSummary {
-        var summary = dev.report.reclaimable
-        if simulators != nil {
-            summary.advisory -= dev.report.notices.filter { $0.owner == .simulator && !$0.isProtected }
-                .reduce(0) { $0 + ($1.size ?? 0) }
-        }
-        return summary
-    }
+    private var simulators: SimulatorsModel? { overview.scannedSimulators }
+    private var devReclaimable: ReclaimableSummary { overview.devReclaimable }
     private var downloadsReclaimable: ReclaimableSummary { model.cleanupReport.reclaimable }
-    // 规则 4：每一页只算现在能选的；正在用的单独记，不算可腾出。
-    /// 测试副本下次跑测试会重新创建：放心删；其余设备要你看一眼；开着的算正在用。
-    private var simulatorsSummary: ReclaimableSummary {
-        simulators.map { ReclaimableSummary.simulators(devices: $0.devices, clones: $0.testClones, kept: $0.kept) } ?? ReclaimableSummary()
-    }
-    /// 项目构建产物：两周没构建过的放心删，其余要你看一眼；最近构建过的算正在用。
-    private var artifactsSummary: ReclaimableSummary {
-        overview.artifacts.map { ReclaimableSummary.artifacts($0.items) } ?? ReclaimableSummary()
-    }
-    private var tempSummary: ReclaimableSummary {
-        overview.tempFiles.map { ReclaimableSummary.temp($0.items) } ?? ReclaimableSummary()
-    }
-    private var worktreesSummary: ReclaimableSummary {
-        overview.worktrees.map { ReclaimableSummary.worktrees($0.worktrees, artifacts: overview.artifacts?.items ?? []) } ?? ReclaimableSummary()
-    }
-    /// AI 会话一律要你自己确认，算进「需要你确认」；正在进行的算正在用。
-    private var sessionsSummary: ReclaimableSummary {
-        overview.sessions.map { ReclaimableSummary.sessions($0.report.sessions) } ?? ReclaimableSummary()
-    }
+    private var simulatorsSummary: ReclaimableSummary { overview.simulatorsSummary }
+    private var artifactsSummary: ReclaimableSummary { overview.artifactsSummary }
+    private var tempSummary: ReclaimableSummary { overview.tempSummary }
+    private var worktreesSummary: ReclaimableSummary { overview.worktreesSummary }
+    private var sessionsSummary: ReclaimableSummary { overview.sessionsSummary }
     private var reclaimable: ReclaimableSummary {
-        devReclaimable + downloadsReclaimable + simulatorsSummary + artifactsSummary + tempSummary
-            + worktreesSummary + sessionsSummary
+        overview.reclaimableSummary(downloads: downloadsReclaimable)
     }
     /// 「最大的几项」（规则 6）：只用各页已经查过的数据。
     private var largestItems: [LargestItem] {
@@ -353,9 +329,9 @@ struct CleanupOverviewView: View {
                     sourceRow(title: String(localized: "Git 工作树（不含已列在「项目构建产物」里的部分，git 核对后才清理）"), symbol: "arrow.triangle.branch",
                               size: worktreesSummary.total, inUse: worktreesSummary.inUse, scope: .worktrees)
                 }
-                if tempSummary.total > 0 || tempSummary.inUse > 0 {
+                if let tempDisplay = Self.tempFilesRowDisplay(grantedRoots: overview.tempFiles?.grantedRoots, summary: tempSummary) {
                     sourceRow(title: String(localized: "临时文件"), symbol: "clock.arrow.circlepath",
-                              size: tempSummary.total, inUse: tempSummary.inUse, scope: .tempFiles)
+                              size: tempDisplay.size, inUse: tempDisplay.inUse, note: tempDisplay.note, scope: .tempFiles)
                 }
                 downloadsRow
                 if !dev.hasHomeAccess && dev.grantedRoots.isEmpty {
@@ -383,6 +359,27 @@ struct CleanupOverviewView: View {
             parts.append(String(localized: "\(FileInspection.formatBytes(reclaimable.inUse)) 正在使用，暂时不能清"))
         }
         return parts.joined(separator: String(localized: "、", comment: "list separator"))
+    }
+
+    struct TempFilesRowDisplay: Equatable, Sendable {
+        let size: Int64?
+        let inUse: Int64
+        let note: String?
+    }
+
+    static func tempFilesRowDisplay(grantedRoots: Set<TempRoot>?, summary: ReclaimableSummary) -> TempFilesRowDisplay? {
+        guard let grantedRoots else {
+            return summary.total > 0 || summary.inUse > 0
+                ? TempFilesRowDisplay(size: summary.total, inUse: summary.inUse, note: nil)
+                : nil
+        }
+        if grantedRoots.isEmpty {
+            // 临时目录未授权：明确提示未检查，避免看起来像没有可清理的临时文件。
+            return TempFilesRowDisplay(size: nil, inUse: 0, note: String(localized: "还没有授权，未检查"))
+        }
+        let hasAllRoots = Set(TempRoot.allCases).isSubset(of: grantedRoots)
+        guard summary.total > 0 || summary.inUse > 0 || !hasAllRoots else { return nil }
+        return TempFilesRowDisplay(size: summary.total, inUse: summary.inUse, note: nil)
     }
 
     struct DownloadsRowDisplay: Equatable, Sendable {

@@ -27,11 +27,14 @@ struct WhereaboutsWindow: View {
                     verticalPadding: 4
                 )
                 if model.grant == nil {
-                    ContentUnavailableView(
-                        "还没有选择目录",
-                        systemImage: "folder.badge.questionmark",
-                        description: Text("选择一个目录后，这里会告诉你每个文件被放到了哪。")
-                    )
+                    ContentUnavailableView {
+                        Label(String(localized: "还没有选择目录"), systemImage: "folder.badge.questionmark")
+                    } description: {
+                        Text("选择一个目录后，这里会告诉你每个文件被放到了哪。")
+                    } actions: {
+                        Button(String(localized: "选择目录")) { DirectoryPicker.present(for: model) }
+                            .buttonStyle(.borderedProminent)
+                    }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 60)
                 } else {
@@ -63,6 +66,10 @@ struct WhereaboutsWindow: View {
 
     // MARK: 刚刚
 
+    static func isTrashBatch(_ batch: MoveBatch) -> Bool {
+        batch.moves.first?.action == .trash
+    }
+
     @ViewBuilder private var recentSection: some View {
         if let batch = model.lastMoveBatch {
             SectionCard(
@@ -84,7 +91,11 @@ struct WhereaboutsWindow: View {
                             .symbolEffect(.bounce, value: replayToken)
                     }
                     Spacer()
-                    Button("在 Finder 中显示这些文件") { reveal(batch.moves.compactMap(\.toRelativePath)) }
+                    if Self.isTrashBatch(batch) {
+                        Button(String(localized: "打开废纸篓")) { CleanupOverviewView.openTrash() }
+                    } else {
+                        Button("在 Finder 中显示这些文件") { reveal(batch.moves.compactMap(\.toRelativePath)) }
+                    }
                 }
                 .controlSize(.small)
             }

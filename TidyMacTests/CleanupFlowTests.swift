@@ -498,4 +498,55 @@ struct CleanupFlowTests {
         #expect(priorities.values.count == 1)
         #expect(priorities.values[0].rawValue <= TaskPriority.utility.rawValue, "\(priorities.values)")
     }
+
+    @Test("下载目录清理结果文案带大小并提示清空废纸篓后腾出空间")
+    func downloadsTrashResultIncludesSizeAndEmptyTrashHint() {
+        let now = Date(timeIntervalSince1970: 1_900_000_000)
+        let version = FileVersion(identity: FileIdentity(deviceID: 1, fileID: 1), size: 2_048, modifiedAt: now, statusChangedAt: now)
+        let okItem = OperationItem(fileID: UUID(), sourceRelativePath: "a.dmg", targetRelativePath: nil,
+                                   expectedVersion: version, status: .succeeded)
+        let skippedItem = OperationItem(fileID: UUID(), sourceRelativePath: "b.dmg", targetRelativePath: nil,
+                                        expectedVersion: version, status: .skipped)
+        let plan = OperationPlan(grantID: UUID(), action: .trash, targetCategoryID: nil,
+                                 items: [okItem, skippedItem], createdAt: now)
+        let outcome = ExecutionOutcome(plan: plan, records: [], abortedByLoggingFailure: false)
+        let text = CleanupWindow.trashResultText(for: outcome)
+        #expect(text?.contains(FileInspection.formatBytes(2_048)) == true)
+        #expect(text?.contains("清空废纸篓后腾出空间") == true)
+        #expect(text?.contains("1 项被跳过或失败") == true)
+
+        let aborted = ExecutionOutcome(plan: plan, records: [], abortedByLoggingFailure: true)
+        #expect(CleanupWindow.trashResultText(for: aborted) == nil)
+
+        let archivePlan = OperationPlan(grantID: UUID(), action: .archive, targetCategoryID: nil,
+                                        items: [okItem], createdAt: now)
+        #expect(CleanupWindow.trashResultText(for: ExecutionOutcome(plan: archivePlan, records: [], abortedByLoggingFailure: false)) == nil)
+    }
+
+    @Test("下载目录清理底部栏：无授权禁用重新检查，核对或移动中禁用全部按钮")
+    func cleanupActionBarDisabledStates() {
+        let noGrant = CleanupWindow.actionBarButtonsDisabled(
+            grantStatus: nil, isScanning: false, isCleaning: false, isExecuting: false,
+            hasSelection: false, hasPreselected: false, hasStorageIssue: false
+        )
+        #expect(noGrant.rescan)
+
+        let idle = CleanupWindow.actionBarButtonsDisabled(
+            grantStatus: .active, isScanning: false, isCleaning: false, isExecuting: false,
+            hasSelection: true, hasPreselected: true, hasStorageIssue: false
+        )
+        #expect(!idle.selectSuggested && !idle.rescan && !idle.trash)
+
+        let verifying = CleanupWindow.actionBarButtonsDisabled(
+            grantStatus: .active, isScanning: false, isCleaning: true, isExecuting: false,
+            hasSelection: true, hasPreselected: true, hasStorageIssue: false
+        )
+        #expect(verifying.selectSuggested && verifying.rescan && verifying.trash)
+
+        let executing = CleanupWindow.actionBarButtonsDisabled(
+            grantStatus: .active, isScanning: false, isCleaning: false, isExecuting: true,
+            hasSelection: true, hasPreselected: true, hasStorageIssue: false
+        )
+        #expect(executing.selectSuggested && executing.rescan && executing.trash)
+    }
 }

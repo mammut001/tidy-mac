@@ -168,11 +168,20 @@ struct ReclaimableSummary: Sendable, Equatable {
     }
 }
 
+/// 一条废纸篓估算输入（供清理日志、下载目录记录和 AI 会话记录共用）。
+struct TrashEstimateItem: Sendable, Equatable {
+    let at: Date
+    let size: Int64
+    let trashPath: String
+    /// 即使废纸篓里的位置还在，大小本身也只是估计（例如含文件夹的会话记录或无明细的旧记录）。
+    var isEstimate: Bool = false
+}
+
 /// 移到了废纸篓、还没清空的（规则 5）：按 Tidy Mac 自己的清理记录估计。
 struct TrashEstimate: Sendable, Equatable {
     var size: Int64 = 0
     var count = 0
-    /// 有的记录核对不了（沙盒里看不到废纸篓里有没有）：数字只是估计。
+    /// 有的记录核对不了（沙盒里看不到废纸篓里有没有），或本身只记了总量：数字只是估计。
     var isEstimate = false
 
     static let empty = TrashEstimate()
@@ -181,20 +190,94 @@ struct TrashEstimate: Sendable, Equatable {
 
     /// `probe` 看废纸篓里的位置还在不在：true 在、false 不在了（清空或放回原处）、nil 看不了。
     static func make(entries: [DevCleanupLogEntry], now: Date, probe: (String) -> Bool?) -> TrashEstimate {
+        let items = entries.filter { !$0.isPermanent }.map {
+            TrashEstimateItem(at: $0.at, size: $0.size, trashPath: $0.trashPath)
+        }
+        return make(items: items, now: now, probe: probe)
+    }
+
+    static func make(items: [TrashEstimateItem], now: Date, probe: (String) -> Bool?) -> TrashEstimate {
         var result = TrashEstimate()
         var seen: Set<String> = []
-        for entry in entries where !entry.isPermanent && seen.insert(entry.trashPath).inserted {
-            switch probe(entry.trashPath) {
+        for item in items where !item.trashPath.isEmpty && seen.insert(item.trashPath).inserted {
+            switch probe(item.trashPath) {
             case true?:
-                result.size += entry.size
+                result.size += item.size
                 result.count += 1
+                if item.isEstimate { result.isEstimate = true }
             case false?:
                 continue
             case nil:
-                guard now.timeIntervalSince(entry.at) <= unverifiableWindow else { continue }
-                result.size += entry.size
+                guard now.timeIntervalSince(item.at) <= unverifiableWindow else { continue }
+                result.size += item.size
                 result.count += 1
                 result.isEstimate = true
+            }
+        }
+        return result
+    }
+
+    /// 路径是否落在启动磁盘的用户废纸篓（`~/.Trash`）里。
+    static func isUnderTrash(_ path: String, trash: URL) -> Bool {
+        guard !path.isEmpty else { return false }
+        let normalizedTrash = trash.standardizedFileURL.path
+        let prefix = normalizedTrash.hasSuffix("/") ? normalizedTrash : normalizedTrash + "/"
+        let normalizedPath = URL(fileURLWithPath: path).standardizedFileURL.path
+        return normalizedPath.hasPrefix(prefix)
+    }
+
+    /// 下载目录清理记录 → 废纸篓估算输入。
+    /// 跳过文件夹（`versionBefore.size` 不是内容大小）、已恢复的记录，以及不在启动磁盘 `~/.Trash` 里的路径（例如外接盘）。
+    static func items(from records: [OperationRecord], homeTrash: URL) -> [TrashEstimateItem] {
+        let restoredIDs = Set(records.compactMap { record in
+            record.action == .restoreFromTrash && record.status == .succeeded ? record.restoresRecordID : nil
+        })
+        return records.compactMap { record in
+            guard record.status == .succeeded,
+                  record.action == .trash,
+                  !record.isDirectory,
+                  !restoredIDs.contains(record.id),
+                  let trashPath = record.resultingTrashPath,
+                  isUnderTrash(trashPath, trash: homeTrash) else { return nil }
+            return TrashEstimateItem(at: record.recordedAt, size: record.versionBefore.size, trashPath: trashPath)
+        }
+    }
+
+    /// AI 会话清理记录 → 废纸篓估算输入。
+    /// 仅含文件时用 `itemsToRestore` 的 `version.size`；含文件夹或缺少 `trashedItems` 时，
+    /// 只对一个代表路径计一次 `entry.size` 并标成估计，避免多路径重复累计。
+    static func items(from sessionLogs: [AgentSessionLogEntry]) -> [TrashEstimateItem] {
+        var result: [TrashEstimateItem] = []
+        for entry in sessionLogs {
+            let restored = Set(entry.restoredPaths ?? [])
+            if let trashed = entry.trashedItems, !trashed.isEmpty {
+                let remaining = trashed.filter { !restored.contains($0.originalPath) }
+                guard !remaining.isEmpty else { continue }
+                if trashed.contains(where: \.isDirectory) {
+                    if let representative = (entry.itemsToRestore.first ?? remaining.first)?.trashPath,
+                       !representative.isEmpty {
+                        result.append(TrashEstimateItem(
+                            at: entry.at, size: entry.size, trashPath: representative, isEstimate: true
+                        ))
+                    }
+                } else {
+                    let restorable = entry.itemsToRestore
+                    if !restorable.isEmpty {
+                        for item in restorable where !item.trashPath.isEmpty {
+                            result.append(TrashEstimateItem(
+                                at: entry.at, size: item.version.size, trashPath: item.trashPath
+                            ))
+                        }
+                    } else if let representative = remaining.first(where: { !$0.trashPath.isEmpty })?.trashPath {
+                        result.append(TrashEstimateItem(
+                            at: entry.at, size: entry.size, trashPath: representative, isEstimate: true
+                        ))
+                    }
+                }
+            } else if let representative = entry.trashPaths.first(where: { !$0.isEmpty }) {
+                result.append(TrashEstimateItem(
+                    at: entry.at, size: entry.size, trashPath: representative, isEstimate: true
+                ))
             }
         }
         return result

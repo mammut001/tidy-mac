@@ -236,23 +236,38 @@ struct MoveToastView: View {
         .onHover(perform: onHoverChanged)
     }
 
-    private func reveal(_ moves: [MoveEvent]) {
-        guard let rootURL else { return }
+    enum RevealTarget: Equatable {
+        case files([URL])
+        case trash
+        case root(URL)
+    }
+
+    static func revealTarget(
+        moves: [MoveEvent],
+        rootURL: URL,
+        exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    ) -> RevealTarget {
         let urls = moves.compactMap { move -> URL? in
             guard let path = move.toRelativePath else { return nil }
             let url = rootURL.appendingPathComponent(path)
-            return FileManager.default.fileExists(atPath: url.path) ? url : nil
+            return exists(url.path) ? url : nil
         }
         if urls.isEmpty {
-            // 移到废纸篓的文件不在授权目录里：打开废纸篓。
-            if moves.contains(where: { $0.action == .trash }),
-               let trash = FileManager.default.urls(for: .trashDirectory, in: .userDomainMask).first {
-                NSWorkspace.shared.open(trash)
-            } else {
-                NSWorkspace.shared.activateFileViewerSelecting([rootURL])
-            }
-        } else {
+            // 移到废纸篓的文件不在授权目录里：打开真实的 ~/.Trash，避免沙盒解析到容器内。
+            return moves.contains(where: { $0.action == .trash }) ? .trash : .root(rootURL)
+        }
+        return .files(urls)
+    }
+
+    private func reveal(_ moves: [MoveEvent]) {
+        guard let rootURL else { return }
+        switch Self.revealTarget(moves: moves, rootURL: rootURL) {
+        case .files(let urls):
             NSWorkspace.shared.activateFileViewerSelecting(urls)
+        case .trash:
+            CleanupOverviewView.openTrash()
+        case .root(let url):
+            NSWorkspace.shared.activateFileViewerSelecting([url])
         }
     }
 }

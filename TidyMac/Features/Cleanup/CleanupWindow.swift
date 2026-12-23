@@ -6,6 +6,7 @@ import SwiftUI
 /// 只移到废纸篓（可以在「整理记录」里恢复）；确认后会再核对一遍，期间被改过的文件不动。
 struct CleanupWindow: View {
     @Environment(AppModel.self) private var model
+    @Environment(CleanupOverviewModel.self) private var overview: CleanupOverviewModel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 用户改过的勾选；没改过时一律不勾（每次重新检查后回到不勾）。
     @State private var chosen: Set<String>?
@@ -14,6 +15,8 @@ struct CleanupWindow: View {
     /// 进页面时这一页还没有结果：等第一次结果出来再勾一次；用户中途动过勾选就作废。
     @State private var focusPending = CleanupFocusPending()
     @State private var pendingCleanup: AppModel.CleanupConfirmation?
+    /// 确认后到核对、移动结束前的进行中状态：覆盖核对阶段，避免重复点击。
+    @State private var isCleaning = false
     /// 上一次报告的候选（重新扫描后据此判断哪些项没被改过、勾选可以保留）。
     @State private var previousCandidates: [CleanupCandidate] = []
 
@@ -117,6 +120,8 @@ struct CleanupWindow: View {
         return String(localized: "建议项 \(summary.count) 个 · \(FileInspection.formatBytes(summary.size))")
     }
 
+    private var isBusyCleaning: Bool { isCleaning || model.isExecuting }
+
     private var selectionSummary: CleanupMoveSummary { report.moveSummary(of: selection) }
     var body: some View {
         VStack(spacing: 0) {
@@ -209,11 +214,14 @@ struct CleanupWindow: View {
     @ViewBuilder private var content: some View {
         switch model.cleanupPageState {
         case .noGrant:
-            ContentUnavailableView(
-                String(localized: "还没有选择目录"),
-                systemImage: "folder.badge.questionmark",
-                description: Text("选择一个目录后，这里会列出可以清理的文件。")
-            )
+            ContentUnavailableView {
+                Label(String(localized: "还没有选择目录"), systemImage: "folder.badge.questionmark")
+            } description: {
+                Text("选择一个目录后，这里会列出可以清理的文件。")
+            } actions: {
+                Button(String(localized: "选择目录")) { DirectoryPicker.present(for: model) }
+                    .buttonStyle(.borderedProminent)
+            }
             .frame(maxHeight: .infinity)
         case .grantUnavailable:
             ContentUnavailableView {
@@ -394,27 +402,31 @@ struct CleanupWindow: View {
                     .foregroundStyle(.red)
                     .lineLimit(2)
             }
-            Text(selection.isEmpty
-                 ? String(localized: "未选择文件")
-                 : String(localized: "已选择 \(selectionSummary.movingCount) 个 · \(FileInspection.formatBytes(selectionSummary.movingSize))"))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .tidyNumeric(selectionSummary.movingCount)
-            if selectionSummary.pairedCopyCount > 0 {
-                Text(String(localized: "另有 \(selectionSummary.pairedCopyCount) 个副本不会移动（原件已选中）"))
+            if isBusyCleaning {
+                Self.cleaningProgressLabel
+            } else {
+                Text(selection.isEmpty
+                     ? String(localized: "未选择文件")
+                     : String(localized: "已选择 \(selectionSummary.movingCount) 个 · \(FileInspection.formatBytes(selectionSummary.movingSize))"))
                     .font(.callout)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.secondary)
+                    .tidyNumeric(selectionSummary.movingCount)
+                if selectionSummary.pairedCopyCount > 0 {
+                    Text(String(localized: "另有 \(selectionSummary.pairedCopyCount) 个副本不会移动（原件已选中）"))
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                }
             }
             Spacer()
             Button(String(localized: "全选建议项")) { selection = report.preselectedIDs }
-                .disabled(model.isScanningCleanup || model.isExecuting || report.preselectedIDs.isEmpty)
+                .disabled(model.isScanningCleanup || isBusyCleaning || report.preselectedIDs.isEmpty)
             Button(String(localized: "重新检查")) { Task { await rescan() } }
-                .disabled(model.isScanningCleanup || model.isExecuting)
+                .disabled(model.grant?.status != .active || model.isScanningCleanup || isBusyCleaning)
             Button(String(localized: "移到废纸篓…")) {
                 prepareCleanup()
             }
                 .buttonStyle(.borderedProminent)
-                .disabled(selection.isEmpty || model.isScanningCleanup || model.isExecuting || model.storageIssue != nil)
+                .disabled(selection.isEmpty || model.isScanningCleanup || isBusyCleaning || model.storageIssue != nil)
         }
         .controlSize(.regular)
         .padding(.horizontal, 20)
@@ -459,9 +471,61 @@ struct CleanupWindow: View {
         }
     }
 
+    static var cleaningProgressLabel: some View {
+        HStack(spacing: 6) {
+            ProgressView().controlSize(.small)
+            Text("正在核对并移动…")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    /// 底部栏按钮是否应禁用（拆出来方便测试）。
+    static func actionBarButtonsDisabled(
+        grantStatus: GrantStatus?,
+        isScanning: Bool,
+        isCleaning: Bool,
+        isExecuting: Bool,
+        hasSelection: Bool,
+        hasPreselected: Bool,
+        hasStorageIssue: Bool
+    ) -> (selectSuggested: Bool, rescan: Bool, trash: Bool) {
+        let busy = isCleaning || isExecuting
+        return (
+            selectSuggested: isScanning || busy || !hasPreselected,
+            rescan: grantStatus != .active || isScanning || busy,
+            trash: !hasSelection || isScanning || busy || hasStorageIssue
+        )
+    }
+
+    /// 下载目录清理完成后的结果文案：带上大小，并写明清空废纸篓后才腾出空间。
+    static func trashResultText(for outcome: ExecutionOutcome) -> String? {
+        guard outcome.plan.action == .trash, !outcome.abortedByLoggingFailure else { return nil }
+        let succeededItems = outcome.plan.items.filter { $0.status == .succeeded }
+        let succeeded = succeededItems.count
+        guard succeeded > 0 else { return nil }
+        let movedSize = succeededItems.reduce(Int64(0)) { $0 + $1.expectedVersion.size }
+        let skipped = outcome.plan.skippedCount + outcome.plan.failedCount
+        let pending = outcome.plan.pendingReconciliationCount
+        var sentences = [
+            String(localized: "已把 \(succeeded) 项（\(FileInspection.formatBytes(movedSize))）移到废纸篓，清空废纸篓后腾出空间。")
+        ]
+        if skipped > 0 {
+            sentences.append(String(localized: "\(skipped) 项被跳过或失败。"))
+        }
+        if pending > 0 {
+            sentences.append(String(localized: "\(pending) 项待核对"))
+        }
+        return LocalizedText.sentences(sentences)
+    }
+
     private func runCleanup(_ confirmation: AppModel.CleanupConfirmation) {
+        guard !isCleaning else { return }
+        isCleaning = true
         focusedID = nil
         Task {
+            defer { isCleaning = false }
             do {
                 let (plan, dropped) = try await model.makeCleanupPlan(confirmation)
                 // 副本和它的原件同时选中：只移动原件，副本留下，不算「发生了变化」。
@@ -476,7 +540,14 @@ struct CleanupWindow: View {
                     sentences.append(String(localized: "有 \(paired) 个副本和它的原件同时被选中，只移动了原件，副本留在原处。"))
                 }
                 notice = sentences.isEmpty ? nil : LocalizedText.sentences(sentences)
-                _ = await model.execute(plan)
+                if let outcome = await model.execute(plan) {
+                    if let resultText = Self.trashResultText(for: outcome) {
+                        let hasWarning = outcome.plan.skippedCount + outcome.plan.failedCount
+                            + outcome.plan.pendingReconciliationCount > 0
+                        model.banner = AppModel.Banner(level: hasWarning ? .warning : .info, text: resultText)
+                    }
+                    overview?.refreshPendingTrash()
+                }
             } catch AppModel.CleanupPlanError.nothingLeftAfterVerification {
                 notice = String(localized: "选中的文件都在确认后发生了变化，没有移动任何文件。")
             } catch {

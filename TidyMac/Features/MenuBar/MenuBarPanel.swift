@@ -10,6 +10,8 @@ struct MenuBarPanel: View {
     @Environment(AppModel.self) private var model
     /// 开发者空间清理（菜单栏面板里合计「可以放心腾出」）。测试里可以不提供。
     @Environment(DevCleanupModel.self) private var devCleanup: DevCleanupModel?
+    /// 清理概览（与概览页共用「可以放心腾出」口径）。测试里可以不提供。
+    @Environment(CleanupOverviewModel.self) private var overview: CleanupOverviewModel?
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var updates = UpdateController.shared
@@ -566,9 +568,29 @@ struct MenuBarPanel: View {
         return LocalizedText.sentences(sentences)
     }
 
-    /// 「可以放心腾出」一行的悬停说明：开发缓存可以直接删除，不能只说「移到废纸篓」。
+    /// 「可以放心腾出」一行的悬停说明：开发缓存等可以直接删除，不能只说「移到废纸篓」。
     static var devSafeHelp: String {
-        String(localized: "下载目录里重复的副本、已装好的安装包，以及开发工具和 App 会自己重建的缓存。动手前都会先确认；下载目录的文件只移到废纸篓，开发缓存也可以选择直接删除（直接删除不能恢复）。")
+        String(localized: "下载目录里重复的副本、已装好的安装包，以及可以重新生成的开发缓存、项目构建产物、模拟器测试副本和临时文件。动手前都会先确认；下载目录的文件只移到废纸篓，开发缓存等也可以选择直接删除（直接删除不能恢复）。")
+    }
+
+    /// 面板里非下载目录的「可以放心腾出」大小（有 overview 时与概览页同口径）。
+    static func nonDownloadsSafeTotal(overview: CleanupOverviewModel?, devCleanup: DevCleanupModel?) -> Int64 {
+        if let overview {
+            return overview.reclaimableSummary(downloads: ReclaimableSummary()).safe
+        }
+        return devCleanup?.report.reclaimable.safe ?? 0
+    }
+
+    /// 面板「可以放心腾出」行的合计大小（与概览页 `.safe` 完全一致）。
+    static func safeReclaimableTotal(
+        overview: CleanupOverviewModel?,
+        devCleanup: DevCleanupModel?,
+        downloads: CleanupReport
+    ) -> Int64 {
+        if let overview {
+            return overview.reclaimableSummary(downloads: downloads.reclaimable).safe
+        }
+        return (devCleanup?.report.reclaimable.safe ?? 0) + downloads.reclaimable.safe
     }
 
     /// 到点时间：今天只写时刻；不是今天要带上日期，否则 6 小时、24 小时的等待
@@ -596,9 +618,9 @@ struct MenuBarPanel: View {
 
     /// 有理由充分、默认会勾选的可清理文件时，显示一行入口。
     @ViewBuilder private var cleanupHint: some View {
-        let devSafe = devCleanup?.report.reclaimable.safe ?? 0
-        if devSafe > 0 {
-            let total = devSafe + (model.cleanupSummary?.size ?? 0)
+        let nonDownloadsSafe = Self.nonDownloadsSafeTotal(overview: overview, devCleanup: devCleanup)
+        if nonDownloadsSafe > 0 {
+            let total = Self.safeReclaimableTotal(overview: overview, devCleanup: devCleanup, downloads: model.cleanupReport)
             Button {
                 MainWindowRouter.shared.showCleanup()
                 openWindow(id: WindowID.review)

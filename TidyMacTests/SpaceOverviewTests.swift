@@ -1053,3 +1053,268 @@ struct MainWindowRouterTests {
         #expect(router.takeReviewRequest())
     }
 }
+
+@MainActor
+@Suite("概览与菜单栏：废纸篓来源、合计口径与未授权临时文件")
+struct OverviewConsistencyTests {
+    @Test("待清空废纸篓计入下载目录文件记录，跳过文件夹、已恢复、失败与外接盘废纸篓")
+    func pendingTrashIncludesDownloadsRecordsWithFilters() {
+        let now = Date(timeIntervalSince1970: 1_900_000_000)
+        let homeTrash = URL(fileURLWithPath: "/Users/demo/.Trash", isDirectory: true)
+        func record(
+            id: UUID = UUID(),
+            action: OperationAction = .trash,
+            status: ItemStatus = .succeeded,
+            trashPath: String? = "/Users/demo/.Trash/file.dmg",
+            size: Int64 = 1_000,
+            isDirectory: Bool = false,
+            restores: UUID? = nil
+        ) -> OperationRecord {
+            let version = FileVersion(
+                identity: FileIdentity(deviceID: 1, fileID: 1),
+                size: size, modifiedAt: now, statusChangedAt: now
+            )
+            return OperationRecord(
+                id: id, planID: UUID(), itemID: UUID(), fileID: UUID(), grantID: UUID(),
+                action: action, originalRelativePath: "a", originalDisplayName: "a",
+                resultingRelativePath: nil, resultingTrashPath: trashPath,
+                versionBefore: version, versionAfter: nil, categoryID: nil,
+                status: status, issue: nil, recordedAt: now,
+                restoresRecordID: restores, origin: .manual, isDirectory: isDirectory
+            )
+        }
+
+        let restoredID = UUID()
+        let records = [
+            record(trashPath: "/Users/demo/.Trash/keep.dmg", size: 500),
+            record(id: restoredID, trashPath: "/Users/demo/.Trash/restored.dmg", size: 200),
+            record(action: .restoreFromTrash, trashPath: nil, size: 200, restores: restoredID),
+            record(trashPath: "/Users/demo/.Trash/folder", size: 99, isDirectory: true),
+            record(status: .failed, trashPath: "/Users/demo/.Trash/failed.dmg", size: 300),
+            record(action: .archive, trashPath: "/Users/demo/.Trash/archived.dmg", size: 400),
+            record(trashPath: "/Volumes/External/.Trashes/501/ext.dmg", size: 800),
+            record(trashPath: "/Users/demo/.Trash-other/sibling.dmg", size: 700),
+        ]
+
+        let items = TrashEstimate.items(from: records, homeTrash: homeTrash)
+        #expect(items.count == 1)
+        #expect(items[0].trashPath == "/Users/demo/.Trash/keep.dmg")
+        #expect(items[0].size == 500)
+        #expect(!items[0].isEstimate)
+    }
+
+    @Test("待清空废纸篓计入 AI 会话记录：多文件不重复累计，含文件夹或无明细标为估计")
+    func pendingTrashIncludesAgentSessionLogsWithoutDoubleCounting() {
+        let now = Date(timeIntervalSince1970: 1_900_000_000)
+        func version(_ size: Int64) -> FileVersion {
+            FileVersion(identity: FileIdentity(deviceID: 1, fileID: 1), size: size, modifiedAt: now, statusChangedAt: now)
+        }
+
+        let fileOnly = AgentSessionLogEntry(
+            id: UUID(), at: now, agent: .claudeCode, sessionID: "s1",
+            title: "文件型会话", project: nil, prompts: 1, replies: 1, tokens: 100,
+            size: 300,
+            trashPaths: ["/T/s1-a.jsonl", "/T/s1-b.jsonl"],
+            trashedItems: [
+                AgentSessionTrashedItem(originalPath: ".claude/a.jsonl", trashPath: "/T/s1-a.jsonl",
+                                        version: version(120), isDirectory: false, bookmark: Data([1])),
+                AgentSessionTrashedItem(originalPath: ".claude/b.jsonl", trashPath: "/T/s1-b.jsonl",
+                                        version: version(180), isDirectory: false, bookmark: Data([2])),
+            ]
+        )
+        let withFolder = AgentSessionLogEntry(
+            id: UUID(), at: now, agent: .grok, sessionID: "s2",
+            title: "含文件夹会话", project: nil, prompts: 1, replies: 1, tokens: 100,
+            size: 900,
+            trashPaths: ["/T/s2-dir", "/T/s2-extra"],
+            trashedItems: [
+                AgentSessionTrashedItem(originalPath: ".grok/s2", trashPath: "/T/s2-dir",
+                                        version: version(64), isDirectory: true, bookmark: Data([3])),
+                AgentSessionTrashedItem(originalPath: ".grok/s2.log", trashPath: "/T/s2-extra",
+                                        version: version(50), isDirectory: false, bookmark: Data([4])),
+            ]
+        )
+        let legacy = AgentSessionLogEntry(
+            id: UUID(), at: now, agent: .codex, sessionID: "s3",
+            title: "旧记录", project: nil, prompts: 1, replies: 1, tokens: 100,
+            size: 450,
+            trashPaths: ["/T/s3-1", "/T/s3-2"]
+        )
+        let allRestored = AgentSessionLogEntry(
+            id: UUID(), at: now, agent: .claudeCode, sessionID: "s4",
+            title: "已恢复", project: nil, prompts: 1, replies: 1, tokens: 100,
+            size: 200,
+            trashPaths: ["/T/s4.jsonl"],
+            trashedItems: [
+                AgentSessionTrashedItem(originalPath: ".claude/s4.jsonl", trashPath: "/T/s4.jsonl",
+                                        version: version(200), isDirectory: false, bookmark: Data([5])),
+            ],
+            restoredPaths: [".claude/s4.jsonl"]
+        )
+
+        let estimate = TrashEstimate.make(
+            items: TrashEstimate.items(from: [fileOnly, withFolder, legacy, allRestored]),
+            now: now,
+            probe: { _ in true }
+        )
+        // fileOnly: 120 + 180 (2项)；withFolder: 900 (1项，估计)；legacy: 450 (1项，估计)；allRestored: 0
+        #expect(estimate == TrashEstimate(size: 1_650, count: 4, isEstimate: true))
+
+        // 仅含文件时不是估计。
+        let exact = TrashEstimate.make(items: TrashEstimate.items(from: [fileOnly]), now: now, probe: { _ in true })
+        #expect(exact == TrashEstimate(size: 300, count: 2, isEstimate: false))
+    }
+
+    @Test("概览 refreshPendingTrash 同时汇总开发者日志、下载记录和 AI 会话日志")
+    func refreshPendingTrashCombinesAllSources() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        try trash.writeFile("dev.cache", daysAgo: 0)
+        try trash.writeFile("dl.dmg", daysAgo: 0)
+        try trash.writeFile("session.jsonl", daysAgo: 0)
+        let now = Date()
+
+        DevCleanupLog(url: store.url("dev.json")).append([
+            DevCleanupLogEntry(id: UUID(), at: now, homeRelativePath: "Library/Caches/dev", size: 100,
+                               trashPath: trash.url("dev.cache").path),
+        ])
+        let version = FileVersion(identity: FileIdentity(deviceID: 1, fileID: 1), size: 250, modifiedAt: now, statusChangedAt: now)
+        let dlRecord = OperationRecord(
+            id: UUID(), planID: UUID(), itemID: UUID(), fileID: UUID(), grantID: UUID(),
+            action: .trash, originalRelativePath: "dl.dmg", originalDisplayName: "dl.dmg",
+            resultingRelativePath: nil, resultingTrashPath: trash.url("dl.dmg").path,
+            versionBefore: version, versionAfter: nil, categoryID: nil,
+            status: .succeeded, issue: nil, recordedAt: now, origin: .manual, isDirectory: false
+        )
+        let sessionLog = AgentSessionLog(url: store.url("sessions.json"))
+        try sessionLog.append([
+            AgentSessionLogEntry(
+                id: UUID(), at: now, agent: .claudeCode, sessionID: "s1",
+                title: "会话", project: nil, prompts: 1, replies: 1, tokens: 10,
+                size: 400, trashPaths: [trash.url("session.jsonl").path],
+                trashedItems: [
+                    AgentSessionTrashedItem(
+                        originalPath: ".claude/s1.jsonl",
+                        trashPath: trash.url("session.jsonl").path,
+                        version: FileVersion(identity: FileIdentity(deviceID: 1, fileID: 2), size: 400,
+                                             modifiedAt: now, statusChangedAt: now),
+                        isDirectory: false, bookmark: Data([1])
+                    ),
+                ]
+            ),
+        ])
+
+        let access = FakeHomeAccess(home: home.root)
+        let dev = DevCleanupModel(
+            access: access,
+            mutator: FakeTrashMutator(trash: trash.root),
+            logStore: DevCleanupLog(url: store.url("dev.json")),
+            runningApps: { [] }, buildRunning: { false },
+            requestAccess: { _ in false }, requestHome: { false }
+        )
+        let sessions = AgentSessionsModel(access: access, logStore: sessionLog, cache: nil)
+        let defaults = UserDefaults(suiteName: "TidyMacTests.pending.\(UUID().uuidString)")!
+        let overview = CleanupOverviewModel(
+            dev: dev,
+            sessions: sessions,
+            scanDownloads: { _ in },
+            downloadRecords: { [dlRecord] },
+            homeTrash: trash.root,
+            store: SpaceBreakdownStore(url: store.url("space.json")),
+            defaults: defaults,
+            now: { now },
+            readCapacity: { nil },
+            isSystemBusy: { false }
+        )
+
+        overview.refreshPendingTrash()
+        #expect(overview.pendingTrash == TrashEstimate(size: 750, count: 3, isEstimate: false))
+    }
+
+    @Test("菜单栏「可以放心腾出」与概览使用同一口径，包含构建产物、测试副本和临时文件")
+    func menuBarReclaimableMatchesOverview() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let now = Date()
+
+        // 构造一个 20 天前的 node_modules（isPreselected == true，算进 .safe），开发者缓存为 0。
+        let project = home.url("Documents/GitHub/app")
+        let nodeModules = project.appendingPathComponent("node_modules", isDirectory: true)
+        try FileManager.default.createDirectory(at: project.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: nodeModules, withIntermediateDirectories: true)
+        try "{}".write(to: project.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
+        let blob = nodeModules.appendingPathComponent("bundle.js")
+        try Data(repeating: 1, count: 4_096).write(to: blob)
+        let old = now.addingTimeInterval(-20 * 86_400)
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: blob.path)
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: nodeModules.path)
+
+        let access = FakeHomeAccess(home: home.root)
+        let dev = DevCleanupModel(
+            access: access,
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("dev.json")),
+            runningApps: { [] }, buildRunning: { false },
+            requestAccess: { _ in false }, requestHome: { false }
+        )
+        let artifacts = ProjectArtifactsModel(
+            access: access,
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("art.json"))
+        )
+        let overview = CleanupOverviewModel(
+            dev: dev,
+            artifacts: artifacts,
+            scanDownloads: { _ in },
+            store: SpaceBreakdownStore(url: store.url("space.json")),
+            defaults: UserDefaults(suiteName: "TidyMacTests.menubar.\(UUID().uuidString)")!,
+            now: { now },
+            readCapacity: { nil },
+            isSystemBusy: { false }
+        )
+        await artifacts.scan()
+        let artifactSafe = overview.artifactsSummary.safe
+        #expect(dev.report.reclaimable.safe == 0)
+        #expect(artifactSafe > 0)
+
+        let downloads = CleanupReport(candidates: [], scannedAt: now)
+        #expect(MenuBarPanel.nonDownloadsSafeTotal(overview: overview, devCleanup: dev) == artifactSafe)
+        #expect(MenuBarPanel.safeReclaimableTotal(overview: overview, devCleanup: dev, downloads: downloads)
+                == overview.reclaimableSummary(downloads: downloads.reclaimable).safe)
+        #expect(MenuBarPanel.devSafeHelp.contains("项目构建产物"))
+        #expect(MenuBarPanel.devSafeHelp.contains("模拟器测试副本"))
+        #expect(MenuBarPanel.devSafeHelp.contains("临时文件"))
+        #expect(MenuBarPanel.devSafeHelp.contains("直接删除"))
+        #expect(MenuBarPanel.devSafeHelp.contains("不能恢复"))
+    }
+
+    @Test("概览临时文件行：未授权时显示「还没有授权，未检查」，部分授权时保留大小")
+    func tempFilesRowDisplayHandlesUnauthorizedAndPartialGrants() {
+        #expect(CleanupOverviewView.tempFilesRowDisplay(grantedRoots: nil, summary: ReclaimableSummary()) == nil)
+
+        let ungranted = CleanupOverviewView.tempFilesRowDisplay(grantedRoots: [], summary: ReclaimableSummary())
+        #expect(ungranted == CleanupOverviewView.TempFilesRowDisplay(size: nil, inUse: 0, note: "还没有授权，未检查"))
+
+        let partialEmpty = CleanupOverviewView.tempFilesRowDisplay(grantedRoots: [.shared], summary: ReclaimableSummary())
+        #expect(partialEmpty == CleanupOverviewView.TempFilesRowDisplay(size: 0, inUse: 0, note: nil))
+
+        let partialWithData = CleanupOverviewView.tempFilesRowDisplay(
+            grantedRoots: [.shared],
+            summary: ReclaimableSummary(safe: 2_048)
+        )
+        #expect(partialWithData == CleanupOverviewView.TempFilesRowDisplay(size: 2_048, inUse: 0, note: nil))
+
+        let allGrantedEmpty = CleanupOverviewView.tempFilesRowDisplay(
+            grantedRoots: Set(TempRoot.allCases),
+            summary: ReclaimableSummary()
+        )
+        #expect(allGrantedEmpty == nil)
+
+        let allGrantedWithData = CleanupOverviewView.tempFilesRowDisplay(
+            grantedRoots: Set(TempRoot.allCases),
+            summary: ReclaimableSummary(safe: 100, inUse: 50)
+        )
+        #expect(allGrantedWithData == CleanupOverviewView.TempFilesRowDisplay(size: 150, inUse: 50, note: nil))
+    }
+}
