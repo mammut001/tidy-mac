@@ -612,6 +612,7 @@ enum DevCleanupService {
         buildRunning: @Sendable () -> Bool = { TempScanner.isBuildRunning() },
         runningProcesses: @Sendable () -> [String]? = { TempScanner.runningProcessNames() },
         runningProcessPaths: @Sendable () -> [String]? = { DevCacheScanner.runningExecutablePaths() },
+        runningProcessUsage: @Sendable () -> [DevCacheScanner.ProcessUsage]? = { DevCacheScanner.runningProcessUsages() },
         homeURL: URL? = nil,
         isCancelled: @Sendable () -> Bool = { false },
         onItem: (@Sendable (DevCleanupLogEntry) -> Void)? = nil
@@ -737,6 +738,10 @@ enum DevCleanupService {
                DevCacheScanner.isAnyExecutableInside(url, paths: runningProcessPaths()) {
                 result.skipped.append((candidate, .processRunning)); continue
             }
+            if target.guardsProcessUsage,
+               DevCacheScanner.isFolderInUse(url, project: nil, usages: runningProcessUsage()) != false {
+                result.skipped.append((candidate, .processRunning)); continue
+            }
             // 规则 14：现在有编译器或构建工具在运行（读不出来也算），或里面最近有改动／没查完：不动。
             if target.guardsBuildProcesses, buildRunning() {
                 result.skipped.append((candidate, .buildRunning)); continue
@@ -813,6 +818,7 @@ enum DevCleanupService {
         buildRunning: @Sendable () -> Bool = { TempScanner.isBuildRunning() },
         runningProcesses: @Sendable () -> [String]? = { TempScanner.runningProcessNames() },
         runningProcessPaths: @Sendable () -> [String]? = { DevCacheScanner.runningExecutablePaths() },
+        runningProcessUsage: @Sendable () -> [DevCacheScanner.ProcessUsage]? = { DevCacheScanner.runningProcessUsages() },
         homeURL: URL? = nil,
         isCancelled: @Sendable () -> Bool = { false },
         onItem: (@Sendable (DevCleanupLogEntry) -> Void)? = nil
@@ -820,6 +826,7 @@ enum DevCleanupService {
         trash(candidates, permanently: permanently, roots: roots, runningBundleIDs: { runningBundleIDs },
               mutator: mutator, now: now, scanner: scanner, catalog: catalog, buildRunning: buildRunning,
               runningProcesses: runningProcesses, runningProcessPaths: runningProcessPaths,
+              runningProcessUsage: runningProcessUsage,
               homeURL: homeURL, isCancelled: isCancelled, onItem: onItem)
     }
 

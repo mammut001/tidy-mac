@@ -49,11 +49,12 @@ struct DevCacheScannerTests {
     }
 
     private func scan(_ home: FakeHome, roots: [DevRoot] = DevRoot.allCases, running: Set<String> = [],
-                      processes: [String]? = []) -> DevCleanupReport {
+                      processes: [String]? = [],
+                      processUsages: [DevCacheScanner.ProcessUsage]? = []) -> DevCleanupReport {
         // 也不看这台 Mac 上有没有程序从构建缓存里运行（DerivedData 的守卫，规则 15、16）。
         DevCacheScanner().scan(.init(roots: home.roots(roots), runningBundleIDs: running, now: Date(),
                                      buildRunning: { false }, runningProcesses: { processes },
-                                     runningProcessPaths: { [] }))
+                                     runningProcessPaths: { [] }, runningProcessUsage: { processUsages }))
     }
 
     private func candidate(_ report: DevCleanupReport, _ path: String) -> DevCandidate? {
@@ -420,14 +421,153 @@ struct DevCacheScannerTests {
         #expect(scan(home, roots: [.npm]).candidates.map(\.homeRelativePath) == [".npm/_cacache"])
     }
 
-    @Test("Antigravity 各个目录下的 cache 都能找到")
+    @Test("Antigravity 各个目录下的 cache 保存了 CLI 状态，不再列入可清理项")
     func antigravityCaches() throws {
         let home = try FakeHome(); defer { home.dir.cleanup() }
         try home.folder(".gemini/antigravity/cache", daysAgo: 3)
         try home.folder(".gemini/antigravity-cli/cache", daysAgo: 3)
         try home.folder(".gemini/other-tool/cache", daysAgo: 3)
         let paths = Set(scan(home).candidates.map(\.homeRelativePath))
-        #expect(paths == [".gemini/antigravity/cache", ".gemini/antigravity-cli/cache"])
+        #expect(!paths.contains(".gemini/antigravity/cache"))
+        #expect(!paths.contains(".gemini/antigravity-cli/cache"))
+        #expect(!paths.contains(".gemini/other-tool/cache"))
+        #expect(!DevTargetCatalog.all.contains { $0.id == "antigravity.cache" })
+    }
+
+    @Test("npx 和 uv 缓存：有进程参数路径指向里面时不能选并跳过清理；指向外面时不挡；读不到进程表时保守阻止")
+    func npxAndUvProcessUsageGuard() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let npxInUse = try home.folder(".npm/_npx/aaaa1111", daysAgo: 30)
+        let npxIdle = try home.folder(".npm/_npx/bbbb2222", daysAgo: 30)
+        let uvCache = try home.folder(".cache/uv", daysAgo: 30)
+        let other = try home.folder("elsewhere/tool", daysAgo: 30)
+
+        let mcpPath = npxInUse.appendingPathComponent("node_modules/.bin/firebase").path
+        let uvPath = uvCache.appendingPathComponent("archive-v0/env/bin/tool").path
+        let outsidePath = other.appendingPathComponent("bin/server").path
+        let mcpUsage = DevCacheScanner.ProcessUsage(executable: "/opt/homebrew/bin/node",
+                                                    argumentPaths: [mcpPath], workingDirectory: nil)
+        let uvUsage = DevCacheScanner.ProcessUsage(executable: "/opt/homebrew/bin/python3",
+                                                   argumentPaths: [uvPath], workingDirectory: nil)
+        let outsideUsage = DevCacheScanner.ProcessUsage(executable: "/opt/homebrew/bin/node",
+                                                        argumentPaths: [outsidePath], workingDirectory: nil)
+
+        // 扫描时只问一次 runningProcessUsage（懒读取、复用结果）。
+        let countBox = UsageCallCounter()
+        let roots = home.roots()
+        let scanned = DevCacheScanner().scan(.init(
+            roots: roots, runningBundleIDs: [], now: Date(),
+            buildRunning: { false }, runningProcesses: { [] }, runningProcessPaths: { [] },
+            runningProcessUsage: { countBox.increment(); return [mcpUsage] }
+        ))
+        #expect(countBox.value == 1, "多个受守卫的项应共用一次进程读取")
+        #expect(candidate(scanned, ".npm/_npx/aaaa1111")?.isProcessRunning == true)
+        #expect(candidate(scanned, ".npm/_npx/aaaa1111")?.isPreselected == false)
+        #expect(candidate(scanned, ".npm/_npx/bbbb2222")?.blockedBy == nil)
+        #expect(candidate(scanned, ".cache/uv")?.blockedBy == nil)
+
+        // uv 缓存被进程参数用到时同样阻止。
+        let uvBlocked = scan(home, processUsages: [uvUsage])
+        #expect(candidate(uvBlocked, ".cache/uv")?.isProcessRunning == true)
+        #expect(candidate(uvBlocked, ".npm/_npx/aaaa1111")?.blockedBy == nil)
+
+        // 参数路径在文件夹外面：不挡。
+        let unblocked = scan(home, processUsages: [outsideUsage])
+        #expect(candidate(unblocked, ".npm/_npx/aaaa1111")?.blockedBy == nil)
+        #expect(candidate(unblocked, ".npm/_npx/bbbb2222")?.blockedBy == nil)
+        #expect(candidate(unblocked, ".cache/uv")?.blockedBy == nil)
+
+        // 进程表读不出来（nil）：保守地全部当作在用。
+        let unknown = scan(home, processUsages: nil)
+        #expect(candidate(unknown, ".npm/_npx/aaaa1111")?.isProcessRunning == true)
+        #expect(candidate(unknown, ".npm/_npx/bbbb2222")?.isProcessRunning == true)
+        #expect(candidate(unknown, ".cache/uv")?.isProcessRunning == true)
+
+        // 清理前每项现查一次：在用或读不到时跳过（.processRunning），不在用时放行。
+        let trashDir = try TestDirectory(); defer { trashDir.cleanup() }
+        let mutator = FakeTrashMutator(trash: trashDir.root)
+        let npxCandidate = try #require(candidate(unblocked, ".npm/_npx/aaaa1111"))
+        let uvCandidate = try #require(candidate(unblocked, ".cache/uv"))
+
+        let trashCalls = UsageCallCounter()
+        let skippedInUse = DevCleanupService.trash([npxCandidate, uvCandidate], roots: roots, runningBundleIDs: [],
+                                                   mutator: mutator,
+                                                   runningProcessUsage: {
+                                                       trashCalls.increment()
+                                                       return [mcpUsage, uvUsage]
+                                                   })
+        #expect(trashCalls.value == 2, "清理前每一项都要现查一次进程占用")
+        #expect(skippedInUse.moved.isEmpty)
+        #expect(skippedInUse.skipped.map(\.reason) == [.processRunning, .processRunning])
+        #expect(home.dir.exists(".npm/_npx/aaaa1111") && home.dir.exists(".cache/uv"))
+
+        let skippedNil = DevCleanupService.trash([npxCandidate], roots: roots, runningBundleIDs: [],
+                                                 mutator: mutator, runningProcessUsage: { nil })
+        #expect(skippedNil.moved.isEmpty && skippedNil.skipped.map(\.reason) == [.processRunning])
+        #expect(home.dir.exists(".npm/_npx/aaaa1111"))
+
+        let moved = DevCleanupService.trash([npxCandidate], roots: roots, runningBundleIDs: [],
+                                            mutator: mutator, runningProcessUsage: { [outsideUsage] })
+        #expect(moved.moved.count == 1)
+        #expect(!home.dir.exists(".npm/_npx/aaaa1111"))
+        #expect(home.dir.exists(".npm/_npx/bbbb2222"))
+        #expect(npxIdle.lastPathComponent == "bbbb2222")
+    }
+
+    private final class UsageCallCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        func increment() { lock.withLock { count += 1 } }
+        var value: Int { lock.withLock { count } }
+    }
+
+    @Test("Codex 日志改看 ~/Library/Logs/com.openai.codex：不自动建议、往深处检查近期写入、不碰 ~/.codex/logs 和 sqlite")
+    @MainActor
+    func codexLogsUsesLibraryPathAndDeepActivity() throws {
+        let home = try FakeHome(); defer { home.dir.cleanup() }
+        let logBase = home.url.appendingPathComponent("Library/Logs/com.openai.codex", isDirectory: true)
+        let oldLogDir = logBase.appendingPathComponent("2026/12/01", isDirectory: true)
+        try FileManager.default.createDirectory(at: oldLogDir, withIntermediateDirectories: true)
+        let oldLogFile = oldLogDir.appendingPathComponent("codex.log")
+        try Data(repeating: 1, count: 64).write(to: oldLogFile)
+        let oldDate = Date().addingTimeInterval(-10 * 86_400)
+        for path in [oldLogFile.path, oldLogDir.path,
+                     oldLogDir.deletingLastPathComponent().path,
+                     logBase.appendingPathComponent("2026").path,
+                     logBase.path] {
+            try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: path)
+        }
+        // 旧路径与 sqlite 不应被列出。
+        try home.folder(".codex/logs", daysAgo: 10)
+        try home.marker(".codex/logs_2.sqlite", daysAgo: 10)
+
+        let oldReport = scan(home)
+        let item = try #require(candidate(oldReport, "Library/Logs/com.openai.codex"))
+        #expect(item.targetID == "codex.logs")
+        #expect(!item.isPreselected, "日志删掉不会重建，不自动建议")
+        #expect(item.blockedBy == nil)
+        #expect(candidate(oldReport, ".codex/logs") == nil)
+        #expect(candidate(oldReport, ".codex/logs_2.sqlite") == nil)
+        #expect(DeveloperCleanupView.notRebuiltTargetIDs.contains("codex.logs"))
+
+        // Codex 正在运行时不能选。
+        let running = scan(home, running: [DevTargetCatalog.codexBundleID])
+        #expect(candidate(running, "Library/Logs/com.openai.codex")?.blockedBy == DevTargetCatalog.codexBundleID)
+
+        // 深层 YYYY/MM/DD 下有今天刚写的日志，而顶层目录时间戳仍是旧的：必须识别为近期活跃并阻止。
+        let freshLogDir = logBase.appendingPathComponent("2026/12/23", isDirectory: true)
+        try FileManager.default.createDirectory(at: freshLogDir, withIntermediateDirectories: true)
+        let freshLogFile = freshLogDir.appendingPathComponent("codex.log")
+        try Data(repeating: 2, count: 64).write(to: freshLogFile)
+        for path in [freshLogDir.deletingLastPathComponent().path,
+                     logBase.appendingPathComponent("2026").path,
+                     logBase.path] {
+            try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: path)
+        }
+        let activeReport = scan(home)
+        let activeItem = try #require(candidate(activeReport, "Library/Logs/com.openai.codex"))
+        #expect(activeItem.isRecentlyActive, "深层 YYYY/MM/DD 里的近期写入应算作还在使用")
+        #expect(!activeItem.isPreselected)
     }
 
     // MARK: 包管理器与工具链

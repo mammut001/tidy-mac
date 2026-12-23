@@ -1650,4 +1650,35 @@ struct ProjectArtifactsPriorityTests {
         #expect(TempScanner.isBuildRunning(among: ["XCBBuildService"]))
         #expect(TempScanner.isBuildRunning(among: ["SWBBuildService"]))
     }
+
+    @Test("单独扫描项目构建产物：跳过没权限的 .Trash 和普通隐藏文件夹，只报告会进去找仓库的顶层文件夹（与概览一致）")
+    @MainActor
+    func standaloneScanSkipsUnreadableTrashAndHiddenFolders() async throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let store = try TestDirectory(); defer { store.cleanup() }
+        let trashDir = home.root.appendingPathComponent(".Trash", isDirectory: true)
+        let hiddenDir = home.root.appendingPathComponent(".secret", isDirectory: true)
+        let documentsDir = home.root.appendingPathComponent("Documents", isDirectory: true)
+        for dir in [trashDir, hiddenDir, documentsDir] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: dir.path)
+        }
+        defer {
+            for dir in [trashDir, hiddenDir, documentsDir] {
+                try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+            }
+        }
+
+        let model = ProjectArtifactsModel(
+            access: FakeHomeAccess(home: home.root),
+            scanner: quietScanner(),
+            mutator: FakeTrashMutator(trash: store.root),
+            logStore: DevCleanupLog(url: store.url("artifacts-log.json"))
+        )
+        await model.scan()
+        let discovery = WorktreeScanner().discoverRepositories(home: home.root)
+        #expect(FileInspection.unreadableChildren(of: home.root) == ["Documents"])
+        #expect(model.unreadableFolders == ["Documents"])
+        #expect(model.unreadableFolders == discovery.unreadableFolders)
+    }
 }
