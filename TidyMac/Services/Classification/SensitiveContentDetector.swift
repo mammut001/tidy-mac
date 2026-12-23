@@ -384,7 +384,7 @@ enum SensitiveContentDetector {
             if hit(words, lowerName, tokens: financialTokens, phrases: financialPhrases, substrings: financialSubstrings) {
                 add(.financialRecord, 5)
             }
-            // w2／t4 这类短词要另有税务线索才算；仅带年份时要求主干只含表号与数字（不含非 ASCII 字母）。
+            // w2／t4 这类短词要另有税务线索才算；仅带年份时 W-2 放行，T4 仍要求主干只含表号与数字（不含非 ASCII 字母）。
             if isAmbiguousFinancialHit(words: words, lowerStem: lowerStem) {
                 add(.financialRecord, 5)
             }
@@ -452,11 +452,31 @@ enum SensitiveContentDetector {
         return passwordHit || !credentialTokens.isDisjoint(with: words)
     }
 
-    /// 文件名是否应拦截本地模型分析（已判定为敏感，或带有私钥词组，或带有宽松的密码／凭证关键词）。
+    /// 文件名是否带有宽松的 W-2／T4 税表特征（供拦截模型分析使用，不直接搬进安全箱）。
+    ///
+    /// T4 会和法语第四季度报告（`Rapport T4 2024.pdf`）撞名，因此不能仅凭年份放进安全箱；
+    /// 但 `T4 2023 Jane Doe.pdf` 这类文件仍可能含 SIN 和工资信息，所以一律不送给本地模型。
+    private static func hasBroadTaxSlipName(_ fileName: String) -> Bool {
+        let lowerName = Self.normalizedName(fileName)
+        let ext = (fileName as NSString).pathExtension.lowercased()
+        guard documentExtensions.contains(ext) else { return false }
+        let words = tokens(of: lowerName)
+        let isReference = !referenceTokens.isDisjoint(with: words)
+            || referenceSubstrings.contains { lowerName.contains($0) }
+        guard !isReference else { return false }
+        let hasAmbiguous = !financialAmbiguousTokens.isDisjoint(with: words)
+            || financialAmbiguousPhrases.contains { hasPhrase(words, $0) }
+        guard hasAmbiguous else { return false }
+        guard courseOrHardwareTokens.isDisjoint(with: words) else { return false }
+        return words.contains { $0.count == 4 && $0.allSatisfy { $0.isASCII && $0.isNumber } }
+    }
+
+    /// 文件名是否应拦截本地模型分析（已判定为敏感，或带有私钥词组，或带有宽松的密码／凭证／税表关键词）。
     static func shouldBlockModelSubmission(fileName: String) -> Bool {
         detect(fileName: fileName, content: nil).isSensitive
             || hasPrivateKeyName(fileName)
             || hasBroadCredentialName(fileName)
+            || hasBroadTaxSlipName(fileName)
     }
 
     /// 是否应归入安全箱。命中任意信号即归入（弱关键词已在 `detect` 里用词边界与扩展名收紧）。
@@ -532,7 +552,8 @@ enum SensitiveContentDetector {
     /// `w2`／`t4`／「w 2」这类短词是否算财务材料。
     ///
     /// 有明确税务线索（tax、form、wage、slip…）时直接采信；
-    /// 否则仅在主干不含非 ASCII 字母且只由表号与数字（含四位年份）组成时采信，
+    /// 否则需含四位年份：W-2 允许附带姓名、雇主名等额外词；
+    /// T4 仍要求主干不含非 ASCII 字母且只由表号与数字组成，
     /// 避免法语第四季度报告（`Rapport T4 2024.pdf`）或 `T4 2024 财报.pdf` 被误判进安全箱。
     private static func isAmbiguousFinancialHit(words: [String], lowerStem: String) -> Bool {
         let hasAmbiguous = !financialAmbiguousTokens.isDisjoint(with: words)
@@ -540,10 +561,13 @@ enum SensitiveContentDetector {
         guard hasAmbiguous else { return false }
         guard courseOrHardwareTokens.isDisjoint(with: words) else { return false }
         if !financialSupportTokens.isDisjoint(with: words) { return true }
-        guard !containsNonASCIILetter(lowerStem) else { return false }
         let stemWords = tokens(of: lowerStem)
         let hasYear = stemWords.contains { $0.count == 4 && $0.allSatisfy { $0.isASCII && $0.isNumber } }
         guard hasYear else { return false }
+        if stemWords.contains("w2") || hasPhrase(stemWords, ["w", "2"]) {
+            return true
+        }
+        guard !containsNonASCIILetter(lowerStem) else { return false }
         var index = 0
         while index < stemWords.count {
             let word = stemWords[index]

@@ -324,11 +324,19 @@ struct SensitiveDetectorHardeningTests {
             "T4_2023.pdf",
             "W-2 2023.pdf",
             "T4 tax slip 2024.pdf",
+            "W2_2023_JohnSmith.pdf",
+            "2024 W-2 Acme Corp.pdf",
         ] {
             let detection = SensitiveContentDetector.detect(fileName: name, content: nil)
             #expect(detection.signals.contains(.financialRecord), "\(name) 应当识别为财务记录")
             #expect(routed(name), "\(name) 应当进安全箱")
+            #expect(SensitiveContentDetector.shouldBlockModelSubmission(fileName: name), "\(name) 应当拦截送给模型")
         }
+        // 带人名的 T4 仍不进安全箱（避免误伤法语 T4 报告），但不读取正文送给模型。
+        let t4WithName = "T4 2023 Jane Doe.pdf"
+        #expect(!SensitiveContentDetector.detect(fileName: t4WithName, content: nil).signals.contains(.financialRecord))
+        #expect(!routed(t4WithName))
+        #expect(SensitiveContentDetector.shouldBlockModelSubmission(fileName: t4WithName))
     }
 
     @Test("普通 txt／xlsx 文件名里的 secrets／password／密码子 不会被当成凭证泄漏，但仍拦截送给模型")

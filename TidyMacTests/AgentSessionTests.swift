@@ -1145,6 +1145,23 @@ extension AgentSessionTests {
         #expect(lines == ["first"])
     }
 
+    @Test("Codex 首行读取：超过 64 KB 的 session_meta 行仍能拼起来解析出 history_base，且不会读到第二行")
+    func codexHistoryBaseReadsFirstLineLongerThanChunk() throws {
+        let dir = try TestDirectory(); defer { dir.cleanup() }
+        let padding = String(repeating: "a", count: 80 * 1024)
+
+        let withBase = dir.url("with-base.jsonl")
+        let firstLineWithBase = #"{"type":"session_meta","payload":{"cwd":"/Users/me/App","base_instructions":{"text":"\#(padding)"},"history_base":{"thread_id":"019d0000-0000-7000-8000-000000000099"}}}"#
+        let secondLine = #"{"type":"session_meta","payload":{"history_base":{"thread_id":"019d0000-0000-7000-8000-0000000000ff"}}}"#
+        try Data((firstLineWithBase + "\n" + secondLine + "\n").utf8).write(to: withBase)
+        #expect(AgentSessionParser.codexHistoryBaseID(at: withBase) == "019d0000-0000-7000-8000-000000000099")
+
+        let withoutBase = dir.url("without-base.jsonl")
+        let firstLineWithoutBase = #"{"type":"session_meta","payload":{"cwd":"/Users/me/App","base_instructions":{"text":"\#(padding)"}}}"#
+        try Data((firstLineWithoutBase + "\n" + secondLine + "\n").utf8).write(to: withoutBase)
+        #expect(AgentSessionParser.codexHistoryBaseID(at: withoutBase) == nil)
+    }
+
     @MainActor
     @Test("Codex 被其他明文会话继续（含分段 _UUID 和多层链）：缓存命中也保护、传递活跃状态、不可选、删除前复核且子先父后")
     func codexContinuedSessionChainProtectsBases() throws {
