@@ -236,4 +236,53 @@ struct RichDocumentTextTests {
             )
         }
     }
+
+    // MARK: Word／OpenDocument 的压缩炸弹
+
+    @Test("Word 与 OpenDocument：声明的解压后大小超过上限就不交给系统读取器", arguments: ["docx", "odt"])
+    func zipBackedDocumentsWithHugeDeclaredExpansionAreRejected(ext: String) throws {
+        let dir = try TestDirectory(name: "zipbomb-\(UUID().uuidString)")
+        defer { dir.cleanup() }
+        let url = dir.root.appendingPathComponent("季度报告.\(ext)")
+        // 几百 KB 的文件，正文部件声明解压后 200 MB：系统读取器会整包解压解析。
+        let body = [UInt8](repeating: 0x61, count: 200 * 1024)
+        try zip(name: "word/document.xml", contents: body, deflate: true, declaredSize: 200 << 20).write(to: url)
+
+        let limits = ExtractionLimits(maxTextBytes: 64 * 1024, maxPDFBytes: 1 << 20, maxPDFPages: 5, maxPromptCharacters: 4000)
+        #expect(throws: ClassificationFailure.extractionFailed(.tooLarge(limit: 1 << 20))) {
+            try DocumentTextExtractor().extract(
+                url: url, relativePath: "季度报告.\(ext)",
+                expectedVersion: try FileInspection.version(at: url),
+                limits: limits, isCancelled: { false }
+            )
+        }
+    }
+
+    @Test("解压上限按包里所有条目算：正文部件的名字可以不是 .xml")
+    func declaredExpansionCountsEveryEntry() throws {
+        let dir = try TestDirectory(name: "zipentry-\(UUID().uuidString)")
+        defer { dir.cleanup() }
+        // 正文部件的路径来自关系文件，扩展名不固定：只查 .xml 条目会漏掉。
+        let url = dir.root.appendingPathComponent("部件.bin")
+        try zip(name: "word/media/blob.bin", contents: [1, 2, 3], deflate: false, declaredSize: 8 << 20).write(to: url)
+        #expect(throws: RichDocumentText.Failure.tooLarge) {
+            try RichDocumentText.checkDeclaredExpansion(url: url, maxUncompressedBytes: 4 << 20)
+        }
+
+        // 对照：同样的包，声明大小在上限内时通过。
+        let small = dir.root.appendingPathComponent("小部件.bin")
+        try zip(name: "word/document.xml", contents: [1, 2, 3], deflate: true).write(to: small)
+        try RichDocumentText.checkDeclaredExpansion(url: small, maxUncompressedBytes: 4 << 20)
+    }
+
+    @Test("不是 zip 的 docx 当作读不了，交给人工判断")
+    func nonArchiveWordFileIsUnreadable() throws {
+        let dir = try TestDirectory(name: "notzip-\(UUID().uuidString)")
+        defer { dir.cleanup() }
+        let url = dir.root.appendingPathComponent("坏文件.docx")
+        try Data("this is not a zip".utf8).write(to: url)
+        #expect(throws: RichDocumentText.Failure.unreadable) {
+            try RichDocumentText.checkDeclaredExpansion(url: url, maxUncompressedBytes: 4 << 20)
+        }
+    }
 }

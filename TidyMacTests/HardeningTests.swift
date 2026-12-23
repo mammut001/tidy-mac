@@ -59,6 +59,64 @@ struct SensitiveDetectorHardeningTests {
         #expect(!routed(name), "\(name) 不该进安全箱")
     }
 
+    @Test("驾照与 AWS 访问密钥文件的常见写法也会被识别", arguments: [
+        "Driver's License.pdf", "drivers_license.jpg", "Drivers License Scan.png",
+        "driving-license.pdf", "Driver Licence.pdf", "drivers licence.jpg",
+        "alice_accessKeys.csv", "bob-accesskeys.csv",
+    ])
+    func commonDriversLicenseAndAccessKeyNamesAreCaught(_ name: String) {
+        // 设置里承诺「疑似证件、私钥的文件进安全箱」，这些是系统与云控制台给出的默认文件名。
+        #expect(routed(name), "\(name) 应当进安全箱")
+    }
+
+    @Test("驾照与访问密钥的参考资料、笔记不算", arguments: [
+        "Driver's License Guide.pdf", "drivers license template.pdf",
+        "accessKeys.md",
+    ])
+    func driversLicenseAndAccessKeyReferencesStayOut(_ name: String) {
+        #expect(!routed(name), "\(name) 不该进安全箱")
+    }
+
+    @Test("法语、日语、韩语、印地语、繁体中文的证件名也会被识别", arguments: [
+        "パスポート.pdf", "運転免許証.jpg", "マイナンバーカード.pdf", "在留カード.png",
+        "passeport.pdf", "carte d'identité.jpg", "carte d’identité.png",
+        "carte d’identite.pdf", "permis de conduire.pdf",
+        "주민등록증.pdf", "운전면허증.jpg", "여권사본.pdf", "여권 사본.png",
+        "護照.pdf", "身分證.jpg", "駕照.png",
+        "पासपोर्ट.pdf",
+    ])
+    func localizedIdentityNamesAreCaught(_ name: String) {
+        // 界面在这几种语言里都承诺「像证件的文件进安全箱」，文件名却不认就是空话。
+        #expect(routed(name), "\(name) 应当进安全箱")
+    }
+
+    @Test("这些语言的「指南／模板」与无关词不算", arguments: [
+        "パスポートガイド.pdf", "運転免許テンプレート.jpg", "パスポート見本.pdf",
+        "carte d'identité modèle.jpg",
+        "주민등록증 가이드.pdf", "여권 양식.pdf",
+        "護照範本.pdf", "पासपोर्ट गाइड.pdf",
+        // 单独「여권」也指女权、执政党：不收，免得普通文章被搬进安全箱。
+        "여권.pdf", "여권 운동.pdf",
+        // 「modèle」也指时装模特，不是证件。
+        "passeport modele.pdf",
+    ])
+    func localizedReferenceMaterialStaysOut(_ name: String) {
+        #expect(!routed(name), "\(name) 不该进安全箱")
+    }
+
+    @Test("分解形式（NFD）的文件名在比较前统一规范化")
+    func decomposedUnicodeNamesAreNormalized() {
+        // macOS 上的文件名可能是 e + 组合重音符；表里的关键词是组合形式。
+        let decomposed = "carte d'identite\u{0301}.pdf".decomposedStringWithCanonicalMapping
+        #expect(decomposed.unicodeScalars.count == "carte d'identite.pdf".unicodeScalars.count + 1)
+        #expect(SensitiveContentDetector.normalizedName(decomposed) == "carte d'identité.pdf")
+        #expect(routed(decomposed), "分解形式的名字应当进安全箱")
+        // 日语同样：带浊音／半浊音假名有分解形式。
+        let decomposedJapanese = "パスポート".decomposedStringWithCanonicalMapping + ".pdf"
+        #expect(SensitiveContentDetector.normalizedName(decomposedJapanese) == "パスポート.pdf")
+        #expect(routed(decomposedJapanese), "分解形式的日语名字应当进安全箱")
+    }
+
     @Test("内容里的私钥头仍然会命中")
     func contentMarkersStillWork() {
         #expect(routed("notes.txt", content: "-----BEGIN OPENSSH PRIVATE KEY-----\nabc"))

@@ -282,6 +282,43 @@ struct WhereaboutsTests {
         #expect(MoveFlightBehavior.shouldStartFinished(startsFinished: true, reduceMotion: true))
     }
 
+    @Test("自动整理进安全箱的文件，去向提示不显示文件名；手动确认的照常显示")
+    func moveToastHidesAutoSortedSafeBoxFileNames() {
+        // 卡片会在别的应用上面自动弹出：正在投屏或全屏演示时，文件名和「安全箱」一起暴露给别人。
+        #expect(MoveToastPrivacy.hidesFileName(origin: .autoSort, kind: .safeBox))
+        // 手动整理是用户刚亲手选的这些文件，照常显示名字。
+        #expect(!MoveToastPrivacy.hidesFileName(origin: .manual, kind: .safeBox))
+        // 普通类别不受影响。
+        #expect(!MoveToastPrivacy.hidesFileName(origin: .autoSort, kind: .documents))
+        #expect(!MoveToastPrivacy.hidesFileName(origin: .autoSort, kind: .images))
+        #expect(!MoveToastPrivacy.hidesFileName(origin: .autoSort, kind: nil))
+        #expect(MoveToastPrivacy.hiddenFileNameLabel == "敏感文件")
+    }
+
+    @Test("自动整理一批文件时，每个移动事件按各自的类别决定是否隐去名字")
+    func moveToastPrivacyAppliesPerMove() throws {
+        let plan = OperationPlan(
+            grantID: grantID, action: .archive, targetCategoryID: nil,
+            items: [
+                OperationItem(
+                    fileID: UUID(), sourceRelativePath: "张三护照扫描.pdf", targetRelativePath: "安全箱/张三护照扫描.pdf",
+                    categoryID: FileKind.safeBox.categoryID, expectedVersion: version(1),
+                    status: .succeeded, actualRelativePath: "安全箱/张三护照扫描.pdf"
+                ),
+                OperationItem(
+                    fileID: UUID(), sourceRelativePath: "report.pdf", targetRelativePath: "文档/report.pdf",
+                    categoryID: FileKind.documents.categoryID, expectedVersion: version(2),
+                    status: .succeeded, actualRelativePath: "文档/report.pdf"
+                ),
+            ],
+            createdAt: start
+        )
+        let batch = try #require(MoveBatch.from(plans: [plan], origin: .autoSort, rootName: "下载"))
+        let hidden = batch.moves.filter { MoveToastPrivacy.hidesFileName(origin: batch.origin, kind: $0.kind) }
+        #expect(hidden.map(\.displayName) == ["张三护照扫描.pdf"])
+        #expect(batch.moves.count == 2)
+    }
+
     @Test("安装位置判断：AppTranslocation 和只读卷给出提示，应用程序目录与启动卷不提示")
     func updateInstallLocationIssue() {
         #expect(UpdateGate.installLocationIssue(bundleURL: URL(fileURLWithPath: "/Applications/Tidy Mac.app")) == nil)
