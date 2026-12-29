@@ -224,8 +224,13 @@ struct ProjectArtifactScanner: Sendable {
 
     func scan(home: URL, now: Date, isCancelled: @escaping @Sendable () -> Bool = { false }) -> [ProjectArtifact] {
         var work: [(project: URL, url: URL, kind: ProjectArtifact.Kind)] = []
-        for project in projects(home: home) where !isCancelled() {
-            for (url, kind) in artifacts(in: project) { work.append((project, url, kind)) }
+        // 父仓库也会扫到子仓库的产物，优先归到最内层项目。
+        let roots = projects(home: home).sorted { $0.path.count > $1.path.count }
+        var seen = Set<String>()
+        for project in roots where !isCancelled() {
+            for (url, kind) in artifacts(in: project) where seen.insert(url.standardizedFileURL.path).inserted {
+                work.append((project, url, kind))
+            }
         }
         let items = work
         let box = ArtifactBox(count: items.count)

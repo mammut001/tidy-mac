@@ -6,6 +6,17 @@ import Testing
 struct ProjectArtifactTests {
     private static let now = Date()
 
+    @Test("嵌套仓库的构建目录只计入最内层项目一次")
+    func nestedRepository() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        try touch(home.root, "parent/.git/HEAD")
+        try touch(home.root, "parent/child/.git/HEAD")
+        try touch(home.root, "parent/child/package.json")
+        try make(home.root, "parent/child/node_modules", daysAgo: 20)
+        let items = ProjectArtifactScanner().scan(home: home.root, now: Self.now)
+        #expect(items.map(\.projectName) == ["child"])
+    }
+
     @Test("扫描后的同名替换目录不能被移走或永久删除", arguments: [false, true])
     func skipsReplacement(permanently: Bool) throws {
         let home = try TestDirectory(); defer { home.cleanup() }
