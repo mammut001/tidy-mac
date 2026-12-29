@@ -6,6 +6,39 @@ import Testing
 struct ProjectArtifactTests {
     private static let now = Date()
 
+    @Test("嵌套仓库的构建目录只计入最内层项目一次")
+    func nestedRepository() throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        try touch(home.root, "parent/.git/HEAD")
+        try touch(home.root, "parent/child/.git/HEAD")
+        try touch(home.root, "parent/child/package.json")
+        try make(home.root, "parent/child/node_modules", daysAgo: 20)
+        let items = ProjectArtifactScanner().scan(home: home.root, now: Self.now)
+        #expect(items.map(\.projectName) == ["child"])
+    }
+
+    @Test("扫描后的同名替换目录不能被移走或永久删除", arguments: [false, true])
+    func skipsReplacement(permanently: Bool) throws {
+        let home = try TestDirectory(); defer { home.cleanup() }
+        let trash = try TestDirectory(); defer { trash.cleanup() }
+        let repo = try setup(home.root)
+        let scanner = ProjectArtifactScanner()
+        let target = repo.appendingPathComponent("web/node_modules")
+        try make(repo, "web/node_modules", daysAgo: 45)
+        let item = try #require(scanner.scan(home: home.root, now: Self.now).first { $0.path == target.path })
+        try #require(item.isSelectable)
+        try make(repo, "backup", daysAgo: 45, file: "replacement.bin")
+        try FileManager.default.moveItem(at: target, to: repo.appendingPathComponent("original"))
+        try FileManager.default.moveItem(at: repo.appendingPathComponent("backup"), to: target)
+        let mutator = FakeTrashMutator(trash: trash.root)
+        let result = scanner.remove([item], home: home.root, now: Self.now, mutator: mutator, permanently: permanently)
+        #expect(result.skipped == 1 && result.removed.isEmpty)
+        #expect(mutator.trashed.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: target.appendingPathComponent("sub/replacement.bin").path))
+        let rescanned = try #require(scanner.scan(home: home.root, now: Self.now).first { $0.path == target.path })
+        #expect(rescanned.id != item.id)
+    }
+
     /// 建一个文件夹（带一个文件），所有东西的修改时间设成 daysAgo 天前。
     private func make(_ root: URL, _ path: String, daysAgo: Double, file: String = "blob.bin") throws {
         let url = root.appendingPathComponent(path, isDirectory: true)

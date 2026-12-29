@@ -130,12 +130,15 @@ struct MenuBarActivityTests {
 
     @Test("同一天显示时分，跨天显示月日")
     func compactTimeFormat() {
-        let sameDay = now.addingTimeInterval(-3600)
-        #expect(MenuBarActivity.compactTimeText(sameDay, now: now).count == 5)
-        #expect(MenuBarActivity.compactTimeText(sameDay, now: now).contains(":"))
+        let noon = Calendar.current.startOfDay(for: now).addingTimeInterval(12 * 3600)
+        let sameDay = noon.addingTimeInterval(-3600)
+        #expect(MenuBarActivity.compactTimeText(sameDay, now: noon).contains(":"))
 
-        let otherDay = now.addingTimeInterval(-3 * 86_400)
-        #expect(MenuBarActivity.compactTimeText(otherDay, now: now).contains("月"))
+        let otherDay = noon.addingTimeInterval(-3 * 86_400)
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.setLocalizedDateFormatFromTemplate("MMMd")
+        #expect(MenuBarActivity.compactTimeText(otherDay, now: noon) == formatter.string(from: otherDay))
     }
 
     @Test("菜单栏状态图标覆盖未授权、失效、待核对、暂停、整理中、自动中与仅手动")

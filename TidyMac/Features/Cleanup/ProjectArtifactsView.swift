@@ -27,6 +27,15 @@ struct ProjectArtifactsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if overview.dev.hasHomeAccess, let result = model?.lastResult {
+                let warning = result.incomplete > 0 || result.skipped > 0
+                Label(Self.resultText(result), systemImage: warning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(warning ? Color.orange : TidyPalette.accent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20).padding(.vertical, 10)
+                    .background((warning ? Color.orange : TidyPalette.accent).opacity(0.08))
+            }
             if !overview.dev.hasHomeAccess {
                 HomeAccessPrompt()
             } else if items.isEmpty {
@@ -40,17 +49,16 @@ struct ProjectArtifactsView: View {
             } else {
                 ScrollViewReader { proxy in
                 List {
-                    if let result = model?.lastResult {
-                        Label(Self.resultText(result), systemImage: result.incomplete > 0 ? "exclamationmark.triangle" : "checkmark.circle")
-                            .font(.callout).foregroundStyle(.tint)
-                    }
+                    if let model { storageSummary(model) }
                     if let trim = model?.lastTrim {
                         Label(Self.trimText(trim.path, trim.outcome), systemImage: Self.trimSymbol(trim.outcome))
                             .font(.callout).foregroundStyle(.tint)
                     }
                     Section {
-                        Text("都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时会重新生成。两周没构建过的是建议项；三天内构建过的可能正在用，不能选。Rust 的 target 例外：只要 cargo 没在编译就能选，也可以只「精简」，保留当前构建。指向别处的链接不会列出。")
-                            .listNote()
+                        DisclosureGroup("清理规则") {
+                            Text("都是依赖和编译输出，删掉不会丢代码，下次构建或安装依赖时会重新生成。两周没构建过的是建议项；三天内构建过的可能正在用，不能选。Rust 的 target 例外：只要 cargo 没在编译就能选，也可以只「精简」，保留当前构建。指向别处的链接不会列出。")
+                                .listNote()
+                        }
                         ForEach(items) { row($0) }
                     }
                     if let log = model?.log, !log.isEmpty {
@@ -134,6 +142,46 @@ struct ProjectArtifactsView: View {
         }
     }
 
+    private func storageSummary(_ model: ProjectArtifactsModel) -> some View {
+        let suggested = model.preselectedSize
+        let other = model.selectableSize - suggested
+        let protected = model.blockedSize
+        let total = CGFloat(max(1, model.totalSize))
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                metric(String(localized: "建议清理"), bytes: suggested, color: TidyPalette.accent)
+                Spacer()
+                metric(String(localized: "其他可选项"), bytes: other, color: TidyPalette.sky)
+                Spacer()
+                metric(String(localized: "暂时保留"), bytes: protected, color: TidyPalette.amber)
+            }
+            GeometryReader { geometry in
+                HStack(spacing: 0) {
+                    TidyPalette.accent.frame(width: geometry.size.width * CGFloat(suggested) / total)
+                    TidyPalette.sky.frame(width: geometry.size.width * CGFloat(other) / total)
+                    TidyPalette.amber.frame(width: geometry.size.width * CGFloat(protected) / total)
+                }
+                .clipShape(Capsule())
+            }
+            .frame(height: 9)
+            .accessibilityHidden(true)
+        }
+        .tidyCard()
+        .listRowSeparator(.hidden)
+    }
+
+    private func metric(_ title: String, bytes: Int64, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                Circle().fill(color).frame(width: 8, height: 8)
+                Text(title).font(.callout).foregroundStyle(.secondary)
+            }
+            Text(FileInspection.formatBytes(bytes))
+                .font(.system(.title2, design: .rounded, weight: .semibold).monospacedDigit())
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private func row(_ item: ProjectArtifact) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Toggle(isOn: Binding(
@@ -146,7 +194,13 @@ struct ProjectArtifactsView: View {
             )) { EmptyView() }
             .toggleStyle(.checkbox)
             .labelsHidden()
-            .disabled(!item.isSelectable)
+            .accessibilityLabel(Text(verbatim: item.projectName + " / " + item.relativePath))
+            .disabled(!item.isSelectable || busy)
+            Image(systemName: item.isSelectable ? "shippingbox.fill" : "lock.fill")
+                .foregroundStyle(item.isSelectable ? TidyPalette.accent : TidyPalette.amber)
+                .frame(width: 32, height: 32)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 9))
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(verbatim: item.projectName).font(.callout.weight(.medium))
@@ -180,11 +234,10 @@ struct ProjectArtifactsView: View {
             .buttonStyle(.borderless)
             .help(String(localized: "在 Finder 中显示"))
         }
-        .padding(.vertical, 3)
-        .opacity(item.isSelectable ? 1 : 0.6)
+        .padding(8)
         .id(item.id)
         .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(focusedID == item.id ? TidyPalette.accent.opacity(0.12) : Color.clear))
+            .fill(selection.contains(item.id) || focusedID == item.id ? TidyPalette.accent.opacity(0.12) : Color.clear))
     }
 
     static func kindName(_ kind: ProjectArtifact.Kind) -> String {
@@ -218,8 +271,14 @@ struct ProjectArtifactsView: View {
         let main = result.permanently
             ? String(localized: "已删除 \(result.removed) 项，腾出了 \(FileInspection.formatBytes(result.freed))。")
             : String(localized: "已把 \(result.removed) 项（\(FileInspection.formatBytes(result.freed))）移到废纸篓，清空废纸篓后腾出空间。")
-        guard result.incomplete > 0 else { return main }
-        return main + String(localized: "其中 \(result.incomplete) 项没删干净，按实际删掉的算。")
+        var message = result.removed > 0 ? main : ""
+        if result.incomplete > 0 {
+            message += String(localized: "其中 \(result.incomplete) 项没删干净，按实际删掉的算。")
+        }
+        if result.skipped > 0 {
+            message += String(localized: " 已跳过 \(result.skipped) 项，请重新检查后再试。")
+        }
+        return message.trimmingCharacters(in: .whitespaces)
     }
 
     static func trimText(_ path: String, _ outcome: ProjectArtifactTrimOutcome) -> String {

@@ -59,7 +59,8 @@ enum CleanupProbe {
             }
             let found = ProjectArtifactScanner().artifacts(in: probe)
             let item = ProjectArtifact(project: probe.path, path: target.path, kind: .rustTarget, size: 4_096,
-                                       lastBuilt: old, isRecent: false, isPreselected: true)
+                                       lastBuilt: old, isRecent: false, isPreselected: true,
+                                       identity: try FileInspection.version(at: target).identity)
             let result = ProjectArtifactScanner().remove([item], home: home.url, now: now, mutator: POSIXFileSystemMutator())
             let gone = !FileManager.default.fileExists(atPath: target.path)
             print("[删除] 认出探针 target：\(found.count == 1)；删除 \(result.removed.count) 项、跳过 \(result.skipped)；文件夹已不在：\(gone)")
