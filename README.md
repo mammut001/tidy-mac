@@ -1,8 +1,17 @@
 # Tidy Mac
 
-在 macOS 菜单栏整理下载文件，找出占空间的项目依赖和构建缓存。手动整理前可以预览去向，清理时由你勾选要移除的目录。
+在 macOS 菜单栏整理下载文件，找出占空间的项目依赖、AI 对话和 Git 工作树。手动整理前可以预览去向，清理时由你勾选要移除的内容。
 
-**[下载 Mac 版](https://github.com/mammut001/tidy-mac/releases/latest)** · macOS 26 或更高版本 · [试用说明](./docs/TRY-IT.md)
+**[下载 Mac 版](https://github.com/mammut001/tidy-mac/releases/latest)** · macOS 26 或更高版本 · [完整功能图集](docs/GALLERY.md) · [试用说明](./docs/TRY-IT.md)
+
+![清理概览、下载目录、开发者空间和模拟器导览](docs/images/cleanup-tour.gif)
+
+## 清理 AI 开发留下的文件
+
+| Claude Code 与 Codex 会话 | Git 工作树 |
+| --- | --- |
+| ![查找、移走和恢复会话](docs/images/ai-sessions.gif) | ![清理已合并工作树，保留未提交改动](docs/images/git-worktrees.gif) |
+| 按来源和关键词查找会话，先读提问再决定。移到废纸篓后，可以从清理记录恢复。 | 查看分支、大小和锁定状态。默认由 Git 在终端核对合并状态和本地改动，再移除符合条件的工作树。 |
 
 ## 哪些空间可以腾出来？
 
@@ -19,6 +28,8 @@
 ## 整理下载目录
 
 按规则或手动分类，查看归档记录并恢复文件。自动整理默认关闭，开启前可以预览。内容分析依赖系统模型，真实推理与分类质量仍待验证。
+
+![预览图片、确认归档、查看去向并恢复](docs/images/organize-and-restore.gif)
 
 ## 开始试用
 
