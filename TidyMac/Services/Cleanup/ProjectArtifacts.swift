@@ -26,7 +26,12 @@ struct ProjectArtifact: Identifiable, Sendable, Equatable {
         case rustTarget, nodeModules, nextBuild, swiftBuild, pythonVenv, xcodeDerivedData
     }
 
-    var id: String { path }
+    // 扫描后同一路径可能已换成另一个目录，旧选择不能跟着路径转移。
+    let identity: FileIdentity?
+    var id: String {
+        guard let identity else { return path }
+        return "\(identity.deviceID):\(identity.fileID):\(path)"
+    }
     /// 项目文件夹（仓库或工作树，绝对路径）。
     let project: String
     /// 构建产物文件夹（绝对路径）。
@@ -43,7 +48,8 @@ struct ProjectArtifact: Identifiable, Sendable, Equatable {
     let trimmableSize: Int64
 
     init(project: String, path: String, kind: Kind, size: Int64, lastBuilt: Date, isRecent: Bool,
-         isPreselected: Bool, isBuilding: Bool = false, trimmableSize: Int64 = 0) {
+         isPreselected: Bool, isBuilding: Bool = false, trimmableSize: Int64 = 0, identity: FileIdentity? = nil) {
+        self.identity = identity
         self.project = project
         self.path = path
         self.kind = kind
@@ -228,9 +234,10 @@ struct ProjectArtifactScanner: Sendable {
         DispatchQueue.concurrentPerform(iterations: min(Self.sizingWorkers, items.count)) { _ in
             while !isCancelled(), let index = next.take(below: items.count) {
                 let item = items[index]
+                guard let identity = try? FileInspection.version(at: item.url).identity else { continue }
                 let building = item.kind == .rustTarget && isBuilding(item.url)
                 let measured = measure(item.url, kind: item.kind, now: now, isCancelled: isCancelled)
-                guard measured.size > 0 else { continue }
+                guard measured.size > 0, (try? FileInspection.version(at: item.url).identity) == identity else { continue }
                 let built = Self.lastBuilt(item.url)
                 let age = now.timeIntervalSince(built)
                 let recent = age < Self.recentWindow
@@ -238,7 +245,7 @@ struct ProjectArtifactScanner: Sendable {
                 box.set(index, ProjectArtifact(project: item.project.path, path: item.url.path, kind: item.kind,
                                                size: measured.size, lastBuilt: built, isRecent: recent,
                                                isPreselected: selectable && age >= Self.preselectAge,
-                                               isBuilding: building, trimmableSize: measured.trimmable))
+                                               isBuilding: building, trimmableSize: measured.trimmable, identity: identity))
             }
         }
         return box.values.compactMap { $0 }.sorted { $0.size > $1.size }
@@ -246,7 +253,8 @@ struct ProjectArtifactScanner: Sendable {
 
     /// 还对得上吗（规则 2、3、7）。
     private static func stillMatches(_ item: ProjectArtifact, _ url: URL, home: URL) -> Bool {
-        guard DevCacheScanner.isRealDirectoryPath(url, under: home) else { return false }
+        guard DevCacheScanner.isRealDirectoryPath(url, under: home),
+              let identity = item.identity, (try? FileInspection.version(at: url).identity) == identity else { return false }
         if item.kind == .xcodeDerivedData {
             return isXcodeDerivedData(url, project: URL(fileURLWithPath: item.project, isDirectory: true))
         }
@@ -272,6 +280,7 @@ struct ProjectArtifactScanner: Sendable {
                 guard now.timeIntervalSince(Self.lastBuilt(url)) >= Self.recentWindow else { skipped += 1; continue }
             }
             defer { hold?.release() }
+            guard Self.stillMatches(item, url, home: home) else { skipped += 1; continue }
             if permanently {
                 do {
                     try mutator.removePermanently(url)
@@ -301,6 +310,7 @@ struct ProjectArtifactScanner: Sendable {
         guard item.kind == .rustTarget, Self.stillMatches(item, url, home: home) else { return .unavailable }
         guard let hold = cargoLocks(url) else { return .building }
         defer { hold.release() }
+        guard Self.stillMatches(item, url, home: home) else { return .unavailable }
         let result = CargoTargetSweep.trim(url, now: now)
         return .trimmed(freed: result.freed, complete: result.isComplete)
     }
